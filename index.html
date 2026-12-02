@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gideon's Games">
+  <meta name="theme-color" content="#1b1030">
+  <title>Gideon's Games</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-0: #1b1030;
+      --bg-1: #2a1748;
+      --ink: #fff8ef;
+      --muted: #f3d7b5;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+    }
+
+    body {
+      min-height: 100dvh;
+      font-family: "Avenir Next", "Segoe UI", "Trebuchet MS", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 8%, #ff8a5b 0, transparent 28%),
+        radial-gradient(circle at 88% 0%, #5ad7ff 0, transparent 26%),
+        radial-gradient(circle at 70% 100%, #7dff8a 0, transparent 24%),
+        linear-gradient(165deg, var(--bg-0), var(--bg-1) 55%, #12101f);
+      padding:
+        calc(28px + env(safe-area-inset-top))
+        calc(20px + env(safe-area-inset-right))
+        calc(28px + env(safe-area-inset-bottom))
+        calc(20px + env(safe-area-inset-left));
+    }
+
+    main {
+      width: min(980px, 100%);
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2.4rem, 6vw, 4.2rem);
+      line-height: 1.05;
+      letter-spacing: -0.03em;
+    }
+
+    .tagline {
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: clamp(1.15rem, 2.4vw, 1.45rem);
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    @media (min-width: 800px) {
+      .cards {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px;
+        align-items: stretch;
+      }
+    }
+
+    .card {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      min-height: 168px;
+      padding: 22px 20px;
+      border-radius: 28px;
+      text-decoration: none;
+      color: #1a1020;
+      box-shadow: 0 14px 0 rgba(0, 0, 0, 0.18);
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.12s ease;
+    }
+
+    .card:active {
+      transform: translateY(6px);
+      box-shadow: 0 8px 0 rgba(0, 0, 0, 0.18);
+    }
+
+    .card .mark {
+      font-size: 2.6rem;
+      line-height: 1;
+      margin-bottom: auto;
+    }
+
+    .card h2 {
+      margin: 18px 0 0;
+      font-size: clamp(1.45rem, 2.5vw, 1.8rem);
+      line-height: 1.15;
+    }
+
+    .puppy { background: linear-gradient(160deg, #ffd36e, #ff8a4c); }
+    .meadow { background: linear-gradient(160deg, #b6ff8a, #3ecf8e); }
+    .race { background: linear-gradient(160deg, #9ad7ff, #6a7dff); }
+
+    @media (hover: hover) and (pointer: fine) {
+      .card:hover { transform: translateY(-3px); }
+      .card:active { transform: translateY(4px); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Gideon's Games</h1>
+      <p class="tagline">Tap a game to play</p>
+    </header>
+    <nav class="cards" aria-label="Games">
+      <a class="card puppy" href="./puppy-match/">
+        <span class="mark" aria-hidden="true">🐶</span>
+        <h2>Gail's Puppy Match</h2>
+      </a>
+      <a class="card meadow" href="./meadow-puzzle/">
+        <span class="mark" aria-hidden="true">🌼</span>
+        <h2>Meadow Slide Puzzle</h2>
+      </a>
+      <a class="card race" href="./rubiks-race/">
+        <span class="mark" aria-hidden="true">🧩</span>
+        <h2>Rubik's Race</h2>
+      </a>
+    </nav>
+  </main>
+</body>
+</html>
