@@ -263,6 +263,7 @@
       width: 200px;
       height: 200px;
       flex-shrink: 0;
+      touch-action: none;
     }
 
     .board {
@@ -301,7 +302,7 @@
     }
 
     .tile {
-      transition: transform 160ms cubic-bezier(0.22, 0.8, 0.28, 1);
+      transition: transform 100ms cubic-bezier(0.2, 0.85, 0.25, 1);
     }
 
     .tile-face {
@@ -761,7 +762,7 @@
     const SIZE = 5;
     const COLORS = ["blue", "red", "green", "yellow", "orange", "white"];
     const EACH = 4;
-    const SLIDE_MS = 160;
+    const SLIDE_MS = 100;
     const JIGGLE_STAGGER = 50;
     const JIGGLE_DECAY = 0.6;
     const JIGGLE_BASE_AMP = 0.11;
@@ -769,7 +770,7 @@
     const JIGGLE_FREQ_DECAY = 0.88;
     const JIGGLE_ZETA0 = 0.22;
     const JIGGLE_ZETA_STEP = 0.08;
-    const SWIPE_PX = 22;
+    const SWIPE_PX = 10;
     const LS_MUTED = "rubiks-race-muted";
     const LS_SCORES = "rubiks-race-scores";
     const BOUNCE_SRC = "data:audio/mpeg;base64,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";
@@ -804,6 +805,7 @@
     let mode = "ready"; // ready | playing | won
     let muted = false;
     let locked = false;
+    let slideUnlockTimer = null;
     let moves = 0;
     let startTime = 0;
     let elapsed = 0;
@@ -818,12 +820,28 @@
     let reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let toastTimer = 0;
 
-    const pointer = { down: false, id: null, x: 0, y: 0, pos: -1, swiped: false };
+    const pointer = { down: false, id: null, x: 0, y: 0, pos: -1, swiped: false, consumed: false };
 
-    const bounceAudio = new Audio(BOUNCE_SRC);
-    bounceAudio.preload = "auto";
-    const patAudio = new Audio(PAT_SRC);
-    patAudio.preload = "auto";
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    let bounceBuf = null;
+    let patBuf = null;
+
+    function decodeAudioSrc(src, cb) {
+      if (!audioCtx) return;
+      fetch(src).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
+        return audioCtx.decodeAudioData(ab.slice(0));
+      }).then(function (buf) { cb(buf); }).catch(function () {});
+    }
+
+    function ensureAudio() {
+      if (!AudioCtx || audioCtx) return;
+      audioCtx = new AudioCtx();
+      decodeAudioSrc(BOUNCE_SRC, function (buf) { bounceBuf = buf; });
+      decodeAudioSrc(PAT_SRC, function (buf) { patBuf = buf; });
+    }
+
+    ensureAudio();
 
     function readStore(key, fallback) {
       try {
@@ -995,10 +1013,13 @@
         el.dataset.pos = String(pos);
         el.dataset.color = piece.color;
         if (disable) el.style.transition = "none";
-        el.style.width = cellSize + "px";
-        el.style.height = cellSize + "px";
+        const tilePx = cellSize + "px";
+        if (el.style.width !== tilePx) {
+          el.style.width = tilePx;
+          el.style.height = tilePx;
+        }
         const r = rowOf(pos), c = colOf(pos);
-        el.style.transform = "translate(" + (origin + c * (cellSize + gap)) + "px," + (origin + r * (cellSize + gap)) + "px)";
+        el.style.transform = "translate3d(" + (origin + c * (cellSize + gap)) + "px," + (origin + r * (cellSize + gap)) + "px,0)";
       }
       if (disable) {
         stopJiggle();
@@ -1075,27 +1096,26 @@
     }
 
     function unlockAudio() {
+      ensureAudio();
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(function () {});
+      }
+    }
+
+    function playBuf(buf) {
+      if (muted || !buf || !audioCtx) return;
       try {
-        bounceAudio.play().then(function () { bounceAudio.pause(); bounceAudio.currentTime = 0; }).catch(function () {});
-        patAudio.play().then(function () { patAudio.pause(); patAudio.currentTime = 0; }).catch(function () {});
+        if (audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        src.connect(audioCtx.destination);
+        src.start(0);
       } catch (err) {}
     }
 
-    function playBounce() {
-      if (muted) return;
-      try {
-        bounceAudio.currentTime = 0;
-        bounceAudio.play().catch(function () {});
-      } catch (err) {}
-    }
+    function playBounce() { playBuf(bounceBuf); }
 
-    function playPat() {
-      if (muted) return;
-      try {
-        patAudio.currentTime = 0;
-        patAudio.play().catch(function () {});
-      } catch (err) {}
-    }
+    function playPat() { playBuf(patBuf); }
 
     function showButtons() {
       const playing = mode === "playing";
@@ -1349,6 +1369,15 @@
       };
     }
 
+    function finishSlideSnap() {
+      if (slideUnlockTimer) {
+        window.clearTimeout(slideUnlockTimer);
+        slideUnlockTimer = null;
+      }
+      locked = false;
+      layoutTiles(false);
+    }
+
     function afterMove(animate, jigglePlan) {
       moves += 1;
       updateMoves();
@@ -1357,12 +1386,20 @@
       if (animate && jigglePlan) startJiggleChain(jigglePlan);
       if (animate && !reduceMotion) {
         locked = true;
-        window.setTimeout(function () { if (mode === "playing") locked = false; }, SLIDE_MS + 20);
+        if (slideUnlockTimer) window.clearTimeout(slideUnlockTimer);
+        slideUnlockTimer = window.setTimeout(function () {
+          slideUnlockTimer = null;
+          if (mode === "playing") locked = false;
+        }, SLIDE_MS);
       }
     }
 
     function trySlide(fromPos, animate) {
-      if (mode !== "playing" || locked) return false;
+      if (mode !== "playing") return false;
+      if (locked) {
+        if (animate === false) return false;
+        finishSlideSnap();
+      }
       const jigglePlan = (animate !== false) ? planJiggle(fromPos) : null;
       if (!applyLineMove(fromPos)) return false;
       if (animate !== false) playBounce();
@@ -1585,22 +1622,31 @@
 
     function onPointerDown(e) {
       if (e.pointerType === "mouse" && e.button !== undefined && e.button !== 0) return;
-      if (mode !== "playing" || locked) return;
+      if (mode !== "playing") return;
+      e.preventDefault();
+      unlockAudio();
       pointer.down = true;
       pointer.id = e.pointerId;
       pointer.x = e.clientX;
       pointer.y = e.clientY;
       pointer.pos = posFromPoint(e.clientX, e.clientY);
       pointer.swiped = false;
+      pointer.consumed = false;
       try { boardEl.setPointerCapture(e.pointerId); } catch (err) {}
+      const start = pointer.pos;
+      if (start >= 0 && tilesToMove(start).length) {
+        if (trySlide(start, true)) pointer.consumed = true;
+      }
     }
 
     function onPointerMove(e) {
       if (!pointer.down || e.pointerId !== pointer.id) return;
+      if (pointer.consumed) return;
       const dx = e.clientX - pointer.x;
       const dy = e.clientY - pointer.y;
-      if (!pointer.swiped && (Math.abs(dx) >= SWIPE_PX || Math.abs(dy) >= SWIPE_PX)) {
+      if (Math.abs(dx) >= SWIPE_PX || Math.abs(dy) >= SWIPE_PX) {
         pointer.swiped = true;
+        pointer.consumed = true;
         const horiz = Math.abs(dx) >= Math.abs(dy);
         const dir = horiz ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
         const empty = emptyPos();
@@ -1624,16 +1670,11 @@
 
     function onPointerUp(e) {
       if (!pointer.down || (pointer.id != null && e.pointerId !== pointer.id)) return;
-      const wasSwipe = pointer.swiped;
-      const start = pointer.pos;
       pointer.down = false;
       pointer.id = null;
       pointer.swiped = false;
+      pointer.consumed = false;
       try { boardEl.releasePointerCapture(e.pointerId); } catch (err) {}
-      if (wasSwipe || mode !== "playing" || locked) return;
-      const end = posFromPoint(e.clientX, e.clientY);
-      const pos = end >= 0 ? end : start;
-      if (pos >= 0) trySlide(pos, true);
     }
 
     function onPointerCancel(e) {
@@ -1641,6 +1682,7 @@
       pointer.down = false;
       pointer.id = null;
       pointer.swiped = false;
+      pointer.consumed = false;
     }
 
     boardEl.addEventListener("pointerdown", onPointerDown);
