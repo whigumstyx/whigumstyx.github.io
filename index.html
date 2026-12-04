@@ -48,7 +48,7 @@
 
     header {
       text-align: center;
-      margin-bottom: 28px;
+      margin-bottom: 32px;
     }
 
     h1 {
@@ -62,6 +62,23 @@
       margin: 10px 0 0;
       color: var(--muted);
       font-size: clamp(1.15rem, 2.4vw, 1.45rem);
+    }
+
+    section {
+      margin-bottom: 36px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: clamp(1.7rem, 3.2vw, 2.2rem);
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+    }
+
+    .section-note {
+      margin: 6px 0 14px;
+      color: var(--muted);
+      font-size: clamp(1.05rem, 2.2vw, 1.25rem);
     }
 
     .cards {
@@ -109,6 +126,7 @@
       line-height: 1.15;
     }
 
+    .invaders { background: linear-gradient(160deg, #ff8ad4, #b06bff); }
     .puppy { background: linear-gradient(160deg, #ffd36e, #ff8a4c); }
     .meadow { background: linear-gradient(160deg, #b6ff8a, #3ecf8e); }
     .race { background: linear-gradient(160deg, #9ad7ff, #6a7dff); }
@@ -125,20 +143,36 @@
       <h1>Gideon's Games</h1>
       <p class="tagline">Tap a game to play</p>
     </header>
-    <nav class="cards" aria-label="Games">
-      <a class="card puppy" href="./puppy-match/">
-        <span class="mark" aria-hidden="true">🐶</span>
-        <h2>Gail's Puppy Match</h2>
-      </a>
-      <a class="card meadow" href="./meadow-puzzle/">
-        <span class="mark" aria-hidden="true">🌼</span>
-        <h2>Meadow Slide Puzzle</h2>
-      </a>
-      <a class="card race" href="./rubiks-race/">
-        <span class="mark" aria-hidden="true">🧩</span>
-        <h2>Rubik's Race</h2>
-      </a>
-    </nav>
+
+    <section>
+      <h2 class="section-title">Arcade</h2>
+      <p class="section-note">Gideon's arcade games</p>
+      <nav class="cards" aria-label="Arcade">
+        <a class="card invaders" href="./space-invaders/">
+          <span class="mark" aria-hidden="true">👾</span>
+          <h2>Space Invaders</h2>
+        </a>
+      </nav>
+    </section>
+
+    <section>
+      <h2 class="section-title">Gail's Games</h2>
+      <p class="section-note">For Gideon's mom, Gail</p>
+      <nav class="cards" aria-label="Gail's Games">
+        <a class="card puppy" href="./puppy-match/">
+          <span class="mark" aria-hidden="true">🐶</span>
+          <h2>Gail's Puppy Match</h2>
+        </a>
+        <a class="card meadow" href="./meadow-puzzle/">
+          <span class="mark" aria-hidden="true">🌼</span>
+          <h2>Meadow Slide Puzzle</h2>
+        </a>
+        <a class="card race" href="./rubiks-race/">
+          <span class="mark" aria-hidden="true">🧩</span>
+          <h2>Rubik's Race</h2>
+        </a>
+      </nav>
+    </section>
   </main>
 </body>
 </html>
