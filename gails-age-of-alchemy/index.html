@@ -87,7 +87,7 @@ canvas{display:block}
 #rot .nudge{font:inherit;font-weight:700;font-size:16px;width:34px;height:30px;border-radius:7px;border:1px solid #7d520c;color:#3a2708;cursor:pointer;padding:0;
  background:linear-gradient(#f7dc84 0%,#ebbd4c 45%,#c4861c 100%);box-shadow:inset 0 1px 0 rgba(255,250,220,.7),0 1px 2px rgba(0,0,0,.45)}
 #rot .nudge:active{filter:brightness(.88)}
-#rot .deg{font-size:12px;font-variant-numeric:tabular-nums;text-align:center;opacity:.9;min-width:2.6em}
+#rot .deg{font-size:14px;font-variant-numeric:tabular-nums;text-align:center;opacity:.9;min-width:3em;font-weight:700}
 #rot .rowbtns{display:flex;gap:6px;margin-top:6px}
 #rot .rowbtns .gold{flex:1;height:32px;font-size:13px;padding:0 8px}
 #rot .hint{font-size:11px;opacity:.75;text-align:center;margin:6px 0 0;line-height:1.25;max-width:150px}
@@ -108,14 +108,14 @@ canvas{display:block}
  <div id="info"><div id="slot"><canvas id="infoIcon"></canvas></div><div id="infoText"></div></div>
  <div id="rot" aria-label="Board rotation">
   <div class="panel">
-   <div class="lab">Rotate layout</div>
+   <div class="lab">Rotate</div>
    <div class="axes">
-    <span class="ax">X</span><button type="button" class="nudge" data-axis="x" data-dir="-1" aria-label="Rotate X negative">−</button><button type="button" class="nudge" data-axis="x" data-dir="1" aria-label="Rotate X positive">+</button>
-    <span class="ax">Y</span><button type="button" class="nudge" data-axis="y" data-dir="-1" aria-label="Rotate Y negative">−</button><button type="button" class="nudge" data-axis="y" data-dir="1" aria-label="Rotate Y positive">+</button>
-    <span class="ax">Z</span><button type="button" class="nudge" data-axis="z" data-dir="-1" aria-label="Rotate Z negative">−</button><button type="button" class="nudge" data-axis="z" data-dir="1" aria-label="Rotate Z positive">+</button>
+    <button type="button" class="nudge" data-axis="z" data-dir="-1" aria-label="Rotate counterclockwise">↺</button>
+    <span class="deg" id="rotReadout">0°</span>
+    <button type="button" class="nudge" data-axis="z" data-dir="1" aria-label="Rotate clockwise">↻</button>
    </div>
-   <div class="rowbtns"><span class="deg" id="rotReadout">0° 0° 0°</span><button type="button" class="gold" id="rotReset">Reset</button></div>
-   <div class="hint">Drag empty space to orbit · buttons nudge X/Y/Z</div>
+   <div class="rowbtns"><button type="button" class="gold" id="rotReset">Reset</button></div>
+   <div class="hint">Drag empty space to spin</div>
   </div>
  </div>
  <div id="overlay"><div id="dlg" class="parch"></div></div>
@@ -363,7 +363,7 @@ function openMenu(){if(G.state!=='play')return;sfx('click');const html=()=>`<but
  const refresh=()=>showDialog(html(),acts);function openMenuAgain(){refresh();}refresh();}
 function showHelp(back){showDialog(`<div class="help"><h2 style="font-size:1.3em">Welcome to Gail's Age of Alchemy!</h2>
  <p>- Tap two matching tiles to remove them.</p><p>- Only free tiles can be selected. Free tiles are not covered by any other tiles and have a free edge on the left or right side.</p>
- <p>- Rotate the whole layout on X, Y, and Z with the corner controls, or drag empty space to orbit.</p>
+ <p>- Rotate the layout (spin on Z) with the corner controls, or drag empty space to spin.</p>
  <p>- There are five tilesets for each game. Tap "Deal New Tileset" to move on to the next tileset.</p><p>- Score as much as you can before the 15:00 clock runs out. Rarer tiles are worth more: touch and hold a tile to see its value.</p></div>
  <div class="row"><button class="gold" data-a="ok">OK</button></div>`,{ok:back||closeDialog});}
 function setView(v){G.view=v;LS.set('view',v);applyViewBasis();layoutBoard();dirty=true;}
@@ -395,21 +395,20 @@ let infoFace=null;function setInfo(f){infoFace=f;const cv=$('infoIcon');const t=
  cv.style.visibility='visible';t.textContent=f.name+'. Value: '+f.v;const dpr=Math.min(3,devicePixelRatio||1),W=72,H=96;cv.width=W*dpr;cv.height=H*dpr;const c=cv.getContext('2d');
  c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);for(let i=8;i>=1;i--){c.save();c.translate(0,i);c.scale(.7,.7);rr(c,1,1,98,123,15);c.fillStyle=i===8?'#4a3008':goldSide(i/8);c.fill();c.restore();}c.save();c.scale(.7,.7);drawTileFace(c,f,'n',0);c.restore();}
 
-// ---------- Rendering (3D layout rotation on X/Y/Z; canvas projection)
+// ---------- Rendering (layout spin on Z; canvas projection)
 // Camera matrices map board axes (tile X, tile Y, stack Z) into the screen basis
 // used by the existing sprite drawer (U = width, V = face height, E = extrusion).
 const CAMS={
  persp:{X:[.955,-.27],Y:[.42,.95],Z:[.05,-.24]},
  front:{X:[1,0],Y:[0,1.25],Z:[.11,-.11]}
 };
-const ROT={x:0,y:0,z:0}; // degrees, whole-layout rotation
+const ROT={x:0,y:0,z:0}; // degrees; only Z is used (layout spin)
 const VIEW={s:60,ox:0,oy:0,U:[1,0],V:[0,1],E:[0,0],depth:[0,0,1]};let dpr=1,W=0,H=0,dirty=true,sprites={},shadowCv=null;
 const bc=$('board'),ctx=bc.getContext('2d'),bg=$('bg');
 const DEG=Math.PI/180;
-function clampRot(){ // keep faces readable; still allows real X/Y/Z turns
- ROT.x=((ROT.x+180)%360+360)%360-180;ROT.y=((ROT.y+180)%360+360)%360-180;ROT.z=((ROT.z+180)%360+360)%360-180;
- ROT.x=Math.max(-72,Math.min(72,ROT.x));
- ROT.z=Math.max(-72,Math.min(72,ROT.z));
+function clampRot(){
+ ROT.x=0;ROT.y=0;
+ ROT.z=((ROT.z%360)+360)%360; if(ROT.z>180)ROT.z-=360;
 }
 function rotMat(){
  const x=ROT.x*DEG,y=ROT.y*DEG,z=ROT.z*DEG;
@@ -433,13 +432,13 @@ function applyViewBasis(){
  VIEW.E=[-toward[0],-toward[1]];
  VIEW.depth=Z; // world +Z after layout rotation → painter's depth
 }
-function updateRotReadout(){const el=$('rotReadout');if(el)el.textContent=`${Math.round(ROT.x)}° ${Math.round(ROT.y)}° ${Math.round(ROT.z)}°`;}
+function updateRotReadout(){const el=$('rotReadout');if(el)el.textContent=`${Math.round(ROT.z)}°`;}
 function setRotation(nx,ny,nz,refit){
- ROT.x=nx;ROT.y=ny;ROT.z=nz;clampRot();updateRotReadout();
+ ROT.x=0;ROT.y=0;ROT.z=nz;clampRot();updateRotReadout();
  applyViewBasis();sprites={};shadowCv=null;sortTiles();
  if(refit!==false)layoutBoard(false); else dirty=true;
 }
-function nudgeRotation(axis,dir,deg){deg=deg||8;const d={x:ROT.x,y:ROT.y,z:ROT.z};d[axis]+=dir*deg;setRotation(d.x,d.y,d.z,true);sfx('click');}
+function nudgeRotation(axis,dir,deg){deg=deg||8;setRotation(0,0,ROT.z+dir*deg,true);sfx('click');}
 function resetRotation(){setRotation(0,0,0,true);sfx('click');}
 function resize(){dpr=Math.min(3,window.devicePixelRatio||1);W=innerWidth;H=innerHeight;for(const cv of [bc,bg]){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
  const g=bg.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);drawBackground(g,W,H);layoutBoard();dirty=true;}
@@ -499,9 +498,9 @@ bc.addEventListener('pointerdown',e=>{audioUnlock();const r=bc.getBoundingClient
 bc.addEventListener('pointermove',e=>{
  if(orbit&&orbit.id===e.pointerId){const dx=e.clientX-orbit.x,dy=e.clientY-orbit.y;
   if(Math.hypot(dx,dy)>4)orbit.moved=true;
-  // horizontal → Y (yaw), vertical → X (pitch); Shift → Z (roll)
-  if(e.shiftKey){setRotation(orbit.rx,orbit.ry,orbit.rz+dx*.25,false);}
-  else setRotation(orbit.rx+dy*.25,orbit.ry+dx*.25,orbit.rz,false);
+  // drag spins the layout on Z (use larger of dx/dy so vertical swipes work too)
+  const delta=Math.abs(dx)>=Math.abs(dy)?dx:dy;
+  setRotation(0,0,orbit.rz+delta*.25,false);
   return;}
  const r=bc.getBoundingClientRect();const x=e.clientX-r.left,y=e.clientY-r.top;
  if(press&&Math.hypot(x-press.x,y-press.y)>14){clearTimeout(press.timer);press.moved=true;}
