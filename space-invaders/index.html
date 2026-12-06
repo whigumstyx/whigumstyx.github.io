@@ -134,7 +134,7 @@
   mk('pboomB', ['0001000100000100','0000010001001000','0100100110100010','0011011111011000','0111111111111100','1011111111111011','0111111111111110','1101111111110111']);
   /* previous miss burst; unused in gameplay, kept for rollback — see assets/shotTop-prev.txt */
   mk('shotTop', ['00100100','10010010','01011010','00011000','10011001','01011010','00100100','10000001']);
-  /* miss burst from assets/miss-top.png: transparent bg, trimmed, NN-scaled to 12x14, red #EA3D31 */
+  /* miss burst from assets/miss-top.png: 12x14 red #EA3D31, drawn at 6x7 game px on the hi-res canvas; keep this sprite for full-size rollback */
   mkColor('missTop', ['100000100011','110000100011','000110000110','001110001100','011111111100','111111111111','111111111111','111111111111','111111111111','011111111100','001111111100','000110011000','110011000011','110001000011'], 234, 61, 49);
   mk('splat', ['10100101','01011010','10011001','01000010']);
   mk('pshot', ['1','1','1','1']);
@@ -865,7 +865,7 @@
     else if (state !== 'intro' && !(state === 'gameover' && landed)) spr('player', px, PLAYER_Y);
     if (pshot) { b.fillStyle = '#fff'; b.fillRect(pshot.x, pshot.y, 1, 4); }
     for (var k = 0; k < 3; k++) { var as = ashots[k]; if (as) spr('ashot' + as.type + '_' + ((as.age >> 1) & 3), as.x, as.y); }
-    for (var i = 0; i < booms.length; i++) spr(booms[i].spr, booms[i].x, booms[i].y);
+    for (var i = 0; i < booms.length; i++) if (booms[i].spr !== 'missTop') spr(booms[i].spr, booms[i].x, booms[i].y);
     if (state === 'intro') { textC('PLAY', 96); textC('PLAYER<1>', 112); }
     if (state === 'gameover') { textC('GAME OVER', 96); if (landed) textC('INVADERS LANDED', 112); }
     if (toast) textC(toast.text, 64);
@@ -922,6 +922,23 @@
       mctx.fillStyle = '#2aff2a'; mctx.fillRect(0, 184 * scaleInt, cv.width, 56 * scaleInt);
       mctx.globalCompositeOperation = 'source-over';
     }
+    drawMissBurstsHiRes();
+  }
+  /* miss burst: 12x14 sprite drawn at 6x7 game pixels on the integer-scaled display canvas
+     so the scattered dots stay crisp. Centered on the stored 12x14 box. For full-size
+     rollback, spr() missTop in the boom loop again and drop this hook. */
+  function drawMissBurstsHiRes() {
+    var mt = SPR.missTop, s = scaleInt;
+    if (!mt || !s) return;
+    var dw = (mt.w * s) / 2, dh = (mt.h * s) / 2;
+    mctx.imageSmoothingEnabled = false;
+    for (var i = 0; i < booms.length; i++) {
+      var boom = booms[i];
+      if (boom.spr !== 'missTop') continue;
+      var dx = (boom.x + mt.w / 2) * s - dw / 2;
+      var dy = (boom.y + mt.h / 2) * s - dh / 2;
+      mctx.drawImage(mt.c, 0, 0, mt.w, mt.h, Math.round(dx), Math.round(dy), dw, dh);
+    }
   }
   function resize() {
     var sc = document.getElementById('screen');
@@ -976,6 +993,7 @@
     get held() { return held; }, get initials() { return initials; }, get initPos() { return initPos; },
     SHIELD_Y: SHIELD_Y, PLAYER_Y: PLAYER_Y, W: W, H: H, UFO_Y: UFO_Y, TOP_LIMIT: TOP_LIMIT,
     get SPR() { return SPR; },
+    get buf() { return buf; },
     step: function (n) { for (var i = 0; i < (n || 1); i++) tick(); },
     render: render, setFrozen: function (v) { frozen = !!v; acc = 0; }, startGame: startGame, press: press, togglePause: togglePause, setMuted: setMuted,
     seed: function (n) { seedState = n >>> 0; },
