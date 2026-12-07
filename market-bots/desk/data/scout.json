@@ -1,0 +1,32 @@
+{
+  "updatedAt": "2026-12-06T17:00:00-08:00",
+  "headline": "Unusual rental & paper flow worth a closer look",
+  "findings": [
+    {
+      "title": "URI volume spike vs sector",
+      "why": "United Rentals tape is running hot versus Rental & Leasing peers.",
+      "severity": "high",
+      "related": ["URI", "Rental & Leasing Services"]
+    },
+    {
+      "title": "IP quiet strength",
+      "why": "International Paper holding bid while peers drift — check inventory prints.",
+      "severity": "medium",
+      "related": ["IP"]
+    },
+    {
+      "title": "Semiconductor chatter uptick",
+      "why": "Sector scan shows elevated unusual options interest in Semiconductors.",
+      "severity": "medium",
+      "related": ["Semiconductors"]
+    }
+  ],
+  "activitySeries": [
+    { "label": "URI", "score": 86 },
+    { "label": "IP", "score": 61 },
+    { "label": "BORR", "score": 34 },
+    { "label": "Semi", "score": 72 },
+    { "label": "Solar", "score": 28 },
+    { "label": "Aero", "score": 45 }
+  ]
+}
