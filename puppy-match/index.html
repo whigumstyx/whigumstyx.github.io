@@ -601,6 +601,37 @@
 
     .app { position: relative; }
 
+    .app {
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.4vmin + 60px);
+    }
+
+    a.home-menu {
+      position: fixed;
+      z-index: 40;
+      left: calc(env(safe-area-inset-left, 0px) + 8px);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 14px 0 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-sizing: border-box;
+      text-decoration: none;
+      font: 800 1rem/1 ui-rounded, "Avenir Next Rounded", "Avenir Next", "Nunito", "Trebuchet MS", system-ui, sans-serif;
+      color: #4a2c14;
+      background: rgba(255, 255, 255, 0.94);
+      border-radius: 999px;
+      box-shadow: 0 3px 0 rgba(255, 255, 255, 0.8), 0 8px 18px rgba(180, 80, 40, 0.22);
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    a.home-menu svg { width: 18px; height: 18px; display: block; flex: 0 0 auto; }
+    a.home-menu:active { transform: translateY(1px); }
+
     @media (orientation: landscape) {
       .scores-toggle, .scores-close { display: none !important; }
     }
@@ -643,6 +674,7 @@
   </style>
 </head>
 <body>
+  <a id="home-menu" class="home-menu" href="../" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a>
   <div class="app">
     <header>
       <div class="brand">
@@ -1446,6 +1478,19 @@
     updateMuteButton();
     applyLayoutVars();
     newGame();
+  </script>
+  <script>
+  (function () {
+    var a = document.getElementById("home-menu");
+    if (!a) return;
+    function stop(e) { e.stopPropagation(); }
+    ["pointerdown", "pointerup", "pointermove", "pointercancel", "touchstart", "touchend", "touchmove", "touchcancel", "mousedown", "mouseup", "click", "contextmenu"].forEach(function (type) {
+      a.addEventListener(type, stop, true);
+    });
+    function blurSoon() { setTimeout(function () { a.blur(); }, 0); }
+    a.addEventListener("pointerup", blurSoon);
+    a.addEventListener("click", blurSoon);
+  })();
   </script>
 
 </body>

@@ -87,7 +87,36 @@
         calc(env(safe-area-inset-bottom, 0px) + 0.8vmin)
         calc(env(safe-area-inset-left, 0px) + 1.6vmin);
       gap: 0.8vmin;
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.8vmin + 60px);
     }
+
+    a.home-menu {
+      position: fixed;
+      z-index: 40;
+      left: calc(env(safe-area-inset-left, 0px) + 8px);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 14px 0 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-sizing: border-box;
+      text-decoration: none;
+      font: 800 1rem/1 ui-rounded, "Avenir Next", "Nunito", "Segoe UI", system-ui, sans-serif;
+      color: #fff;
+      background: #2a2a2a;
+      border: 2px solid #ff6169;
+      border-radius: 999px;
+      box-shadow: 0 2px 0 #111;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    a.home-menu svg { width: 18px; height: 18px; display: block; flex: 0 0 auto; }
+    a.home-menu:active { transform: translateY(1px); }
 
     header {
       display: flex;
@@ -645,6 +674,7 @@
   </style>
 </head>
 <body>
+  <a id="home-menu" class="home-menu" href="../" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a>
   <div class="app">
     <header>
       <div class="brand" role="img" aria-label="Rubik’s Race">
@@ -1790,6 +1820,19 @@
       JIGGLE_STAGGER: JIGGLE_STAGGER,
       JIGGLE_DECAY: JIGGLE_DECAY
     };
+  })();
+  </script>
+  <script>
+  (function () {
+    var a = document.getElementById("home-menu");
+    if (!a) return;
+    function stop(e) { e.stopPropagation(); }
+    ["pointerdown", "pointerup", "pointermove", "pointercancel", "touchstart", "touchend", "touchmove", "touchcancel", "mousedown", "mouseup", "click", "contextmenu"].forEach(function (type) {
+      a.addEventListener(type, stop, true);
+    });
+    function blurSoon() { setTimeout(function () { a.blur(); }, 0); }
+    a.addEventListener("pointerup", blurSoon);
+    a.addEventListener("click", blurSoon);
   })();
   </script>
 </body>

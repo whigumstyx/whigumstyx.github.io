@@ -96,8 +96,22 @@ canvas{display:block}
  #rot{right:calc(env(safe-area-inset-right,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
  #rot .panel{padding:6px}
 }
+a.home-menu{position:fixed;z-index:30;right:calc(env(safe-area-inset-right,0px) + 10px);bottom:calc(env(safe-area-inset-bottom,0px) + 168px);
+ min-height:44px;min-width:44px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;
+ text-decoration:none;font:600 15px/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Roboto,Arial,sans-serif;color:#3a2708;
+ border:1px solid #7d520c;border-radius:7px;cursor:pointer;
+ background:linear-gradient(#f7dc84 0%,#ebbd4c 42%,#d99d2a 58%,#c4861c 100%);
+ box-shadow:inset 0 1px 0 rgba(255,250,220,.75),inset 0 -2px 3px rgba(120,70,0,.35),0 2px 4px rgba(0,0,0,.55);
+ touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
+a.home-menu svg{width:16px;height:16px;display:block;flex:0 0 auto}
+a.home-menu:active{filter:brightness(.88);transform:translateY(1px)}
+@media (max-height:500px) and (orientation:landscape){
+ a.home-menu{top:calc(env(safe-area-inset-top,0px) + 8px);left:calc(env(safe-area-inset-left,0px) + 8px);right:auto;bottom:auto}
+ #hud{padding-top:calc(env(safe-area-inset-top,0px) + 60px)}
+}
 </style></head><body>
 <div id="app">
+ <a id="home-menu" class="home-menu" href="../" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a>
  <canvas id="bg"></canvas>
  <canvas id="board" aria-label="Mahjong board"></canvas>
  <div id="hud">
@@ -460,6 +474,7 @@ function layoutBoard(warm){applyViewBasis();if(!G.tiles.length||!W)return;
  // avoid overlapping the info slot and the rotate panel
  const zones=[{l:0,t:sr.top-6,r:side?sr.right+6:sr.right+Math.min(320,W*.45),b:H}];
  if(rr.left<W)zones.push({l:rr.left-8,t:rr.top-8,r:W,b:H});
+ const hm=$('home-menu');if(hm){const b=hm.getBoundingClientRect();if(b.width){if(b.top>H*0.45)zones.push({l:0,t:b.top-14,r:W,b:H});else zones.push({l:b.left-8,t:b.top-8,r:b.right+8,b:b.bottom+8});}}
  const hits=f=>{const C=corners(f.s);for(const t of G.tiles){const o=tileO(t,f.s);for(const p of C){const x=f.ox+o.x+p[0],y=f.oy+o.y+p[1];for(const zone of zones){if(x>zone.l&&x<zone.r&&y>zone.t&&y<zone.b)return true;}}}return false;};
  let f=fit(B);if(!side){let b=B;while(hits(f)&&b>T+100){b-=6;f=fit(b);}}
  const s=f.s;VIEW.s=s;VIEW.ox=f.ox;VIEW.oy=f.oy;VIEW.bw=(x1-x0)*s;VIEW.bh=(y1-y0)*s;sprites={};shadowCv=null;sortTiles();if(warm!==false)warmSprites();dirty=true;}
@@ -572,4 +587,10 @@ window.__AA={G,LAYOUTS,FACES,isFree:id=>isFree(G.tiles[id]),tap:id=>tapTile(G.ti
  setTime:s=>{G.time=s;},freeze:b=>{G.frozen=b;},view:()=>({...VIEW}),rot:()=>({...ROT}),setRot:(x,y,z)=>setRotation(x,y,z,true),
  buildCheck(i,n){const res=[];for(let k=0;k<n;k++){const pos=LAYOUTS[i].build();const T=pos.map((p,id)=>({id,...p,alive:true}));linkTiles(T);const t0=performance.now();const o=removalOrder(T);res.push(o?performance.now()-t0:-1);}return res;}};
 resize();whenBgReady(()=>{if(W){const g=bg.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);drawBackground(g,W,H);dirty=true;}});showStart();requestAnimationFrame(frame);
-</script></body></html>
+</script>
+<script>
+(function(){var a=document.getElementById('home-menu');if(!a)return;function stop(e){e.stopPropagation();}
+['pointerdown','pointerup','pointermove','pointercancel','touchstart','touchend','touchmove','touchcancel','mousedown','mouseup','click','contextmenu'].forEach(function(type){a.addEventListener(type,stop,true);});
+function blurSoon(){setTimeout(function(){a.blur();},0);}a.addEventListener('pointerup',blurSoon);a.addEventListener('click',blurSoon);})();
+</script>
+</body></html>

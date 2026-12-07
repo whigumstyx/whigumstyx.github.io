@@ -58,9 +58,39 @@
     #btnL, #btnR { width: 44%; height: 90%; max-height: 190px; }
     #btnF { width: 86%; height: 55%; max-height: 220px; }
   }
+  a.home-menu {
+    position: fixed;
+    z-index: 6;
+    top: calc(env(safe-area-inset-top, 0px) + 6px);
+    left: calc(env(safe-area-inset-left, 0px) + 6px);
+    min-height: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    box-sizing: border-box;
+    text-decoration: none;
+    text-transform: uppercase;
+    font: bold 11px/1 "Courier New", ui-monospace, Menlo, monospace;
+    letter-spacing: 0.06em;
+    color: #39ff14;
+    background: #000;
+    border: 2px solid #39ff14;
+    border-radius: 6px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  a.home-menu svg { width: 14px; height: 14px; display: block; flex: 0 0 auto; }
+  a.home-menu:active { background: #39ff14; color: #000; }
+  #util { padding-left: 104px; }
 </style>
 </head>
 <body>
+<a id="home-menu" class="home-menu" href="../" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a>
 <div id="app">
   <div id="util">
     <button id="uCoin" type="button">COIN</button>
@@ -1028,6 +1058,19 @@
     setCredits: function (n) { credits = n; }, tryFire: tryFire, playerDies: playerDies, finishInitials: finishInitials,
     setAliensLow: function (dy) { aliens.forEach(function (a) { a.y += dy; }); }
   };
+})();
+</script>
+<script>
+(function () {
+  var a = document.getElementById("home-menu");
+  if (!a) return;
+  function stop(e) { e.stopPropagation(); }
+  ["pointerdown", "pointerup", "pointermove", "pointercancel", "touchstart", "touchend", "touchmove", "touchcancel", "mousedown", "mouseup", "click", "contextmenu"].forEach(function (type) {
+    a.addEventListener(type, stop, true);
+  });
+  function blurSoon() { setTimeout(function () { a.blur(); }, 0); }
+  a.addEventListener("pointerup", blurSoon);
+  a.addEventListener("click", blurSoon);
 })();
 </script>
 </body>
