@@ -1,0 +1,237 @@
+import Foundation
+
+struct POP3FetchedMessage: Sendable {
+    let uidl: String
+    let raw: String
+}
+
+enum POP3Client {
+    enum POP3Error: LocalizedError {
+        case server(String)
+        case unexpected(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .server(let message): return "POP3: \(message)"
+            case .unexpected(let message): return message
+            }
+        }
+    }
+
+    /// Fetch messages from POP3. Leaves messages on the server (no DELE).
+    static func fetchNewMessages(
+        host: String,
+        port: Int,
+        useTLS: Bool,
+        username: String,
+        password: String,
+        knownUIDLs: Set<String>
+    ) async throws -> [POP3FetchedMessage] {
+        let client = TCPClient()
+        do {
+            try await client.connect(host: host, port: port, useTLS: useTLS)
+            try await expectOK(await client.readLine())
+
+            try await client.sendLine("USER \(username)")
+            try await expectOK(await client.readLine())
+
+            try await client.sendLine("PASS \(password)")
+            try await expectOK(await client.readLine())
+
+            try await client.sendLine("UIDL")
+            try await expectOK(await client.readLine())
+            let uidlBody = try await client.readMultiline()
+            var indexToUIDL: [Int: String] = [:]
+            for line in uidlBody.split(separator: "\n", omittingEmptySubsequences: true) {
+                let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+                guard parts.count >= 2, let index = Int(parts[0]) else { continue }
+                indexToUIDL[index] = String(parts[1])
+            }
+
+            var fetched: [POP3FetchedMessage] = []
+            for (index, uidl) in indexToUIDL.sorted(by: { $0.key < $1.key }) {
+                if knownUIDLs.contains(uidl) { continue }
+                try await client.sendLine("RETR \(index)")
+                try await expectOK(await client.readLine())
+                let raw = try await client.readMultiline()
+                fetched.append(POP3FetchedMessage(uidl: uidl, raw: raw))
+            }
+
+            try await client.sendLine("QUIT")
+            _ = try? await client.readLine()
+            await client.close()
+            return fetched
+        } catch {
+            await client.close()
+            throw error
+        }
+    }
+
+    private static func expectOK(_ line: String) throws {
+        if line.hasPrefix("+OK") { return }
+        if line.hasPrefix("-ERR") {
+            throw POP3Error.server(String(line.dropFirst(4)).trimmingCharacters(in: .whitespaces))
+        }
+        throw POP3Error.unexpected("Unexpected POP3 response: \(line)")
+    }
+}
+
+enum RFC822Parser {
+    static func parse(_ raw: String, folder: MailFolder = .inbox, uidl: String?) -> MailMessage {
+        let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        let parts = normalized.split(separator: "\n\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let headerText = String(parts.first ?? "")
+        let body = parts.count > 1 ? String(parts[1]) : ""
+
+        let headers = parseHeaders(headerText)
+        let from = headers["from"] ?? ""
+        let to = headers["to"] ?? ""
+        let subject = decodeMIMEWords(headers["subject"] ?? "")
+        let date = parseDate(headers["date"]) ?? Date()
+
+        return MailMessage(
+            folder: folder,
+            from: from,
+            to: to,
+            subject: subject,
+            body: unwrapBody(body),
+            date: date,
+            isRead: false,
+            popUIDL: uidl
+        )
+    }
+
+    private static func parseHeaders(_ text: String) -> [String: String] {
+        var result: [String: String] = [:]
+        var currentKey: String?
+        var currentValue = ""
+
+        func flush() {
+            guard let key = currentKey else { return }
+            result[key] = currentValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let lineString = String(line)
+            if lineString.first?.isWhitespace == true, currentKey != nil {
+                currentValue += " " + lineString.trimmingCharacters(in: .whitespaces)
+                continue
+            }
+            flush()
+            guard let colon = lineString.firstIndex(of: ":") else {
+                currentKey = nil
+                currentValue = ""
+                continue
+            }
+            currentKey = lineString[..<colon].lowercased()
+            currentValue = String(lineString[lineString.index(after: colon)...])
+        }
+        flush()
+        return result
+    }
+
+    private static func parseDate(_ value: String?) -> Date? {
+        guard let value, !value.isEmpty else { return nil }
+        let formats = [
+            "EEE, dd MMM yyyy HH:mm:ss Z",
+            "EEE, d MMM yyyy HH:mm:ss Z",
+            "dd MMM yyyy HH:mm:ss Z",
+            "EEE, dd MMM yyyy HH:mm:ss zzz"
+        ]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        for format in formats {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: value) {
+                return date
+            }
+        }
+        return nil
+    }
+
+    /// Minimal MIME encoded-word decoder for =?UTF-8?B?...?= and =?UTF-8?Q?...?=
+    private static func decodeMIMEWords(_ value: String) -> String {
+        let pattern = #"=\?([^?]+)\?([bqBQ])\?([^?]*)\?="#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return value }
+        let ns = value as NSString
+        var output = value
+        let matches = regex.matches(in: value, range: NSRange(location: 0, length: ns.length)).reversed()
+        for match in matches {
+            guard match.numberOfRanges == 4,
+                  let charsetRange = Range(match.range(at: 1), in: value),
+                  let encodingRange = Range(match.range(at: 2), in: value),
+                  let dataRange = Range(match.range(at: 3), in: value),
+                  let fullRange = Range(match.range, in: value) else { continue }
+            let charset = String(value[charsetRange]).uppercased()
+            let encoding = String(value[encodingRange]).uppercased()
+            let payload = String(value[dataRange])
+            let decoded: String?
+            if encoding == "B" {
+                decoded = Data(base64Encoded: payload).flatMap { String(data: $0, encoding: encodingFor(charset)) }
+            } else {
+                decoded = decodeQuotedPrintable(payload, charset: charset)
+            }
+            if let decoded {
+                output.replaceSubrange(fullRange, with: decoded)
+            }
+        }
+        return output
+    }
+
+    private static func encodingFor(_ charset: String) -> String.Encoding {
+        switch charset {
+        case "UTF-8": return .utf8
+        case "ISO-8859-1", "LATIN1": return .isoLatin1
+        default: return .utf8
+        }
+    }
+
+    private static func decodeQuotedPrintable(_ value: String, charset: String) -> String? {
+        var bytes = [UInt8]()
+        var index = value.startIndex
+        while index < value.endIndex {
+            let ch = value[index]
+            if ch == "_" {
+                bytes.append(0x20)
+                index = value.index(after: index)
+            } else if ch == "=", value.index(after: index) < value.endIndex {
+                let next = value.index(after: index)
+                if value[next] == "\n" || value[next] == "\r" {
+                    index = value.index(after: next)
+                    continue
+                }
+                let hexEnd = value.index(next, offsetBy: 1, limitedBy: value.endIndex) ?? value.endIndex
+                if hexEnd < value.endIndex {
+                    let hex = String(value[next...hexEnd])
+                    if let byte = UInt8(hex, radix: 16) {
+                        bytes.append(byte)
+                        index = value.index(after: hexEnd)
+                        continue
+                    }
+                }
+                bytes.append(UInt8(ascii: "="))
+                index = next
+            } else {
+                if let ascii = ch.asciiValue {
+                    bytes.append(ascii)
+                }
+                index = value.index(after: index)
+            }
+        }
+        return String(data: Data(bytes), encoding: encodingFor(charset))
+    }
+
+    private static func unwrapBody(_ body: String) -> String {
+        // Prefer first text/plain part in a very simple multipart sniff; otherwise return as-is.
+        if body.contains("Content-Type: text/plain") || body.lowercased().contains("content-type: text/plain") {
+            if let range = body.range(of: "\n\n") {
+                let after = String(body[range.upperBound...])
+                if let boundaryEnd = after.range(of: "\n--") {
+                    return String(after[..<boundaryEnd.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                return after.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
