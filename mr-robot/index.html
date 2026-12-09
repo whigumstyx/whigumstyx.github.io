@@ -1,0 +1,1916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Mr. Robot Factory - fan remake</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Crect x='4' y='2' width='8' height='6' fill='%23c8c8d0'/%3E%3Crect x='5' y='4' width='6' height='2' fill='%2340e0ff'/%3E%3Crect x='3' y='9' width='10' height='5' fill='%233060e0'/%3E%3C/svg%3E">
+<style>
+  :root { --btn: #101826; --btn-b: #3c5a8c; --btn-on: #2a4f9c; --txt: #d8e6ff; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--txt); overflow: hidden;
+    font-family: ui-monospace, Menlo, Consolas, monospace; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+  #app { position: fixed; inset: 0; display: grid;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto minmax(0, 1fr) clamp(130px, 24dvh, 210px);
+    grid-template-areas: "util util" "screen screen" "left right"; }
+  #util { grid-area: util; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 6px; }
+  #screen { grid-area: screen; display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; overflow: hidden; }
+  canvas#cv { display: block; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: none; }
+  #left { grid-area: left; display: flex; align-items: center; justify-content: flex-start; padding: 6px 10px; }
+  #right { grid-area: right; display: flex; align-items: center; justify-content: flex-end; padding: 6px 14px; }
+  button { font: inherit; color: var(--txt); background: var(--btn); border: 2px solid var(--btn-b); border-radius: 10px;
+    touch-action: none; -webkit-user-select: none; user-select: none; padding: 0; }
+  button.on, button:active { background: var(--btn-on); }
+  .ub { min-height: 40px; font-size: 11px; letter-spacing: .04em; font-weight: 700; }
+  #dpad { position: relative; width: min(46vw, 210px); aspect-ratio: 1; max-height: 100%; }
+  #dpad button { position: absolute; width: 36%; height: 36%; display: flex; align-items: center; justify-content: center; }
+  #dpad svg { width: 46%; height: 46%; fill: var(--txt); pointer-events: none; }
+  #bU { left: 32%; top: 0; } #bD { left: 32%; bottom: 0; } #bL { left: 0; top: 32%; } #bR { right: 0; top: 32%; }
+  #bJ { width: min(34vw, 160px); aspect-ratio: 1; border-radius: 50%; font-size: clamp(14px, 4vw, 22px); font-weight: 800;
+    letter-spacing: .08em; max-height: 100%; background: #1a1030; border-color: #8a5cff; }
+  #bJ.on, #bJ:active { background: #4a2a90; }
+  @media (orientation: landscape) and (max-height: 700px), (orientation: landscape) and (min-width: 900px) {
+    #app { grid-template-columns: minmax(150px, 1fr) minmax(0, 5fr) minmax(150px, 1fr); grid-template-rows: minmax(0, 1fr);
+      grid-template-areas: "left screen right"; }
+    #util { grid-area: left; align-self: start; grid-template-columns: repeat(3, 1fr); z-index: 2; }
+    #left { align-items: flex-end; padding-bottom: 14px; }
+    #dpad { width: min(28vw, 30dvh + 90px, 230px); }
+    #right { align-items: center; }
+    #bJ { width: min(18vw, 34dvh, 170px); }
+  }
+  a.home-menu {
+    position: fixed;
+    z-index: 20;
+    left: calc(env(safe-area-inset-left) + 6px);
+    top: calc(env(safe-area-inset-top) + 106px);
+    min-height: 44px;
+    min-width: 96px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    text-decoration: none;
+    text-transform: uppercase;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    color: var(--txt);
+    background: var(--btn);
+    border: 2px solid var(--btn-b);
+    border-radius: 10px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  a.home-menu svg { width: 15px; height: 15px; display: block; flex: 0 0 auto; fill: currentColor; pointer-events: none; }
+  a.home-menu:active { background: var(--btn-on); }
+  @media (orientation: portrait) {
+    a.home-menu {
+      position: fixed;
+      z-index: 20;
+      left: calc(env(safe-area-inset-left) + 6px);
+      top: calc(env(safe-area-inset-top) + 58px);
+      margin-top: 0;
+    }
+  }
+</style>
+</head>
+<body>
+<a id="home-menu" class="home-menu" href="../" tabindex="-1" aria-label="Back to the games menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a>
+<div id="app">
+  <div id="util">
+    <button class="ub" id="uStart" type="button">START</button>
+    <button class="ub" id="uPause" type="button">PAUSE</button>
+    <button class="ub" id="uMute" type="button">SOUND</button>
+    <button class="ub" id="uScores" type="button">SCORES</button>
+    <button class="ub" id="uMusic" type="button">MUSIC</button>
+    <button class="ub" id="uHelp" type="button">HELP</button>
+  </div>
+  <div id="screen"><canvas id="cv" width="320" height="192" aria-label="Mr. Robot Factory playfield"></canvas></div>
+  <div id="left">
+    <div id="dpad">
+      <button id="bU" type="button" aria-label="Up"><svg viewBox="0 0 10 10"><path d="M5 1 9 8H1z"/></svg></button>
+      <button id="bL" type="button" aria-label="Left"><svg viewBox="0 0 10 10"><path d="M1 5 8 1v8z"/></svg></button>
+      <button id="bR" type="button" aria-label="Right"><svg viewBox="0 0 10 10"><path d="M9 5 2 1v8z"/></svg></button>
+      <button id="bD" type="button" aria-label="Down"><svg viewBox="0 0 10 10"><path d="M5 9 1 2h8z"/></svg></button>
+    </div>
+  </div>
+  <div id="right"><button id="bJ" type="button" aria-label="Jump">JUMP</button></div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var W = 320, H = 192, COLS = 40, ROWS = 24, HUDH = 32;
+  var WALK = 2, AIRX = 1.2, CLIMB = 1.2, JUMP_VY = -4.0, GRAV = 0.32, MAX_FALL = 48, CONVEY = 0.7;
+  var SNAP = 5, MOUNT_X = 10, PILL_SPACING = 10, PILL_CHARS = 'YORPBCGK=<>';
+  var INV_TIME = 420, INV_WARN = 90; /* 7s shield, last 1.5s warn (60 fps) */
+  var ROBOT_H = 20, FLOAT_PILL_ABOVE = 10; /* floating pills sit 10px above a standing robot's head */
+  var LS_SCORES = 'mr-robot-scores', LS_MUTE = 'mr-robot-muted', LS_MUSIC = 'mr-robot-music';
+  var FONT = {" ":[0,0,0,0,0,0,0,0],"A":[56,108,198,198,254,198,198,0],"B":[252,198,198,252,198,198,252,0],"C":[60,102,192,192,192,102,60,0],"D":[248,204,198,198,198,204,248,0],"E":[254,192,192,252,192,192,254,0],"F":[254,192,192,252,192,192,192,0],"G":[62,96,192,206,198,102,62,0],"H":[198,198,198,254,198,198,198,0],"I":[126,24,24,24,24,24,126,0],"J":[6,6,6,6,6,198,124,0],"K":[198,204,216,240,248,220,206,0],"L":[96,96,96,96,96,96,126,0],"M":[198,238,254,214,214,198,198,0],"N":[198,230,246,222,206,198,198,0],"O":[124,198,198,198,198,198,124,0],"P":[252,198,198,198,252,192,192,0],"Q":[124,198,198,198,222,204,122,0],"R":[252,198,198,206,248,220,206,0],"S":[124,198,192,124,6,198,124,0],"T":[126,24,24,24,24,24,24,0],"U":[198,198,198,198,198,198,124,0],"V":[198,198,198,238,124,56,16,0],"W":[214,214,214,214,254,238,68,0],"X":[198,198,108,56,108,198,198,0],"Y":[102,102,102,60,24,24,24,0],"Z":[254,14,28,56,112,224,254,0],"0":[56,76,198,198,198,100,56,0],"1":[24,56,24,24,24,24,126,0],"2":[124,198,14,60,120,224,254,0],"3":[126,12,24,60,6,198,124,0],"4":[28,60,108,204,254,12,12,0],"5":[252,192,252,6,6,198,124,0],"6":[60,96,192,252,198,198,124,0],"7":[254,198,12,24,48,48,48,0],"8":[120,196,228,120,158,134,124,0],"9":[124,198,198,126,6,12,120,0],"<":[12,24,48,96,48,24,12,0],">":[96,48,24,12,24,48,96,0],"*":[0,108,56,254,56,108,0,0],"=":[0,0,254,0,254,0,0,0],"?":[124,254,198,12,56,0,56,0],"-":[0,0,0,126,0,0,0,0],".":[0,0,0,0,0,48,48,0],",":[0,0,0,0,0,48,48,96],":":[0,48,48,0,48,48,0,0],"!":[56,56,56,48,48,0,48,0],"'":[48,48,48,0,0,0,0,0],"/":[2,4,8,16,32,64,128,0],"+":[0,24,24,126,24,24,0,0],"(":[12,24,48,48,48,24,12,0],")":[96,48,24,24,24,48,96,0]};
+  var LEVELS = [
+  {
+    "name": "A",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "...............o........................",
+      "YYYYYYYY......................YYYYYYYYYY",
+      "....................................HH..",
+      "RRRR....OOOO........................HH..",
+      "............RRRRRRRRRRRRRR..........HH..",
+      "PPPP................................HH..",
+      "...........................PPPPP....HH..",
+      "BBBB................................HH..",
+      ".................BBBBBBB........BBBBBBBB",
+      "....................HH..............HH..",
+      "CCCC................HH..................",
+      "..........*.........HH..................",
+      "GGGGGGGGGGGGGGGG.................GGGGGGG",
+      "....................HH..............HH..",
+      "..n.................HH..............HH..",
+      ".................YYYYYYYY..YYYYYY...HH..",
+      "....................HH..............HH..",
+      "....................................HH..",
+      "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY"
+    ],
+    "ladders": [
+      [
+        20,
+        13,
+        21
+      ],
+      [
+        21,
+        13,
+        21
+      ],
+      [
+        36,
+        6,
+        14
+      ],
+      [
+        37,
+        6,
+        14
+      ],
+      [
+        36,
+        17,
+        23
+      ],
+      [
+        37,
+        17,
+        23
+      ]
+    ],
+    "platShift": [
+      {
+        "r": 8,
+        "c0": 0,
+        "c1": 3,
+        "y": 66
+      },
+      {
+        "r": 10,
+        "c0": 0,
+        "c1": 3,
+        "y": 83
+      },
+      {
+        "r": 12,
+        "c0": 0,
+        "c1": 3,
+        "y": 101
+      },
+      {
+        "r": 15,
+        "c0": 0,
+        "c1": 3,
+        "y": 118
+      }
+    ],
+    "floatPills": [
+      {
+        "x": 16,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 26,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 270,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 280,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 152,
+        "y": 42,
+        "gy": 72
+      },
+      {
+        "x": 162,
+        "y": 42,
+        "gy": 72
+      }
+    ]
+  },
+  {
+    "name": "D",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "....................GGGGG...............",
+      "....................H.H.H...............",
+      "........YYYYYYY..YYYY.H.H.YYYYYY........",
+      ".o......H.H..H....H.H.H.H...H..H........",
+      "........H.H..H....H.H.H.H...H..H........",
+      "........H.H..H....H.RRRRRRRRH..H........",
+      "......PPPPPPPPPPP.H.H.H.H...H..H........",
+      "PPPPPP..H.H..H..H.H.H.H.H..PPPPPP.......",
+      "...H....H.H..H.oH.H.H.H.H...H..H........",
+      "...H....H.H..H..HBBBBBB.H.o.H..H........",
+      "...H....H.H..H..H.H.H.H.H...H..H........",
+      "...H....H.H.CCC.H.H.H.H.H...H..HCCCC....",
+      "...H....H.H..H..H.H.H.H.H...H.CC.H......",
+      "...H..GGGGG..HGGGGGGH.H.H...H..H.H......",
+      "...HGG....H..H..H.H.H.GGGGG.H..H.H.o....",
+      ".GGG......H..H..H.H.H.H.....H..H.H......",
+      ".....YYY..YYYYY.H.HYYYY.....HYYY.H......",
+      ".............H..H.H.H.....YYY..H.H......",
+      ".............H..H.H.H..........H.H......",
+      "....YYY.....YYYYYYYYYY.......YYYYYYY...."
+    ],
+    "ladders": [
+      [
+        3,
+        11,
+        19
+      ],
+      [
+        8,
+        6,
+        17
+      ],
+      [
+        10,
+        6,
+        20
+      ],
+      [
+        13,
+        6,
+        23
+      ],
+      [
+        16,
+        10,
+        23
+      ],
+      [
+        18,
+        6,
+        23
+      ],
+      [
+        20,
+        4,
+        23
+      ],
+      [
+        22,
+        4,
+        20
+      ],
+      [
+        24,
+        4,
+        18
+      ],
+      [
+        28,
+        6,
+        21
+      ],
+      [
+        31,
+        6,
+        23
+      ],
+      [
+        33,
+        15,
+        23
+      ]
+    ]
+  },
+  {
+    "name": "F",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "BBBBBB.......BBBBBBBB.........BBBBBBBBBB",
+      "..................HH................HH..",
+      "YYYYYY............HH................HH..",
+      "..................HH................HH..",
+      "..................HH................HH..",
+      "RRRRRR............HH................HH..",
+      ".......PPPPP.....PPPPP..............HH..",
+      "..................HH................HH..",
+      "......................PPPPP.........HH..",
+      "....................................HH..",
+      "....................................HH..",
+      "....................................HH..",
+      "....................................HH..",
+      "..........GGGGGG..........GGGGG.....HH..",
+      "................GGGGG...............HH..",
+      ".............................YYYYY..HH..",
+      "....................................HH..",
+      ".........................YYYYY......HH..",
+      "...YYYYY............................HH..",
+      "..........OOOOOOOO..OOOOO...........YYOO"
+    ],
+    "ladders": [
+      [
+        18,
+        4,
+        11
+      ],
+      [
+        19,
+        4,
+        11
+      ],
+      [
+        36,
+        4,
+        23
+      ],
+      [
+        37,
+        4,
+        23
+      ]
+    ]
+  },
+  {
+    "name": "G",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "..........PPPPPPP.......................",
+      ".............H..........................",
+      "...........o.YY..YYYYYYYY..o............",
+      "......YYY....H..........................",
+      "....o........H....................OOO...",
+      "..........RRRRRR........................",
+      ".........................PPPPPPP........",
+      "....................PPP.....H...........",
+      "......H.....................H...........",
+      "...BBBBBBBBBBBBBB...........HBB.........",
+      "......H.....................H...........",
+      ".....CC........CCCCCCCCC..o.CCCCCC......",
+      "......H...........H.........H...........",
+      ".....GG...........HGG...................",
+      "...GG.HGGGGGGG....H.....................",
+      "......H.H.......o.H............YYYYYY...",
+      "........YY........HYY.....YYY...........",
+      "........H.........H.....................",
+      "........H.........H.....................",
+      ".OOOOOOOYYOOOOOOOOOYYOOOOOOOOOOOOOOOOOOO"
+    ],
+    "ladders": [
+      [
+        13,
+        4,
+        9
+      ],
+      [
+        6,
+        12,
+        19
+      ],
+      [
+        8,
+        18,
+        23
+      ],
+      [
+        18,
+        15,
+        23
+      ],
+      [
+        28,
+        10,
+        16
+      ]
+    ],
+    "floatPills": [
+      {
+        "x": 16,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 26,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 300,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 310,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 32,
+        "y": 74,
+        "gy": 104
+      },
+      {
+        "x": 42,
+        "y": 74,
+        "gy": 104
+      }
+    ]
+  },
+  {
+    "name": "H",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      ".......................GGGGGGGGGGGGGGGGG",
+      "GGG.........................H...........",
+      "..H.........................HW..........",
+      "..H.........................W...HH......",
+      "OOOOOOOOO................OOOOOOOOOOOOO..",
+      "..H.............................HH......",
+      "..H........................PPPP.HH......",
+      "PPP.........................HH..HH......",
+      "..H.........................HH..HH......",
+      "..BBBBBBB...................HH..HH......",
+      "BBH.........................HH..HH......",
+      "..H.........................HH..HH......",
+      "..H.........................HH..HH......",
+      "GGG.........................HH..HH......",
+      "..H.........................HH..HH......",
+      "..H.........................HH..HH......",
+      "YYYYYYYYY...................HH..HH......",
+      "............................HH..HH......",
+      "............................HH..HH......",
+      ".YYYYYYYYYYYYYYYYYYYYYYYYYYYWWYYYYYYYYY."
+    ],
+    "ladders": [
+      [
+        2,
+        5,
+        20
+      ],
+      [
+        28,
+        4,
+        8
+      ],
+      [
+        28,
+        10,
+        23
+      ],
+      [
+        29,
+        10,
+        23
+      ],
+      [
+        32,
+        7,
+        23
+      ],
+      [
+        33,
+        7,
+        23
+      ]
+    ]
+  },
+  {
+    "name": "I",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........o...............PPPPPPPPPP......",
+      "PPP.......................H.............",
+      "...YY.....YYYYYYYYYYY.....YY............",
+      "..........................H.............",
+      "..........................H.............",
+      "RRR.....RRRRRRRRRR....RRRRRRR...........",
+      ".......o........................PPPPPPPP",
+      "......................PPP...........HH..",
+      "...H.........................o......HH..",
+      "BBBBBB.........................BB...HH..",
+      "...H........o....................BB.HH..",
+      "...CC.CCC.....CCCCC...CCC...........HH..",
+      "..CH.C...C......................H...HH..",
+      ".GGGGGGGGGG..................GGGGGGGGGGG",
+      ".............RRRRRR.............H....H..",
+      "...R....R...R......R............H....H..",
+      "YYYY.....RRR..................YYH....H..",
+      "..H....R......R.................H.YYYH..",
+      "..H.............................H....H..",
+      ".YYOOOOOOOOOOOOYY..........YYYYYY...OH.."
+    ],
+    "ladders": [
+      [
+        26,
+        4,
+        9
+      ],
+      [
+        3,
+        12,
+        17
+      ],
+      [
+        2,
+        20,
+        23
+      ],
+      [
+        36,
+        10,
+        17
+      ],
+      [
+        37,
+        10,
+        23
+      ],
+      [
+        32,
+        16,
+        23
+      ]
+    ]
+  },
+  {
+    "name": "J",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "....................o...................",
+      "YYYYYYYYYYYYYYYY........................",
+      "........................................",
+      "..................OOOOO.................",
+      ".PPPPP..................................",
+      ".......................PPPPP............",
+      ".......PPPPP............................",
+      "............................PPPPP.......",
+      "BBBBBBB.................................",
+      "................................BBBBBBB.",
+      ".......CCCCC....CCCCC...................",
+      "........................................",
+      ".GGGGG..............GGGGG...............",
+      "........................................",
+      ".......YYYYY........YYYYY...............",
+      "........................................",
+      ".YYYYY..............YYYYY...............",
+      "........................................",
+      "OOOOOOO.................OOOOOOOO..OOOOO."
+    ],
+    "ladders": []
+  },
+  {
+    "name": "K",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "..............o.YYYYYYYYYYYYYYYYYYYYY...",
+      ".................H......................",
+      ".................H......................",
+      ".................H......................",
+      ".............PPPPPPPP...................",
+      ".................H......................",
+      "................................H.......",
+      "..o.....................BBBBBBBBBBBBBBBB",
+      "...............H................H.......",
+      ".....CCCCCCCCCCC..............o.CC......",
+      "...............H................H.......",
+      "GGGGGGGGGG...GGH................GG......",
+      "...............H................H.......",
+      ".........YY....Ho.YYYYYYY.....YYH.......",
+      ".......YY....YYH.....H..........YYY.....",
+      ".....YY........H.....H..................",
+      "...............H.....H..................",
+      "OOOOOOOOOOOOOYYOOOOYYOO................."
+    ],
+    "ladders": [
+      [
+        17,
+        6,
+        11
+      ],
+      [
+        32,
+        12,
+        20
+      ],
+      [
+        15,
+        14,
+        23
+      ],
+      [
+        21,
+        19,
+        23
+      ]
+    ]
+  },
+  {
+    "name": "N",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "......................................H.",
+      "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+      "......................................H.",
+      "........YYYY..YYYY.YYYY......YYYY.....H.",
+      ".........WW........WW.........WWW.....H.",
+      "....YYY..YY........WW.........YYY.YYY.H.",
+      "........WWWWW................WWWW.....H.",
+      ".........YYY....WW......WW...YYY......H.",
+      "GGGGGGGGW.WWW.WWWW..GG..WWWW...WWGGGGGH.",
+      "..H.....GGGGGGGGGGGG..GGGGGGGGGGG.....GG",
+      "..H.....YYYYY.YYYY......YY...YYY........",
+      "..H.....WWWWW.WWWW......WW...WWW........",
+      "..H.YYY..YYY............WW........YYY...",
+      "..H.....WWWWW...........WWWW............",
+      "..H.............WW.WW.....WW.WW.........",
+      "..YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY."
+    ],
+    "ladders": [
+      [
+        2,
+        16,
+        23
+      ],
+      [
+        38,
+        8,
+        17
+      ]
+    ]
+  },
+  {
+    "name": "P",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "BBBBBB.......BBBBBBBB.........BBBBBBBBBB",
+      "..................HH................HH..",
+      "YYYYYY............HH................HH..",
+      "..................HH................HH..",
+      "..................HH................HH..",
+      "RRRRRR............HH................HH..",
+      ".......PPPPP.....PPPPP..............HH..",
+      "..................HH................HH..",
+      "......................BBBBB.........HH..",
+      "....................................HH..",
+      "....................................HH..",
+      "....................................HH..",
+      "..........GGGGGG....................HH..",
+      "..........................GGGGG.....HH..",
+      "................GGGGG...............HH..",
+      "...............................GGG..HH..",
+      "....................................HH..",
+      "........................YYYYYYY.....HH..",
+      "..YYYYYYY...........................HH..",
+      "...........YYYYYY..YYYYYYY..........YYY."
+    ],
+    "ladders": [
+      [
+        18,
+        4,
+        11
+      ],
+      [
+        19,
+        4,
+        11
+      ],
+      [
+        36,
+        4,
+        23
+      ],
+      [
+        37,
+        4,
+        23
+      ]
+    ]
+  },
+  {
+    "name": "Q",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "o......o...o............................",
+      "..YYYY..............YYYYYY..............",
+      "...HH...................................",
+      "...HH...................................",
+      "...HH.....HH....H.......................",
+      "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP",
+      "...HH.....HH....H.......................",
+      "...HH.....HH....H.......................",
+      "...HH.....HH...BBB......................",
+      "...HH.....HH....H.......................",
+      "...HH....CCC....H.......................",
+      "...HH.CCC.HHCC..H.......................",
+      "...HH....GGG...GGG.GGG..................",
+      "...HH.GGG.HHGG..H...H..GGG..............",
+      "...HH.....H.....H...H...H...............",
+      "...HH.....H....YYY..H...H..YYY.YYY......",
+      "...HH.....H.....H...H...H...H...H..YYY..",
+      "...HH.....H.....H...H...H...H...H.......",
+      ".YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY...."
+    ],
+    "ladders": [
+      [
+        3,
+        6,
+        23
+      ],
+      [
+        4,
+        6,
+        23
+      ],
+      [
+        10,
+        9,
+        23
+      ],
+      [
+        11,
+        9,
+        18
+      ],
+      [
+        16,
+        9,
+        23
+      ],
+      [
+        20,
+        17,
+        23
+      ],
+      [
+        24,
+        18,
+        23
+      ],
+      [
+        28,
+        20,
+        23
+      ],
+      [
+        32,
+        20,
+        23
+      ]
+    ],
+    "floatPills": [
+      {
+        "x": 8,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 18,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 266,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 276,
+        "y": 154,
+        "gy": 184
+      },
+      {
+        "x": 120,
+        "y": 50,
+        "gy": 80
+      },
+      {
+        "x": 130,
+        "y": 50,
+        "gy": 80
+      }
+    ]
+  },
+  {
+    "name": "T",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "GGGGGGG.................................",
+      "...HH...................................",
+      "...HH..............YYY.....YYYY.YYYYYYYY",
+      "...HH..YYYYYY...........................",
+      "...............................RRRRR.YYY",
+      "..........YYYYYYYY.YYY.YYY..............",
+      "...........................YY...........",
+      "YYYYYYY...........YYYYY.........YYYYYYYY",
+      "...HH........BBBB.......................",
+      "...HH...YYYY..HH.......YYYYY............",
+      "CCCCCCC.......HH...YYY......YYYYYYY..YYY",
+      "...HH.........HH........................",
+      "...HH.........HHGGGGG..YY...............",
+      "...HH........GGG........................",
+      "...HH.........HH.....GGGGG.........GGGGG",
+      "...HH.........HH........................",
+      "...HH.........YY........................",
+      "YYYYYYYY...............YYYYYYYY.........",
+      "...HH........Y..YYYYY............YYYYYY.",
+      "........................................"
+    ],
+    "ladders": [
+      [
+        3,
+        4,
+        7
+      ],
+      [
+        4,
+        4,
+        7
+      ],
+      [
+        3,
+        11,
+        22
+      ],
+      [
+        4,
+        11,
+        22
+      ],
+      [
+        14,
+        12,
+        19
+      ],
+      [
+        15,
+        12,
+        19
+      ]
+    ]
+  },
+  {
+    "name": "U",
+    "map": [
+      "........................................",
+      "........................................",
+      "........................................",
+      "........................................",
+      "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+      ".................................WW...WW",
+      "WW......OOOOOOOO.o...........OOOOOO...WW",
+      "WW.................OOOOOOO............WW",
+      "WWOOO.................................WW",
+      "WW...o.............................PPPWW",
+      "WW.....OOOO....OOOOO..................WW",
+      "WW............O.....O...OOOO..........WW",
+      "WW...........o.........O....O..BBBBB..WW",
+      "WW...OOOOOOO..OOOOOOOO................WW",
+      "WW....................................WW",
+      "WWOOO.................OOOOOOOO........WW",
+      "WW.........OOOOO......................WW",
+      "WW........O.....O.............OOOOOO..WW",
+      "WW...OOOOO.......OOOOOOO................",
+      "....O.....O.....O.......O...............",
+      "YYYY.......................OOOOOOO...YYY",
+      "..........OOOOOOOOO.....................",
+      "........................................",
+      "OOOOOOOOOOO..........OOOOOOO........YYYY"
+    ],
+    "ladders": []
+  }
+];
+  var SOLID = 'YORPBCGWK=<>#', LADDER = 'H#';
+
+  var cv = document.getElementById('cv'), mctx = cv.getContext('2d');
+  var buf = document.createElement('canvas'); buf.width = W; buf.height = H;
+  var b = buf.getContext('2d');
+  var scaleInt = 1;
+
+  var seed = 0x2468ace1;
+  function rnd() { seed = (seed + 0x6D2B79F5) | 0; var t = seed; t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+
+  /* ---- palette / sprites (original look, drawn from gameplay captures) ---- */
+  var PAL = { '.':null, W:'#d3d3d3', w:'#ababab', B:'#314f9e', G:'#59a961', g:'#7ea12b',
+    Y:'#a18d34', O:'#b47e51', R:'#bd7179', P:'#bc6aa5', C:'#54a3b7', K:'#202020',
+    A:'#7ea12b' /* antenna */ };
+  function mkSprite(rows, pal) {
+    var h = rows.length, w = rows[0].length, c = document.createElement('canvas'); c.width = w; c.height = h;
+    var x = c.getContext('2d');
+    for (var yy = 0; yy < h; yy++) for (var xx = 0; xx < w; xx++) {
+      var col = (pal || PAL)[rows[yy].charAt(xx)];
+      if (col) { x.fillStyle = col; x.fillRect(xx, yy, 1, 1); }
+    }
+    return c;
+  }
+  function flipRows(rows) { return rows.map(function (r) { return r.split('').reverse().join(''); }); }
+  /* 12x20 robot: green antenna, white body, blue visor — from Screen A capture */
+  var RD = {
+    stand: ['....AA......','....AA......','...AAAA.....','....AA......','...WWWWWW...','..WWWWWWWW..','..WWBBBBWW..','..WWBBBBWW..','..WWWWWWWW..','...WWWWWW...','..WW....WW..','..WW.ww.WW..','..WW.ww.WW..','..WW....WW..','...WWWWWW...','...WW..WW...','...WW..WW...','...WW..WW...','...WW..WW...','..WWW..WWW..'],
+    w1:    ['.....AA.....','.....AA.....','....AAAA....','.....AA.....','...WWWWWW...','..WWWWWWWW..','..WWBBBBWW..','..WWBBBBWW..','..WWWWWWWW..','...WWWWWW...','..WW....WW..','..WW.ww.WW..','..WW.ww.WW..','...WWWWWW...','...WW..WW...','..WWW...WW..','..WW....WW..','..WW........','..WWW.......','...WW.......'],
+    w2:    ['....AA......','....AA......','...AAAA.....','....AA......','...WWWWWW...','..WWWWWWWW..','..WWBBBBWW..','..WWBBBBWW..','..WWWWWWWW..','...WWWWWW...','..WW....WW..','..WW.ww.WW..','..WW.ww.WW..','...WWWWWW...','...WW..WW...','...WW..WW...','....WWWW....','.....WW.....','.....WW.....','....WWW.....'],
+    jump:  ['....AA......','...AAAA.....','....AA......','...WWWWWW...','..WWWWWWWW..','..WWBBBBWW..','..WWBBBBWW..','..WWWWWWWW..','...WWWWWW...','..WW....WW..','..WW....WW..','..WW.ww.WW..','..WW....WW..','...W....W...','..WW....WW..','..WW....WW..','..WW....WW..','..WW....WW..','............','............'],
+    c1:    ['....AA......','....AA......','...WWWWWW...','..WWWWWWWW..','..WWWWWWWW..','..WW.ww.WW..','..WW.ww.WW..','..WWWWWWWW..','...WWWWWW...','..WW....WW..','..WW....WW..','...WW..WW...','...WW..WW...','..WW....WW..','..WW....WW..','..WW....WW..','...WW..WW...','............','............','............'],
+    c2:    ['....AA......','...WWWWWW...','..WWWWWWWW..','..WWWWWWWW..','..WW.ww.WW..','..WW.ww.WW..','..WWWWWWWW..','...WWWWWW...','...WW..WW...','..WW....WW..','..WW....WW..','...WW..WW...','...WW..WW...','....WWWW....','............','............','............','............','............','............']
+  };
+  var RF = {};
+  function buildRobot() {
+    var hot = {}; for (var k in PAL) hot[k] = PAL[k];
+    hot.W = '#fff6a0'; hot.w = '#ffd23a'; hot.B = '#ffffff';
+    for (var n in RD) {
+      RF[n+'R'] = mkSprite(RD[n]); RF[n+'L'] = mkSprite(flipRows(RD[n]));
+      RF[n+'Rh'] = mkSprite(RD[n], hot); RF[n+'Lh'] = mkSprite(flipRows(RD[n]), hot);
+    }
+  }
+  /* walking enemy: small two-ear robot, 12x8, recolored per frame */
+  var ENDEF = ['..WWWWWW..','W.WWWWWW.W','WWWWWWWWWW','WW.wwww.WW','WWWWWWWWWW','W.WW..WW.W','..W....W..','...WWWW...'];
+  var EN = { blue:null, green:null, orange:null, pink:null };
+  function buildEnemies() {
+    function pal(body, hi, ear) {
+      return { '.':null, W:body, w:hi, X:ear || body };
+    }
+    var d = ENDEF;
+    EN.blue = mkSprite(d, pal('#6bb0e8','#314f9e'));
+    EN.green = mkSprite(d, pal('#7cff6a','#146018'));
+    EN.orange = mkSprite(d, pal('#e0a048','#8a4020'));
+    EN.pink = mkSprite(d, pal('#ff80c8','#a01860'));
+    EN.blueL = mkSprite(flipRows(d), pal('#6bb0e8','#314f9e'));
+    EN.greenL = mkSprite(flipRows(d), pal('#7cff6a','#146018'));
+    EN.orangeL = mkSprite(flipRows(d), pal('#e0a048','#8a4020'));
+    EN.pinkL = mkSprite(flipRows(d), pal('#ff80c8','#a01860'));
+  }
+  var ICON = mkSprite(['..A.','WWWW','WBBW','WWWW']);
+
+  var PLATCOL = {
+    Y:['#c8b04a','#a18d34','#6a5a18'], O:['#d4a070','#b47e51','#6a3c20'],
+    R:['#e09098','#bd7179','#6a2838'], P:['#e08ac8','#bc6aa5','#6a2458'],
+    B:['#90b0ff','#6b8ae0','#314f9e'], C:['#80d0e0','#54a3b7','#1c5868'],
+    G:['#80d080','#59a961','#1c5830'], W:['#e0e0e0','#b0b0b0','#505050'],
+    K:['#808080','#404040','#101010']
+  };
+
+  /* ---- font ---- */
+  var glyphCache = {};
+  function glyph(ch, color) {
+    var k = ch + color; if (glyphCache[k]) return glyphCache[k];
+    var rows = FONT[ch] || FONT['?'] || [0,0,0,0,0,0,0,0];
+    var c = document.createElement('canvas'); c.width = 8; c.height = 8; var x = c.getContext('2d'); x.fillStyle = color;
+    for (var yy = 0; yy < 8; yy++) for (var xx = 0; xx < 8; xx++) if (rows[yy] & (128 >> xx)) x.fillRect(xx, yy, 1, 1);
+    glyphCache[k] = c; return c;
+  }
+  function text(s, x, y, color, sc) {
+    s = String(s).toUpperCase(); sc = sc || 1;
+    for (var i = 0; i < s.length; i++) b.drawImage(glyph(s.charAt(i), color || '#d3d3d3'), x + i * 8 * sc, y, 8 * sc, 8 * sc);
+  }
+  function textC(s, y, color, sc) { sc = sc || 1; text(s, Math.round((W - String(s).length * 8 * sc) / 2), y, color, sc); }
+  function pad(n, l) { n = String(Math.max(0, Math.floor(n))); while (n.length < l) n = '0' + n; return n; }
+
+  /* ---- audio (original composition, not ripped) ---- */
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var ac = null, master = null, sfxBus = null, musBus = null, noiseBuf = null;
+  var muted = false, musicOn = true, soundLog = [];
+  try { muted = localStorage.getItem(LS_MUTE) === '1'; musicOn = localStorage.getItem(LS_MUSIC) !== '0'; } catch (e) {}
+  function ensureAudio() {
+    if (ac || !AC) return;
+    try {
+      ac = new AC(); master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
+      sfxBus = ac.createGain(); sfxBus.gain.value = 1; sfxBus.connect(master);
+      musBus = ac.createGain(); musBus.gain.value = 0.55; musBus.connect(master);
+      var len = ac.sampleRate, nb = ac.createBuffer(1, len, ac.sampleRate), d = nb.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      noiseBuf = nb;
+    } catch (e) { ac = null; }
+  }
+  function unlockAudio() { ensureAudio(); if (ac && ac.state === 'suspended') { try { ac.resume(); } catch (e) {} } }
+  function log(n) { soundLog.push(n); if (soundLog.length > 500) soundLog.shift(); }
+  function tone(f0, f1, dur, vol, delay, type, bus) {
+    if (!ac || muted) return;
+    var t0 = ac.currentTime + (delay || 0), o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'square'; o.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.004);
+    g.gain.setValueAtTime(vol, t0 + Math.max(0.005, dur * 0.7)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(bus || sfxBus); o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  function noise(dur, vol, f0, f1, delay) {
+    if (!ac || muted || !noiseBuf) return;
+    var t0 = ac.currentTime + (delay || 0), s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noiseBuf; s.loop = true; fl.type = 'bandpass'; fl.Q.value = 0.9;
+    fl.frequency.setValueAtTime(f0, t0); fl.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + dur);
+    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    s.connect(fl); fl.connect(g); g.connect(sfxBus); s.start(t0); s.stop(t0 + dur + 0.02);
+  }
+  var SFX = {
+    step: function () { log('step'); noise(0.025, 0.1, 1800, 900); },
+    climb: function () { log('climb'); tone(520, 480, 0.03, 0.05); },
+    jump: function () { log('jump'); tone(260, 940, 0.16, 0.12); },
+    land: function () { log('land'); tone(180, 90, 0.06, 0.12); noise(0.04, 0.1, 600, 200); },
+    pill: function () { log('pill'); tone(1560, 2240, 0.045, 0.09); },
+    ring: function () { log('ring'); for (var i = 0; i < 6; i++) tone(700 * Math.pow(1.26, i), 0, 0.05, 0.1, i * 0.045); },
+    note: function () { log('note'); [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, 0, 0.08, 0.1, i * 0.08); }); },
+    zap: function () { log('zap'); noise(0.25, 0.4, 3000, 300); tone(1200, 120, 0.25, 0.12, 0, 'sawtooth'); },
+    die: function () { log('die');
+      if (!ac || muted) return;
+      var t0 = ac.currentTime, o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain();
+      o.type = 'square'; o.frequency.setValueAtTime(900, t0); o.frequency.exponentialRampToValueAtTime(70, t0 + 1.1);
+      lfo.frequency.value = 18; lg.gain.value = 60; lfo.connect(lg); lg.connect(o.frequency);
+      g.gain.setValueAtTime(0.13, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.2);
+      o.connect(g); g.connect(sfxBus); o.start(t0); lfo.start(t0); o.stop(t0 + 1.25); lfo.stop(t0 + 1.25);
+      noise(0.5, 0.25, 2500, 200); },
+    boom: function () { log('boom'); noise(1.0, 0.8, 1400, 60); tone(110, 30, 0.9, 0.3, 0, 'sawtooth'); },
+    clear: function () { log('clear'); [523, 659, 784, 1047, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0, 0.1, 0.11, i * 0.09); }); },
+    tick: function () { log('tick'); tone(1320, 0, 0.02, 0.05); },
+    low: function () { log('low'); tone(440, 0, 0.06, 0.08); tone(330, 0, 0.06, 0.08, 0.08); },
+    extra: function () { log('extra'); for (var i = 0; i < 8; i++) tone(i % 2 ? 1760 : 1320, 0, 0.06, 0.1, i * 0.07); },
+    start: function () { log('start'); [392, 523, 659, 784].forEach(function (f, i) { tone(f, 0, 0.08, 0.1, i * 0.07); }); }
+  };
+  function sfx(n) { if (SFX[n]) SFX[n](); }
+
+  var NOTES = { C:0,D:2,E:4,F:5,G:7,A:9,B:11 };
+  function hz(n) { if (n === 'R') return 0; var m = /^([A-G])(#?)(\d)$/.exec(n); var s = NOTES[m[1]] + (m[2] ? 1 : 0) + (parseInt(m[3], 10) + 1) * 12; return 440 * Math.pow(2, (s - 69) / 12); }
+  var MEL = ('E5:2 G5:2 C6:2 G5:2 E5:2 G5:2 C6:4|D6:2 C6:2 B5:2 A5:2 G5:4 E5:4|F5:2 A5:2 D6:2 A5:2 F5:2 A5:2 D6:4|E6:2 D6:2 C6:2 B5:2 C6:8|' +
+             'A5:2 C6:2 F6:2 C6:2 A5:2 C6:2 F6:4|E6:2 D6:2 C6:2 A5:2 G5:4 R:4|F5:2 E5:2 D5:2 F5:2 A5:2 G5:2 F5:2 D5:2|G5:2 B5:2 D6:2 F6:2 E6:4 C6:4').split('|');
+  var CHORDS = [['C3','G3','C4','E4'],['G2','D3','G3','B3'],['D3','A3','D4','F4'],['C3','G3','C4','E4'],
+                ['F2','C3','F3','A3'],['C3','G3','C4','E4'],['D3','A3','D4','F4'],['G2','D3','G3','B3']];
+  var SIX = 60 / 150 / 4, musicTimer = null, musicNext = 0, musicStep = 0, musicPlaying = false;
+  var SONG = (function () {
+    var ev = [];
+    for (var bar = 0; bar < 8; bar++) {
+      var pos = bar * 16;
+      MEL[bar].split(' ').forEach(function (t) { var p = t.split(':'), l = +p[1]; ev.push({ s: pos, v: 0, f: hz(p[0]), l: l }); pos += l; });
+      var ch = CHORDS[bar];
+      for (var i = 0; i < 8; i++) ev.push({ s: bar * 16 + i * 2, v: 1, f: hz(i % 2 ? ch[1] : ch[0]), l: 1.6 });
+      for (var j = 0; j < 16; j++) ev.push({ s: bar * 16 + j, v: 2, f: hz(ch[1 + (j % 3)]) * 2, l: 0.8 });
+    }
+    return ev;
+  })();
+  var SONG_LEN = 128;
+  function musicTick() {
+    if (!ac || !musicPlaying) return;
+    var ahead = ac.currentTime + 0.25;
+    while (musicNext < ahead) {
+      if (!muted && musicOn) for (var i = 0; i < SONG.length; i++) {
+        var e = SONG[i]; if (e.s !== musicStep || !e.f) continue;
+        var dt = Math.max(0, musicNext - ac.currentTime);
+        tone(e.f, 0, e.l * SIX * 0.92, e.v === 0 ? 0.075 : e.v === 1 ? 0.07 : 0.022, dt, 'square', musBus);
+      }
+      musicStep = (musicStep + 1) % SONG_LEN; musicNext += SIX;
+      if (musicStep === 0) log('musicLoop');
+    }
+  }
+  function startMusic() {
+    if (musicPlaying) return; musicPlaying = true; log('musicStart');
+    if (!ac) return;
+    musicStep = 0; musicNext = ac.currentTime + 0.05;
+    if (!musicTimer) musicTimer = setInterval(musicTick, 60);
+  }
+  function stopMusic() { if (!musicPlaying) return; musicPlaying = false; log('musicStop'); }
+  function setMuted(m) {
+    muted = !!m; try { localStorage.setItem(LS_MUTE, muted ? '1' : '0'); } catch (e) {}
+    if (master) master.gain.value = muted ? 0 : 0.5; syncButtons();
+  }
+  function setMusic(m) { musicOn = !!m; try { localStorage.setItem(LS_MUSIC, musicOn ? '1' : '0'); } catch (e) {} syncButtons(); }
+
+  /* ---- scores ---- */
+  var scores = [];
+  var DEFAULT_SCORES = (function () { var a = []; for (var i = 0; i < 10; i++) a.push({ name: '   ', score: 5000, level: 'A', t: 0 }); return a; })();
+  function loadScores() {
+    try { var v = JSON.parse(localStorage.getItem(LS_SCORES) || 'null');
+      scores = Array.isArray(v) ? v.filter(function (r) { return r && typeof r.score === 'number'; }) : DEFAULT_SCORES.slice(); } catch (e) { scores = DEFAULT_SCORES.slice(); }
+    if (!scores.length) scores = DEFAULT_SCORES.slice();
+    scores.sort(function (a, c) { return c.score - a.score || (a.t||0) - (c.t||0); }); scores = scores.slice(0, 10);
+  }
+  function saveScores() { try { localStorage.setItem(LS_SCORES, JSON.stringify(scores)); } catch (e) {} }
+  function qualifies(s) { return s > 0 && (scores.length < 10 || s > scores[scores.length - 1].score); }
+  function addScore(name, s, lv) { scores.push({ name: name, score: s, level: lv, t: Date.now() });
+    scores.sort(function (a, c) { return c.score - a.score; }); scores = scores.slice(0, 10); saveScores(); }
+  function hiScore() { return scores.length ? scores[0].score : 5000; }
+  loadScores();
+
+  /* ---- level ---- */
+  var grid = [], pills = {}, pillsLeft = 0, rings = [], notes = [], bombs = [], ens = [], enInit = [], startPos = null, segs = {}, ladderAt = [], floatPlats = [];
+  function tile(r, c) { return r >= 0 && r < ROWS && c >= 0 && c < COLS ? grid[r][c] : '.'; }
+  function solid(r, c) { return SOLID.indexOf(tile(r, c)) >= 0; }
+  function isLadder(r, c) { return (ladderAt[r] && ladderAt[r][c]) || LADDER.indexOf(tile(r, c)) >= 0; }
+  function loadLevel(i) {
+    var L = LEVELS[i % LEVELS.length], map = L.map;
+    grid = []; pills = {}; pillsLeft = 0; rings = []; notes = []; bombs = []; enInit = []; segs = {}; ladderAt = []; floatPlats = [];
+    for (var r = 0; r < ROWS; r++) {
+      var row = [], lad = [];
+      for (var c = 0; c < COLS; c++) {
+        var ch = map[r].charAt(c);
+        if (ch === 'o') { rings.push({ r: r, c: c, alive: true }); ch = '.'; }
+        else if (ch === 'n') { notes.push({ r: r, c: c, alive: true }); ch = '.'; }
+        else if (ch === 'b') { bombs.push({ r: r, c: c }); ch = '.'; }
+        else if (ch === '*') { enInit.push({ x: c * 8, y: (r + 1) * 8, dir: (r + c) % 2 ? 1 : -1 }); ch = '.'; }
+        else if (ch === 'S') { startPos = { x: c * 8, y: (r + 1) * 8 }; ch = '.'; }
+        lad.push(ch === 'H' || ch === '#');
+        row.push(ch);
+      }
+      ladderAt.push(lad);
+      grid.push(row);
+    }
+    if (L.ladders) {
+      for (var li = 0; li < L.ladders.length; li++) {
+        var ls = L.ladders[li], lc = ls[0], la = ls[1], lb = ls[2];
+        for (var lr = la; lr <= lb; lr++) if (lr >= 0 && lr < ROWS && lc >= 0 && lc < COLS) ladderAt[lr][lc] = true;
+      }
+    }
+    if (L.platShift) {
+      for (var pi = 0; pi < L.platShift.length; pi++) {
+        var sh = L.platShift[pi], ch0 = grid[sh.r][sh.c0];
+        floatPlats.push({ r: sh.r, c0: sh.c0, c1: sh.c1, y: sh.y, ch: ch0 });
+        for (var pc = sh.c0; pc <= sh.c1; pc++) grid[sh.r][pc] = '.';
+      }
+    }
+    placePills();
+    if (!startPos) {
+      for (var c = 0; c < COLS; c++) if (solid(23, c)) { startPos = { x: c * 8, y: 23 * 8 }; break; }
+      if (!startPos) startPos = { x: 8, y: 184 };
+    }
+    /* spawn walking enemies on mid platforms; fill up to 4 if fewer were marked */
+    if (enInit.length < 4) {
+      var spots = [];
+      for (var r = 8; r <= 18; r++) for (var c = 4; c < COLS - 4; c++)
+        if (solid(r, c) && !solid(r - 1, c) && !isLadder(r - 1, c)) spots.push({ r: r, c: c });
+      var need = 4 - enInit.length;
+      for (var k = 0; k < need && spots.length; k++) {
+        var s = spots[Math.floor((k + 1) * spots.length / (need + 1))];
+        var tooClose = enInit.some(function (e) {
+          return Math.abs(e.x - s.c * 8) < 24 && Math.abs(e.y - s.r * 8) < 16;
+        });
+        if (!tooClose) enInit.push({ x: s.c * 8, y: (s.r) * 8, dir: (enInit.length + k) % 2 ? 1 : -1 });
+      }
+    }
+    buildLadderSegs();
+    resetActors();
+  }
+  function buildLadderSegs() {
+    segs = {};
+    for (var cc = 0; cc < COLS; cc++) {
+      var rr = 0;
+      while (rr < ROWS) {
+        if (isLadder(rr, cc)) {
+          var top = rr;
+          while (rr < ROWS && isLadder(rr, cc)) rr++;
+          var bot = rr - 1, topY, botY;
+          /* Highest solid in col or adjacent near the listed top. After a stacked
+             girder is collapsed, the kept landing is often one row below the old top. */
+          topY = top * 8;
+          for (var tr = top - 1; tr <= Math.min(bot, top + 3); tr++) {
+            if (tr < 0) continue;
+            if (solid(tr, cc) || solid(tr, cc - 1) || solid(tr, cc + 1)) { topY = tr * 8; break; }
+          }
+          botY = (bot + 1) * 8;
+          for (var br = bot + 1; br >= top - 1; br--) {
+            if (solid(br, cc) || solid(br, cc - 1) || solid(br, cc + 1)) { botY = br * 8; break; }
+          }
+          (segs[cc] = segs[cc] || []).push({ top: top, bot: bot, topY: topY, botY: botY });
+        } else rr++;
+      }
+      if (segs[cc] && segs[cc].length > 1) {
+        segs[cc].sort(function (a, b) { return a.topY - b.topY; });
+        var mer = [segs[cc][0]];
+        for (var mi = 1; mi < segs[cc].length; mi++) {
+          var prev = mer[mer.length - 1], cur = segs[cc][mi];
+          if (cur.topY <= prev.botY + 0.5) {
+            prev.bot = cur.bot; prev.botY = Math.max(prev.botY, cur.botY);
+            prev.topY = Math.min(prev.topY, cur.topY); prev.top = Math.min(prev.top, cur.top);
+          } else mer.push(cur);
+        }
+        segs[cc] = mer;
+      }
+    }
+  }
+  function isPillGirder(r, c) { return PILL_CHARS.indexOf(tile(r, c)) >= 0; }
+  function placePills() {
+    pills = {}; pillsLeft = 0;
+    var id = 0;
+    for (var r = 0; r < ROWS; r++) {
+      var c = 0;
+      while (c < COLS) {
+        if (isPillGirder(r, c) && !solid(r - 1, c)) {
+          var c0 = c;
+          while (c < COLS && isPillGirder(r, c) && !solid(r - 1, c)) c++;
+          var x0 = c0 * 8, x1 = c * 8, span = x1 - x0, xs = [], x;
+          if (span < PILL_SPACING) xs.push(x0 + Math.floor((span - 2) / 2));
+          else for (x = x0 + 5; x + 2 <= x1; x += PILL_SPACING) xs.push(x);
+          for (var i = 0; i < xs.length; i++) {
+            pills[id] = { x: xs[i], y: r * 8 + 3, r: r };
+            id++; pillsLeft++;
+          }
+        } else c++;
+      }
+    }
+    for (var fi = 0; fi < floatPlats.length; fi++) {
+      var fp = floatPlats[fi], x0 = fp.c0 * 8, x1 = (fp.c1 + 1) * 8, span = x1 - x0, xs = [], x;
+      if (span < PILL_SPACING) xs.push(x0 + Math.floor((span - 2) / 2));
+      else for (x = x0 + 5; x + 2 <= x1; x += PILL_SPACING) xs.push(x);
+      for (var i = 0; i < xs.length; i++) {
+        pills[id] = { x: xs[i], y: fp.y + 3, r: fp.r };
+        id++; pillsLeft++;
+      }
+    }
+    var extra = (LEVELS[levelIdx % LEVELS.length].floatPills || []);
+    for (var ei = 0; ei < extra.length; ei++) {
+      var e = extra[ei];
+      pills[id] = { x: e.x, y: e.y, r: -1, float: true, gy: e.gy };
+      id++; pillsLeft++;
+    }
+  }
+  function resetActors() {
+    ens = enInit.map(function (f) { return { x: f.x, y: f.y, dir: f.dir, alive: true, ph: rnd() * 6 }; });
+    P.x = startPos.x; P.y = startPos.y; P.st = 'stand'; P.vx = 0; P.vy = 0; P.face = 1; P.anim = 0; P.takeoff = P.y; P.inv = 0; P.stepT = 0;
+  }
+
+  /* ---- game state ---- */
+  var P = { x: 0, y: 0, st: 'stand', vx: 0, vy: 0, face: 1, anim: 0, takeoff: 0, inv: 0, stepT: 0 };
+  var state = 'title', paused = false, stateT = 0, frame = 0, titlePage = 0;
+  var score = 0, lives = 4, levelIdx = 0, round = 1, energy = 99, energyT = 0, extraGiven = false, deathCause = '';
+  var toast = '', toastT = 0, held = { left:false,right:false,up:false,down:false,jump:false }, jumpLatch = false;
+  var initials = ['A','A','A'], initPos = 0, frozen = false, sparks = [];
+  var INIT_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ';
+  var HUDCOLS = ['#d3d3d3','#ff80c8','#80ff80','#ffe060','#80d0ff','#ffb060'];
+  function screenLetter() { return LEVELS[levelIdx % LEVELS.length].name; }
+  function setState(s) { state = s; stateT = 0; if (s === 'title') startMusic(); else if (s !== 'gameover' && s !== 'initials') stopMusic(); }
+  function startGame(lv) {
+    unlockAudio(); score = 0; lives = 4; round = 1; extraGiven = false; levelIdx = lv || 0;
+    sfx('start'); beginLevel();
+  }
+  function beginLevel() { loadLevel(levelIdx); energy = 99; energyT = 0; setState('intro'); }
+  function addScore2(n) {
+    score += n;
+    if (!extraGiven && score >= 20000) { extraGiven = true; lives++; sfx('extra'); showToast('BONUS ROBOT!'); }
+  }
+  function showToast(s) { toast = s; toastT = 120; }
+  function enSpeed() { return 1.0 + (round - 1) * 0.25; }
+
+  /* ---- physics ---- */
+  function supported(x, y) {
+    var left = Math.floor((x + 3) / 8), right = Math.floor((x + 8) / 8);
+    for (var i = 0; i < floatPlats.length; i++) {
+      var p = floatPlats[i];
+      if (Math.abs(y - p.y) > 0.001) continue;
+      if ((left >= p.c0 && left <= p.c1) || (right >= p.c0 && right <= p.c1)) return true;
+    }
+    if (Math.abs(y - Math.round(y / 8) * 8) > 0.001) return false;
+    var r = Math.round(y / 8);
+    return solid(r, left) || solid(r, right);
+  }
+  function centerCol() { return Math.floor((P.x + 6) / 8); }
+  function ladderSeg(c, y, dirUp) {
+    var L = segs[c]; if (!L) return null;
+    for (var i = 0; i < L.length; i++) {
+      var s = L[i], ymin = s.topY, ymax = s.botY;
+      if (dirUp === true && y > ymin + 0.01 && y <= ymax + SNAP) return s;
+      if (dirUp === false && y >= ymin - SNAP && y < ymax - 0.01) return s;
+      if (dirUp === null && y >= ymin - SNAP && y <= ymax + SNAP) return s;
+    }
+    return null;
+  }
+  function walkableRow(r, col) {
+    return solid(r, col) || solid(r, col - 1) || solid(r, col + 1);
+  }
+  function ledgeY(y, col) {
+    var r0 = Math.round(y / 8), best = null, bestD = SNAP + 1;
+    for (var r = r0 - 1; r <= r0 + 1; r++) {
+      if (r < 0 || r >= ROWS) continue;
+      var ly = r * 8, d = Math.abs(y - ly);
+      if (d <= SNAP && walkableRow(r, col) && d < bestD) { best = ly; bestD = d; }
+    }
+    return best;
+  }
+  /* Snap the 12px player to the center of a paired (two-col) ladder, or to a single-col ladder. */
+  function climbSnapX(c, y) {
+    var left = c;
+    if (c > 0 && ladderSeg(c - 1, y, null)) left = c - 1;
+    if (left + 1 < COLS && ladderSeg(left + 1, y, null)) return left * 8 + 2;
+    return left * 8;
+  }
+  /* Prefer the longer of any overlapping adjacent shafts so an uneven pair stays climbable to the real bottom. */
+  function climbSegAt(x, y) {
+    var col0 = Math.round(x / 8), cands = [col0, col0 - 1, col0 + 1], best = null;
+    for (var i = 0; i < cands.length; i++) {
+      var c = cands[i];
+      if (c < 0 || c >= COLS) continue;
+      var s = ladderSeg(c, y, null);
+      if (!s) continue;
+      var len = s.botY - s.topY;
+      if (!best || len > best.len) best = { c: c, s: s, len: len };
+    }
+    return best;
+  }
+  function startFall() { P.st = 'fall'; P.vy = 0; P.vx = 0; P.takeoff = P.y; }
+  function die(cause) {
+    if (state !== 'playing') return;
+    deathCause = cause; setState('dying');
+    if (cause === 'bomb') sfx('boom'); else sfx('die');
+    for (var i = 0; i < 18; i++) sparks.push({ x: P.x + 6, y: P.y - 12, vx: (rnd() - 0.5) * 2.4, vy: -rnd() * 2.2, t: 40 + rnd() * 30 });
+  }
+  function stepPlayer() {
+    var L = held.left && !held.right, R = held.right && !held.left, U = held.up && !held.down, D = held.down && !held.up;
+    var J = held.jump && !jumpLatch; if (held.jump) jumpLatch = true; else jumpLatch = false;
+    if (P.st === 'stand' || P.st === 'walk') {
+      if ((U || D) && !J) {
+        var tried = [centerCol(), Math.floor(P.x / 8), Math.floor((P.x + 11) / 8)];
+        for (var ti = 0; ti < tried.length; ti++) {
+          var c = tried[ti];
+          if (c < 0 || c >= COLS) continue;
+          if (Math.abs(P.x - c * 8) > MOUNT_X) continue;
+          var s = ladderSeg(c, P.y, U);
+          if (s) { P.st = 'climb'; P.x = climbSnapX(c, P.y); break; }
+        }
+      }
+      if (P.st !== 'climb') {
+        if (J) {
+          P.st = 'jump'; P.vy = JUMP_VY; P.vx = L ? -AIRX : R ? AIRX : 0; if (L) P.face = -1; if (R) P.face = 1;
+          P.takeoff = P.y; sfx('jump');
+        } else {
+          var mv = L ? -WALK : R ? WALK : 0;
+          if (mv) { P.face = mv < 0 ? -1 : 1; P.st = 'walk'; P.anim += 0.18; P.stepT++; if (P.stepT % 8 === 0) sfx('step'); }
+          else { P.st = 'stand'; P.anim = 0; }
+          var under = tile(Math.round(P.y / 8), centerCol());
+          if (under === '<') mv -= CONVEY; else if (under === '>') mv += CONVEY;
+          P.x = Math.max(0, Math.min(W - 12, P.x + mv));
+          if (!supported(P.x, P.y)) startFall();
+        }
+      }
+    }
+    if (P.st === 'climb') {
+      var found = climbSegAt(P.x, P.y);
+      if (!found) { startFall(); }
+      else {
+        var col = found.c, seg = found.s;
+        var sx = climbSnapX(col, P.y);
+        if (Math.abs(P.x - sx) <= 8) P.x = sx;
+        if (U) {
+          P.y = Math.max(seg.topY, P.y - CLIMB);
+          if (P.y - seg.topY <= SNAP) P.y = seg.topY;
+          P.anim += 0.12; if ((P.stepT++) % 10 === 0) sfx('climb');
+        } else if (D) {
+          P.y = Math.min(seg.botY, P.y + CLIMB);
+          if (seg.botY - P.y <= SNAP) P.y = seg.botY;
+          P.anim += 0.12; if ((P.stepT++) % 10 === 0) sfx('climb');
+        }
+        /* L/R steps off at a girder with SNAP tolerance (wins over U/D when on a ledge — touch-friendly) */
+        if (L || R) {
+          var ly = ledgeY(P.y, col);
+          if (ly != null) {
+            P.y = ly; P.st = 'walk'; P.face = L ? -1 : 1;
+            if (!solid(ly / 8, col)) P.x = Math.max(0, Math.min(W - 12, P.x + (L ? -4 : 4)));
+          }
+        }
+      }
+    }
+    if (P.st === 'jump' || P.st === 'fall') {
+      P.x = Math.max(0, Math.min(W - 12, P.x + P.vx));
+      var ny = P.y + P.vy; P.vy = Math.min(4.2, P.vy + GRAV);
+      if (ny > P.y) {
+        var hits = [], EPS = 1e-6;
+        var r0 = Math.floor((P.y + EPS) / 8) + 1, r1 = Math.floor((ny + EPS) / 8);
+        if (Math.abs(P.y - Math.round(P.y / 8) * 8) < 0.001 && P.vy > 0) r0 = Math.round(P.y / 8) + 1;
+        for (var rr = r0; rr <= r1; rr++) {
+          var bound = rr * 8;
+          if (bound > P.y && bound <= ny + EPS && supported(P.x, bound)) hits.push(bound);
+        }
+        for (var fi = 0; fi < floatPlats.length; fi++) {
+          var fy = floatPlats[fi].y;
+          if (fy > P.y && fy <= ny + EPS && supported(P.x, fy)) hits.push(fy);
+        }
+        hits.sort(function (a, b) { return a - b; });
+        if (hits.length) {
+          P.y = hits[0]; var drop = P.y - P.takeoff;
+          if (drop > MAX_FALL) { die('fall'); return; }
+          P.st = 'stand'; P.vy = 0; P.vx = 0; sfx('land');
+        } else P.y = ny;
+      } else P.y = ny;
+      if (P.y > ROWS * 8 + 24) { die('fall'); return; }
+    }
+    var px0 = P.x + 1, px1 = P.x + 11, py0 = P.y - 20, py1 = P.y + 6;
+    for (var k in pills) {
+      var pill = pills[k];
+      if (px1 > pill.x && px0 < pill.x + 2 && py1 > pill.y && py0 < pill.y + 2) {
+        delete pills[k]; pillsLeft--; addScore2(10); sfx('pill');
+      }
+    }
+    rings.forEach(function (o) { if (o.alive && px1 > o.c * 8 + 1 && px0 < o.c * 8 + 7 && py1 > o.r * 8 + 1 && py0 < o.r * 8 + 7) {
+      o.alive = false; P.inv = INV_TIME; addScore2(100); sfx('ring'); showToast('FORCE SHIELD!'); } });
+    notes.forEach(function (o) { if (o.alive && px1 > o.c * 8 + 2 && px0 < o.c * 8 + 7 && py1 > o.r * 8 && py0 < o.r * 8 + 7) {
+      o.alive = false; addScore2(100); sfx('note'); showToast('BONUS NOTE +100'); } });
+    for (var bi = 0; bi < bombs.length; bi++) { var bo = bombs[bi];
+      if (px1 > bo.c * 8 + 2 && px0 < bo.c * 8 + 6 && py1 > bo.r * 8 + 3 && py0 < bo.r * 8 + 8) { die('bomb'); return; } }
+    for (var fi = 0; fi < ens.length; fi++) { var f = ens[fi]; if (!f.alive) continue;
+      if (px1 > f.x + 1 && px0 < f.x + 11 && py1 > f.y - 8 && py0 < f.y) {
+        if (P.inv > 0) { f.alive = false; addScore2(500); sfx('zap'); showToast('ZAP! +500'); }
+        else { die('fire'); return; }
+      } }
+    if (P.inv > 0) P.inv--;
+    if (pillsLeft <= 0) { setState('clear'); sfx('clear'); }
+  }
+  function stepEnemies() {
+    var sp = enSpeed();
+    ens.forEach(function (f) {
+      if (!f.alive) return; f.ph += 0.15;
+      var nx = f.x + f.dir * sp, lead = f.dir > 0 ? nx + 11 : nx, r = f.y / 8;
+      var blocked = nx < 0 || nx > W - 12 || !solid(r, Math.floor(lead / 8));
+      if (blocked) f.dir = -f.dir; else f.x = nx;
+    });
+  }
+
+  /* ---- tick ---- */
+  var clearDone = 0;
+  function tick() {
+    frame++;
+    if (toastT > 0) toastT--;
+    if (paused) return;
+    stateT++;
+    sparks = sparks.filter(function (s) { s.x += s.vx; s.y += s.vy; s.vy += 0.08; return --s.t > 0; });
+    switch (state) {
+      case 'title':
+        if (stateT % 480 === 0) titlePage = (titlePage + 1) % 3;
+        break;
+      case 'intro':
+        if (stateT >= 80) setState('playing');
+        break;
+      case 'playing':
+        stepEnemies(); stepPlayer();
+        if (state === 'playing' && ++energyT >= 60) {
+          energyT = 0; energy--;
+          if (energy <= 15 && energy > 0) sfx('low');
+          if (energy <= 0) { energy = 0; die('energy'); }
+        }
+        break;
+      case 'dying':
+        if (stateT >= 110) {
+          lives--;
+          if (lives <= 0) { setState('gameover'); }
+          else { resetActors(); energy = 99; energyT = 0; setState('intro'); }
+        }
+        break;
+      case 'clear':
+        if (stateT > 40 && energy > 0) {
+          var n = Math.min(2, energy); energy -= n; addScore2(n * 100); if (stateT % 3 === 0) sfx('tick');
+        } else if (energy <= 0 && stateT > 60) {
+          if (!clearDone) clearDone = stateT;
+          if (stateT - clearDone > 70) {
+            clearDone = 0; levelIdx++;
+            if (levelIdx >= LEVELS.length) { levelIdx = 0; round++; showToast('ROUND ' + round + '!'); }
+            beginLevel();
+          }
+        }
+        break;
+      case 'gameover':
+        if (stateT >= 200) {
+          if (qualifies(score)) { initials = ['A','A','A']; initPos = 0; setState('initials'); }
+          else { titlePage = 2; setState('title'); }
+        }
+        break;
+      case 'initials':
+        if (stateT > 60 * 40) finishInitials();
+        break;
+    }
+  }
+  function finishInitials() { addScore(initials.join('').trim() || '---', score, screenLetter()); titlePage = 2; setState('title'); }
+
+  function press(a) {
+    unlockAudio();
+    if (a === 'pause') { if (state !== 'title' && state !== 'initials') togglePause(); return; }
+    if (a === 'mute') { setMuted(!muted); return; }
+    if (a === 'music') { setMusic(!musicOn); return; }
+    if (a === 'scores') { if (state === 'title') { titlePage = titlePage === 2 ? 0 : 2; stateT = 1; } return; }
+    if (a === 'help') { if (state === 'title') { titlePage = titlePage === 1 ? 0 : 1; stateT = 1; } return; }
+    if (state === 'initials') {
+      var i = INIT_CHARS.indexOf(initials[initPos]);
+      if (a === 'left' || a === 'down') initials[initPos] = INIT_CHARS.charAt((i + INIT_CHARS.length - 1) % INIT_CHARS.length);
+      else if (a === 'right' || a === 'up') initials[initPos] = INIT_CHARS.charAt((i + 1) % INIT_CHARS.length);
+      else if (a === 'jump' || a === 'start') { sfx('pill'); initPos++; if (initPos >= 3) finishInitials(); }
+      return;
+    }
+    if (state === 'title' && (a === 'jump' || a === 'start')) { startGame(0); held.jump = false; jumpLatch = true; return; }
+    if (a === 'start' && state === 'gameover') { setState('title'); return; }
+    if (paused && (a === 'jump' || a === 'start')) { togglePause(); }
+  }
+  function togglePause() { paused = !paused; log(paused ? 'pause' : 'resume'); syncButtons(); }
+
+  /* ---- render ---- */
+  function drawGirder(x, y, ch) {
+    var pal = PLATCOL[ch] || PLATCOL.Y;
+    /* ~6px bar; pellets are drawn separately at 10px spacing along the run */
+    b.fillStyle = pal[0]; b.fillRect(x, y + 1, 8, 1);
+    b.fillStyle = pal[1]; b.fillRect(x, y + 2, 8, 4);
+    b.fillStyle = pal[2]; b.fillRect(x, y + 6, 8, 1);
+    b.fillStyle = '#000';
+    b.fillRect(x, y + 3, 8, 2);
+  }
+  function drawConveyor(x, y, dir) {
+    b.fillStyle = '#e0e0e8'; b.fillRect(x, y, 8, 2);
+    b.fillStyle = '#7c8090'; b.fillRect(x, y + 2, 8, 4);
+    b.fillStyle = '#383c48'; b.fillRect(x, y + 6, 8, 2);
+    var ph = Math.floor(frame / 4) % 4;
+    b.fillStyle = '#ffd23a';
+    for (var i = 0; i < 8; i++) if (((i + (dir > 0 ? -ph : ph)) % 4 + 4) % 4 === 0) b.fillRect(x + i, y + 3, 1, 2);
+  }
+  function rowHasLanding(r, c) {
+    return solid(r, c) || solid(r, c - 1) || solid(r, c + 1);
+  }
+  /* Visible ladder pixels run from the underside of the top girder to the top
+     surface of the bottom girder. Mid-girder bars are punched out. Dangling
+     tiles below a landing (or stubs above the top girder) are not drawn.
+     A shaft that only meets a girder at the top (a hanging ladder) is still
+     drawn down to the last ladder tile. Physics / climb extents are unchanged. */
+  function ladderClips(r, c) {
+    if (!isLadder(r, c)) return [];
+    var top = r, bot = r, i, first = null, last = null;
+    while (isLadder(top - 1, c)) top--;
+    while (isLadder(bot + 1, c)) bot++;
+    for (i = top - 1; i <= bot + 1; i++) {
+      if (i < 0 || i >= ROWS) continue;
+      if (rowHasLanding(i, c)) { if (first == null) first = i; last = i; }
+    }
+    var visTop = top * 8, visBot = (bot + 1) * 8;
+    if (first != null) {
+      visTop = first * 8 + 7; /* first pixel below the 6px girder bar */
+      if (last > first || (last === first && last > top)) visBot = last * 8 + 1; /* sits on the bar top */
+    }
+    var t0 = r * 8, t1 = t0 + 8, ranges = [];
+    function add(a, b) {
+      a = Math.max(a, visTop, t0);
+      b = Math.min(b, visBot, t1);
+      if (b > a) ranges.push([a, b]);
+    }
+    if (rowHasLanding(r, c)) { add(t0, t0 + 1); add(t0 + 7, t1); }
+    else add(t0, t1);
+    return ranges;
+  }
+  function drawLadder(x, y, r, wide, y0, y1) {
+    /* rainbow if near other colored platforms, else gold */
+    var cols = ['#c8b04a','#bd7179','#bc6aa5','#6b8ae0','#54a3b7','#59a961'];
+    var col = cols[r % cols.length];
+    if (y0 == null) y0 = y;
+    if (y1 == null) y1 = y + 8;
+    if (y1 <= y0) return;
+    function vbar(rx) {
+      var a = Math.max(y0, y), bot = Math.min(y1, y + 8);
+      if (bot > a) { b.fillStyle = col; b.fillRect(rx, a, 1, bot - a); }
+    }
+    function rung(ry, rx, rw) {
+      if (ry >= y0 && ry < y1) { b.fillStyle = '#ffe080'; b.fillRect(rx, ry, rw, 1); }
+    }
+    if (wide) {
+      /* one ladder spanning two tiles, ~10px wide (a little wider than one old 4px ladder), centered in 16px */
+      vbar(x + 3); vbar(x + 12);
+      rung(y + 2, x + 3, 10); rung(y + 6, x + 3, 10);
+    } else {
+      /* single-col: a little wider than the old rails at +2/+5 */
+      vbar(x + 1); vbar(x + 6);
+      rung(y + 2, x + 1, 6); rung(y + 6, x + 1, 6);
+    }
+  }
+  function drawLevel() {
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+      var ch = grid[r][c], x = c * 8, y = r * 8;
+      if (ch === '<') drawConveyor(x, y, -1);
+      else if (ch === '>') drawConveyor(x, y, 1);
+      else if (ch === '#') drawGirder(x, y, 'Y');
+      else if (PLATCOL[ch]) drawGirder(x, y, ch);
+      if (isLadder(r, c)) {
+        if (isLadder(r, c - 1)) { /* right half of a pair: left col already drew the single wide ladder */ }
+        else {
+          var wide = isLadder(r, c + 1), clips = ladderClips(r, c), ci;
+          for (ci = 0; ci < clips.length; ci++) drawLadder(x, y, r, wide, clips[ci][0], clips[ci][1]);
+        }
+      }
+    }
+    for (var fi = 0; fi < floatPlats.length; fi++) {
+      var fp = floatPlats[fi];
+      for (var pc = fp.c0; pc <= fp.c1; pc++) drawGirder(pc * 8, fp.y, fp.ch);
+    }
+    for (var pk in pills) {
+      var pill = pills[pk];
+      b.fillStyle = '#ffffff';
+      b.fillRect(pill.x, pill.y, 2, 2);
+    }
+    rings.forEach(function (o) { if (!o.alive) return;
+      var x = o.c * 8, y = o.r * 8;
+      /* Atari energizer: pulsating 8x8 square (colored fill, contrasting border) */
+      var pal = [['#abbe4c','#397796'],['#ffffff','#bc6aa5'],['#ffe080','#6b8ae0'],
+                 ['#ffffff','#54a3b7'],['#ffd23a','#bd7179'],['#ffffff','#59a961'],
+                 ['#c8b04a','#6a2458'],['#e0e0e8','#314f9e']];
+      var pair = pal[(frame >> 2) % pal.length];
+      b.fillStyle = pair[0]; b.fillRect(x, y, 8, 8);
+      b.fillStyle = pair[1]; b.fillRect(x + 2, y + 2, 4, 4);
+    });
+    ens.forEach(function (f) { if (!f.alive) return;
+      var phase = Math.floor(f.ph) % 4;
+      var sprs = f.dir < 0 ? [EN.blueL, EN.greenL, EN.orangeL, EN.pinkL] : [EN.blue, EN.green, EN.orange, EN.pink];
+      b.drawImage(sprs[phase], Math.round(f.x), f.y - 8);
+    });
+  }
+  function robotFrame() {
+    var dir = P.face < 0 ? 'L' : 'R', n = 'stand';
+    if (P.st === 'walk') n = ['w1','w2','w1','stand'][Math.floor(P.anim) % 4];
+    else if (P.st === 'jump' || P.st === 'fall') n = 'jump';
+    else if (P.st === 'climb') n = Math.floor(P.anim) % 2 ? 'c1' : 'c2';
+    var hot = P.inv > 0 && (P.inv > INV_WARN || (frame >> 2) & 1) && ((frame >> 1) & 1);
+    return RF[n + dir + (hot ? 'h' : '')];
+  }
+  function drawPlayer() {
+    var dx = Math.round(P.x), dy = Math.round(P.y) - 20;
+    if (state === 'dying') {
+      if (stateT < 30 && (stateT >> 1) & 1) b.drawImage(RF['stand' + (P.face < 0 ? 'L' : 'R') + 'h'], dx, dy);
+      else if (stateT < 60) { b.fillStyle = '#ababab'; b.fillRect(dx, Math.round(P.y) - 3, 12, 3); }
+      return;
+    }
+    if (state === 'intro' && (stateT >> 3) & 1) return;
+    b.drawImage(robotFrame(), dx, dy);
+    if (P.inv > 0) {
+      var warn = P.inv <= INV_WARN;
+      if (!warn || ((frame >> 2) & 1)) {
+        var pal = ['#abbe4c','#40e0ff','#ffe080','#ffffff','#ff6ad8','#80ff80'];
+        b.strokeStyle = pal[(frame >> 2) % pal.length];
+        b.lineWidth = 1;
+        b.strokeRect(dx - 1, dy - 1, 14, 22);
+      }
+    }
+  }
+  function hudColor() { return HUDCOLS[(frame >> 4) % HUDCOLS.length]; }
+  function drawHud() {
+    /* two 8px lines with a 3px gap, matching the original capture */
+    var col = hudColor();
+    b.fillStyle = '#000'; b.fillRect(0, 0, W, HUDH);
+    var line1 = 'SCORE ' + pad(score, 6) + '  MEN ' + pad(lives, 2);
+    var line2 = 'ENERGY ' + pad(energy, 2) + '  SCREEN ' + screenLetter();
+    text(line1, 8, 16, col);
+    text(line2, 8, 27, col);
+  }
+  function drawSparks() { sparks.forEach(function (s) { b.fillStyle = s.t & 2 ? '#ffd23a' : '#ff8a1a'; b.fillRect(Math.round(s.x), Math.round(s.y), 2, 2); }); }
+  function panel(y, h) { b.fillStyle = 'rgba(0,0,16,0.82)'; b.fillRect(24, y, W - 48, h); b.fillStyle = '#6b8ae0'; b.fillRect(24, y, W - 48, 1); b.fillRect(24, y + h - 1, W - 48, 1); }
+
+  function drawMenu() {
+    b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
+    textC('MR ROBOT', 16, '#b47e51', 2);
+    textC('AND HIS', 40, '#c8b04a');
+    textC('ROBOT FACTORY', 52, '#c8b04a');
+    textC('BY RON ROSEN', 68, '#c8b04a');
+    textC('C 1983 DATAMOST INC', 84, '#bc6aa5');
+    textC('INSTRUCTIONS', 108, '#bc6aa5');
+    textC('START  PLAY GAME', 124, '#bc6aa5');
+    textC('OPTION ROBOT FACTORY', 140, '#bc6aa5');
+    textC('MUSIC FROM PARADISE', 156, '#bc6aa5');
+    if ((frame >> 5) & 1) textC('PRESS JUMP', 176, '#d3d3d3');
+  }
+  function drawScoresPage() {
+    b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
+    textC('MR ROBOT', 8, '#d3d3d3');
+    textC('TOP TEN SCORES', 20, '#d3d3d3');
+    var cols = ['#80d0ff','#80ff80','#c8b04a','#ffb060','#ff80c8','#bc6aa5','#bd7179','#54a3b7','#6b8ae0','#80d0ff'];
+    for (var i = 0; i < 10; i++) {
+      var r = scores[i], y = 36 + i * 14, col = cols[i];
+      text(r ? pad(r.score, 6) : '005000', 128, y, col);
+    }
+    if ((frame >> 5) & 1) textC('PRESS JUMP', 180, '#d3d3d3');
+  }
+  function drawHelpPage() {
+    b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
+    textC('INSTRUCTIONS', 8, '#80d0ff');
+    var lines = ['WALK EVERY GIRDER TO','COLLECT THE PILLS.','','UP AND DOWN CLIMB LADDERS.','JUMP (FIRE) HOPS GAPS.','DO NOT FALL TOO FAR.','','AVOID THE LITTLE DUDES.','A FORCE-SHIELD PELLET','GIVES A SHORT SHIELD.','TOUCH LITTLE DUDES TO ZAP THEM.','BEAT THE ENERGY TIMER.'];
+    for (var i = 0; i < lines.length; i++) textC(lines[i], 28 + i * 12, '#d3d3d3');
+    textC('PILL 10   RING 100', 168, '#c8b04a');
+    if ((frame >> 5) & 1) textC('PRESS JUMP', 180, '#ffffff');
+  }
+  function drawTitle() {
+    if (titlePage === 1) { drawHelpPage(); return; }
+    if (titlePage === 2) { drawScoresPage(); return; }
+    drawMenu();
+  }
+  function drawGame() {
+    b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
+    drawLevel(); drawPlayer(); drawSparks(); drawHud();
+    if (state === 'intro') { panel(70, 36); textC('SCREEN ' + screenLetter() + (round > 1 ? '  R' + round : ''), 76, '#ffd23a'); textC(LEVELS[levelIdx].name === 'N' ? 'BONUS ROUND' : 'GET READY', 92, '#d3d3d3'); }
+    else if (state === 'clear') { panel(70, 36); textC('FLOOR CLEAR!', 76, '#80ff80'); textC('BONUS ' + pad(energy * 100, 5), 92, '#d3d3d3'); }
+    else if (state === 'dying' && stateT > 50) { panel(80, 24); textC({ fall:'TOO FAR A FALL', fire:'FRIED!', bomb:'KA-BOOM!', energy:'OUT OF POWER' }[deathCause] || 'OUCH', 88, '#ff4a3a'); }
+    else if (state === 'gameover') { panel(64, 56); textC('THE', 72, HUDCOLS[(frame>>3)%6], 2); textC('END', 104, HUDCOLS[(frame>>3)%6], 2); }
+    else if (state === 'initials') {
+      panel(40, 100); textC('NEW HIGH SCORE', 48, '#ffd23a'); textC(pad(score, 6), 64, '#d3d3d3');
+      for (var i = 0; i < 3; i++) { var x = 120 + i * 24; text(initials[i], x, 88, i === initPos ? '#80d0ff' : '#d3d3d3', 2);
+        if (i === initPos && (frame >> 4) & 1) { b.fillStyle = '#80d0ff'; b.fillRect(x, 108, 16, 2); } }
+      textC('L/R LETTER   JUMP = OK', 124, '#8a90a4');
+    }
+    if (paused) { panel(80, 28); textC('PAUSED', 84, '#d3d3d3'); textC('JUMP TO GO', 96, '#8a90a4'); }
+  }
+  function render() {
+    if (state === 'title') drawTitle(); else drawGame();
+    if (toastT > 0 && state !== 'title') { var s = toast; b.fillStyle = 'rgba(0,0,0,0.7)'; b.fillRect(0, 176, W, 16); textC(s, 180, (toastT >> 2) & 1 ? '#ffd23a' : '#ffffff'); }
+    mctx.imageSmoothingEnabled = false;
+    mctx.drawImage(buf, 0, 0, W, H, 0, 0, cv.width, cv.height);
+  }
+
+  function resize() {
+    var sc = document.getElementById('screen'), r = sc.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    var s = Math.max(1, Math.floor(Math.min(r.width * dpr / 320, r.height * dpr / 192)));
+    scaleInt = s; cv.width = 320 * s; cv.height = 192 * s;
+    cv.style.width = (cv.width / dpr) + 'px'; cv.style.height = (cv.height / dpr) + 'px';
+    render();
+  }
+  window.addEventListener('resize', resize); window.addEventListener('orientationchange', function () { setTimeout(resize, 150); });
+
+  var KEYMAP = { ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right', ArrowUp:'up', KeyW:'up', ArrowDown:'down', KeyS:'down',
+    Space:'jump', KeyZ:'jump', KeyX:'jump', KeyJ:'jump' };
+  window.addEventListener('keydown', function (e) {
+    unlockAudio();
+    var k = KEYMAP[e.code];
+    if (k) { e.preventDefault(); if (!e.repeat) { if (!held[k]) press(k); held[k] = true; } return; }
+    if (e.code === 'Enter') { e.preventDefault(); press('start'); }
+    else if (e.code === 'KeyP' || e.code === 'Escape') { e.preventDefault(); press('pause'); }
+    else if (e.code === 'KeyM') press('mute');
+    else if (e.code === 'KeyN') press('music');
+    else if (e.code === 'KeyH') press('help');
+  });
+  window.addEventListener('keyup', function (e) { var k = KEYMAP[e.code]; if (k) { held[k] = false; e.preventDefault(); } });
+  var touchCount = { left:0, right:0, up:0, down:0, jump:0 };
+  function bindHold(id, key) {
+    var el = document.getElementById(id), active = {};
+    function down(e) { e.preventDefault(); unlockAudio(); if (active[e.pointerId]) return; active[e.pointerId] = true;
+      try { el.setPointerCapture(e.pointerId); } catch (x) {}
+      if (touchCount[key]++ === 0) { held[key] = true; press(key); } el.classList.add('on'); }
+    function up(e) { if (!active[e.pointerId]) return; delete active[e.pointerId];
+      if (--touchCount[key] <= 0) { touchCount[key] = 0; held[key] = false; el.classList.remove('on'); } }
+    el.addEventListener('pointerdown', down); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up); el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+  bindHold('bL','left'); bindHold('bR','right'); bindHold('bU','up'); bindHold('bD','down'); bindHold('bJ','jump');
+  function bindTap(id, fn) { var el = document.getElementById(id); el.addEventListener('pointerdown', function (e) { e.preventDefault(); unlockAudio(); fn(); }); }
+  bindTap('uStart', function () { press('start'); }); bindTap('uPause', function () { press('pause'); });
+  bindTap('uMute', function () { press('mute'); }); bindTap('uScores', function () { press('scores'); });
+  bindTap('uMusic', function () { press('music'); }); bindTap('uHelp', function () { press('help'); });
+  cv.addEventListener('pointerdown', function (e) { e.preventDefault(); unlockAudio(); if (state === 'title') press('start'); else if (paused) togglePause(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden && !paused && state !== 'title' && state !== 'initials') togglePause(); });
+  function syncButtons() {
+    var m = document.getElementById('uMute'); m.textContent = muted ? 'MUTED' : 'SOUND'; m.classList.toggle('on', muted);
+    var mu = document.getElementById('uMusic'); mu.textContent = musicOn ? 'MUSIC' : 'NO MUS'; mu.classList.toggle('on', !musicOn);
+    var p = document.getElementById('uPause'); p.classList.toggle('on', paused);
+  }
+
+  var last = performance.now(), acc = 0;
+  function loop(now) {
+    requestAnimationFrame(loop);
+    var dt = Math.min(100, now - last); last = now;
+    if (frozen) { acc = 0; render(); return; }
+    acc += dt; var n = 0;
+    while (acc >= 1000 / 60 && n < 6) { tick(); acc -= 1000 / 60; n++; }
+    if (n >= 6) acc = 0;
+    render();
+  }
+
+  buildRobot(); buildEnemies();
+  loadLevel(0); syncButtons(); setState('title'); resize(); requestAnimationFrame(loop);
+
+  window.__MR__ = {
+    get state() { return state; }, get paused() { return paused; }, get score() { return score; }, get lives() { return lives; },
+    get level() { return levelIdx; }, get round() { return round; }, get energy() { return energy; }, get pillsLeft() { return pillsLeft; },
+    get player() { return { x: P.x, y: P.y, st: P.st, face: P.face, inv: P.inv }; }, get fireballs() { return ens; },
+    get rings() { return rings; }, get bombs() { return bombs; }, get notes() { return notes; }, get sounds() { return soundLog; },
+    get scores() { return scores; }, get muted() { return muted; }, get musicOn() { return musicOn; }, get musicPlaying() { return musicPlaying; },
+    get scaleInt() { return scaleInt; }, get held() { return held; }, get titlePage() { return titlePage; }, get initials() { return initials.join(''); },
+    get deathCause() { return deathCause; }, get levels() { return LEVELS; }, get start() { return startPos; }, get pills() { return Object.keys(pills).map(function (k) { var q = pills[k]; return { id: +k, x: q.x, y: q.y, r: q.r, float: !!q.float, gy: q.gy }; }); },
+    get screen() { return screenLetter(); },
+    get ladders() {
+      var raw = [];
+      Object.keys(segs).forEach(function (c) {
+        segs[c].forEach(function (s) { raw.push({ c: +c, top: s.top, bot: s.bot, topY: s.topY, botY: s.botY }); });
+      });
+      raw.sort(function (a, b) { return a.c - b.c || a.topY - b.topY; });
+      /* Adjacent overlapping columns are one visual ladder; keep a single entry with the full shaft. */
+      var out = [];
+      raw.forEach(function (s) {
+        var absorbed = false;
+        for (var i = 0; i < out.length; i++) {
+          var o = out[i];
+          if (Math.abs(o.c - s.c) === 1 && s.topY < o.botY - 0.5 && s.botY > o.topY + 0.5) {
+            o.topY = Math.min(o.topY, s.topY); o.botY = Math.max(o.botY, s.botY);
+            o.top = Math.min(o.top, s.top); o.bot = Math.max(o.bot, s.bot);
+            absorbed = true; break;
+          }
+        }
+        if (!absorbed) out.push(s);
+      });
+      return out;
+    },
+    pillAt: function (x, y) {
+      if (typeof y === 'undefined') { /* legacy tile: pillAt(r, c) unused */ return false; }
+      for (var k in pills) if (pills[k].x === x && pills[k].y === y) return true;
+      return false;
+    },
+    pillOnTile: function (r, c) {
+      for (var k in pills) { var q = pills[k]; if (q.r === r && q.x + 2 > c * 8 && q.x < c * 8 + 8) return true; }
+      return false;
+    },
+    W: W, H: H, TOP: 0, MAX_FALL: MAX_FALL, HUDH: HUDH,
+    step: function (n) { for (var i = 0; i < (n || 1); i++) tick(); render(); }, render: render,
+    setFrozen: function (v) { frozen = !!v; acc = 0; }, press: press, setHeld: function (k, v) { held[k] = !!v; },
+    startGame: startGame, togglePause: togglePause, setMuted: setMuted, setMusic: setMusic, seed: function (s) { seed = s | 0; },
+    teleport: function (x, y, st, takeoff) { P.x = x; P.y = y; P.st = st || 'stand'; P.vx = 0; P.vy = (st==='fall'||st==='jump') ? 2 : 0; P.takeoff = (takeoff!=null)?takeoff:y; },
+    setEnergy: function (e) { energy = e; }, setScore: function (s) { score = s; }, setLives: function (l) { lives = l; },
+    setInv: function (n) { P.inv = n; }, get invTime() { return INV_TIME; }, get JUMP_VY() { return JUMP_VY; }, get GRAV() { return GRAV; }, goTitle: function (pg) { titlePage = pg || 0; setState('title'); },
+    loadLevel: function (i) { levelIdx = i; beginLevel(); }, finishInitials: finishInitials, loadScores: loadScores,
+    collectAllBut: function (n) { var ks = Object.keys(pills); for (var i = 0; i < ks.length - (n || 0); i++) { delete pills[ks[i]]; pillsLeft--; } },
+    clearLog: function () { soundLog.length = 0; }, resize: resize, musicTick: musicTick, startMusic: startMusic, stopMusic: stopMusic,
+    audioState: function () { return ac ? ac.state : 'none'; }
+  };
+})();
+
+</script>
+<script>
+(function () {
+  var a = document.getElementById("home-menu");
+  if (!a) return;
+  function stop(e) { e.stopPropagation(); }
+  ["pointerdown", "pointerup", "pointermove", "pointercancel", "touchstart", "touchend", "touchmove", "touchcancel", "mousedown", "mouseup", "click", "contextmenu"].forEach(function (type) {
+    a.addEventListener(type, stop, true);
+  });
+  function blurSoon() { setTimeout(function () { a.blur(); }, 0); }
+  a.addEventListener("pointerup", blurSoon);
+  a.addEventListener("click", blurSoon);
+})();
+</script>
+</body></html>
