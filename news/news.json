@@ -1,0 +1,71 @@
+{
+  "updated": "December 10, 2026",
+  "region": "Reno, Sparks, Storey County / TRIC, Washoe County, Fernley and Lyon County",
+  "summary": "State development officials this week approved nearly $137 million in tax breaks for data centers in Washoe, Storey, Lyon and Churchill counties, the biggest one-day package of its kind in more than a decade, while regional planners published a draft that would push the largest centers onto industrial land in Reno, Sparks and Washoe County. EdgeCore said the first building of its 216-megawatt campus at the Tahoe-Reno Industrial Center is open. A challenge filed December 1 is still sitting on the November approval of Switch's 510-megawatt gas plant at the same industrial center.",
+  "watch": [
+    {
+      "when": "Thursday, December 10, 2026",
+      "title": "Regional Planning Governing Board",
+      "detail": "This Is Reno reported that the Truckee Meadows Regional Planning Agency was set to present its data-center report on this date to the board, which includes elected officials from Reno, Sparks and Washoe County. The report is guidance. It does not change local law by itself."
+    },
+    {
+      "when": "Monday, February 1, 2027",
+      "title": "Nevada Legislature opens",
+      "detail": "The 2027 session starts February 1. The Nevada Independent reports that a Storey County bill would cut 20-year data-center abatements, including Microsoft's new ones, to 10 years, and that other proposals would pause or end the program."
+    },
+    {
+      "when": "No date set",
+      "title": "PUCN Docket 26-06016",
+      "detail": "Regulators still have to decide whether to reconsider parts of the Switch gas-plant order after the December 1 petition. Nevada News and Views reports that an air-quality permit is expected to open for public comment, and that construction cannot start until 13 other permits are filed."
+    },
+    {
+      "when": "Through August 31, 2027",
+      "title": "Reno approval pause",
+      "detail": "This Is Reno says Reno's moratorium on new data-center approvals runs through August 31, 2027, or until the city adopts regulations, and that the regional report asks local governments to act before pauses like that expire."
+    }
+  ],
+  "stories": [
+    {
+      "headline": "Regional planners propose limits for where data centers can go in Reno, Sparks and Washoe County",
+      "url": "https://thisisreno.com/2026/12/truckee-meadows-data-center-report/",
+      "source": "This Is Reno",
+      "date": "December 9, 2026",
+      "summary": "A draft dated December 9 would keep data centers larger than 20 megawatts on industrial land, away from homes, schools and waterways, and would tie permits to energy and water commitments. It does not change city or county law, but it is the blueprint Reno, Sparks and Washoe County were asked to use before Reno's approval pause ends."
+    },
+    {
+      "headline": "GOED approves $137m in tax breaks for 4 data centers in Nevada",
+      "url": "https://nevadacurrent.com/2026/12/09/goed-approves-137m-in-tax-breaks-for-4-data-centers-in-nevada/",
+      "source": "Nevada Current",
+      "date": "December 9, 2026",
+      "summary": "On Monday the Governor's Office of Economic Development approved nearly $137 million in abatements: Colovore Reno 2 in Washoe County ($2.9 million), Microsoft projects in Lyon and Storey counties (a combined $56 million), and Wok LLC in Churchill County ($77 million). The office says the four would add up to 228 jobs at an average wage of $51.50 an hour."
+    },
+    {
+      "headline": "Nevada officials want to reform data center tax breaks. The state just gave out $137M more.",
+      "url": "https://thenevadaindependent.com/article/nevada-officials-want-to-reform-data-center-tax-breaks-the-state-just-gave-out-137m-more",
+      "source": "The Nevada Independent",
+      "date": "December 9, 2026",
+      "summary": "The same Monday vote is the largest one-day data-center tax break in more than a decade, and the first since Gov. Joe Lombardo ordered companies to keep paying the local school sales tax and cover their own power costs. Lyon County now supports a Microsoft project it first opposed, and the Reno project is Colovore's Webb Data Center in the North Valleys, already under construction."
+    },
+    {
+      "headline": "Q&A: Power, water and payback: EdgeCore discusses new data center",
+      "url": "https://www.nnbw.com/news/2026/dec/07/qa-power-water-and-payback-edgecore-discusses-new-data-center/",
+      "source": "Northern Nevada Business Weekly",
+      "date": "December 7, 2026",
+      "summary": "EdgeCore says the first of three buildings at its Tahoe-Reno Industrial Center campus in Storey County is open and the second has topped out. At full size the site is nearly 1 million square feet and 216 megawatts; the company says cooling is a closed loop that needs almost no water after the first fill, and that it has pledged not to put power-infrastructure costs on residential bills."
+    },
+    {
+      "headline": "Switch gas plant approval faces formal challenge at Nevada PUC",
+      "url": "https://nevadanewsandviews.com/switch-gas-plant-approval-faces-formal-challenge-at-nevada-puc/",
+      "source": "Nevada News and Views",
+      "date": "December 4, 2026",
+      "summary": "On December 1, Nevadans for Clean Affordable Reliable Energy asked the Public Utilities Commission to rewrite parts of its approval of ASR-IX, a 510-megawatt gas plant at the old Sierra Biofuels site in the Tahoe-Reno Industrial Center that would power Switch. The request does not freeze the approval, but construction still cannot start until 13 other permits are filed."
+    },
+    {
+      "headline": "Switch receives PUCN approval for TRIC gas power plant",
+      "url": "https://nevbex.com/2026/11/16/switch-tric-power-plant-pucn-approval/",
+      "source": "NVBEX",
+      "date": "November 16, 2026",
+      "summary": "On November 10 the commission approved that plant: nine gas turbines, about 47 million gallons of water a year, with construction aimed at early 2027 and completion in 2029. Switch has told regulators it would be the customer and the ultimate owner. This story is older than the past two weeks; it is included because the December challenge is about this same order."
+    }
+  ]
+}
