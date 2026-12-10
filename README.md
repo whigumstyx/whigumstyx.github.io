@@ -20,3 +20,9 @@ Gideon's arcade games
 Reno, NV
 
 - [Reno Weather](https://cursor.com/canvas/store-470f15b6-942b-485f-aff8-66507fe45f8f/8d802cd3-ada9-4c30-8cf4-fc40a5ec6dd9) (Live-ish daily Reno, NV weather dashboard)
+
+## News
+
+Northern Nevada
+
+- [Data Center News](https://whigumstyx.github.io/news/) (Reno-area data center headlines)
