@@ -1,17 +1,7 @@
-Mac POP Mail build stamp: 2026-12-11-compose-messageBody-v2
+Mac POP Mail build stamp: 2026-12-11-MailComposeView-v3
 
-If Xcode shows: Invalid redeclaration of 'body' in ComposeView.swift
-you are opening an OLD copy of the project from before the fix.
+Compose file is now: MacPopMail/Views/MailComposeView.swift
+(there is NO ComposeView.swift anymore)
 
-Fix already on branch cursor/mac-pop-mail-f1c4:
-  @State private var messageBody  (NOT @State private var body)
-
-Do this:
-1. Quit Xcode
-2. Delete your old unzipped folder
-3. Download a FRESH zip (link in README)
-4. Open mac-pop-mail/MacPopMail.xcodeproj from the NEW folder
-5. Product → Clean Build Folder, then ⌘R
-
-Or edit ComposeView.swift yourself: rename every message-text `body` state to `messageBody`
-(keep `var body: some View` — that one must stay).
+If Xcode still says Invalid redeclaration of 'body' in ComposeView.swift:
+you are opening an OLD folder. Delete it and re-download.

@@ -1,0 +1,36 @@
+YOUR SCREENSHOT ERROR: Invalid redeclaration of 'body' in ComposeView.swift
+
+That ONLY happens in the FIRST version of this app.
+The current project no longer has ComposeView.swift at all.
+
+========================================
+FASTEST FIX (30 seconds) — edit in Xcode
+========================================
+1. In Xcode left sidebar, open:
+   MacPopMail → Views → ComposeView.swift
+2. Find this line near the top:
+     @State private var body: String
+3. Change it to:
+     @State private var messageBody: String
+4. Find:
+     TextEditor(text: $body)
+   Change to:
+     TextEditor(text: $messageBody)
+5. Find in makeMessage (near bottom):
+     body: body,
+   Change to:
+     body: messageBody,
+6. Leave this line alone (it must stay):
+     var body: some View {
+7. Press ⌘B to build.
+
+========================================
+OR re-download (clean)
+========================================
+https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/heads/cursor/mac-pop-mail-f1c4.zip
+
+After unzip, open:
+  .../mac-pop-mail/MacPopMail.xcodeproj
+
+Confirm VERSION.txt says: MailComposeView-v3
+Then Product → Clean Build Folder → ⌘R

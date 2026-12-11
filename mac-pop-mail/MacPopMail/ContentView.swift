@@ -76,7 +76,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showCompose) {
             NavigationStack {
-                ComposeView(
+                MailComposeView(
                     existing: composeDraft,
                     replyTo: composeReply,
                     accountEmail: store.account.emailAddress,

@@ -1,15 +1,13 @@
 import SwiftUI
 
-// Build stamp: compose-messageBody-v2 — if you still see "Invalid redeclaration of 'body'",
-// you are building an outdated unzip. Re-download the branch zip / open this file and confirm
-// the message text state is named `messageBody`, not `body`.
-struct ComposeView: View {
+/// Compose / reply sheet. Named MailComposeView (not ComposeView) and uses
+/// `messageText` (not `body`) so it cannot clash with SwiftUI's `var body`.
+struct MailComposeView: View {
     @Environment(\.dismiss) private var dismiss
 
-    @State private var to: String
-    @State private var subject: String
-    /// Message text — must not be named `body` (clashes with SwiftUI's `var body`).
-    @State private var messageBody: String
+    @State private var toAddress: String
+    @State private var subjectText: String
+    @State private var messageText: String
     @State private var draftID: UUID
 
     let accountEmail: String
@@ -29,37 +27,37 @@ struct ComposeView: View {
 
         if let existing {
             _draftID = State(initialValue: existing.id)
-            _to = State(initialValue: existing.to)
-            _subject = State(initialValue: existing.subject)
-            _messageBody = State(initialValue: existing.body)
+            _toAddress = State(initialValue: existing.to)
+            _subjectText = State(initialValue: existing.subject)
+            _messageText = State(initialValue: existing.body)
         } else if let replyTo {
             _draftID = State(initialValue: UUID())
-            _to = State(initialValue: replyTo.from)
-            let subject = replyTo.subject.hasPrefix("Re:") ? replyTo.subject : "Re: \(replyTo.subject)"
-            _subject = State(initialValue: subject)
+            _toAddress = State(initialValue: replyTo.from)
+            let replySubject = replyTo.subject.hasPrefix("Re:") ? replyTo.subject : "Re: \(replyTo.subject)"
+            _subjectText = State(initialValue: replySubject)
             let quoted = replyTo.body
                 .split(separator: "\n", omittingEmptySubsequences: false)
                 .map { "> \($0)" }
                 .joined(separator: "\n")
-            _messageBody = State(initialValue: "\n\nOn \(replyTo.date.formatted()), \(replyTo.from) wrote:\n\(quoted)")
+            _messageText = State(initialValue: "\n\nOn \(replyTo.date.formatted()), \(replyTo.from) wrote:\n\(quoted)")
         } else {
             _draftID = State(initialValue: UUID())
-            _to = State(initialValue: "")
-            _subject = State(initialValue: "")
-            _messageBody = State(initialValue: "")
+            _toAddress = State(initialValue: "")
+            _subjectText = State(initialValue: "")
+            _messageText = State(initialValue: "")
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                TextField("To", text: $to)
-                TextField("Subject", text: $subject)
+                TextField("To", text: $toAddress)
+                TextField("Subject", text: $subjectText)
             }
             .formStyle(.grouped)
             .padding(.bottom, 4)
 
-            TextEditor(text: $messageBody)
+            TextEditor(text: $messageText)
                 .font(.body)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
@@ -78,7 +76,7 @@ struct ComposeView: View {
                     Task { await send() }
                 }
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(toAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
     }
@@ -88,9 +86,9 @@ struct ComposeView: View {
             id: draftID,
             folder: folder,
             from: accountEmail,
-            to: to.trimmingCharacters(in: .whitespacesAndNewlines),
-            subject: subject,
-            body: messageBody,
+            to: toAddress.trimmingCharacters(in: .whitespacesAndNewlines),
+            subject: subjectText,
+            body: messageText,
             date: Date(),
             isRead: true
         )
@@ -101,7 +99,7 @@ struct ComposeView: View {
             try onSaveDraft(makeMessage(folder: .drafts))
             dismiss()
         } catch {
-            // Surface via parent status; keep sheet open.
+            // Keep sheet open; parent status bar shows errors from send path.
         }
     }
 
