@@ -76,6 +76,23 @@ enum IMAPClient {
         String(format: "A%04d", number)
     }
 
+    /// Microsoft 365 and similar hosts reject IMAP LOGIN (basic auth).
+    private static func friendlyAuthMessage(_ rest: String) -> String {
+        let lower = rest.lowercased()
+        if lower.contains("basic authentication is disabled")
+            || lower.contains("auth") && lower.contains("disabled")
+            || lower.contains("authenticationfailed")
+            || lower.contains("invalid credentials") && lower.contains("oauth") {
+            return """
+            \(rest) — This mailbox (often Microsoft 365 / Outlook) blocked username+password IMAP. \
+            Mac POP Mail only supports basic LOGIN today, not OAuth/Modern Auth. \
+            Use an app password if your provider offers one, a host that allows IMAP passwords, \
+            or Apple Mail / Thunderbird which can sign in with Microsoft OAuth.
+            """
+        }
+        return rest
+    }
+
     @discardableResult
     private static func runCommand(_ client: TCPClient, tag: String, command: String) async throws -> [String] {
         try await client.sendLine("\(tag) \(command)")
@@ -87,7 +104,7 @@ enum IMAPClient {
                 if rest.uppercased().hasPrefix("OK") {
                     return untagged
                 }
-                throw IMAPError.server(rest)
+                throw IMAPError.server(friendlyAuthMessage(rest))
             }
             if line.hasPrefix("+") {
                 throw IMAPError.unexpected("Unexpected IMAP continuation: \(line)")

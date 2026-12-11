@@ -64,6 +64,7 @@ Messages are stored as:
 ## Limitations / stubs
 
 - **IMAP is Inbox-only** — no server folder tree sync; Sent/Drafts/Trash stay local.
+- **No OAuth / Modern Auth** — login is username + password only. **Microsoft 365 / Outlook.com** usually return `NO Basic authentication is disabled` and will not work until OAuth is added (use Thunderbird or Apple Mail for those accounts today, or an app password if your provider still offers one).
 - **No STARTTLS upgrade** on ports 587/143 — use **direct TLS** (465 / 993 / 995) or plain (lab only).
 - **MIME** parsing is basic (headers + plain-ish body). Complex multipart/HTML mail may look rough.
 - **Attachments** are not handled.
