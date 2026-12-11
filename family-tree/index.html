@@ -7,50 +7,62 @@
 <title>Genova Family Tree</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#faf6ee;color:#2b241d;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45}
-header{padding:14px 18px 6px}
-header h1{font-size:24px;margin:0 0 4px;color:#5a2c1d;font-weight:700}
-.summary{margin:0;color:#5c5147;max-width:1000px}
+html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45}
+header{padding:16px 18px 8px}
+header h1{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:28px;margin:0 0 6px;color:#8a3b28;font-weight:700;letter-spacing:.01em}
+.summary{margin:0;color:#4e463c;max-width:1000px}
 section{padding:6px 18px 14px}
-h2{font-size:19px;margin:12px 0 6px;color:#5a2c1d}
-p.help{margin:4px 0 8px;color:#4a4038}
-p.legend{margin:8px 0 0;color:#5c5147;font-size:13px}
+h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:22px;margin:12px 0 6px;color:#8a3b28;font-weight:700}
+h2::after{content:"";display:block;width:88px;height:3px;margin-top:4px;background:linear-gradient(90deg,#c45c3e 0 28px,#e4c48a 28px 48px,#5d8f3a 48px 68px,#2f8f9a 68px)}
+p.help{margin:4px 0 8px;color:#3f382f}
+p.legend{margin:8px 0 0;color:#4e463c;font-size:13px}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid #c9bda9;border-radius:8px;background:#fffdf8;color:#2b241d;cursor:pointer}
-button:hover{background:#f0e8da}
-button.quiet{background:transparent;border-color:#d9cdb9}
-button.rel{padding:4px 10px;border-radius:14px;background:#f3ecdf;border-color:#e0d5c3}
+button{font:inherit;font-size:14px;padding:6px 12px;border:1.5px solid #a34a32;border-radius:999px;background:#fffdf8;color:#8a3b28;cursor:pointer}
+button:hover{background:#f8e7d4}
+button.quiet{background:#fffdf8}
+button.rel{padding:4px 10px;background:#f4f7ee;border-color:#5d8f3a;color:#2f5a24}
 .searchrow{display:flex;flex-direction:column;gap:4px;max-width:520px}
-.searchrow label{font-size:13px;color:#6b5f53}
-input[type=search]{font:inherit;padding:8px 10px;border:1px solid #c9bda9;border-radius:8px;background:#fff;width:100%}
+.searchrow label{font-size:13px;color:#8a3b28;font-weight:600}
+input[type=search]{font:inherit;padding:8px 10px;border:1.5px solid #c4a574;border-radius:10px;background:#fff;width:100%}
+button:focus-visible,a.menu-link:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offset:2px}
 .results{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .treewrap{position:relative;margin-top:6px}
-.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:1px solid #d6cab6;border-radius:12px;background:#fdfbf6;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:#fffdf8;box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .viewport svg{display:block;width:100%;height:100%}
 .viewport.dragging{cursor:grabbing}
-.popup{position:fixed;inset:0;background:rgba(40,28,18,.35);display:flex;align-items:center;justify-content:center;z-index:50}
+.popup{position:fixed;inset:0;background:rgba(60,36,24,.4);display:flex;align-items:center;justify-content:center;z-index:50}
 .popup[hidden]{display:none}
-.popupcard{background:#fffdf8;border:1px solid #b9aa93;border-radius:12px;padding:16px 20px;max-width:520px;width:88%;max-height:86vh;overflow-y:auto;box-shadow:0 8px 30px rgba(0,0,0,.2)}
-.popupcard h3{margin:0 0 4px;font-size:16px;color:#9C3B1E}
+.popupcard{background:#fffdf8;border:2px solid #c45c3e;border-radius:14px;padding:16px 20px;max-width:520px;width:88%;max-height:86vh;overflow-y:auto;box-shadow:0 0 0 4px #e4c48a, 0 10px 30px rgba(60,36,24,.25)}
+.popupcard h3{margin:0 0 4px;font-size:16px;color:#8d2e22}
 .popupcard p{margin:0 0 12px}
-dl.props{margin:0 0 8px;border-top:1px solid #e3d9c8}
-dl.props>div{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid #e3d9c8}
-dl.props dt{flex:0 0 150px;color:#6b5f53;font-size:13px}
+dl.props{margin:0 0 8px;border-top:1px solid #ead9c4}
+dl.props>div{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid #ead9c4}
+dl.props dt{flex:0 0 150px;color:#8a3b28;font-size:13px;font-weight:600}
 dl.props dd{margin:0;flex:1}
 .rels{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-.rels .lbl{color:#6b5f53;font-size:13px}
+.rels .lbl{color:#8a3b28;font-size:13px;font-weight:600}
 .tablewrap{overflow-x:auto;margin:10px 0}
 table{border-collapse:collapse;width:100%;font-size:13.5px;background:#fffdf8}
-th,td{border:1px solid #dccfbb;padding:5px 8px;text-align:left;vertical-align:top}
-th{background:#f1e7d6;font-weight:600;white-space:nowrap}
-.callout{background:#fdf3d9;border:1px solid #e8d49a;border-radius:8px;padding:8px 12px;margin:8px 0}
-.callout b{display:block;margin-bottom:2px;color:#7a5410}
-.topic td:first-child{white-space:nowrap;font-weight:600}
-footer{padding:0 18px 18px;color:#7a6e62;font-size:12px}
+th,td{border:1px solid #ead9c4;padding:5px 8px;text-align:left;vertical-align:top}
+th{background:#f8e7d4;color:#8a3b28;font-weight:700;white-space:nowrap}
+.callout{background:#fff6d2;border:1px solid #e2c56a;border-radius:8px;padding:8px 12px;margin:8px 0}
+.callout b{display:block;margin-bottom:2px;color:#8d2e22}
+.topic td:first-child{white-space:nowrap;font-weight:600;color:#8a3b28}
+footer{padding:8px 18px 18px;color:#5c5348;font-size:12px}
+.frieze{height:8px;background:linear-gradient(90deg,#c45c3e,#e4c48a 32%,#5d8f3a 58%,#2f8f9a 80%,#3d7eb8)}
+.place{padding:12px 18px 0}
+.shots{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0}
+.shots figure{margin:0;background:#fffdf8;border:1px solid #e4c48a;border-radius:12px;overflow:hidden;box-shadow:0 2px 10px rgba(90,40,20,.12)}
+.shots img{display:block;width:100%;height:190px;object-fit:cover}
+.shots figcaption{padding:7px 9px 9px;font-size:13px;color:#6a3a28;font-weight:600}
+@media (max-width:900px){.shots{grid-template-columns:1fr 1fr}.shots img{height:210px}}
 @media (max-width:600px){
- header{padding:10px 12px 4px}header h1{font-size:20px}section{padding:4px 12px 12px}
+ header{padding:12px 12px 6px}header h1{font-size:22px}section{padding:4px 12px 12px}
  dl.props>div{flex-direction:column;gap:2px}dl.props dt{flex:none}
  button{padding:7px 11px}
+ .place{padding:10px 12px 0}
+ .shots{grid-template-columns:1fr}
+ .shots img{height:220px}
 }
 
 
@@ -66,6 +78,16 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </head>
 <body>
 <div class="menubar"><a class="menu-link" href="../" aria-label="Back to the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a><span class="mt">Gideon's Games</span></div>
+<div class="frieze" aria-hidden="true"></div>
+<section class="place" aria-label="Palermo">
+<h2>Palermo</h2>
+<div class="shots">
+<figure><img src="palermo/farmland.jpg" alt="Terracotta roofs of a hill town above green farmland near Palermo"><figcaption>Farmland near Palermo</figcaption></figure>
+<figure><img src="palermo/street.jpg" alt="A narrow sunlit street of peach-coloured houses in Palermo"><figcaption>A street in Palermo</figcaption></figure>
+<figure><img src="palermo/cathedral.jpg" alt="Palermo Cathedral, golden stone under a blue sky"><figcaption>Palermo Cathedral</figcaption></figure>
+<figure><img src="palermo/coast.jpg" alt="White houses with terracotta roofs along a sandy coast, with a rocky headland behind them"><figcaption>Houses on the coast</figcaption></figure>
+</div>
+</section>
 <header>
 <h1>Genova family tree</h1>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
@@ -83,7 +105,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="scene"></g></svg>
 </div>
 </div>
-<p class="legend">Stripe colour marks the generation. Below Domenico it runs from his own generation (dark red-brown) to the sixth (blue-violet). Above him it marks the ancestor generation in the seven-generation report. The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Gideon.</p>
+<p class="legend">Stripe colour marks the generation, in the colours of these pictures: terracotta roofs, warm tile, farmland green, sea, sky, then cathedral stone. Below Domenico that runs from his own generation to the sixth. Above him it marks the ancestor generation in the seven-generation report. The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Gideon.</p>
 </section>
 <section id="details"></section>
 <section>
@@ -141,7 +163,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 const DATA = JSON.parse(document.getElementById("tree-data").textContent);
 const PPL = DATA.people, FAM = DATA.fams, DISC = DATA.disc, STEPNOTE = DATA.step;
 const STEP_PARENT = "P79";
-const GENC = ["#7B3F2A", "#B5651D", "#C8963E", "#7F8F55", "#4F7C82", "#5B5E8C"];
+const GENC = ["#9C3B2E", "#C46A3A", "#5E8F32", "#2A8F86", "#2F6FA8", "#8A6A3E"];
 const W = 196, GX = 16, INDENT = 18, SGAP = 8, LH = [8, 18, 16, 15];
 const PIDX = {}, FIDX = {}, UNIONS = {};
 for (const p of PPL) PIDX[p.i] = p;
@@ -620,14 +642,14 @@ function renderTree() {
   layout = combineTree(desc, ped);
   const H = hits();
   scene.textContent = "";
-  for (const e of layout.edges) scene.appendChild(el("line", { x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, stroke: "#b9aa93", "stroke-width": 1.5 }));
+  for (const e of layout.edges) scene.appendChild(el("line", { x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, stroke: "#7f97b8", "stroke-width": 1.5 }));
   for (const n of layout.nodes) scene.appendChild(renderNode(n, H.set));
   if (pending) { setViewTo(pending); pending = ""; }
 }
 
 function renderSib(n) {
   const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")", style: "cursor:pointer" });
-  g.appendChild(el("rect", { width: n.w, height: n.h, rx: 11, fill: "#f3ecdf", stroke: "#b9aa93" }));
+  g.appendChild(el("rect", { width: n.w, height: n.h, rx: 11, fill: "#fff6d2", stroke: "#c68612" }));
   g.appendChild(el("text", { x: n.w / 2, y: 15, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#2b241d" }, n.label));
   g.addEventListener("pointerdown", e => e.stopPropagation());
   g.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) toggle(n.id); });
@@ -640,19 +662,19 @@ function renderNode(n, hitset) {
   const wns = notesFor(n.regions.map(r => r.id));
   const bw = Math.max(58, 40 + wns.join(", ").length * 7);
   const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")" });
-  const box = { width: n.w, height: n.h, rx: 8, fill: chip ? "#f4efe6" : "#fffdf8", stroke: isSel ? "#1d5fbf" : "#b9aa93", "stroke-width": isSel ? 2.5 : 1.2 };
+  const box = { width: n.w, height: n.h, rx: 8, fill: chip ? "#fff6d2" : "#fffdf8", stroke: isSel ? "#143a78" : "#c5b48a", "stroke-width": isSel ? 2.5 : 1.2 };
   if (chip) box["stroke-dasharray"] = "5 3";
   g.appendChild(el("rect", box));
   if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6] }));
   for (const r of n.regions) {
-    const rc = el("rect", { x: 3, y: r.y + 1, width: n.w - 6, height: Math.max(4, r.h - 2), rx: 5, fill: hitset.has(r.id) ? "#cfe3ff" : r.id === state.selected ? "#eee7da" : "transparent", style: "cursor:pointer" });
+    const rc = el("rect", { x: 3, y: r.y + 1, width: n.w - 6, height: Math.max(4, r.h - 2), rx: 5, fill: hitset.has(r.id) ? "#fff1a8" : r.id === state.selected ? "#e4eef8" : "transparent", style: "cursor:pointer" });
     rc.setAttribute("data-person", r.id);
     rc.addEventListener("click", () => { if (moved < 6 && PIDX[r.id]) select(r.id); });
     g.appendChild(rc);
   }
   let y = 8, personEnd = 0, seenSep = false;
   n.lines.forEach(l => {
-    if (l.k === 0) { seenSep = true; const yy = y + 4; y += LH[0]; g.appendChild(el("line", { x1: 14, x2: n.w - 10, y1: yy, y2: yy, stroke: "#d6cab6", "stroke-width": 1 })); return; }
+    if (l.k === 0) { seenSep = true; const yy = y + 4; y += LH[0]; g.appendChild(el("line", { x1: 14, x2: n.w - 10, y1: yy, y2: yy, stroke: "#d7c39a", "stroke-width": 1 })); return; }
     const base = y + LH[l.k] - 4; y += LH[l.k];
     if (!seenSep && !chip) personEnd = base;
     g.appendChild(el("text", { x: chip ? 12 : 16, y: base, "font-size": l.k === 1 ? 14 : l.k === 2 ? 12.5 : 11.5, "font-weight": l.k === 1 ? 700 : 400, fill: l.k === 3 ? "#5c5147" : "#2b241d", "pointer-events": "none" }, l.t));
@@ -671,7 +693,7 @@ function renderNode(n, hitset) {
     const tw = Math.max(26, n.toggle.length * 7 + 14);
     const tg = el("g", { transform: "translate(" + (n.w - tw - 6) + "," + (n.h - 20) + ")", style: "cursor:pointer" });
     tg.setAttribute("data-toggle", n.id);
-    tg.appendChild(el("rect", { width: tw, height: 16, rx: 8, fill: "#fdfbf6", stroke: "#b9aa93" }));
+    tg.appendChild(el("rect", { width: tw, height: 16, rx: 8, fill: "#fffdf8", stroke: "#7f97b8" }));
     tg.appendChild(el("text", { x: tw / 2, y: 12, "font-size": 11, "text-anchor": "middle", fill: "#2b241d", "pointer-events": "none" }, n.toggle === "-" ? "−" : n.toggle));
     tg.addEventListener("pointerdown", e => e.stopPropagation());
     tg.addEventListener("click", () => { if (moved < 6) toggle(n.id); });
