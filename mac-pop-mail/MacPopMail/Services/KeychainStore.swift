@@ -3,10 +3,62 @@ import Security
 
 enum KeychainStore {
     private static let service = "com.whigumstyx.MacPopMail"
-    private static let account = "mail-password"
+    private static let passwordAccount = "mail-password"
+    private static let msAccessAccount = "ms-access-token"
+    private static let msRefreshAccount = "ms-refresh-token"
+    private static let msExpiryAccount = "ms-token-expiry"
+
+    // MARK: - Password (POP/IMAP/SMTP basic auth)
 
     static func savePassword(_ password: String) throws {
-        let data = Data(password.utf8)
+        try save(password, account: passwordAccount)
+    }
+
+    static func loadPassword() throws -> String? {
+        try load(account: passwordAccount)
+    }
+
+    static func deletePassword() throws {
+        try delete(account: passwordAccount)
+    }
+
+    // MARK: - Microsoft OAuth tokens
+
+    static func saveMicrosoftTokens(access: String, refresh: String, expiresAt: Date) throws {
+        try save(access, account: msAccessAccount)
+        try save(refresh, account: msRefreshAccount)
+        try save(String(expiresAt.timeIntervalSince1970), account: msExpiryAccount)
+    }
+
+    static func loadMicrosoftAccessToken() throws -> String? {
+        try load(account: msAccessAccount)
+    }
+
+    static func loadMicrosoftRefreshToken() throws -> String? {
+        try load(account: msRefreshAccount)
+    }
+
+    static func loadMicrosoftExpiry() throws -> Date? {
+        guard let raw = try load(account: msExpiryAccount), let value = TimeInterval(raw) else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: value)
+    }
+
+    static func deleteMicrosoftTokens() throws {
+        try delete(account: msAccessAccount)
+        try delete(account: msRefreshAccount)
+        try delete(account: msExpiryAccount)
+    }
+
+    static func hasMicrosoftRefreshToken() -> Bool {
+        (try? loadMicrosoftRefreshToken())?.isEmpty == false
+    }
+
+    // MARK: - Generic
+
+    private static func save(_ value: String, account: String) throws {
+        let data = Data(value.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -31,7 +83,7 @@ enum KeychainStore {
         }
     }
 
-    static func loadPassword() throws -> String? {
+    private static func load(account: String) throws -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -48,13 +100,13 @@ enum KeychainStore {
         guard status == errSecSuccess else {
             throw KeychainError.unexpectedStatus(status)
         }
-        guard let data = item as? Data, let password = String(data: data, encoding: .utf8) else {
+        guard let data = item as? Data, let value = String(data: data, encoding: .utf8) else {
             throw KeychainError.invalidData
         }
-        return password
+        return value
     }
 
-    static func deletePassword() throws {
+    private static func delete(account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -75,7 +127,7 @@ enum KeychainStore {
             case .unexpectedStatus(let status):
                 return "Keychain error (status \(status))."
             case .invalidData:
-                return "Could not decode Keychain password data."
+                return "Could not decode Keychain data."
             }
         }
     }

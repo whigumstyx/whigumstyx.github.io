@@ -1,11 +1,6 @@
 import SwiftUI
 
-/// Account settings editor.
-///
-/// Uses flat `@State` fields + rounded-border `TextField`s (not bindings into a nested
-/// `@State` struct inside a macOS `Form`). Nested `$settings.property` bindings inside
-/// `Form` / `NavigationStack` sheets over `NavigationSplitView` often fail to take
-/// keyboard focus on macOS, so typing appears ignored.
+/// Account settings editor (flat @State fields for reliable macOS text input).
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedField: Field?
@@ -14,6 +9,11 @@ struct SettingsView: View {
     @State private var emailAddress: String
     @State private var username: String
     @State private var password: String = ""
+    @State private var authMethod: MailAuthMethod
+    @State private var microsoftClientId: String
+    @State private var microsoftTenant: String
+    @State private var microsoftSignedIn = false
+    @State private var microsoftBusy = false
     @State private var receiveProtocol: MailReceiveProtocol
     @State private var popHost: String
     @State private var popPortText: String
@@ -25,12 +25,14 @@ struct SettingsView: View {
     @State private var smtpPortText: String
     @State private var smtpUseTLS: Bool
     @State private var saveError: String?
-    @State private var didLoadPassword = false
+    @State private var statusNote: String?
+    @State private var didLoadSecrets = false
 
     var onSave: (AccountSettings, String) throws -> Void
 
     private enum Field: Hashable {
         case displayName, email, username, password
+        case clientId, tenant
         case popHost, popPort, imapHost, imapPort, smtpHost, smtpPort
     }
 
@@ -38,6 +40,9 @@ struct SettingsView: View {
         _displayName = State(initialValue: settings.displayName)
         _emailAddress = State(initialValue: settings.emailAddress)
         _username = State(initialValue: settings.username)
+        _authMethod = State(initialValue: settings.authMethod)
+        _microsoftClientId = State(initialValue: settings.microsoftClientId)
+        _microsoftTenant = State(initialValue: settings.microsoftTenant)
         _receiveProtocol = State(initialValue: settings.receiveProtocol)
         _popHost = State(initialValue: settings.popHost)
         _popPortText = State(initialValue: String(settings.popPort))
@@ -54,61 +59,31 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-
             Divider()
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    fieldGroup("Identity") {
-                        labeledField("Display name", text: $displayName, focus: .displayName)
-                        labeledField("Email address", text: $emailAddress, focus: .email)
-                        labeledField("Username", text: $username, focus: .username)
-                        labeledSecureField("Password (Keychain)", text: $password, focus: .password)
-                    }
-
-                    fieldGroup("Receive mail") {
-                        Picker("Receive protocol", selection: $receiveProtocol) {
-                            ForEach(MailReceiveProtocol.allCases) { option in
-                                Text(option.rawValue).tag(option)
+                    fieldGroup("Sign-in method") {
+                        Picker("Auth", selection: $authMethod) {
+                            ForEach(MailAuthMethod.allCases) { method in
+                                Text(method.rawValue).tag(method)
                             }
                         }
                         .pickerStyle(.segmented)
-                        .onChange(of: receiveProtocol) { _, newValue in
-                            // Convenience: copy host when switching if the other side is empty.
-                            if newValue == .imap, imapHost.isEmpty, !popHost.isEmpty {
-                                imapHost = popHost
-                            }
-                            if newValue == .pop3, popHost.isEmpty, !imapHost.isEmpty {
-                                popHost = imapHost
-                            }
-                        }
 
-                        Text(receiveProtocol.helpText)
+                        Text(authMethod == .microsoft
+                             ? "Microsoft 365 / Outlook via OAuth + Graph (required — password IMAP is blocked by Microsoft)."
+                             : "Classic username/password for POP or IMAP + SMTP.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-
-                        if receiveProtocol == .pop3 {
-                            labeledField("POP3 host", text: $popHost, focus: .popHost)
-                            labeledField("POP3 port", text: $popPortText, focus: .popPort)
-                            Toggle("Use TLS (POP3S)", isOn: $popUseTLS)
-                                .toggleStyle(.checkbox)
-                        } else {
-                            labeledField("IMAP host", text: $imapHost, focus: .imapHost)
-                            labeledField("IMAP port", text: $imapPortText, focus: .imapPort)
-                            Toggle("Use TLS (IMAPS)", isOn: $imapUseTLS)
-                                .toggleStyle(.checkbox)
-                        }
                     }
 
-                    fieldGroup("SMTP (Send)") {
-                        Text("Compose uses SMTP to send. Common: 465 + TLS.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        labeledField("SMTP host", text: $smtpHost, focus: .smtpHost)
-                        labeledField("SMTP port", text: $smtpPortText, focus: .smtpPort)
-                        Toggle("Use TLS", isOn: $smtpUseTLS)
-                            .toggleStyle(.checkbox)
+                    if authMethod == .microsoft {
+                        microsoftSection
+                    } else {
+                        passwordIdentitySection
+                        passwordReceiveSection
+                        passwordSMTPSection
                     }
 
                     if let saveError {
@@ -116,8 +91,13 @@ struct SettingsView: View {
                             .foregroundStyle(.red)
                             .font(.callout)
                     }
+                    if let statusNote {
+                        Text(statusNote)
+                            .foregroundStyle(.secondary)
+                            .font(.callout)
+                    }
 
-                    Text("Password is stored in the macOS Keychain only. Host/user settings are saved under Application Support — never commit secrets.")
+                    Text("Secrets stay in the macOS Keychain. Never commit passwords or tokens.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -125,14 +105,15 @@ struct SettingsView: View {
                 .padding(20)
             }
         }
-        .frame(minWidth: 520, idealWidth: 560, minHeight: 620)
+        .frame(minWidth: 540, idealWidth: 580, minHeight: 640)
         .onAppear {
-            if !didLoadPassword {
-                didLoadPassword = true
+            if !didLoadSecrets {
+                didLoadSecrets = true
                 password = (try? KeychainStore.loadPassword()) ?? ""
+                microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken()
             }
             DispatchQueue.main.async {
-                focusedField = .displayName
+                focusedField = authMethod == .microsoft ? .clientId : .displayName
             }
         }
     }
@@ -150,6 +131,107 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
+    }
+
+    @ViewBuilder
+    private var microsoftSection: some View {
+        fieldGroup("Microsoft / Azure app") {
+            labeledField("Application (client) ID", text: $microsoftClientId, focus: .clientId)
+            labeledField("Tenant", text: $microsoftTenant, focus: .tenant)
+            Text("Tenant is usually `common` (work + personal), or `consumers` for personal Outlook only. Create a public-client app in Azure and add redirect URI `macpopmail://auth`. See README.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Button(microsoftSignedIn ? "Sign in again…" : "Sign in with Microsoft…") {
+                    Task { await signInMicrosoft() }
+                }
+                .disabled(microsoftBusy || microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if microsoftSignedIn {
+                    Button("Sign out") {
+                        try? MicrosoftOAuthClient.shared.signOut()
+                        microsoftSignedIn = false
+                        statusNote = "Signed out of Microsoft."
+                    }
+                }
+
+                if microsoftBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+
+            if microsoftSignedIn {
+                Text("Signed in as \(emailAddress.isEmpty ? "Microsoft account" : emailAddress)")
+                    .font(.callout)
+            }
+
+            labeledField("Display name", text: $displayName, focus: .displayName)
+            labeledField("Email address", text: $emailAddress, focus: .email)
+                .disabled(true)
+        }
+    }
+
+    @ViewBuilder
+    private var passwordIdentitySection: some View {
+        fieldGroup("Identity") {
+            labeledField("Display name", text: $displayName, focus: .displayName)
+            labeledField("Email address", text: $emailAddress, focus: .email)
+            labeledField("Username", text: $username, focus: .username)
+            labeledSecureField("Password (Keychain)", text: $password, focus: .password)
+        }
+    }
+
+    @ViewBuilder
+    private var passwordReceiveSection: some View {
+        fieldGroup("Receive mail") {
+            Picker("Receive protocol", selection: $receiveProtocol) {
+                ForEach(MailReceiveProtocol.allCases) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: receiveProtocol) { _, newValue in
+                if newValue == .imap, imapHost.isEmpty, !popHost.isEmpty {
+                    imapHost = popHost
+                }
+                if newValue == .pop3, popHost.isEmpty, !imapHost.isEmpty {
+                    popHost = imapHost
+                }
+            }
+
+            Text(receiveProtocol.helpText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if receiveProtocol == .pop3 {
+                labeledField("POP3 host", text: $popHost, focus: .popHost)
+                labeledField("POP3 port", text: $popPortText, focus: .popPort)
+                Toggle("Use TLS (POP3S)", isOn: $popUseTLS)
+                    .toggleStyle(.checkbox)
+            } else {
+                labeledField("IMAP host", text: $imapHost, focus: .imapHost)
+                labeledField("IMAP port", text: $imapPortText, focus: .imapPort)
+                Toggle("Use TLS (IMAPS)", isOn: $imapUseTLS)
+                    .toggleStyle(.checkbox)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var passwordSMTPSection: some View {
+        fieldGroup("SMTP (Send)") {
+            Text("Compose uses SMTP to send. Common: 465 + TLS.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            labeledField("SMTP host", text: $smtpHost, focus: .smtpHost)
+            labeledField("SMTP port", text: $smtpPortText, focus: .smtpPort)
+            Toggle("Use TLS", isOn: $smtpUseTLS)
+                .toggleStyle(.checkbox)
+        }
     }
 
     @ViewBuilder
@@ -185,7 +267,73 @@ struct SettingsView: View {
         }
     }
 
+    private func signInMicrosoft() async {
+        saveError = nil
+        statusNote = nil
+        microsoftBusy = true
+        defer { microsoftBusy = false }
+        do {
+            let profile = try await MicrosoftOAuthClient.shared.signIn(
+                clientId: microsoftClientId,
+                tenant: microsoftTenant
+            )
+            emailAddress = profile.email
+            username = profile.email
+            if displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                displayName = profile.displayName
+            }
+            microsoftSignedIn = true
+            statusNote = "Signed in. Click Save, then Check Mail."
+        } catch {
+            saveError = error.localizedDescription
+            microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken()
+        }
+    }
+
     private func save() {
+        saveError = nil
+
+        if authMethod == .microsoft {
+            let clientId = microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clientId.isEmpty else {
+                saveError = "Azure Application (client) ID is required for Microsoft sign-in."
+                return
+            }
+            if !KeychainStore.hasMicrosoftRefreshToken() {
+                saveError = "Sign in with Microsoft before saving."
+                return
+            }
+            let settings = AccountSettings(
+                displayName: displayName,
+                emailAddress: emailAddress.trimmingCharacters(in: .whitespacesAndNewlines),
+                username: username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+                    : username.trimmingCharacters(in: .whitespacesAndNewlines),
+                authMethod: .microsoft,
+                microsoftClientId: clientId,
+                microsoftTenant: microsoftTenant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "common"
+                    : microsoftTenant.trimmingCharacters(in: .whitespacesAndNewlines),
+                receiveProtocol: .imap,
+                popHost: popHost,
+                popPort: Int(popPortText) ?? 995,
+                popUseTLS: popUseTLS,
+                imapHost: imapHost.isEmpty ? "outlook.office365.com" : imapHost,
+                imapPort: Int(imapPortText) ?? 993,
+                imapUseTLS: imapUseTLS,
+                smtpHost: smtpHost.isEmpty ? "smtp.office365.com" : smtpHost,
+                smtpPort: Int(smtpPortText) ?? 587,
+                smtpUseTLS: smtpUseTLS
+            )
+            do {
+                try onSave(settings, "")
+                dismiss()
+            } catch {
+                saveError = error.localizedDescription
+            }
+            return
+        }
+
         let popPort = Int(popPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         let imapPort = Int(imapPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         let smtpPort = Int(smtpPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
@@ -207,6 +355,9 @@ struct SettingsView: View {
             displayName: displayName,
             emailAddress: emailAddress.trimmingCharacters(in: .whitespacesAndNewlines),
             username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+            authMethod: .password,
+            microsoftClientId: microsoftClientId,
+            microsoftTenant: microsoftTenant.isEmpty ? "common" : microsoftTenant,
             receiveProtocol: receiveProtocol,
             popHost: popHost.trimmingCharacters(in: .whitespacesAndNewlines),
             popPort: popPort > 0 ? popPort : 995,

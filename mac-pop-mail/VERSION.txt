@@ -1,7 +1,8 @@
-Mac POP Mail build stamp: 2026-12-11-MailComposeView-v3
+Mac POP Mail build stamp: 2026-12-11-microsoft-oauth-v4
 
-Compose file is now: MacPopMail/Views/MailComposeView.swift
-(there is NO ComposeView.swift anymore)
+New in this build:
+- Settings → Sign-in method → Microsoft 365
+- Sign in with Microsoft (OAuth PKCE)
+- Check Mail / Send via Microsoft Graph
 
-If Xcode still says Invalid redeclaration of 'body' in ComposeView.swift:
-you are opening an OLD folder. Delete it and re-download.
+Requires an Azure Application (client) ID — see README.

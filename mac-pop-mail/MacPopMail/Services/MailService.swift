@@ -15,6 +15,12 @@ final class MailService: ObservableObject {
     func checkMail() async {
         guard !isBusy else { return }
         let account = store.account
+
+        if account.authMethod == .microsoft {
+            await checkMailMicrosoft(account)
+            return
+        }
+
         guard account.isConfigured else {
             lastError = "Configure your account in Settings first (receive + SMTP)."
             return
@@ -72,8 +78,47 @@ final class MailService: ObservableObject {
         }
     }
 
+    private func checkMailMicrosoft(_ account: AccountSettings) async {
+        guard !account.microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            lastError = "Add your Azure Application (client) ID in Settings, then Sign in with Microsoft."
+            return
+        }
+        guard KeychainStore.hasMicrosoftRefreshToken() else {
+            lastError = "Sign in with Microsoft in Settings first."
+            return
+        }
+
+        isBusy = true
+        statusMessage = "Fetching Inbox from Microsoft Graph…"
+        lastError = nil
+        defer { isBusy = false }
+
+        do {
+            let token = try await MicrosoftOAuthClient.shared.validAccessToken(
+                clientId: account.microsoftClientId,
+                tenant: account.microsoftTenant
+            )
+            let imported = try await GraphMailClient.fetchNewInboxMessages(
+                accessToken: token,
+                knownIDs: store.knownRemoteUIDs()
+            )
+            try store.upsertMany(imported)
+            statusMessage = imported.isEmpty
+                ? "Up to date — no new Microsoft messages."
+                : "Downloaded \(imported.count) new Microsoft message\(imported.count == 1 ? "" : "s")."
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = nil
+        }
+    }
+
     func send(_ draft: MailMessage) async -> Bool {
         let account = store.account
+
+        if account.authMethod == .microsoft {
+            return await sendMicrosoft(draft, account: account)
+        }
+
         guard account.isConfigured else {
             lastError = "Configure your account in Settings first (receive + SMTP)."
             return false
@@ -111,6 +156,44 @@ final class MailService: ObservableObject {
             sent.isRead = true
             try store.upsert(sent)
             statusMessage = "Message sent."
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = nil
+            return false
+        }
+    }
+
+    private func sendMicrosoft(_ draft: MailMessage, account: AccountSettings) async -> Bool {
+        guard KeychainStore.hasMicrosoftRefreshToken() else {
+            lastError = "Sign in with Microsoft in Settings first."
+            return false
+        }
+
+        isBusy = true
+        statusMessage = "Sending via Microsoft Graph…"
+        lastError = nil
+        defer { isBusy = false }
+
+        do {
+            let token = try await MicrosoftOAuthClient.shared.validAccessToken(
+                clientId: account.microsoftClientId,
+                tenant: account.microsoftTenant
+            )
+            try await GraphMailClient.sendMail(
+                accessToken: token,
+                subject: draft.subject,
+                body: draft.body,
+                to: draft.to
+            )
+
+            var sent = draft
+            sent.folder = .sent
+            sent.from = account.emailAddress
+            sent.date = Date()
+            sent.isRead = true
+            try store.upsert(sent)
+            statusMessage = "Message sent via Microsoft."
             return true
         } catch {
             lastError = error.localizedDescription
