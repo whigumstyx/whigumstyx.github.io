@@ -1,8 +1,8 @@
-Mac POP Mail build stamp: 2026-12-11-microsoft-oauth-v4
+Mac POP Mail build stamp: 2026-12-11-microsoft-oauth-v5
 
-New in this build:
-- Settings → Sign-in method → Microsoft 365
-- Sign in with Microsoft (OAuth PKCE)
-- Check Mail / Send via Microsoft Graph
+Fixes Xcode build:
+- MicrosoftOAuthClient try/?? compile error
+- TCPClient concurrency warnings
+- POP3/SMTP unnecessary await warnings
 
-Requires an Azure Application (client) ID — see README.
+Microsoft 365 sign-in via OAuth + Graph — see README.

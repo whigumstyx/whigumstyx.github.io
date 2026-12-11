@@ -30,16 +30,16 @@ enum POP3Client {
         let client = TCPClient()
         do {
             try await client.connect(host: host, port: port, useTLS: useTLS)
-            try await expectOK(await client.readLine())
+            try expectOK(try await client.readLine())
 
             try await client.sendLine("USER \(username)")
-            try await expectOK(await client.readLine())
+            try expectOK(try await client.readLine())
 
             try await client.sendLine("PASS \(password)")
-            try await expectOK(await client.readLine())
+            try expectOK(try await client.readLine())
 
             try await client.sendLine("UIDL")
-            try await expectOK(await client.readLine())
+            try expectOK(try await client.readLine())
             let uidlBody = try await client.readMultiline()
             var indexToUIDL: [Int: String] = [:]
             for line in uidlBody.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -52,7 +52,7 @@ enum POP3Client {
             for (index, uidl) in indexToUIDL.sorted(by: { $0.key < $1.key }) {
                 if knownUIDLs.contains(uidl) { continue }
                 try await client.sendLine("RETR \(index)")
-                try await expectOK(await client.readLine())
+                try expectOK(try await client.readLine())
                 let raw = try await client.readMultiline()
                 fetched.append(POP3FetchedMessage(uidl: uidl, raw: raw))
             }

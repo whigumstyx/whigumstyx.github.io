@@ -121,8 +121,10 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
         let trimmedId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedId.isEmpty else { throw OAuthError.missingClientId }
 
-        if let access = try KeychainStore.loadMicrosoftAccessToken(),
-           let expiry = try KeychainStore.loadMicrosoftExpiry(),
+        let existingAccess = try KeychainStore.loadMicrosoftAccessToken()
+        let existingExpiry = try KeychainStore.loadMicrosoftExpiry()
+        if let access = existingAccess,
+           let expiry = existingExpiry,
            expiry > Date().addingTimeInterval(60) {
             return access
         }
@@ -145,9 +147,13 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
     // MARK: - ASWebAuthenticationPresentationContextProviding
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        NSApplication.shared.keyWindow
-            ?? NSApplication.shared.windows.first(where: \.isVisible)
-            ?? ASPresentationAnchor()
+        if let key = NSApplication.shared.keyWindow {
+            return key
+        }
+        if let visible = NSApplication.shared.windows.first(where: { $0.isVisible }) {
+            return visible
+        }
+        return NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
     }
 
     // MARK: - Token HTTP
@@ -200,10 +206,9 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
         guard let access = json["access_token"] as? String else {
             throw OAuthError.token("Missing access_token")
         }
-        let refresh = (json["refresh_token"] as? String)
-            ?? (try KeychainStore.loadMicrosoftRefreshToken())
-            ?? ""
-        let expiresIn = json["expires_in"] as? Double ?? 3600
+        let previousRefresh = try KeychainStore.loadMicrosoftRefreshToken()
+        let refresh = (json["refresh_token"] as? String) ?? previousRefresh ?? ""
+        let expiresIn = (json["expires_in"] as? Double) ?? (json["expires_in"] as? Int).map(Double.init) ?? 3600
         let expiry = Date().addingTimeInterval(expiresIn)
         try KeychainStore.saveMicrosoftTokens(access: access, refresh: refresh, expiresAt: expiry)
     }

@@ -30,7 +30,7 @@ enum SMTPClient {
         let client = TCPClient()
         do {
             try await client.connect(host: host, port: port, useTLS: useTLS)
-            try await expect(await client.readLine(), codes: [220])
+            try expect(try await client.readLine(), codes: [220])
 
             let ehloHost = Host.current().localizedName ?? "localhost"
             try await client.sendLine("EHLO \(ehloHost)")
@@ -38,22 +38,22 @@ enum SMTPClient {
 
             // AUTH LOGIN (base64)
             try await client.sendLine("AUTH LOGIN")
-            try await expect(await client.readLine(), codes: [334])
+            try expect(try await client.readLine(), codes: [334])
             try await client.sendLine(Data(username.utf8).base64EncodedString())
-            try await expect(await client.readLine(), codes: [334])
+            try expect(try await client.readLine(), codes: [334])
             try await client.sendLine(Data(password.utf8).base64EncodedString())
-            try await expect(await client.readLine(), codes: [235])
+            try expect(try await client.readLine(), codes: [235])
 
             try await client.sendLine("MAIL FROM:<\(extractAddress(from))>")
-            try await expect(await client.readLine(), codes: [250])
+            try expect(try await client.readLine(), codes: [250])
 
             for recipient in splitAddresses(to) {
                 try await client.sendLine("RCPT TO:<\(recipient)>")
-                try await expect(await client.readLine(), codes: [250, 251])
+                try expect(try await client.readLine(), codes: [250, 251])
             }
 
             try await client.sendLine("DATA")
-            try await expect(await client.readLine(), codes: [354])
+            try expect(try await client.readLine(), codes: [354])
 
             let message = buildMessage(
                 from: from,
@@ -64,7 +64,7 @@ enum SMTPClient {
             )
             try await client.send(message)
             try await client.sendLine(".")
-            try await expect(await client.readLine(), codes: [250])
+            try expect(try await client.readLine(), codes: [250])
 
             try await client.sendLine("QUIT")
             _ = try? await client.readLine()

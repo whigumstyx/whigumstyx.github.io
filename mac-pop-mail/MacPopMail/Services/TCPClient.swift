@@ -24,6 +24,20 @@ actor TCPClient {
         }
     }
 
+    /// Thread-safe one-shot flag for NWConnection callbacks.
+    private final class ResumeOnce: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+
+        func mark() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if done { return false }
+            done = true
+            return true
+        }
+    }
+
     func connect(host: String, port: Int, useTLS: Bool, timeout: TimeInterval = 30) async throws {
         let parameters: NWParameters
         if useTLS {
@@ -42,20 +56,17 @@ actor TCPClient {
         self.buffer = Data()
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            var settled = false
+            let once = ResumeOnce()
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    guard !settled else { return }
-                    settled = true
+                    guard once.mark() else { return }
                     continuation.resume()
                 case .failed(let error):
-                    guard !settled else { return }
-                    settled = true
+                    guard once.mark() else { return }
                     continuation.resume(throwing: TCPError.connectionFailed(error.localizedDescription))
                 case .cancelled:
-                    guard !settled else { return }
-                    settled = true
+                    guard once.mark() else { return }
                     continuation.resume(throwing: TCPError.closed)
                 default:
                     break
@@ -64,8 +75,7 @@ actor TCPClient {
             connection.start(queue: .global(qos: .userInitiated))
 
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                guard !settled else { return }
-                settled = true
+                guard once.mark() else { return }
                 connection.cancel()
                 continuation.resume(throwing: TCPError.timeout)
             }
@@ -133,7 +143,6 @@ actor TCPClient {
             if line == "." {
                 break
             }
-            // Undo byte-stuffing: lines that start with ".." become "."
             if line.hasPrefix(".") {
                 lines.append(String(line.dropFirst()))
             } else {
@@ -163,10 +172,9 @@ actor TCPClient {
     private func receiveMore(timeout: TimeInterval) async throws {
         guard let connection else { throw TCPError.notConnected }
         let chunk: Data = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
-            var settled = false
+            let once = ResumeOnce()
             connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, isComplete, error in
-                guard !settled else { return }
-                settled = true
+                guard once.mark() else { return }
                 if let error {
                     continuation.resume(throwing: TCPError.connectionFailed(error.localizedDescription))
                     return
@@ -178,8 +186,7 @@ actor TCPClient {
                 continuation.resume(returning: data ?? Data())
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                guard !settled else { return }
-                settled = true
+                guard once.mark() else { return }
                 continuation.resume(throwing: TCPError.timeout)
             }
         }
