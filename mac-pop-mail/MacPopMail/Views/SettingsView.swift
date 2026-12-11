@@ -14,7 +14,7 @@ struct SettingsView: View {
     @State private var emailAddress: String
     @State private var username: String
     @State private var password: String = ""
-    @State private var receiveProtocol: ReceiveProtocol
+    @State private var receiveProtocol: MailReceiveProtocol
     @State private var popHost: String
     @State private var popPortText: String
     @State private var popUseTLS: Bool
@@ -67,8 +67,8 @@ struct SettingsView: View {
                     }
 
                     fieldGroup("Receive mail") {
-                        Picker("Protocol", selection: $receiveProtocol) {
-                            ForEach(ReceiveProtocol.allCases) { option in
+                        Picker("Receive protocol", selection: $receiveProtocol) {
+                            ForEach(MailReceiveProtocol.allCases) { option in
                                 Text(option.rawValue).tag(option)
                             }
                         }

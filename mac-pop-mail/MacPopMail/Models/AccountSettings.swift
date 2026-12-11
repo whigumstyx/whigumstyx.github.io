@@ -1,6 +1,6 @@
 import Foundation
 
-enum ReceiveProtocol: String, CaseIterable, Identifiable, Codable {
+enum MailReceiveProtocol: String, CaseIterable, Identifiable, Codable, Hashable {
     case pop3 = "POP3"
     case imap = "IMAP"
 
@@ -8,8 +8,10 @@ enum ReceiveProtocol: String, CaseIterable, Identifiable, Codable {
 
     var helpText: String {
         switch self {
-        case .pop3: return "Download mail from the server (classic POP). Common port: 995 + TLS."
-        case .imap: return "Fetch Inbox over IMAP and keep copies locally. Common port: 993 + TLS."
+        case .pop3:
+            return "Download mail from the server (classic POP). Common port: 995 + TLS."
+        case .imap:
+            return "Fetch Inbox over IMAP and keep copies locally. Common port: 993 + TLS."
         }
     }
 }
@@ -20,7 +22,7 @@ struct AccountSettings: Codable, Equatable {
     var username: String
 
     /// How Check Mail receives messages.
-    var receiveProtocol: ReceiveProtocol
+    var receiveProtocol: MailReceiveProtocol
 
     var popHost: String
     var popPort: Int
@@ -54,14 +56,16 @@ struct AccountSettings: Codable, Equatable {
         let identityOK = !emailAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let smtpOK = !smtpHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && smtpPort > 0
-        let receiveOK: Bool
         switch receiveProtocol {
         case .pop3:
-            receiveOK = !popHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && popPort > 0
+            return identityOK && smtpOK
+                && !popHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && popPort > 0
         case .imap:
-            receiveOK = !imapHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imapPort > 0
+            return identityOK && smtpOK
+                && !imapHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && imapPort > 0
         }
-        return identityOK && smtpOK && receiveOK
     }
 
     enum CodingKeys: String, CodingKey {
@@ -76,7 +80,7 @@ struct AccountSettings: Codable, Equatable {
         displayName: String,
         emailAddress: String,
         username: String,
-        receiveProtocol: ReceiveProtocol,
+        receiveProtocol: MailReceiveProtocol,
         popHost: String,
         popPort: Int,
         popUseTLS: Bool,
@@ -107,7 +111,12 @@ struct AccountSettings: Codable, Equatable {
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? ""
         emailAddress = try c.decodeIfPresent(String.self, forKey: .emailAddress) ?? ""
         username = try c.decodeIfPresent(String.self, forKey: .username) ?? ""
-        receiveProtocol = try c.decodeIfPresent(ReceiveProtocol.self, forKey: .receiveProtocol) ?? .pop3
+        // Accept both old and new enum raw values if present.
+        if let modern = try c.decodeIfPresent(MailReceiveProtocol.self, forKey: .receiveProtocol) {
+            receiveProtocol = modern
+        } else {
+            receiveProtocol = .pop3
+        }
         popHost = try c.decodeIfPresent(String.self, forKey: .popHost) ?? ""
         popPort = try c.decodeIfPresent(Int.self, forKey: .popPort) ?? 995
         popUseTLS = try c.decodeIfPresent(Bool.self, forKey: .popUseTLS) ?? true
@@ -117,5 +126,22 @@ struct AccountSettings: Codable, Equatable {
         smtpHost = try c.decodeIfPresent(String.self, forKey: .smtpHost) ?? ""
         smtpPort = try c.decodeIfPresent(Int.self, forKey: .smtpPort) ?? 465
         smtpUseTLS = try c.decodeIfPresent(Bool.self, forKey: .smtpUseTLS) ?? true
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(displayName, forKey: .displayName)
+        try c.encode(emailAddress, forKey: .emailAddress)
+        try c.encode(username, forKey: .username)
+        try c.encode(receiveProtocol, forKey: .receiveProtocol)
+        try c.encode(popHost, forKey: .popHost)
+        try c.encode(popPort, forKey: .popPort)
+        try c.encode(popUseTLS, forKey: .popUseTLS)
+        try c.encode(imapHost, forKey: .imapHost)
+        try c.encode(imapPort, forKey: .imapPort)
+        try c.encode(imapUseTLS, forKey: .imapUseTLS)
+        try c.encode(smtpHost, forKey: .smtpHost)
+        try c.encode(smtpPort, forKey: .smtpPort)
+        try c.encode(smtpUseTLS, forKey: .smtpUseTLS)
     }
 }

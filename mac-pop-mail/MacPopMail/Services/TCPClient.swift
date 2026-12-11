@@ -115,9 +115,10 @@ actor TCPClient {
             }
             try await receiveMore(timeout: max(0.1, deadline.timeIntervalSinceNow))
         }
-        let data = buffer.prefix(count)
-        buffer.removeSubrange(0..<count)
-        return Data(data)
+        let end = buffer.index(buffer.startIndex, offsetBy: count)
+        let data = buffer.subdata(in: buffer.startIndex..<end)
+        buffer.removeSubrange(buffer.startIndex..<end)
+        return data
     }
 
     /// Reads until a line exactly matching `.\r\n` (POP3/SMTP multi-line terminator).
