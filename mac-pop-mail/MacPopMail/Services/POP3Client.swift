@@ -72,6 +72,16 @@ enum POP3Client {
         if line.hasPrefix("-ERR") {
             throw POP3Error.server(String(line.dropFirst(4)).trimmingCharacters(in: .whitespaces))
         }
+        let lower = line.lowercased()
+        if line.hasPrefix("* OK") || lower.contains("imap4") || lower.contains("imap server") {
+            throw POP3Error.unexpected(
+                """
+                That server is speaking IMAP, but this account is set to POP3. \
+                For Microsoft 365 / Outlook: Settings → Sign-in method → Microsoft 365 → Sign in with Microsoft \
+                (password POP/IMAP will not work). For other hosts: switch Receive protocol to IMAP.
+                """
+            )
+        }
         throw POP3Error.unexpected("Unexpected POP3 response: \(line)")
     }
 }

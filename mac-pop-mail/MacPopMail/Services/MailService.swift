@@ -26,6 +26,11 @@ final class MailService: ObservableObject {
             return
         }
 
+        if looksLikeMicrosoftHost(account) {
+            lastError = "Microsoft / Outlook hosts need Settings → Sign-in method → Microsoft 365 → Sign in with Microsoft. Password POP/IMAP is blocked by Microsoft."
+            return
+        }
+
         isBusy = true
         lastError = nil
         defer { isBusy = false }
@@ -215,5 +220,17 @@ final class MailService: ObservableObject {
 
     func deleteForever(_ id: UUID) throws {
         try store.deletePermanently(id)
+    }
+
+    private func looksLikeMicrosoftHost(_ account: AccountSettings) -> Bool {
+        let hosts = [account.popHost, account.imapHost, account.smtpHost]
+            .map { $0.lowercased() }
+        return hosts.contains { host in
+            host.contains("office365")
+                || host.contains("outlook.office")
+                || host.contains("outlook.com")
+                || host.contains("hotmail.com")
+                || host.contains("live.com")
+        }
     }
 }
