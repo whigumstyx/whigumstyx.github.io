@@ -17,6 +17,7 @@
 		2C2A683A04E04111AF31E66D /* TCPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6253F76FC754AE8B94D9488 /* TCPClient.swift */; };
 		2C2A683A04E04111AF31E66E /* POP3Client.swift in Sources */ = {isa = PBXBuildFile; fileRef = E894405E17654C9C9A0545A4 /* POP3Client.swift */; };
 		2C2A683A04E04111AF31E66F /* SMTPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A95C535E83D4FD6BCC23CCB /* SMTPClient.swift */; };
+		2C2A683A04E04111AF31E676 /* IMAPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E64789A0B1C2D3 /* IMAPClient.swift */; };
 		2C2A683A04E04111AF31E670 /* MailService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B03366F7620540F0BBF5F2DC /* MailService.swift */; };
 		2C2A683A04E04111AF31E671 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F831D733500148B3BADE362A /* SidebarView.swift */; };
 		2C2A683A04E04111AF31E672 /* MessageListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716FEBE65AC24862B495F112 /* MessageListView.swift */; };
@@ -38,6 +39,7 @@
 		D6253F76FC754AE8B94D9488 /* TCPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TCPClient.swift; sourceTree = "<group>"; };
 		E894405E17654C9C9A0545A4 /* POP3Client.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = POP3Client.swift; sourceTree = "<group>"; };
 		9A95C535E83D4FD6BCC23CCB /* SMTPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMTPClient.swift; sourceTree = "<group>"; };
+		C1A2B3C4D5E64789A0B1C2D3 /* IMAPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IMAPClient.swift; sourceTree = "<group>"; };
 		B03366F7620540F0BBF5F2DC /* MailService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailService.swift; sourceTree = "<group>"; };
 		F831D733500148B3BADE362A /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		716FEBE65AC24862B495F112 /* MessageListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageListView.swift; sourceTree = "<group>"; };
@@ -106,6 +108,7 @@
 				D6F6107E1C7D4BECB5BC723A /* MailStore.swift */,
 				D6253F76FC754AE8B94D9488 /* TCPClient.swift */,
 				E894405E17654C9C9A0545A4 /* POP3Client.swift */,
+				C1A2B3C4D5E64789A0B1C2D3 /* IMAPClient.swift */,
 				9A95C535E83D4FD6BCC23CCB /* SMTPClient.swift */,
 				B03366F7620540F0BBF5F2DC /* MailService.swift */,
 			);
@@ -202,6 +205,7 @@
 				2C2A683A04E04111AF31E66C /* MailStore.swift in Sources */,
 				2C2A683A04E04111AF31E66D /* TCPClient.swift in Sources */,
 				2C2A683A04E04111AF31E66E /* POP3Client.swift in Sources */,
+				2C2A683A04E04111AF31E676 /* IMAPClient.swift in Sources */,
 				2C2A683A04E04111AF31E66F /* SMTPClient.swift in Sources */,
 				2C2A683A04E04111AF31E670 /* MailService.swift in Sources */,
 				2C2A683A04E04111AF31E671 /* SidebarView.swift in Sources */,

@@ -16,12 +16,11 @@ final class MailService: ObservableObject {
         guard !isBusy else { return }
         let account = store.account
         guard account.isConfigured else {
-            lastError = "Configure your POP/SMTP account in Settings first."
+            lastError = "Configure your account in Settings first (receive + SMTP)."
             return
         }
 
         isBusy = true
-        statusMessage = "Connecting to POP3…"
         lastError = nil
         defer { isBusy = false }
 
@@ -32,24 +31,41 @@ final class MailService: ObservableObject {
                 return
             }
 
-            let known = store.knownPOPUIDLs()
-            let fetched = try await POP3Client.fetchNewMessages(
-                host: account.popHost,
-                port: account.popPort,
-                useTLS: account.popUseTLS,
-                username: account.username,
-                password: password,
-                knownUIDLs: known
-            )
+            let known = store.knownRemoteUIDs()
+            let fetched: [POP3FetchedMessage]
+
+            switch account.receiveProtocol {
+            case .pop3:
+                statusMessage = "Connecting to POP3…"
+                fetched = try await POP3Client.fetchNewMessages(
+                    host: account.popHost,
+                    port: account.popPort,
+                    useTLS: account.popUseTLS,
+                    username: account.username,
+                    password: password,
+                    knownUIDLs: known
+                )
+            case .imap:
+                statusMessage = "Connecting to IMAP…"
+                fetched = try await IMAPClient.fetchNewMessages(
+                    host: account.imapHost,
+                    port: account.imapPort,
+                    useTLS: account.imapUseTLS,
+                    username: account.username,
+                    password: password,
+                    knownUIDs: known
+                )
+            }
 
             var imported: [MailMessage] = []
             for item in fetched {
                 imported.append(RFC822Parser.parse(item.raw, folder: .inbox, uidl: item.uidl))
             }
             try store.upsertMany(imported)
+            let proto = account.receiveProtocol.rawValue
             statusMessage = imported.isEmpty
-                ? "Up to date — no new messages."
-                : "Downloaded \(imported.count) new message\(imported.count == 1 ? "" : "s")."
+                ? "Up to date — no new \(proto) messages."
+                : "Downloaded \(imported.count) new message\(imported.count == 1 ? "" : "s") via \(proto)."
         } catch {
             lastError = error.localizedDescription
             statusMessage = nil
@@ -59,12 +75,12 @@ final class MailService: ObservableObject {
     func send(_ draft: MailMessage) async -> Bool {
         let account = store.account
         guard account.isConfigured else {
-            lastError = "Configure your POP/SMTP account in Settings first."
+            lastError = "Configure your account in Settings first (receive + SMTP)."
             return false
         }
 
         isBusy = true
-        statusMessage = "Sending…"
+        statusMessage = "Sending via SMTP…"
         lastError = nil
         defer { isBusy = false }
 

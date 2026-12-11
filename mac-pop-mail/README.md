@@ -1,12 +1,12 @@
 # Mac POP Mail
 
-A simple native **macOS** email client (Swift / SwiftUI) with **POP3 receive** and **SMTP send**. Built for Gideon — local folders, Keychain passwords, no cloud sync.
+A simple native **macOS** email client (Swift / SwiftUI) with **POP3 or IMAP receive** and **SMTP send**. Built for Gideon — local folders, Keychain passwords, no cloud sync.
 
 ## Requirements
 
 - A Mac
 - [Xcode](https://developer.apple.com/xcode/) 15+ (macOS 14+ deployment target)
-- A mail account that supports POP3 + SMTP (with host, port, TLS, username, password)
+- A mail account that supports POP3 and/or IMAP, plus SMTP (host, port, TLS, username, password)
 
 ## Open and run
 
@@ -18,17 +18,20 @@ A simple native **macOS** email client (Swift / SwiftUI) with **POP3 receive** a
 
 First launch may ask you to pick a Team under **Signing & Capabilities** if Xcode needs automatic signing for your Mac.
 
-## Configure a POP account
+## Configure an account
 
 1. In the app, click **Settings** (gear), or use **Mac POP Mail → Settings…**.
 2. Fill in:
    - **Display name** and **Email address**
    - **Username** (often the full email address)
    - **Password** — stored only in the **macOS Keychain** (never written into the git repo)
-   - **POP3** host / port / TLS (common: port `995` + TLS)
-   - **SMTP** host / port / TLS (common: port `465` + TLS, or `587` — see notes below)
+   - **Receive protocol:** **POP3** or **IMAP** (segmented control)
+     - POP3: host / port / TLS (common: `995` + TLS)
+     - IMAP: host / port / TLS (common: `993` + TLS) — fetches **Inbox** into the local Inbox
+   - **SMTP** host / port / TLS for sending (common: `465` + TLS)
 3. Click **Save**.
 4. Click **Check Mail** (or **Mailbox → Check Mail**, ⇧⌘R) to download into **Inbox**.
+5. Use **Compose** to send via SMTP.
 
 Account settings (non-secret) live in:
 
@@ -45,7 +48,9 @@ Messages are stored as:
 | Sidebar folders: Inbox, Sent, Drafts, Trash | Implemented (local) |
 | Message list + reading pane | Implemented |
 | Compose / reply / save draft / send | Implemented |
+| Receive protocol picker: POP3 or IMAP | Implemented |
 | POP3 download (USER/PASS, UIDL, RETR; leaves mail on server) | Implemented |
+| IMAP download (LOGIN, SELECT INBOX, UID SEARCH/FETCH; leaves mail on server) | Implemented (Inbox only) |
 | SMTP send (EHLO + AUTH LOGIN + DATA) over direct TLS or plain TCP | Implemented |
 | Account settings UI | Implemented |
 | Password in Keychain | Implemented |
@@ -53,11 +58,11 @@ Messages are stored as:
 
 ## Limitations / stubs
 
-- **No IMAP** — receive is POP3 only.
-- **No STARTTLS upgrade** on port 587 — use **direct TLS** (e.g. 465/995) or plain (lab only). Many providers work with 465 + TLS for SMTP and 995 + TLS for POP3.
+- **IMAP is Inbox-only** — no server folder tree sync; Sent/Drafts/Trash stay local.
+- **No STARTTLS upgrade** on ports 587/143 — use **direct TLS** (465 / 993 / 995) or plain (lab only).
 - **MIME** parsing is basic (headers + plain-ish body). Complex multipart/HTML mail may look rough.
 - **Attachments** are not handled.
-- **No delete-on-server** after POP download (messages stay on the POP server; UIDL avoids re-import).
+- **No delete-on-server** after download (UID / UIDL avoids re-import).
 - **Single account** only.
 - App icon is a placeholder asset catalog (system default icon is fine).
 
@@ -81,7 +86,7 @@ mac-pop-mail/
     MacPopMailApp.swift
     ContentView.swift
     Models/
-    Services/   # Keychain, disk store, POP3, SMTP
+    Services/   # Keychain, disk store, POP3, IMAP, SMTP
     Views/
 ```
 

@@ -104,6 +104,22 @@ actor TCPClient {
         }
     }
 
+    /// Reads exactly `count` bytes from the stream (used for IMAP literals).
+    func readExact(count: Int, timeout: TimeInterval = 60) async throws -> Data {
+        guard count >= 0 else { throw TCPError.encoding }
+        if count == 0 { return Data() }
+        let deadline = Date().addingTimeInterval(timeout)
+        while buffer.count < count {
+            if Date() > deadline {
+                throw TCPError.timeout
+            }
+            try await receiveMore(timeout: max(0.1, deadline.timeIntervalSinceNow))
+        }
+        let data = buffer.prefix(count)
+        buffer.removeSubrange(0..<count)
+        return Data(data)
+    }
+
     /// Reads until a line exactly matching `.\r\n` (POP3/SMTP multi-line terminator).
     func readMultiline(timeout: TimeInterval = 60) async throws -> String {
         var lines: [String] = []

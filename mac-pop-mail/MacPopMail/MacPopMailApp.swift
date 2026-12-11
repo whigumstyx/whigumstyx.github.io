@@ -38,7 +38,7 @@ struct MacPopMailApp: App {
                     try KeychainStore.savePassword(password)
                 }
             }
-            .frame(width: 560, height: 620)
+            .frame(width: 560, height: 680)
         }
     }
 }

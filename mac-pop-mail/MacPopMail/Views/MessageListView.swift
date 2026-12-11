@@ -25,7 +25,7 @@ struct MessageListView: View {
 
     private var emptyCopy: String {
         switch folder {
-        case .inbox: return "Check mail to download from your POP3 server."
+        case .inbox: return "Check mail to download via POP3 or IMAP."
         case .sent: return "Sent messages will appear here."
         case .drafts: return "Saved drafts will appear here."
         case .trash: return "Trash is empty."

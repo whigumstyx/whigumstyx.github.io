@@ -53,6 +53,11 @@ final class MailStore: ObservableObject {
     }
 
     func knownPOPUIDLs() -> Set<String> {
+        knownRemoteUIDs()
+    }
+
+    /// Remote IDs from POP UIDL or IMAP UID (stored in `MailMessage.popUIDL`).
+    func knownRemoteUIDs() -> Set<String> {
         Set(messages.compactMap(\.popUIDL))
     }
 
