@@ -5,7 +5,8 @@ struct ComposeView: View {
 
     @State private var to: String
     @State private var subject: String
-    @State private var body: String
+    /// Message text — must not be named `body` (clashes with SwiftUI's `var body`).
+    @State private var messageBody: String
     @State private var draftID: UUID
 
     let accountEmail: String
@@ -27,7 +28,7 @@ struct ComposeView: View {
             _draftID = State(initialValue: existing.id)
             _to = State(initialValue: existing.to)
             _subject = State(initialValue: existing.subject)
-            _body = State(initialValue: existing.body)
+            _messageBody = State(initialValue: existing.body)
         } else if let replyTo {
             _draftID = State(initialValue: UUID())
             _to = State(initialValue: replyTo.from)
@@ -37,12 +38,12 @@ struct ComposeView: View {
                 .split(separator: "\n", omittingEmptySubsequences: false)
                 .map { "> \($0)" }
                 .joined(separator: "\n")
-            _body = State(initialValue: "\n\nOn \(replyTo.date.formatted()), \(replyTo.from) wrote:\n\(quoted)")
+            _messageBody = State(initialValue: "\n\nOn \(replyTo.date.formatted()), \(replyTo.from) wrote:\n\(quoted)")
         } else {
             _draftID = State(initialValue: UUID())
             _to = State(initialValue: "")
             _subject = State(initialValue: "")
-            _body = State(initialValue: "")
+            _messageBody = State(initialValue: "")
         }
     }
 
@@ -55,7 +56,7 @@ struct ComposeView: View {
             .formStyle(.grouped)
             .padding(.bottom, 4)
 
-            TextEditor(text: $body)
+            TextEditor(text: $messageBody)
                 .font(.body)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
@@ -86,7 +87,7 @@ struct ComposeView: View {
             from: accountEmail,
             to: to.trimmingCharacters(in: .whitespacesAndNewlines),
             subject: subject,
-            body: body,
+            body: messageBody,
             date: Date(),
             isRead: true
         )
