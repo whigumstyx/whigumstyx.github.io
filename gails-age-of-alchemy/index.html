@@ -217,51 +217,76 @@ const FACES=[
  {k:'dblack',name:'Dragon : Black',v:5,mat:'gold',draw:dragon('#141414','#000')},
 ];
 const FACE_BY_KEY={};FACES.forEach((f,i)=>{f.i=i;FACE_BY_KEY[f.k]=f;});
-// ---- tile face (local box): taller rectangles, shiny metal like AARP Age of Alchemy
-// Gold tiles ≈ bright metallic gold; blue tiles ≈ silver-steel. Specular edge gleam.
+// ---- tile face (local box): cast-metal bar photo texture (silver / gold-tinted)
+// Blue mats = silver bar; gold mats = same cast grain recolored gold. Soft rim only — texture carries the shine.
 const FW=82, FH=132, TR=8, MARBLE_N=8; // MARBLE_N kept as vein count for slight face variance
+const METAL_SILVER=new Image(); METAL_SILVER.src='metal-bar.jpg';
+const METAL_GOLD=new Image(); METAL_GOLD.src='metal-bar-gold.jpg';
+const METAL_READY=[];
+function metalReady(img){return !!(img&&img.complete&&img.naturalWidth);}
+function whenMetalReady(fn){
+ if(metalReady(METAL_SILVER)&&metalReady(METAL_GOLD))fn();
+ else METAL_READY.push(fn);
+}
+function onMetalLoaded(){
+ if(!(metalReady(METAL_SILVER)&&metalReady(METAL_GOLD)))return;
+ while(METAL_READY.length)METAL_READY.shift()();
+}
+METAL_SILVER.onload=METAL_GOLD.onload=onMetalLoaded;
+METAL_SILVER.onerror=METAL_GOLD.onerror=onMetalLoaded;
+function drawMetalCover(c,img,w,h,ox,oy){
+ // Cover-fit photo into tile face; ox/oy shift sample origin slightly per-tile for variety
+ if(!metalReady(img))return false;
+ const iw=img.naturalWidth,ih=img.naturalHeight;
+ const scale=Math.max(w/iw,h/ih);
+ const dw=iw*scale, dh=ih*scale;
+ const jx=((ox||0)%1)*Math.max(0,dw-w);
+ const jy=((oy||0)%1)*Math.max(0,dh-h);
+ c.drawImage(img, -(jx||0), -(jy||0), dw, dh);
+ return true;
+}
 function lerp3(a,b,t){return[0,1,2].map(i=>Math.round(a[i]+(b[i]-a[i])*t));}
 function rgb3(a){return 'rgb('+a.join(',')+')';}
 function isBlue(mat){return mat==='blue';}
-function sideColor(mat,fr){ // fr 0 near face .. 1 deep edge; metallic sides
+function sideColor(mat,fr){ // fr 0 near face .. 1 deep edge; metallic sides matching cast bars
  const shine=Math.exp(-((fr-.26)/.12)*((fr-.26)/.12));
  let a,b,t,boost;
  if(isBlue(mat)){
-  if(fr<.4){a=[120,150,188];b=[56,84,122];t=fr/.4;boost=shine*70;}
-  else{a=[56,84,122];b=[16,28,48];t=(fr-.4)/.6;boost=shine*32;}
+  if(fr<.4){a=[168,172,178];b=[88,94,104];t=fr/.4;boost=shine*55;}
+  else{a=[88,94,104];b=[28,32,38];t=(fr-.4)/.6;boost=shine*24;}
  }else{
   if(fr<.4){a=[255,210,90];b=[196,136,24];t=fr/.4;boost=shine*65;}
   else{a=[196,136,24];b=[78,46,8];t=(fr-.4)/.6;boost=shine*30;}
  }
  return rgb3(lerp3(a,b,t).map(v=>Math.min(255,v+boost)));
 }
-function sideDeep(mat){return isBlue(mat)?'#0f1c30':'#3a2206';}
+function sideDeep(mat){return isBlue(mat)?'#1a1e24':'#3a2206';}
 function goldSide(fr){return sideColor('gold',fr);} // legacy alias
 function drawTileFace(c,f,st,vein){vein=(vein||0)%MARBLE_N;const blue=isBlue(f.mat);
  rr(c,0,0,FW,FH,TR);c.save();c.clip();
- // AARP Age of Alchemy: metallic gold vs silver-steel faces, lacquer shine
- const face=c.createLinearGradient(0,0,0,FH);
- if(blue){face.addColorStop(0,'#ffffff');face.addColorStop(.25,'#e8eef6');face.addColorStop(.55,'#c8d6e8');face.addColorStop(.82,'#9eb4d0');face.addColorStop(1,'#7a94b4');}
- else{face.addColorStop(0,'#fff3b0');face.addColorStop(.22,'#ffd95a');face.addColorStop(.5,'#efb820');face.addColorStop(.78,'#d09010');face.addColorStop(1,'#a86808');}
- c.fillStyle=face;c.fillRect(0,0,FW,FH);
- // glossy sweep
- const gloss=c.createLinearGradient(0,0,FW,FH);
- gloss.addColorStop(0,'rgba(255,255,255,.62)');gloss.addColorStop(.25,'rgba(255,255,255,.18)');gloss.addColorStop(.5,'rgba(255,255,255,0)');gloss.addColorStop(.78,'rgba(0,0,0,.05)');gloss.addColorStop(1,'rgba(0,0,0,.14)');
- c.fillStyle=gloss;c.fillRect(0,0,FW,FH);
- // inset rim
- const inset=5;rr(c,inset,inset,FW-inset*2,FH-inset*2,TR-3);
- c.strokeStyle='rgba(255,255,255,.78)';c.lineWidth=2.4;c.stroke();
- c.strokeStyle=blue?'rgba(35,55,90,.35)':'rgba(120,70,0,.32)';c.lineWidth=2;rr(c,inset+2.4,inset+2.4,FW-(inset+2.4)*2,FH-(inset+2.4)*2,TR-4);c.stroke();
- // hot specular
- const hl=c.createRadialGradient(15,9,0.4,28,22,48);
- hl.addColorStop(0,'rgba(255,255,255,1)');hl.addColorStop(.18,'rgba(255,255,255,.85)');hl.addColorStop(.45,'rgba(255,255,255,.22)');hl.addColorStop(1,'rgba(255,255,255,0)');
- c.fillStyle=hl;c.beginPath();c.ellipse(18,12,34,20,-.5,0,7);c.fill();
- const edge=c.createLinearGradient(0,0,FW,0);edge.addColorStop(0,'rgba(255,255,255,0)');edge.addColorStop(.12,'rgba(255,255,255,1)');edge.addColorStop(.4,'rgba(255,255,255,.65)');edge.addColorStop(.75,'rgba(255,255,255,.1)');edge.addColorStop(1,'rgba(255,255,255,0)');
- c.fillStyle=edge;c.fillRect(4,2,FW-8,2.6);
- const band=c.createLinearGradient(0,FH*.6,0,FH*.92);band.addColorStop(0,'rgba(255,255,255,0)');band.addColorStop(.5,'rgba(255,255,255,.4)');band.addColorStop(1,'rgba(255,255,255,0)');
- c.fillStyle=band;c.fillRect(7,FH*.64,FW-14,FH*.22);
+ // Cast-metal photo (silver bar / gold recolor). Fallback gradients if images not yet loaded.
+ const tex=blue?METAL_SILVER:METAL_GOLD;
+ const ox=((vein*0.17)+(f.id||0)*0.07)%1, oy=((vein*0.11)+(f.id||0)*0.05)%1;
+ if(!drawMetalCover(c,tex,FW,FH,ox,oy)){
+  const face=c.createLinearGradient(0,0,0,FH);
+  if(blue){face.addColorStop(0,'#f2f4f6');face.addColorStop(.45,'#c5CAD1');face.addColorStop(1,'#8a929c');}
+  else{face.addColorStop(0,'#fff3b0');face.addColorStop(.45,'#efb820');face.addColorStop(1,'#a86808');}
+  c.fillStyle=face;c.fillRect(0,0,FW,FH);
+ }
+ // Soft depth: light top wash + bottom shade (keeps photo grain visible)
+ const wash=c.createLinearGradient(0,0,0,FH);
+ wash.addColorStop(0,'rgba(255,255,255,.18)');wash.addColorStop(.35,'rgba(255,255,255,0)');wash.addColorStop(.75,'rgba(0,0,0,0)');wash.addColorStop(1,'rgba(0,0,0,.22)');
+ c.fillStyle=wash;c.fillRect(0,0,FW,FH);
+ // Subtle inset rim
+ const inset=4;rr(c,inset,inset,FW-inset*2,FH-inset*2,TR-3);
+ c.strokeStyle=blue?'rgba(255,255,255,.42)':'rgba(255,236,170,.4)';c.lineWidth=1.6;c.stroke();
+ c.strokeStyle=blue?'rgba(20,24,30,.28)':'rgba(90,50,0,.28)';c.lineWidth=1.4;rr(c,inset+2,inset+2,FW-(inset+2)*2,FH-(inset+2)*2,TR-4);c.stroke();
  c.restore();
- c.save();c.translate(FW/2,FH/2);c.scale(.88,.88);c.translate(-50,-50);f.draw(c);c.restore();
+ // Alchemy mark: slight shadow plate so ink reads on busy metal grain
+ c.save();c.translate(FW/2,FH/2);c.scale(.88,.88);c.translate(-50,-50);
+ c.fillStyle=blue?'rgba(255,255,255,.14)':'rgba(40,22,0,.16)';
+ c.beginPath();c.arc(50,50,38,0,7);c.fill();
+ f.draw(c);c.restore();
  if(st==='sel'){rr(c,0,0,FW,FH,TR);c.fillStyle='rgba(255,210,80,.28)';c.fill();c.strokeStyle='rgba(255,230,140,.95)';c.lineWidth=4.5;rr(c,2.5,2.5,FW-5,FH-5,TR-2);c.stroke();}
  else if(st==='hov'){rr(c,0,0,FW,FH,TR);c.fillStyle='rgba(255,255,255,.16)';c.fill();}
 }
@@ -586,7 +611,10 @@ window.__AA={G,LAYOUTS,FACES,isFree:id=>isFree(G.tiles[id]),tap:id=>tapTile(G.ti
  tiles:()=>G.tiles.map(t=>({id:t.id,x:t.x,y:t.y,z:t.z,alive:t.alive,face:t.face.k,v:t.face.v})),state:()=>G.state,
  setTime:s=>{G.time=s;},freeze:b=>{G.frozen=b;},view:()=>({...VIEW}),rot:()=>({...ROT}),setRot:(x,y,z)=>setRotation(x,y,z,true),
  buildCheck(i,n){const res=[];for(let k=0;k<n;k++){const pos=LAYOUTS[i].build();const T=pos.map((p,id)=>({id,...p,alive:true}));linkTiles(T);const t0=performance.now();const o=removalOrder(T);res.push(o?performance.now()-t0:-1);}return res;}};
-resize();whenBgReady(()=>{if(W){const g=bg.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);drawBackground(g,W,H);dirty=true;}});showStart();requestAnimationFrame(frame);
+resize();whenBgReady(()=>{if(W){const g=bg.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);drawBackground(g,W,H);dirty=true;}});
+// Metal textures may finish after first sprite bake — clear cache and warm again so cast grain replaces gradient fallback.
+whenMetalReady(()=>{sprites={};shadowCv=null;if(typeof warmSprites==='function'&&G&&G.tiles&&G.tiles.length)warmSprites();dirty=true;});
+showStart();requestAnimationFrame(frame);
 </script>
 <script>
 (function(){var a=document.getElementById('home-menu');if(!a)return;function stop(e){e.stopPropagation();}
