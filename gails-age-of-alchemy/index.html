@@ -260,21 +260,21 @@ function drawTileFace(c,f,st,vein){vein=(vein||0)%MARBLE_N;const blue=isBlue(f.m
  if(st==='sel'){rr(c,0,0,FW,FH,TR);c.fillStyle='rgba(255,210,80,.28)';c.fill();c.strokeStyle='rgba(255,230,140,.95)';c.lineWidth=4.5;rr(c,2.5,2.5,FW-5,FH-5,TR-2);c.stroke();}
  else if(st==='hov'){rr(c,0,0,FW,FH,TR);c.fillStyle='rgba(255,255,255,.16)';c.fill();}
 }
-// ---- background: Joseph Wright painting, muted warm cover-fit backdrop
+// ---- background: Joseph Wright painting, zoomed-out contain-fit at 40% opacity
 const BG_IMG=new Image();BG_IMG.src=typeof BG_JPEG==='string'?BG_JPEG:'';
 const BG_READY=[];function whenBgReady(fn){if(BG_IMG.complete&&BG_IMG.naturalWidth)fn();else BG_READY.push(fn);}
 BG_IMG.onload=()=>{while(BG_READY.length)BG_READY.shift()();};
 function drawBackground(c,W,H){
  c.fillStyle='#140c08';c.fillRect(0,0,W,H);
- if(BG_IMG.complete&&BG_IMG.naturalWidth){const iw=BG_IMG.naturalWidth,ih=BG_IMG.naturalHeight,fx=.54,fy=.70;
-  const scale=Math.max(W/iw,H/ih),dw=iw*scale,dh=ih*scale;let ox=W/2-fx*dw,oy=H/2-fy*dh;
-  ox=Math.max(W-dw,Math.min(0,ox));oy=Math.max(H-dh,Math.min(0,oy));
-  c.save();c.filter='saturate(0.68) brightness(0.88) contrast(0.94) sepia(0.16)';c.drawImage(BG_IMG,ox,oy,dw,dh);c.filter='none';c.restore();
-  c.save();c.globalCompositeOperation='multiply';c.fillStyle='rgba(160,118,70,.26)';c.fillRect(0,0,W,H);c.restore();
-  c.fillStyle='rgba(16,8,4,.10)';c.fillRect(0,0,W,H);
+ if(BG_IMG.complete&&BG_IMG.naturalWidth){const iw=BG_IMG.naturalWidth,ih=BG_IMG.naturalHeight;
+  // Zoom out vs prior cover-fit: contain so more of the painting is visible, slight extra shrink
+  const scale=Math.min(W/iw,H/ih)*0.92,dw=iw*scale,dh=ih*scale;
+  const ox=(W-dw)/2,oy=(H-dh)/2;
+  c.save();c.globalAlpha=0.4;c.filter='saturate(0.68) brightness(0.88) contrast(0.94) sepia(0.16)';
+  c.drawImage(BG_IMG,ox,oy,dw,dh);c.filter='none';c.restore();
  }
- const v=c.createRadialGradient(W*.58,H*.62,Math.min(W,H)*.28,W*.5,H*.5,Math.max(W,H)*.82);
- v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(.7,'rgba(0,0,0,.14)');v.addColorStop(1,'rgba(0,0,0,.52)');
+ const v=c.createRadialGradient(W*.5,H*.5,Math.min(W,H)*.22,W*.5,H*.5,Math.max(W,H)*.85);
+ v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(.75,'rgba(0,0,0,.12)');v.addColorStop(1,'rgba(0,0,0,.45)');
  c.fillStyle=v;c.fillRect(0,0,W,H);
 }
 // ---- torn parchment
