@@ -61,6 +61,10 @@ Messages are stored as:
 - **Single account** only.
 - App icon is a placeholder asset catalog (system default icon is fine).
 
+## Settings text fields (macOS note)
+
+Account Settings uses flat `@State` strings and `.textFieldStyle(.roundedBorder)` fields (not nested `$settings.property` bindings inside a `Form`/`NavigationStack` sheet). That avoids a common macOS SwiftUI issue where settings fields look editable but ignore typing when shown over a `NavigationSplitView`.
+
 ## Security notes
 
 - Do **not** commit passwords, `.env` files, or Keychain exports.

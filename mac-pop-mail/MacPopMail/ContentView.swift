@@ -90,14 +90,14 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            NavigationStack {
-                SettingsView(settings: store.account) { settings, password in
-                    try store.saveAccount(settings)
-                    if password.isEmpty {
-                        try KeychainStore.deletePassword()
-                    } else {
-                        try KeychainStore.savePassword(password)
-                    }
+            // Avoid NavigationStack+Form around settings fields — on macOS that combo
+            // often steals/blocks TextField first-responder when shown over a split view.
+            SettingsView(settings: store.account) { settings, password in
+                try store.saveAccount(settings)
+                if password.isEmpty {
+                    try KeychainStore.deletePassword()
+                } else {
+                    try KeychainStore.savePassword(password)
                 }
             }
         }
