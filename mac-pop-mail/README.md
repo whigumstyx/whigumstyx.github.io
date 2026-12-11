@@ -10,13 +10,18 @@ A simple native **macOS** email client (Swift / SwiftUI) with **POP3 or IMAP rec
 
 ## Open and run
 
-1. Clone or open this repository (`whigumstyx/whigumstyx.github.io`).
-2. In Finder or Terminal, go to the `mac-pop-mail/` folder.
-3. Double-click **`MacPopMail.xcodeproj`** (or `open MacPopMail.xcodeproj`).
-4. Select the **MacPopMail** scheme and **My Mac** as the run destination.
-5. Press **Run** (⌘R).
+1. Download a **fresh** zip of the branch (don’t reuse an old unzip):
+   - https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/heads/cursor/mac-pop-mail-f1c4.zip
+2. Unzip, then open **`mac-pop-mail/MacPopMail.xcodeproj`** (not an older copy on Desktop/Downloads).
+3. Confirm `mac-pop-mail/VERSION.txt` says `compose-messageBody-v2`.
+4. Select scheme **MacPopMail** → **My Mac**.
+5. **Product → Clean Build Folder**, then **Run** (⌘R).
 
 First launch may ask you to pick a Team under **Signing & Capabilities** if Xcode needs automatic signing for your Mac.
+
+### If Xcode says `Invalid redeclaration of 'body'`
+
+That means the open project still has the old `@State private var body` line. Either re-download as above, or in `ComposeView.swift` rename the message-text state to `messageBody` (keep `var body: some View`).
 
 ## Configure an account
 

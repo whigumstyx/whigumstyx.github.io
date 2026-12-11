@@ -1,5 +1,8 @@
 import SwiftUI
 
+// Build stamp: compose-messageBody-v2 — if you still see "Invalid redeclaration of 'body'",
+// you are building an outdated unzip. Re-download the branch zip / open this file and confirm
+// the message text state is named `messageBody`, not `body`.
 struct ComposeView: View {
     @Environment(\.dismiss) private var dismiss
 
