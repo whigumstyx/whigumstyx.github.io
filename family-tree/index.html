@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Genova Family Tree</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#faf6ee;color:#2b241d;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45}
+header{padding:14px 18px 6px}
+header h1{font-size:24px;margin:0 0 4px;color:#5a2c1d;font-weight:700}
+.summary{margin:0;color:#5c5147;max-width:1000px}
+section{padding:6px 18px 14px}
+h2{font-size:19px;margin:12px 0 6px;color:#5a2c1d}
+p.help{margin:4px 0 8px;color:#4a4038}
+p.legend{margin:8px 0 0;color:#5c5147;font-size:13px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid #c9bda9;border-radius:8px;background:#fffdf8;color:#2b241d;cursor:pointer}
+button:hover{background:#f0e8da}
+button.quiet{background:transparent;border-color:#d9cdb9}
+button.rel{padding:4px 10px;border-radius:14px;background:#f3ecdf;border-color:#e0d5c3}
+.searchrow{display:flex;flex-direction:column;gap:4px;max-width:520px}
+.searchrow label{font-size:13px;color:#6b5f53}
+input[type=search]{font:inherit;padding:8px 10px;border:1px solid #c9bda9;border-radius:8px;background:#fff;width:100%}
+.results{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.treewrap{position:relative;margin-top:6px}
+.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:1px solid #d6cab6;border-radius:12px;background:#fdfbf6;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.viewport svg{display:block;width:100%;height:100%}
+.viewport.dragging{cursor:grabbing}
+.popup{position:fixed;inset:0;background:rgba(40,28,18,.35);display:flex;align-items:center;justify-content:center;z-index:50}
+.popup[hidden]{display:none}
+.popupcard{background:#fffdf8;border:1px solid #b9aa93;border-radius:12px;padding:16px 20px;max-width:520px;width:88%;max-height:86vh;overflow-y:auto;box-shadow:0 8px 30px rgba(0,0,0,.2)}
+.popupcard h3{margin:0 0 4px;font-size:16px;color:#9C3B1E}
+.popupcard p{margin:0 0 12px}
+dl.props{margin:0 0 8px;border-top:1px solid #e3d9c8}
+dl.props>div{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid #e3d9c8}
+dl.props dt{flex:0 0 150px;color:#6b5f53;font-size:13px}
+dl.props dd{margin:0;flex:1}
+.rels{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.rels .lbl{color:#6b5f53;font-size:13px}
+.tablewrap{overflow-x:auto;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:#fffdf8}
+th,td{border:1px solid #dccfbb;padding:5px 8px;text-align:left;vertical-align:top}
+th{background:#f1e7d6;font-weight:600;white-space:nowrap}
+.callout{background:#fdf3d9;border:1px solid #e8d49a;border-radius:8px;padding:8px 12px;margin:8px 0}
+.callout b{display:block;margin-bottom:2px;color:#7a5410}
+.topic td:first-child{white-space:nowrap;font-weight:600}
+footer{padding:0 18px 18px;color:#7a6e62;font-size:12px}
+@media (max-width:600px){
+ header{padding:10px 12px 4px}header h1{font-size:20px}section{padding:4px 12px 12px}
+ dl.props>div{flex-direction:column;gap:2px}dl.props dt{flex:none}
+ button{padding:7px 11px}
+}
+
+
+/* Menu link back to the site home, in the site's art-deco colours */
+.menubar{display:flex;align-items:center;gap:10px;padding:10px 18px;background:#0a0f1c;border-bottom:2px solid #d8b25a}
+a.menu-link{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border:1px solid #d8b25a;border-radius:6px;color:#f7e6b0;background:#111a2e;text-decoration:none;font-weight:600;font-size:15px;letter-spacing:.04em}
+a.menu-link svg{width:17px;height:17px;display:block;fill:currentColor}
+a.menu-link:hover,a.menu-link:active{background:#1d2a47}
+.menubar .mt{color:#d8b25a;font-size:14px;letter-spacing:.08em}
+@media (max-width:600px){.menubar{padding:8px 12px}}
+</style>
+</head>
+<body>
+<div class="menubar"><a class="menu-link" href="../" aria-label="Back to the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a><span class="mt">Gideon's Games</span></div>
+<header>
+<h1>Genova family tree (from two reports)</h1>
+<p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives: 95 people over six generations, built only from two Descendant reports. The reports give no street addresses, so each person shows the birth, marriage and death places they record.</p>
+</header>
+<section>
+<h2>Family tree</h2>
+<p class="help">Click or tap a person or a spouse for details. Use the +/− tags to open or close a branch, drag to pan, and use the wheel, pinch or the buttons to zoom. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped.</p>
+<div class="toolbar">
+<button id="zin" class="quiet">Zoom in</button><button id="zout" class="quiet">Zoom out</button><button id="fit" class="quiet">Fit all</button><button id="expand" class="quiet">Expand all</button><button id="three" class="quiet">Show 3 generations</button>
+</div>
+<div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
+<div id="results" class="results"></div>
+<div class="treewrap">
+<div id="viewport" class="viewport">
+<svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="scene"></g></svg>
+</div>
+</div>
+<p class="legend">Stripe colour marks the generation, from the first (dark red-brown) to the sixth (blue-violet). The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Gideon.</p>
+</section>
+<section id="details"></section>
+<section>
+<h2>What was checked, and what to look at</h2>
+<dl class="props">
+<div><dt>People</dt><dd>95 descendants of Domenico in 6 generations (1: 1, 2: 7, 3: 21, 4: 33, 5: 32, 6: 1), 54 spouses and partners (Sandra Allen counted once) and 8 named parents of spouses</dd></div>
+<div><dt>Parent-child links</dt><dd>94 of 94 match the child lists in Document 1; the printed lineage of all 39 numbered descendants (generation digits and ancestors) matches the tree; no child has a different parent in Document 2</dd></div>
+<div><dt>Unions</dt><dd>55 in Document 1: 50 marriages and 5 listed only as "met" (shown as partners). The one divorce (Michael R. Genova and Christine Christie, 2026) comes from Gideon, not the documents; people with several unions show one dashed box per union</dd></div>
+<div><dt>Possible discrepancies</dt><dd>24 notes, each with a ⚠ link on the people it concerns</dd></div>
+</dl>
+<div class="tablewrap"><table class="topic"><thead><tr><th>Topic</th><th>What the documents show</th></tr></thead><tbody>
+<tr><td>Addresses and residences</td><td>Neither document gives street addresses, places lived or burial places. They record birth, marriage and death places only, so those are what each person's panel shows, with Document 2's wording beside it where it differs.</td></tr>
+<tr><td>Document 1 versus Document 2</td><td>Document 1 (11 pages, a Family Tree Maker report created 9 Jan 2025) is the newer and fuller report and is the main text. Document 2 (8 pages, created 14 Feb 2021) gives less specific places (for example "Stanislaus County" where Document 1 names Riverbank), shorter names (Victor, Joseph M., Sabrina, Angelia) and no parents for spouses. Differences that are only wording (County, USA, a less specific place) are not flagged. Values that truly differ are in notes 4, 6, 9, 19, 20 and 21.</td></tr>
+<tr><td>Only in Document 1</td><td>Five people (Warren Genova, Rosalie Genova, Ronald Womak, Heath Alister Vierra and Christina Elizabeth Mendoza), four deaths (Samuel Salvatore Genova II, Charles Salvatore Genova, Anthony Joseph Genova and Victor Ray Genova), the death of Linda Raye Hollar, eight marriage dates, and the parents of four wives (Noce, Greco, Amato and Lo Monaco). Everyone in Document 2 is also in Document 1.</td></tr>
+<tr><td>Same family as the first tree</td><td>These are the same Genova family and the same "Descendants of Domenico GENOVA" reports as the first tree, which was built from an older outline. This Page is a separate tree built only from these two documents.</td></tr>
+<tr><td>Numbering</td><td>Only people who have children get a paragraph number (#1 to #40 in Document 1). Document 2 numbers some people differently (Teresa Ann Stine is #38 in Document 1 and #36 in Document 2). This tree uses Document 1's numbers.</td></tr>
+<tr><td>Sex not stated</td><td>The documents do not give sex for 52 of the 95 descendants, mostly children with no spouse. It is left blank, not guessed from first names. A spouse's sex is taken from the role (wife of a man, husband of a woman).</td></tr>
+<tr><td>Parents not numbered</td><td>Giovanni Lo Monaco and Rosalia Gargagliano (parents of both wives of Domenico, so the wives were sisters), Santo Noce and Anna Di Mariano, Salvatore Ercole Carlo Greco and Josephine Caleca, and Pietro Amato and Giuseppa Amato are named only as parents of spouses, with no dates. These documents do not name Domenico Genova's own parents.</td></tr>
+<tr><td>Text quirks, shown cleaned</td><td>Document 1 prints "St. Louis, 3 Missouri" for Peter John and Joann Marie Genova (a stray digit), "Sacramento County,, California\" for Linda Raye Hollar's death and "County,California" with no space. Document 2 repeats a line at some page breaks. These are cleaned or ignored here.</td></tr>
+<tr><td>Same birth date</td><td>Kyle and Kaitlin Licata (8 May 1991) and Ian and Ryan Stodart (1 Oct 1995) share a birth date, so they are possibly twins. This is not marked as an error.</td></tr>
+<tr><td>Photos</td><td>Document 1 includes small portrait photos for some people. They are not reproduced here.</td></tr>
+</tbody></table></div>
+<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">All 24 ⚠ notes</summary>
+<div class="callout"><b>⚠ Note 1: One wife, two husbands</b>Both documents list Sandra Allen (b. 5 Dec 1955, Los Angeles) as the (1) wife of Jude Santo Genova (#11), with no marriage date, no place and no children, and as the (2) wife of his first cousin Dominic Gerard Genova (#12), married 2 Jul 1977. Jude's only recorded children are with Sheila Gullett (m. 8 Jul 1978). She is shown as one person with two marriages. The link to Jude is possibly an entry error; it may also be genuine.</div>
+<div class="callout"><b>⚠ Note 2: Marriages numbered out of date order</b>Document 1 prints Domenico Genova's wives as (1) Maria Lo Monaco (m. 1912) and (2) Giovanna Lo Monaco (m. 10 Apr 1910). It prints Dominic Gerard Genova's wives as (1) Cathy D. Mour (m. 1989) and (2) Sandra Allen (m. 1977), and Sabrina Kochevar's husbands as (1) Johnathan Gabriel Chmieleski (m. 2014) and (2) Manuel Vierra (m. 1989). This tree orders marriages by date where the dates are given. Document 2 prints Sabrina's marriages in date order.</div>
+<div class="callout"><b>⚠ Note 3: Giovanna's 1912 death and the 1912 events</b>Giovanna Lo Monaco is recorded as dying in 1912 in Carini. Her son John D. Genova (#7) was born on 19 Jun 1912 in St. Louis (Document 2 says only "Missouri"), and Domenico married Maria Lo Monaco in St. Louis in 1912. Giovanna's death has no month or day, so the order of these events cannot be checked, and one of the dates or places may be off.</div>
+<div class="callout"><b>⚠ Note 4: Domenico's death date differs</b>Document 1 gives Domenico Genova's death as 25 Jan 1951 in St. Louis; Document 2 gives 26 Jan 1951 in St. Louis. Both values are kept.</div>
+<div class="callout"><b>⚠ Note 5: Children born in Sicily after the family was in St. Louis</b>Samuel S. Genova Sr. (b. 1916), Giuseppe (b. 1918), Domenico (b. 1920) and Anna 2 (b. 1928) are all recorded as born in Carini, Sicily, but their parents married in St. Louis in 1912 and their older half-brothers were born in St. Louis in 1911 and 1912. Both documents agree. It is possible the family went back to Sicily for a time, or that the birthplaces are wrong.</div>
+<div class="callout"><b>⚠ Note 6: Vittorio's marriage differs between the documents</b>Document 1 gives Vittorio Genova's marriage to Antonina Amato as Jul 1934 at Maria Santissima Assunta, Carini, Sicily. Document 2 gives about 1933 in St. Louis, Missouri. Both documents record their son Domenico Vittorio as born on 5 May 1935 in St. Louis. Both values are kept.</div>
+<div class="callout"><b>⚠ Note 7: Marriage date marked as a guess</b>Both documents give the marriage of Anna 2 Genova and Gaetano (Tom) Licata as "about 1954" in Alhambra and add "ONLY A WILD GUESS BASED ON THE BIRTH OF SON, THOMAS." The date and place are possibly wrong.</div>
+<div class="callout"><b>⚠ Note 8: "Zoe Ariellesirku" looks run together</b>The documents print the name as "Zoe Ariellesirku GENOVA". Her mother is Alexandra Sirkus, so it is possibly a run-together form of "Zoe Arielle Sirkus". It is kept as printed.</div>
+<div class="callout"><b>⚠ Note 9: Angelia's birth date differs</b>Document 1 gives Angelia M. Genova's birth as 31 Jul 1966 in Riverbank and her marriage to Darren Leipelt as 21 Aug 1999. Document 2 gives her birth as 11 Jan 1970 (no place, no marriage date), the same day and month as Darren's birth (11 Jan 1965). One of the two birth dates is possibly wrong. Both values are kept.</div>
+<div class="callout"><b>⚠ Note 10: Birth date of Darren Leipelt flagged in the report</b>Both documents give Darren Leipelt's birth as 11 Jan 1965 and add "ANCESTRY.COM SEARCH. CORRECT OR NOT = ?". The date is possibly wrong.</div>
+<div class="callout"><b>⚠ Note 11: Sabrina born before her parents' recorded marriage</b>Sabrina Maria Kochevar was born on 30 Apr 1965, but her parents Joann Marie Genova and David Kochevar are recorded as marrying on 27 Jun 1970. It is possible one of these dates is off, or that they married after her birth.</div>
+<div class="callout"><b>⚠ Note 12: Child born before the parents' recorded marriage</b>Manuel Anthony Vierra was born on 2 Jul 1989, but his parents Sabrina Maria Kochevar and Manuel Vierra are recorded as marrying on 10 Dec 1989. This is possibly a date error, or the marriage came after the birth.</div>
+<div class="callout"><b>⚠ Note 13: Children born before the parents' recorded marriage</b>Summer Ann Stine (b. 21 Jan 2015) and Benjamin Alan Stine (b. 4 May 2017) were born before their parents Daniel A. Stine and Catherine J. Ricohermoso are recorded as marrying on 7 Jul 2018. This is possibly a date error, or the marriage came after the births.</div>
+<div class="callout"><b>⚠ Note 14: Child born before the parents' recorded marriage</b>Molly Kaye Scudder was born on 17 Dec 1999, but her parents Shannon Kaye Genova and Randall Kelso Scudder are recorded as marrying on 13 Mar 2000. This is possibly a date error, or the marriage came after the birth.</div>
+<div class="callout"><b>⚠ Note 15: Child born before the parents' recorded marriage</b>Ginger B. Janowicz was born on 11 Feb 2005, but her parents Lea M. Brandy and Christopher Luke Janowicz are recorded as marrying on 7 Jul 2010 in Pismo Beach (Document 1; Document 2 gives no marriage date). This is possibly a date error, or the marriage came after the birth.</div>
+<div class="callout"><b>⚠ Note 16: Marriage place mixes two states, and a spelling</b>Both documents give the 2008 marriage place of Michael R. Genova and Christine Christie as "Zephyer cove, Lake Tahoe, Placer County, California" (Document 1 prints "cCve", Document 2 prints "cove"). Zephyr Cove is on the Nevada side of Lake Tahoe, in Douglas County, Nevada, so the county and state may be wrong, and "Zephyer" is possibly a misspelling of "Zephyr".</div>
+<div class="callout"><b>⚠ Note 17: Birth date and marriage place flagged in the report</b>Both documents say of Eric Branson's birth (12 Nov 1977, Riverbank in Document 1, "Stanislaus County" in Document 2) "A PURE GUESS BECAUSE INFO IN NOT AVAILABLE - USED THE SAME AS SPOUSE'S", and his 2017 marriage place (Hughson) carries the note "Check the location!". Both are possibly wrong.</div>
+<div class="callout"><b>⚠ Note 18: Birthplace names both Nevada and California</b>Both documents give the birthplace of Christopher Luke Janowicz, husband of Lea M. Brandy, as "Nevada, Merced County, California". It names two states, so it is possibly a data-entry slip; it may mean a place called Nevada in Merced County.</div>
+<div class="callout"><b>⚠ Note 19: Birth year of Diane Green differs</b>Document 1 gives Diane Green's birth as 17 Dec 1968; Document 2 gives 17 Dec 1969. Both values are kept.</div>
+<div class="callout"><b>⚠ Note 20: Victor Ray's partners differ between the documents</b>Document 1 names Victor Ray Genova's wife as Jacquelyn Joyce McKinsey (b. 12 May 1959, m. 12 Aug 1995) and his partner as Rhonda Marie Ford (b. 20 Mar 1969). Document 2 names them Jacqueline McKinsey (b. 4 May 1959, no marriage date) and Rhonda Marie Richardson (b. 20 Jun 1969). The spellings, the surname Ford or Richardson, and the birth dates all differ. Both versions are kept.</div>
+<div class="callout"><b>⚠ Note 21: Mary Sharon's birthplace differs</b>Document 1 gives Mary Sharon Genova's birthplace as St. Louis, Missouri, like her brother Domenic Joseph (1949) and brother Jude Santo (1953). Document 2 gives Los Angeles. Both values are kept.</div>
+<div class="callout"><b>⚠ Note 22: A first marriage marked "Not Married"</b>Document 1 lists Peter John Genova's first marriage, to Beverly LNU (last name unknown), as "about 1969 in California (Not Married.)". Their son Ronald Womak (b. 9 Mar 1969) carries the surname Womak, not Genova, and his wife is also printed as Kimberly Womak. It is unclear whether Peter John and Beverly were married. Document 2 does not list this marriage or Ronald.</div>
+<div class="callout"><b>⚠ Note 23: Partners of Anthony Joseph in a different order</b>Document 1 prints Anthony Joseph Genova's partners as (1) Kari Petrile "met", (2) Krysten Kori McKenzie "married", (3) Roxanne Swenson "met" and (4) Diane Green "met". Document 2 prints Krysten as (4), Roxanne as (2) and Diane as (3). No date is given for any of them, and the only wife listed has no children recorded.</div>
+<div class="callout"><b>⚠ Note 24: Other dates marked as guesses in the report</b>Document 1 marks as guesses the marriage of Samuel S. Genova III and Sandra Clap (about 2001, "ONLY A GUESS"), the marriage of Manuel Anthony Vierra and Hannahbella Jacey Christensen (about 2020, "ONLY A GUESS."), Beverly LNU's birth (about 1941, "ONLY A GUESS") and Kimberly Womak's birth (about 1972, "ONL A GUESS BASED ON SPOUSE'S BIRTH DATE"). Document 2 omits the marriage dates for Sandra Clap and does not list the others.</div>
+</details>
+</section>
+<footer>Built from Document 1 (Descendants report, 9 Jan 2025) and Document 2 (14 Feb 2021). Neither document gives street addresses or burial places.</footer>
+<div id="popup" class="popup" hidden role="dialog" aria-modal="true"><div class="popupcard"><div id="popupbody"></div><button id="popupclose" class="quiet">Close</button></div></div>
+<script type="application/json" id="tree-data">{"people":[{"i":"P1","n":"Domenico Genova","wn":[2,3,4],"g":1,"r":1,"b":["8 Apr 1881","Carini, Palermo, Sicilia, Italia"],"d":["25 Jan 1951","St. Louis, Missouri","","26 Jan 1951; St. Louis, Missouri"]},{"i":"P2","n":"Samuel S. Genova Sr.","wn":[5],"g":2,"r":2,"f":"F3","b":["12 Jul 1916","Carini, Palermo, Sicilia, Italia"],"d":["9 Jan 1987","Los Angeles, Los Angeles County, California"]},{"i":"P3","n":"Samuel Salvatore Genova II","g":3,"r":8,"f":"F4","b":["2 Mar 1945","Los Angeles, Los Angeles County, California"],"d":["26 Sep 2022","Ceres, Stanislaus County, California"]},{"i":"P4","n":"Samuel S. Genova III","wn":[24],"g":4,"r":24,"f":"F5","b":["28 Jun 1976"]},{"i":"P5","n":"Logan Z. Genova","g":5,"f":"F7","b":["7 Jun 2003"]},{"i":"P6","n":"Raven L. Genova","g":5,"f":"F7","b":["29 Jun 2005"]},{"i":"P7","n":"Leigh Alison Genova","wn":[17],"g":4,"r":25,"f":"F5","b":["22 Jul 1977","Los Angeles, Los Angeles County, California"]},{"i":"P8","n":"Chloe Marie Walker","g":5,"f":"F8","b":["28 Oct 1999"]},{"i":"P9","n":"Jacob M. Walker","g":5,"f":"F8","b":["6 Jun 2003"]},{"i":"P10","n":"Joseph Michael Genova","n2":"Joseph M. Genova","g":4,"f":"F6","b":["31 Mar 1981","Riverbank, Stanislaus County, California"]},{"i":"P11","n":"Karen M. Genova","g":3,"f":"F4","b":["5 Aug 1947","Los Angeles, Los Angeles County, California"]},{"i":"P12","n":"Giuseppe Genova","wn":[5],"g":2,"r":3,"f":"F3","b":["12 May 1918","Carini, Palermo, Sicilia, Italia"],"d":["4 Feb 1992","Pacoima, Los Angeles County, California"]},{"i":"P13","n":"Domenic Joseph Genova","g":3,"r":9,"f":"F11","b":["19 Jul 1949","St. Louis, Missouri"]},{"i":"P14","n":"Zoe Ariellesirku Genova","wn":[8],"g":4,"f":"F12","b":["18 Oct 1990","Los Angeles, Los Angeles County, California"]},{"i":"P15","n":"Mary Sharon Genova","wn":[21],"g":3,"r":10,"f":"F11","b":["28 Jul 1950","St. Louis, Missouri","","28 Jul 1950; Los Angeles, Los Angeles, California, USA"]},{"i":"P16","n":"Lea M. Brandy","g":4,"r":26,"f":"F13","b":["11 Nov 1977","San Luis Obispo, San Luis Obispo County, California"]},{"i":"P17","n":"Ginger B. Janowicz","wn":[15],"g":5,"f":"F14","b":["11 Feb 2005"]},{"i":"P18","n":"Luke Janowicz","g":5,"f":"F14","b":["15 Jan 2011"]},{"i":"P19","n":"Lindsey K. Brandy","g":4,"r":27,"f":"F13","b":["25 Oct 1981","San Luis Obispo, San Luis Obispo County, California"]},{"i":"P20","n":"Kai Drew Lopez","g":5,"f":"F15","b":["24 Feb 2015","New York, New York"]},{"i":"P21","n":"Delilah Mary Rei Lopez","g":5,"f":"F15","b":["30 May 2017","New York, New York"]},{"i":"P22","n":"Jude Santo Genova","wn":[1],"g":3,"r":11,"f":"F11","b":["19 Sep 1953","St. Louis, Missouri"],"d":["17 Sep 2017","Arroyo Grande, San Luis Obispo County, California"]},{"i":"P23","n":"Benjamin Genova","g":4,"r":28,"f":"F17","b":["31 Jul 1982","San Luis Obispo, San Luis Obispo County, California"]},{"i":"P24","n":"Nicholas M. Genova","g":5,"f":"F18","b":["18 Oct 2009"]},{"i":"P25","n":"Nicholas Tyler Genova","g":4,"r":29,"f":"F17","b":["18 May 1985","Santa Maria, Santa Barbara County, California"]},{"i":"P26","n":"Warren Genova","g":5,"f":"F19","b":["18 Feb 2019","Berkeley, Alameda County, California"]},{"i":"P27","n":"Rosalie Genova","g":5,"f":"F19","b":["3 Mar 2023","Berkeley, Alameda County, California"]},{"i":"P28","n":"Domenico Genova","wn":[5],"g":2,"r":4,"f":"F3","b":["7 Nov 1920","Carini, Palermo, Sicilia, Italia"],"d":["27 Dec 1992","San Luis Obispo, San Luis Obispo County, California"]},{"i":"P29","n":"Dominic Gerard Genova","wn":[1,2],"g":3,"r":12,"f":"F21","b":["18 Nov 1954","St. Louis, Missouri"],"d":["19 Nov 2014"]},{"i":"P30","n":"Shannon Kaye Genova","g":4,"r":30,"f":"F22","b":["15 Oct 1978","Los Angeles, Los Angeles County, California"]},{"i":"P31","n":"Molly Kaye Scudder","wn":[14],"g":5,"f":"F25","b":["17 Dec 1999"]},{"i":"P32","n":"Max Kelso Scudder","g":5,"f":"F25","b":["8 Apr 2007"]},{"i":"P33","n":"Michelle Elizabeth Genova","g":4,"f":"F22","b":["19 Jan 1982","San Luis Obispo, San Luis Obispo County, California"]},{"i":"P34","n":"Maryanne Judith Genova","g":3,"f":"F21","b":["17 Aug 1957"]},{"i":"P35","n":"Charles Salvatore Genova","g":3,"r":13,"f":"F21","b":["14 Aug 1959","North Hollywood, Los Angeles County, California"],"d":["25 Nov 2021","Stillwater, Payne County, Oklahoma"]},{"i":"P36","n":"Daniel Dominic Genova","g":4,"f":"F26","b":["21 Jan 1993","Tulare County, California, USA"]},{"i":"P37","n":"Zachary Lee Genova","g":4,"f":"F26","b":["7 Nov 1995","Tulare County, California, USA"]},{"i":"P38","n":"Allison Marie Genova","g":4,"f":"F26","b":["23 Oct 1997"]},{"i":"P39","n":"Josephine Theresa Genova","g":3,"f":"F21","b":["6 May 1962","Los Angeles, Los Angeles County, California"]},{"i":"P40","n":"Anthony Joseph Genova","wn":[23],"g":3,"r":14,"f":"F21","b":["9 Apr 1964","Los Angeles, Los Angeles County, California"],"d":["22 Mar 2024","Modesto, Stanislaus County, California"]},{"i":"P41","n":"Audrie Jeanine Genova","g":4,"f":"F27","b":["9 May 2003"]},{"i":"P42","n":"Nicholas Jordan Genova","g":4,"f":"F29","b":["26 Sep 1997"]},{"i":"P43","n":"Jacob Anthony Genova","g":4,"r":31,"f":"F30","b":["4 Nov 1993"]},{"i":"P44","n":"Melodie Hope Genova","g":5,"f":"F31","b":["28 Jul 2018","San Luis Obispo, San Luis Obispo County, California"]},{"i":"P45","n":"Anna 1 Genova","g":2,"f":"F3","b":["abt. 1927"],"d":["abt. 1927"]},{"i":"P46","n":"Anna 2 Genova","wn":[5,7],"g":2,"r":5,"f":"F3","b":["29 Jul 1928","Carini, Palermo, Sicilia, Italia"],"d":["12 Feb 2016"]},{"i":"P47","n":"Thomas Licata","g":3,"r":15,"f":"F32","b":["23 Jun 1956"]},{"i":"P48","n":"Kyle Licata","g":4,"f":"F33","b":["8 May 1991","Los Angeles, Los Angeles County, California"]},{"i":"P49","n":"Kaitlin Licata","g":4,"f":"F33","b":["8 May 1991","Los Angeles, Los Angeles County, California"]},{"i":"P50","n":"Maddalena Licata","g":3,"r":16,"f":"F32","b":["23 May 1963","Los Angeles, Los Angeles County, California"]},{"i":"P51","n":"Ian Stodart","g":4,"f":"F34","b":["1 Oct 1995","Orange County, California"]},{"i":"P52","n":"Ryan Stodart","g":4,"f":"F34","b":["1 Oct 1995","Orange County, California"]},{"i":"P53","n":"Annette Licata","g":3,"f":"F32","b":["10 Jul 1966","Los Angeles, Los Angeles County, California"]},{"i":"P54","n":"Vittorio Genova","wn":[6],"g":2,"r":6,"f":"F2","b":["11 Apr 1911","St. Louis, Missouri"],"d":["7 Nov 1999","Riverbank, Stanislaus County, California"]},{"i":"P55","n":"Domenico Vittorio Genova","g":3,"r":17,"f":"F36","b":["5 May 1935","St. Louis, Missouri"]},{"i":"P56","n":"Victor Ray Genova","n2":"Victor Genova","wn":[20],"g":4,"r":32,"f":"F37","b":["5 Sep 1964","Modesto, Stanislaus County, California"],"d":["26 Aug 2022","Modesto, Stanislaus County, California"]},{"i":"P57","n":"Vicki Rhea Genova","g":5,"f":"F38","b":["16 Jun 1996","Modesto, Stanislaus County, California"]},{"i":"P58","n":"Anthony Ty Genova","g":5,"f":"F39","b":["4 Jun 2000","Modesto, Stanislaus County, California"]},{"i":"P59","n":"Vincent Dominic Genova","g":5,"f":"F39","b":["27 Dec 2002","Modesto, Stanislaus County, California"]},{"i":"P60","n":"Angelia M. Genova","n2":"Angelia Genova","wn":[9],"g":4,"r":33,"f":"F37","b":["31 Jul 1966","Riverbank, Stanislaus County, California","","11 Jan 1970"]},{"i":"P61","n":"Connor Leipelt","g":5,"f":"F40","b":["11 Jul 2001"]},{"i":"P62","n":"Harrison D. Leipelt","g":5,"f":"F40","b":["17 May 2010"]},{"i":"P63","n":"Peter John Genova","wn":[22],"g":3,"r":18,"f":"F36","b":["30 Jul 1938","St. Louis, Missouri"],"d":["19 Jun 2008","Riverbank, Stanislaus County, California"]},{"i":"P64","n":"Ronald Womak","wn":[22],"g":4,"f":"F41","b":["9 Mar 1969","San Francisco, San Francisco County, California"]},{"i":"P65","n":"Joann Marie Genova","g":3,"r":19,"f":"F36","b":["16 Feb 1944","St. Louis, Missouri"]},{"i":"P66","n":"Sabrina Maria Kochevar","n2":"Sabrina Kochevar","wn":[2,11],"g":4,"r":34,"f":"F44","b":["30 Apr 1965","Modesto, Stanislaus County, California"]},{"i":"P67","n":"Manuel Anthony Vierra","wn":[12,24],"g":5,"r":40,"f":"F45","b":["2 Jul 1989","Riverbank, Stanislaus County, California"]},{"i":"P68","n":"Heath Alister Vierra","g":6,"f":"F47","b":["13 Apr 2023","Oakdale, Stanislaus County, California"]},{"i":"P69","n":"John D. Genova","wn":[3],"g":2,"r":7,"f":"F2","b":["19 Jun 1912","St. Louis, Missouri"],"d":["28 Jan 2004","Burbank, Los Angeles County, California"]},{"i":"P70","n":"John D. Genova","g":3,"r":20,"f":"F48","b":["9 Jul 1947","Los Angeles, Los Angeles County, California"]},{"i":"P71","n":"Dominica Genova","g":4,"r":35,"f":"F49","b":["4 Feb 1972"]},{"i":"P72","n":"Gabriel Hotchkiss","g":5,"f":"F50","b":["25 Mar 2002"]},{"i":"P73","n":"Michael Hotchkiss","g":5,"f":"F50","b":["15 Feb 2006"]},{"i":"P74","n":"Brian M. Genova","g":4,"f":"F49","b":["20 Jul 1975","Los Angeles, Los Angeles County, California"]},{"i":"P75","n":"John E. Genova","g":4,"r":36,"f":"F49","b":["12 May 1977","Los Angeles, Los Angeles County, California"]},{"i":"P76","n":"Jack Douglas Genova","g":5,"f":"F51","b":["17 Feb 2015"]},{"i":"P77","n":"Elizabeth Grace Genova","g":5,"f":"F51","b":["15 Jul 2017","North Hollywood, Los Angeles County, California"]},{"i":"P78","n":"Robert Joseph Genova","g":3,"r":21,"f":"F48","b":["7 Sep 1948","Los Angeles, Los Angeles County, California"]},{"i":"P79","n":"Michael R. Genova","wn":[16],"g":4,"r":37,"f":"F52","b":["2 Nov 1973"]},{"i":"P80","n":"Sienna Christie","sc":1,"g":5,"nt":["Both documents print this name as \"Siena\". Gideon confirmed on 10 Dec 2026 that \"Sienna\" is the correct spelling."],"f":"F54","b":["13 Aug 1997"]},{"i":"P81","n":"Autumn Christie","sc":1,"g":5,"f":"F54","b":["27 Mar 1999"]},{"i":"P82","n":"Mary Christie","sc":1,"g":5,"f":"F54","b":["23 May 2002"]},{"i":"P83","n":"Richard V. Genova","g":3,"f":"F48","b":["30 May 1950","Los Angeles, Los Angeles County, California"]},{"i":"P84","n":"Joanne S. Genova","g":3,"r":22,"f":"F48","b":["24 Jan 1955","Los Angeles, Los Angeles County, California"]},{"i":"P85","n":"Teresa Ann Stine","g":4,"r":38,"f":"F56","b":["22 Jul 1981","Los Angeles, Los Angeles County, California"]},{"i":"P86","n":"Adam S. Mendoza","g":5,"f":"F57","b":["14 Oct 2009"]},{"i":"P87","n":"Andrew X. Mendoza","g":5,"f":"F57","b":["24 Jun 2012"]},{"i":"P88","n":"Christina Elizabeth Mendoza","g":5,"f":"F57","b":["27 Jul 2021","Torrance, Los Angeles County, California"]},{"i":"P89","n":"Daniel A. Stine","g":4,"r":39,"f":"F56","b":["20 Nov 1984","Los Angeles, Los Angeles County, California"]},{"i":"P90","n":"Summer Ann Stine","wn":[13],"g":5,"f":"F58","b":["21 Jan 2015"]},{"i":"P91","n":"Benjamin Alan Stine","wn":[13],"g":5,"f":"F58","b":["4 May 2017"]},{"i":"P92","n":"Laura A. Stine","g":4,"f":"F56","b":["8 Sep 1989","Los Angeles, Los Angeles County, California"]},{"i":"P93","n":"James Genova","g":3,"r":23,"f":"F48","b":["14 Nov 1959","Los Angeles, Los Angeles County, California"]},{"i":"P94","n":"Megan E. Genova","g":4,"f":"F59","b":["12 Oct 1989","Los Angeles, Los Angeles County, California"]},{"i":"P95","n":"Justin W. Genova","g":4,"f":"F59","b":["14 Jun 1994","Los Angeles, Los Angeles County, California"]},{"i":"S1","n":"Giovanna Lo Monaco","wn":[3],"nt":["Both documents print this name as \"Giovanna 2 LO MONACO\"; the \"2\" appears to be a name disambiguator in the genealogy program (like \"Anna 1\" / \"Anna 2\"). Shown here without the number."],"f":"F1","sp":1,"b":["12 May 1888","Carini, Palermo, Sicilia, Italia"],"d":["1912","Carini, Palermo, Sicilia, Italia"]},{"i":"S2","n":"Maria Lo Monaco","wn":[3],"f":"F1","sp":1,"b":["25 Nov 1891","Carini, Palermo, Sicilia, Italia"],"d":["28 Jun 1990","Los Angeles, Los Angeles County, California"]},{"i":"S3","n":"Katherine E. Belcastro","sp":1,"b":["2 Aug 1912","Ohio"],"d":["18 Nov 1964","Los Angeles, Los Angeles County, California"]},{"i":"S4","n":"Patty Jeanette Hamilton","sp":1,"b":["20 Aug 1953"]},{"i":"S5","n":"Betty Tigner","sp":1,"b":["15 Apr 1950","Riverbank, Stanislaus County, California"]},{"i":"S6","n":"Sandra Clap","wn":[24],"sp":1,"b":["3 Sep 1975","Riverbank, Stanislaus County, California"]},{"i":"S7","n":"Chad Walker","sp":1,"b":["27 May 1972"]},{"i":"S8","n":"Eric Branson","wn":[17],"sp":1,"b":["12 Nov 1977","Riverbank, Stanislaus County, California","A PURE GUESS BECAUSE INFO IN NOT AVAILABLE - USED THE SAME AS SPOUSE'S."]},{"i":"S9","n":"Rosaria (Sadie) Noce","f":"F10","sp":1,"b":["16 Mar 1924","St. Louis, Missouri"],"d":["5 Aug 2011","Pismo Beach, San Luis Obispo County, California"]},{"i":"S10","n":"Alexandra Sirkus","sp":1,"b":["10 Jun 1947","Los Angeles, Los Angeles County, California"]},{"i":"S11","n":"Drew Brandy","sp":1,"b":["21 Nov 1950","Santa Monica, Los Angeles County, California"]},{"i":"S12","n":"Christopher Luke Janowicz","n2":"Christopher Janowicz","wn":[18],"sp":1,"b":["31 Jan 1982","Nevada, Merced County, California"]},{"i":"S13","n":"Paul Andres Lopez","sp":1,"b":["16 May 1975","Cali, Colombia, South America"]},{"i":"S14","n":"Sandra Allen","wn":[1],"sp":1,"b":["5 Dec 1955","Los Angeles, Los Angeles County, California"]},{"i":"S15","n":"Sheila Gullett","sp":1,"b":["25 Nov 1957","Humboldt County, California"]},{"i":"S16","n":"Yovana R. Cervantes","sp":1,"b":["16 Jan 1988","Los Angeles, Los Angeles County, California"]},{"i":"S17","n":"Brittni Fink","sp":1,"b":["22 Feb 1986","Kings County, California"]},{"i":"S18","n":"Concettina Maria Greco","f":"F20","sp":1,"b":["9 May 1931","St. Louis, Missouri"],"d":["28 Jul 2010","Pismo Beach, San Luis Obispo County, California"]},{"i":"S19","n":"Cathy D. Mour","sp":1,"b":["8 Jun 1962","Los Angeles, Los Angeles County, California"]},{"i":"S20","n":"Kathy Howell","sp":1,"b":["21 Jan 1959"]},{"i":"S21","n":"Randall Kelso Scudder","sp":1,"b":["25 Mar 1979"]},{"i":"S22","n":"Susan Elaine Wilson","sp":1,"b":["28 Oct 1964"]},{"i":"S23","n":"Kari Petrile","sp":1,"b":["15 Feb 1981"]},{"i":"S24","n":"Krysten Kori McKenzie","wn":[23],"sp":1,"b":["4 Nov 1971","Santa Cruz, Santa Cruz County, California"]},{"i":"S25","n":"Roxanne Swenson","sp":1,"b":["4 Feb 1969"]},{"i":"S26","n":"Diane Green","wn":[19],"sp":1,"b":["17 Dec 1968","","","17 Dec 1969"]},{"i":"S27","n":"Vanessa Ruth Warner","n2":"Vanessa Warner","sp":1,"b":["8 Feb 1993","Los Angeles, Los Angeles County, California"]},{"i":"S28","n":"Gaetano (Tom) Licata (Tiso)","wn":[7],"sp":1,"b":["9 Jun 1921","Licata, Sicilia, Italia"],"d":["14 Apr 2004","Alhambra, Los Angeles County, California"]},{"i":"S29","n":"Linda Joy Suzuki","sp":1,"b":["5 Oct 1956","Los Angeles, Los Angeles County, California"]},{"i":"S30","n":"Craig Stodart","sp":1,"b":["16 Mar 1962"]},{"i":"S31","n":"Antonina Amato","wn":[6],"f":"F35","sp":1,"b":["24 Sep 1912","Carini, Palermo, Sicilia, Italia"],"d":["7 Jul 2007","Riverbank, Stanislaus County, California"]},{"i":"S32","n":"Betty Furr","sp":1,"b":["28 May 1940"]},{"i":"S33","n":"Jacquelyn Joyce McKinsey","n2":"Jacqueline McKinsey","wn":[20],"sp":1,"b":["12 May 1959","Riverbank, Stanislaus County, California","","4 May 1959; Stanislaus County, California, USA"]},{"i":"S34","n":"Rhonda Marie Ford","n2":"Rhonda Marie Richardson","wn":[20],"sp":1,"b":["20 Mar 1969","Santa Maria, Santa Barbara County, California","","20 Jun 1969"]},{"i":"S35","n":"Darren Leipelt","wn":[10],"sp":1,"b":["11 Jan 1965","","ANCESTRY.COM SEARCH. CORRECT OR NOT = ?"]},{"i":"S36","n":"Beverly LNU","wn":[22],"sp":1,"b":["abt. 1941","","ONLY A GUESS"]},{"i":"S37","n":"Linda Raye Hollar","n2":"Linda Hollar","sp":1,"b":["21 Aug 1947","Sacramento, Sacramento County, California"],"d":["11 Jan 2021","Hood, Sacramento County, California"]},{"i":"S38","n":"Kimberly Womak","wn":[22],"sp":1,"b":["abt. 1972","","ONL A GUESS BASED ON SPOUSE'S BIRTH DATE"]},{"i":"S39","n":"David Kochevar","sp":1,"b":["19 Jan 1943","Riverbank, Stanislaus County, California"]},{"i":"S40","n":"Manuel Vierra","sp":1,"b":["7 Nov 1961","Riverbank, Stanislaus County, California"],"d":["","Douglas, Trinity County, California"]},{"i":"S41","n":"Johnathan Gabriel Chmieleski","n2":"Johnathan G. Chmieleski","sp":1,"b":["8 Jul 1971","Modesto, Stanislaus County, California"]},{"i":"S42","n":"Hannahbella Jacey Christensen","wn":[24],"sp":1,"b":["15 Jul 1994","Tuolumne, Tuolumne County, California"]},{"i":"S43","n":"Epifanna (Fanny) Schembri","sp":1,"b":["8 Feb 1922","Siculiana, Agrigento, Sicilia, Italia"]},{"i":"S44","n":"Joan Toban","sp":1,"b":["7 Jun 1941","Los Angeles, Los Angeles County, California"]},{"i":"S45","n":"Christopher Hotchkiss","sp":1,"b":["21 Jun 1974"]},{"i":"S46","n":"Shannon M. Tuttle","sp":1,"b":["2 Feb 1975","Los Angeles, Los Angeles County, California"]},{"i":"S47","n":"Gail Cacciatore","sp":1,"b":["1 Aug 1952"]},{"i":"S48","n":"Pamela J. Kosch","sp":1,"b":["1 Dec 1960","Los Angeles, Los Angeles County, California"]},{"i":"S49","n":"Christine Christie","wn":[16],"sp":1,"b":["8 May 1968"]},{"i":"S50","n":"Mary Charnley","sp":1,"b":["12 Feb 1951"]},{"i":"S51","n":"James A. Stine","sp":1,"b":["24 Nov 1953","Los Angeles, Los Angeles County, California"]},{"i":"S52","n":"Michael Mendoza","sp":1,"b":["19 Feb 1981"]},{"i":"S53","n":"Catherine J. Ricohermoso","sp":1,"b":["11 Jan 1985","Orange County, California"]},{"i":"S54","n":"Christen Palm","sp":1,"b":["26 May 1961","Los Angeles, Los Angeles County, California"]},{"i":"X1","n":"Giovanni Lo Monaco","an":1},{"i":"X2","n":"Rosalia Gargagliano","an":1},{"i":"X3","n":"Santo Noce","an":1},{"i":"X4","n":"Anna Di Mariano","an":1},{"i":"X5","n":"Salvatore Ercole Carlo Greco","an":1},{"i":"X6","n":"Josephine Caleca","an":1},{"i":"X7","n":"Pietro Amato","an":1},{"i":"X8","n":"Giuseppa Amato","an":1}],"fams":[{"i":"F1","h":"X1","w":"X2","o":1,"c":["S1","S2"]},{"i":"F2","h":"P1","w":"S1","o":1,"c":["P54","P69"],"m":["10 Apr 1910","Maria Santissima Assunta, Carini, Palermo, Sicilia, Italia"]},{"i":"F3","h":"P1","w":"S2","o":2,"c":["P2","P12","P28","P45","P46"],"m":["1912","St. Louis, Missouri"]},{"i":"F4","h":"P2","w":"S3","o":1,"c":["P3","P11"],"m":["12 Jun 1943","Hillsborough County, Florida"]},{"i":"F5","h":"P3","w":"S4","o":1,"c":["P4","P7"],"m":["2 Aug 1975","Clark County, Nevada"]},{"i":"F6","h":"P3","w":"S5","o":2,"c":["P10"],"m":["12 Mar 1981","Reno, Washoe County, Nevada"]},{"i":"F7","h":"P4","w":"S6","o":1,"c":["P5","P6"],"m":["abt. 2001","Riverbank, Stanislaus County, California","ONLY A GUESS"]},{"i":"F8","h":"S7","w":"P7","o":1,"c":["P8","P9"]},{"i":"F9","h":"S8","w":"P7","o":2,"c":[],"m":["27 May 2017","Hughson, Stanislaus County, California","Check the location!"]},{"i":"F10","h":"X3","w":"X4","o":1,"c":["S9"]},{"i":"F11","h":"P12","w":"S9","o":1,"c":["P13","P15","P22"],"m":["19 Sep 1948","St. Louis, Missouri","St. Paul Catholic Church."]},{"i":"F12","h":"P13","w":"S10","o":1,"c":["P14"],"m":["30 Apr 1988","Mar Vista, Los Angeles County, California"]},{"i":"F13","h":"S11","w":"P15","o":1,"c":["P16","P19"],"m":["2 Sep 1973","Granada Hills, Los Angeles County, California"]},{"i":"F14","h":"S12","w":"P16","o":1,"c":["P17","P18"],"m":["7 Jul 2010","Pismo Beach, San Luis Obispo County, California"]},{"i":"F15","h":"S13","w":"P19","o":1,"c":["P20","P21"],"m":["19 Sep 2012","Waikoloa Beach, Puako, Hawaii"]},{"i":"F16","h":"P22","w":"S14","o":1,"c":[]},{"i":"F17","h":"P22","w":"S15","o":2,"c":["P23","P25"],"m":["8 Jul 1978","Los Angeles, Los Angeles County, California"]},{"i":"F18","h":"P23","w":"S16","o":1,"c":["P24"],"m":["abt. 2008","Pismo Beach, San Luis Obispo County, California"]},{"i":"F19","h":"P25","w":"S17","o":1,"c":["P26","P27"],"m":["24 Apr 2010","Pismo Beach, San Luis Obispo County, California"]},{"i":"F20","h":"X5","w":"X6","o":1,"c":["S18"]},{"i":"F21","h":"P28","w":"S18","o":1,"c":["P29","P34","P35","P39","P40"],"m":["18 Apr 1953","Brentwood, St. Louis County, Missouri"]},{"i":"F22","h":"P29","w":"S14","o":1,"c":["P30","P33"],"m":["2 Jul 1977","Los Angeles, Los Angeles County, California"]},{"i":"F23","h":"P29","w":"S19","o":2,"c":[],"m":["8 Jul 1989","Morro Bay, San Luis Obispo County, California"]},{"i":"F24","h":"P29","w":"S20","o":3,"c":[]},{"i":"F25","h":"S21","w":"P30","o":1,"c":["P31","P32"],"m":["13 Mar 2000","San Luis Obispo, San Luis Obispo County, California"]},{"i":"F26","h":"P35","w":"S22","o":1,"c":["P36","P37","P38"],"m":["12 Aug 1989","Arroyo Grande, San Luis Obispo County, California"]},{"i":"F27","h":"P40","w":"S23","o":1,"c":["P41"],"k":"met"},{"i":"F28","h":"P40","w":"S24","o":2,"c":[]},{"i":"F29","h":"P40","w":"S25","o":3,"c":["P42"],"k":"met"},{"i":"F30","h":"P40","w":"S26","o":4,"c":["P43"],"k":"met"},{"i":"F31","h":"P43","w":"S27","o":1,"c":["P44"],"k":"met"},{"i":"F32","h":"S28","w":"P46","o":1,"c":["P47","P50","P53"],"m":["abt. 1954","Alhambra, Los Angeles County, California","ONLY A WILD GUESS BASED ON THE BIRTH OF SON, THOMAS."]},{"i":"F33","h":"P47","w":"S29","o":1,"c":["P48","P49"],"m":["16 Oct 1982","Los Angeles, Los Angeles County, California"]},{"i":"F34","h":"S30","w":"P50","o":1,"c":["P51","P52"]},{"i":"F35","h":"X7","w":"X8","o":1,"c":["S31"]},{"i":"F36","h":"P54","w":"S31","o":1,"c":["P55","P63","P65"],"m":["Jul 1934","Maria Santissima Assunta, Carini, Palermo, Sicilia, Italia","","abt. 1933; St. Louis, Missouri"]},{"i":"F37","h":"P55","w":"S32","o":1,"c":["P56","P60"],"m":["23 Sep 1962","Riverbank, Stanislaus County, California"]},{"i":"F38","h":"P56","w":"S33","o":1,"c":["P57"],"m":["12 Aug 1995","Modesto, Stanislaus County, California"]},{"i":"F39","h":"P56","w":"S34","o":2,"c":["P58","P59"],"k":"met"},{"i":"F40","h":"S35","w":"P60","o":1,"c":["P61","P62"],"m":["21 Aug 1999"]},{"i":"F41","h":"P63","w":"S36","o":1,"c":["P64"],"m":["abt. 1969","California","Not Married."]},{"i":"F42","h":"P63","w":"S37","o":2,"c":[],"m":["28 Oct 1981","Riverbank, Stanislaus County, California"]},{"i":"F43","h":"P64","w":"S38","o":1,"c":[],"m":["","","Printed as \"KIMBERLY WOMAK (M)\" in the report, with no date or place"]},{"i":"F44","h":"S39","w":"P65","o":1,"c":["P66"],"m":["27 Jun 1970","Monterey, Monterey County, California"]},{"i":"F45","h":"S40","w":"P66","o":1,"c":["P67"],"m":["10 Dec 1989","Sonora, Tuolumne County, California"]},{"i":"F46","h":"S41","w":"P66","o":2,"c":[],"m":["18 Feb 2014","San Francisco, San Francisco County, California"]},{"i":"F47","h":"P67","w":"S42","o":1,"c":["P68"],"m":["abt. 2020","Oakdale, Stanislaus County, California","ONLY A GUESS."]},{"i":"F48","h":"P69","w":"S43","o":1,"c":["P70","P78","P83","P84","P93"],"m":["15 Jul 1946","Los Angeles, Los Angeles County, California"]},{"i":"F49","h":"P70","w":"S44","o":1,"c":["P71","P74","P75"],"m":["25 Jul 1971","Los Angeles, Los Angeles County, California"]},{"i":"F50","h":"S45","w":"P71","o":1,"c":["P72","P73"],"m":["24 Mar 1995","Washoe County, Nevada"]},{"i":"F51","h":"P75","w":"S46","o":1,"c":["P76","P77"],"m":["15 Mar 2008","North Hollywood, Los Angeles County, California"]},{"i":"F52","h":"P78","w":"S47","o":1,"c":["P79"],"m":["5 Sep 1971","Los Angeles, Los Angeles County, California"]},{"i":"F53","h":"P78","w":"S48","o":2,"c":[],"m":["8 Nov 1986"]},{"i":"F54","h":"P79","w":"S49","o":1,"c":["P80","P81","P82"],"m":["9 Aug 2008","Zephyer cCve, Lake Tahoe, Placer County, California","","9 Aug 2008; Zephyer cove, Lake Tahoe, Placer County, California"],"v":["2026","","Not in the documents: Gideon said on 10 Dec 2026 that Michael and Christine are divorced, in 2026."]},{"i":"F55","h":"P83","w":"S50","o":1,"c":[],"m":["10 Nov 2007","North Hollywood, Los Angeles County, California","St. Charles Borromeo Catholic Church"]},{"i":"F56","h":"S51","w":"P84","o":1,"c":["P85","P89","P92"],"m":["25 Jun 1976","Los Angeles, Los Angeles County, California"]},{"i":"F57","h":"S52","w":"P85","o":1,"c":["P86","P87","P88"],"m":["30 Aug 2008","Las Vegas, Clark County, Nevada"]},{"i":"F58","h":"P89","w":"S53","o":1,"c":["P90","P91"],"m":["7 Jul 2018","Dana Point, Orange County, California"]},{"i":"F59","h":"P93","w":"S54","o":1,"c":["P94","P95"],"m":["25 Oct 1986","Burbank, Los Angeles County, California"]}],"disc":[{"n":1,"title":"One wife, two husbands","text":"Both documents list Sandra Allen (b. 5 Dec 1955, Los Angeles) as the (1) wife of Jude Santo Genova (#11), with no marriage date, no place and no children, and as the (2) wife of his first cousin Dominic Gerard Genova (#12), married 2 Jul 1977. Jude's only recorded children are with Sheila Gullett (m. 8 Jul 1978). She is shown as one person with two marriages. The link to Jude is possibly an entry error; it may also be genuine."},{"n":2,"title":"Marriages numbered out of date order","text":"Document 1 prints Domenico Genova's wives as (1) Maria Lo Monaco (m. 1912) and (2) Giovanna Lo Monaco (m. 10 Apr 1910). It prints Dominic Gerard Genova's wives as (1) Cathy D. Mour (m. 1989) and (2) Sandra Allen (m. 1977), and Sabrina Kochevar's husbands as (1) Johnathan Gabriel Chmieleski (m. 2014) and (2) Manuel Vierra (m. 1989). This tree orders marriages by date where the dates are given. Document 2 prints Sabrina's marriages in date order."},{"n":3,"title":"Giovanna's 1912 death and the 1912 events","text":"Giovanna Lo Monaco is recorded as dying in 1912 in Carini. Her son John D. Genova (#7) was born on 19 Jun 1912 in St. Louis (Document 2 says only \"Missouri\"), and Domenico married Maria Lo Monaco in St. Louis in 1912. Giovanna's death has no month or day, so the order of these events cannot be checked, and one of the dates or places may be off."},{"n":4,"title":"Domenico's death date differs","text":"Document 1 gives Domenico Genova's death as 25 Jan 1951 in St. Louis; Document 2 gives 26 Jan 1951 in St. Louis. Both values are kept."},{"n":5,"title":"Children born in Sicily after the family was in St. Louis","text":"Samuel S. Genova Sr. (b. 1916), Giuseppe (b. 1918), Domenico (b. 1920) and Anna 2 (b. 1928) are all recorded as born in Carini, Sicily, but their parents married in St. Louis in 1912 and their older half-brothers were born in St. Louis in 1911 and 1912. Both documents agree. It is possible the family went back to Sicily for a time, or that the birthplaces are wrong."},{"n":6,"title":"Vittorio's marriage differs between the documents","text":"Document 1 gives Vittorio Genova's marriage to Antonina Amato as Jul 1934 at Maria Santissima Assunta, Carini, Sicily. Document 2 gives about 1933 in St. Louis, Missouri. Both documents record their son Domenico Vittorio as born on 5 May 1935 in St. Louis. Both values are kept."},{"n":7,"title":"Marriage date marked as a guess","text":"Both documents give the marriage of Anna 2 Genova and Gaetano (Tom) Licata as \"about 1954\" in Alhambra and add \"ONLY A WILD GUESS BASED ON THE BIRTH OF SON, THOMAS.\" The date and place are possibly wrong."},{"n":8,"title":"\"Zoe Ariellesirku\" looks run together","text":"The documents print the name as \"Zoe Ariellesirku GENOVA\". Her mother is Alexandra Sirkus, so it is possibly a run-together form of \"Zoe Arielle Sirkus\". It is kept as printed."},{"n":9,"title":"Angelia's birth date differs","text":"Document 1 gives Angelia M. Genova's birth as 31 Jul 1966 in Riverbank and her marriage to Darren Leipelt as 21 Aug 1999. Document 2 gives her birth as 11 Jan 1970 (no place, no marriage date), the same day and month as Darren's birth (11 Jan 1965). One of the two birth dates is possibly wrong. Both values are kept."},{"n":10,"title":"Birth date of Darren Leipelt flagged in the report","text":"Both documents give Darren Leipelt's birth as 11 Jan 1965 and add \"ANCESTRY.COM SEARCH. CORRECT OR NOT = ?\". The date is possibly wrong."},{"n":11,"title":"Sabrina born before her parents' recorded marriage","text":"Sabrina Maria Kochevar was born on 30 Apr 1965, but her parents Joann Marie Genova and David Kochevar are recorded as marrying on 27 Jun 1970. It is possible one of these dates is off, or that they married after her birth."},{"n":12,"title":"Child born before the parents' recorded marriage","text":"Manuel Anthony Vierra was born on 2 Jul 1989, but his parents Sabrina Maria Kochevar and Manuel Vierra are recorded as marrying on 10 Dec 1989. This is possibly a date error, or the marriage came after the birth."},{"n":13,"title":"Children born before the parents' recorded marriage","text":"Summer Ann Stine (b. 21 Jan 2015) and Benjamin Alan Stine (b. 4 May 2017) were born before their parents Daniel A. Stine and Catherine J. Ricohermoso are recorded as marrying on 7 Jul 2018. This is possibly a date error, or the marriage came after the births."},{"n":14,"title":"Child born before the parents' recorded marriage","text":"Molly Kaye Scudder was born on 17 Dec 1999, but her parents Shannon Kaye Genova and Randall Kelso Scudder are recorded as marrying on 13 Mar 2000. This is possibly a date error, or the marriage came after the birth."},{"n":15,"title":"Child born before the parents' recorded marriage","text":"Ginger B. Janowicz was born on 11 Feb 2005, but her parents Lea M. Brandy and Christopher Luke Janowicz are recorded as marrying on 7 Jul 2010 in Pismo Beach (Document 1; Document 2 gives no marriage date). This is possibly a date error, or the marriage came after the birth."},{"n":16,"title":"Marriage place mixes two states, and a spelling","text":"Both documents give the 2008 marriage place of Michael R. Genova and Christine Christie as \"Zephyer cove, Lake Tahoe, Placer County, California\" (Document 1 prints \"cCve\", Document 2 prints \"cove\"). Zephyr Cove is on the Nevada side of Lake Tahoe, in Douglas County, Nevada, so the county and state may be wrong, and \"Zephyer\" is possibly a misspelling of \"Zephyr\"."},{"n":17,"title":"Birth date and marriage place flagged in the report","text":"Both documents say of Eric Branson's birth (12 Nov 1977, Riverbank in Document 1, \"Stanislaus County\" in Document 2) \"A PURE GUESS BECAUSE INFO IN NOT AVAILABLE - USED THE SAME AS SPOUSE'S\", and his 2017 marriage place (Hughson) carries the note \"Check the location!\". Both are possibly wrong."},{"n":18,"title":"Birthplace names both Nevada and California","text":"Both documents give the birthplace of Christopher Luke Janowicz, husband of Lea M. Brandy, as \"Nevada, Merced County, California\". It names two states, so it is possibly a data-entry slip; it may mean a place called Nevada in Merced County."},{"n":19,"title":"Birth year of Diane Green differs","text":"Document 1 gives Diane Green's birth as 17 Dec 1968; Document 2 gives 17 Dec 1969. Both values are kept."},{"n":20,"title":"Victor Ray's partners differ between the documents","text":"Document 1 names Victor Ray Genova's wife as Jacquelyn Joyce McKinsey (b. 12 May 1959, m. 12 Aug 1995) and his partner as Rhonda Marie Ford (b. 20 Mar 1969). Document 2 names them Jacqueline McKinsey (b. 4 May 1959, no marriage date) and Rhonda Marie Richardson (b. 20 Jun 1969). The spellings, the surname Ford or Richardson, and the birth dates all differ. Both versions are kept."},{"n":21,"title":"Mary Sharon's birthplace differs","text":"Document 1 gives Mary Sharon Genova's birthplace as St. Louis, Missouri, like her brother Domenic Joseph (1949) and brother Jude Santo (1953). Document 2 gives Los Angeles. Both values are kept."},{"n":22,"title":"A first marriage marked \"Not Married\"","text":"Document 1 lists Peter John Genova's first marriage, to Beverly LNU (last name unknown), as \"about 1969 in California (Not Married.)\". Their son Ronald Womak (b. 9 Mar 1969) carries the surname Womak, not Genova, and his wife is also printed as Kimberly Womak. It is unclear whether Peter John and Beverly were married. Document 2 does not list this marriage or Ronald."},{"n":23,"title":"Partners of Anthony Joseph in a different order","text":"Document 1 prints Anthony Joseph Genova's partners as (1) Kari Petrile \"met\", (2) Krysten Kori McKenzie \"married\", (3) Roxanne Swenson \"met\" and (4) Diane Green \"met\". Document 2 prints Krysten as (4), Roxanne as (2) and Diane as (3). No date is given for any of them, and the only wife listed has no children recorded."},{"n":24,"title":"Other dates marked as guesses in the report","text":"Document 1 marks as guesses the marriage of Samuel S. Genova III and Sandra Clap (about 2001, \"ONLY A GUESS\"), the marriage of Manuel Anthony Vierra and Hannahbella Jacey Christensen (about 2020, \"ONLY A GUESS.\"), Beverly LNU's birth (about 1941, \"ONLY A GUESS\") and Kimberly Womak's birth (about 1972, \"ONL A GUESS BASED ON SPOUSE'S BIRTH DATE\"). Document 2 omits the marriage dates for Sandra Clap and does not list the others."}],"step":"Gideon confirmed on 10 Dec 2026 that Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova. They are children of Christine Christie from before her marriage to Michael, not his biological children. The documents list them as children of the marriage.","topics":[["Addresses and residences","Neither document gives street addresses, places lived or burial places. They record birth, marriage and death places only, so those are what each person's panel shows, with Document 2's wording beside it where it differs."],["Document 1 versus Document 2","Document 1 (11 pages, a Family Tree Maker report created 9 Jan 2025) is the newer and fuller report and is the main text. Document 2 (8 pages, created 14 Feb 2021) gives less specific places (for example \"Stanislaus County\" where Document 1 names Riverbank), shorter names (Victor, Joseph M., Sabrina, Angelia) and no parents for spouses. Differences that are only wording (County, USA, a less specific place) are not flagged. Values that truly differ are in notes 4, 6, 9, 19, 20 and 21."],["Only in Document 1","Five people (Warren Genova, Rosalie Genova, Ronald Womak, Heath Alister Vierra and Christina Elizabeth Mendoza), four deaths (Samuel Salvatore Genova II, Charles Salvatore Genova, Anthony Joseph Genova and Victor Ray Genova), the death of Linda Raye Hollar, eight marriage dates, and the parents of four wives (Noce, Greco, Amato and Lo Monaco). Everyone in Document 2 is also in Document 1."],["Same family as the first tree","These are the same Genova family and the same \"Descendants of Domenico GENOVA\" reports as the first tree, which was built from an older outline. This Page is a separate tree built only from these two documents."],["Numbering","Only people who have children get a paragraph number (#1 to #40 in Document 1). Document 2 numbers some people differently (Teresa Ann Stine is #38 in Document 1 and #36 in Document 2). This tree uses Document 1's numbers."],["Sex not stated","The documents do not give sex for 52 of the 95 descendants, mostly children with no spouse. It is left blank, not guessed from first names. A spouse's sex is taken from the role (wife of a man, husband of a woman)."],["Parents not numbered","Giovanni Lo Monaco and Rosalia Gargagliano (parents of both wives of Domenico, so the wives were sisters), Santo Noce and Anna Di Mariano, Salvatore Ercole Carlo Greco and Josephine Caleca, and Pietro Amato and Giuseppa Amato are named only as parents of spouses, with no dates. These documents do not name Domenico Genova's own parents."],["Text quirks, shown cleaned","Document 1 prints \"St. Louis, 3 Missouri\" for Peter John and Joann Marie Genova (a stray digit), \"Sacramento County,, California\\\" for Linda Raye Hollar's death and \"County,California\" with no space. Document 2 repeats a line at some page breaks. These are cleaned or ignored here."],["Same birth date","Kyle and Kaitlin Licata (8 May 1991) and Ian and Ryan Stodart (1 Oct 1995) share a birth date, so they are possibly twins. This is not marked as an error."],["Photos","Document 1 includes small portrait photos for some people. They are not reproduced here."]]}</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("tree-data").textContent);
+const PPL = DATA.people, FAM = DATA.fams, DISC = DATA.disc, STEPNOTE = DATA.step;
+const STEP_PARENT = "P79";
+const GENC = ["#7B3F2A", "#B5651D", "#C8963E", "#7F8F55", "#4F7C82", "#5B5E8C"];
+const W = 196, GX = 16, INDENT = 18, SGAP = 8, LH = [8, 18, 16, 15];
+const PIDX = {}, FIDX = {}, UNIONS = {};
+for (const p of PPL) PIDX[p.i] = p;
+for (const f of FAM) FIDX[f.i] = f;
+for (const f of FAM) for (const id of [f.h, f.w]) if (PIDX[id].g) (UNIONS[id] = UNIONS[id] || []).push(f);
+for (const k in UNIONS) UNIONS[k].sort((a, b) => a.o - b.o);
+
+function year(e) { if (!e || !e[0]) return ""; const m = e[0].match(/(abt\. )?\d{4}$/); return m ? (m[1] ? "abt " : "") + m[0].replace("abt. ", "") : e[0]; }
+function life(p) {
+  const b = year(p.b), d = year(p.d);
+  if (b && d) return b + " – " + d;
+  if (b) return "b. " + b + (p.d ? " · d. (no date)" : "");
+  if (d) return "d. " + d;
+  return p.d ? "d. (no date)" : "";
+}
+function wrap(s, n) {
+  const words = s.split(" "); const out = []; let cur = "";
+  for (const w of words) { if (cur && (cur + " " + w).length > n) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; }
+  if (cur) out.push(cur); return out;
+}
+function spouseOf(f, pid) { return f.h === pid ? f.w : f.h; }
+function ordinal(n) { return ["", "1st", "2nd", "3rd", "4th", "5th"][n] || n + "th"; }
+function unionLines(f, pid, label) {
+  const s = PIDX[spouseOf(f, pid)]; const out = [];
+  wrap(s.n, 22).forEach((t, i) => out.push({ t: (i === 0 ? "⚭ " : "   ") + t, k: 2 }));
+  const bits = [];
+  if (label) bits.push(label);
+  if (f.k === "met") bits.push("met, not married");
+  const my = year(f.m); if (my) bits.push("m. " + my);
+  if (f.v) { const dv = year(f.v); bits.push(dv ? "divorced " + dv : "divorced"); }
+  if (bits.length) out.push({ t: bits.join(" · "), k: 3 });
+  const l = life(s); if (l) out.push({ t: l, k: 3 });
+  return out;
+}
+function hasKids(pid) { return (UNIONS[pid] || []).some(f => f.c.length > 0); }
+function descCount(pid) { let n = 0; for (const f of UNIONS[pid] || []) for (const c of f.c) n += 1 + descCount(c); return n; }
+function linesH(lines) { let h = 0; for (const l of lines) h += LH[l.k]; return h; }
+function personLines(p) {
+  const out = [];
+  for (const t of wrap(p.n, 21)) out.push({ t, k: 1 });
+  const l = life(p); if (l) out.push({ t: l, k: 2 });
+  if (p.sc) out.push({ t: "step", k: 3 });
+  return out;
+}
+function boxFor(p, withUnions, y, x, expanded) {
+  const lines = personLines(p); const regions = [];
+  let h = 8 + linesH(lines);
+  regions.push({ y: 0, h: h + 2, id: p.i });
+  if (withUnions) {
+    const us = UNIONS[p.i] || [];
+    us.forEach((f, idx) => {
+      const ul = unionLines(f, p.i, us.length > 1 ? ordinal(idx + 1) + " marriage" : "");
+      const start = h;
+      lines.push({ t: "—", k: 0 });
+      for (const l of ul) lines.push(l);
+      h = 8 + linesH(lines);
+      regions.push({ y: start, h: h - start, id: spouseOf(f, p.i) });
+    });
+  }
+  h += hasKids(p.i) ? 22 : 8;
+  if (regions.some(r => !!(PIDX[r.id].wn && PIDX[r.id].wn.length))) h += 18;
+  return { key: p.i, id: p.i, kind: "person", x, y, w: W, h, lines, regions, gen: p.g || 0, toggle: hasKids(p.i) ? (expanded ? "-" : "+") : "" };
+}
+function shift(nodes, edges, dx, dy) {
+  for (const n of nodes) { n.x += dx; n.y += dy; }
+  for (const e of edges) { e.x1 += dx; e.x2 += dx; e.y1 += dy; e.y2 += dy; }
+}
+function leafLike(pid, collapsed) { return !hasKids(pid) || !!collapsed[pid]; }
+function layoutPerson(pid, collapsed) {
+  const p = PIDX[pid]; const us = UNIONS[pid] || [];
+  const kids = hasKids(pid); const isCollapsed = !!collapsed[pid];
+  if (!kids || isCollapsed) {
+    const nd = boxFor(p, true, 0, 0, false);
+    if (kids) nd.toggle = "+" + descCount(pid);
+    return { w: W, h: nd.h, cx: W / 2, nodes: [nd], edges: [] };
+  }
+  if (us.length === 1) {
+    const nd = boxFor(p, true, 0, 0, true);
+    const g = layoutChildren(us[0].c, collapsed);
+    return compose(nd, [{ chip: null, grp: g }]);
+  }
+  const nd = boxFor(p, false, 0, 0, true);
+  const items = [];
+  us.forEach((f, idx) => {
+    const ul = unionLines(f, pid, ordinal(idx + 1) + " marriage");
+    const sid = spouseOf(f, pid);
+    const chip = { key: f.i + ":" + pid, id: sid, kind: "chip", x: 0, y: 0, w: W, h: 8 + linesH(ul) + 8 + (PIDX[sid].wn ? 18 : 0), lines: ul, regions: [{ y: 0, h: 8 + linesH(ul) + 8, id: sid }], gen: p.g || 0, toggle: "" };
+    items.push({ chip, grp: f.c.length ? layoutChildren(f.c, collapsed) : null });
+  });
+  return compose(nd, items);
+}
+function compose(box, items) {
+  const nodes = [box]; const edges = [];
+  if (items.length === 1 && !items[0].chip) {
+    const g = items[0].grp; const mid = (g.a0 + g.a1) / 2;
+    let gx = 0; let px = mid;
+    if (mid < W / 2) { gx = W / 2 - mid; px = W / 2; }
+    const total = Math.max(g.w + gx, px + W / 2);
+    shift(g.nodes, g.edges, gx, box.h + 8);
+    box.x = px - W / 2;
+    const busY = box.h + 8 + 12;
+    edges.push({ x1: px, y1: box.h, x2: px, y2: busY });
+    const a0 = g.a0 + gx, a1 = g.a1 + gx;
+    const lo = Math.min(a0, px), hi = Math.max(a1, px);
+    if (hi > lo) edges.push({ x1: lo, y1: busY, x2: hi, y2: busY });
+    for (const n of g.nodes) nodes.push(n);
+    for (const e of g.edges) edges.push(e);
+    return { w: total, h: box.h + 8 + g.h, cx: px, nodes, edges };
+  }
+  const slots = []; let x = 0; const chipY = box.h + 24;
+  for (const it of items) {
+    const chip = it.chip; const g = it.grp;
+    const gw = g ? g.w : 0; const sw = Math.max(W, gw);
+    let goff = (sw - gw) / 2; let cc = sw / 2;
+    if (g) cc = (g.a0 + g.a1) / 2 + goff;
+    if (cc < W / 2) { goff += W / 2 - cc; cc = W / 2; }
+    const w = Math.max(sw, goff + gw, cc + W / 2);
+    slots.push({ x, w, cc, goff, chip, grp: g });
+    x += w + GX * 1.5;
+  }
+  const total = x - GX * 1.5;
+  const firstC = slots[0].x + slots[0].cc, lastC = slots[slots.length - 1].x + slots[slots.length - 1].cc;
+  let px = (firstC + lastC) / 2; let gx = 0;
+  if (px < W / 2) { gx = W / 2 - px; px = W / 2; }
+  box.x = px - W / 2;
+  const busY = box.h + 12;
+  edges.push({ x1: px, y1: box.h, x2: px, y2: busY });
+  const lo = Math.min(firstC + gx, px), hi = Math.max(lastC + gx, px);
+  if (hi > lo) edges.push({ x1: lo, y1: busY, x2: hi, y2: busY });
+  let maxH = 0;
+  for (const s of slots) {
+    const cx = s.x + s.cc + gx;
+    s.chip.x = cx - W / 2; s.chip.y = chipY;
+    nodes.push(s.chip);
+    edges.push({ x1: cx, y1: busY, x2: cx, y2: chipY });
+    let h = chipY + s.chip.h;
+    if (s.grp) {
+      const g = s.grp; const off = s.x + s.goff + gx;
+      const dy = chipY + s.chip.h + 8;
+      shift(g.nodes, g.edges, off, dy);
+      const bus2 = dy + 12;
+      edges.push({ x1: cx, y1: chipY + s.chip.h, x2: cx, y2: bus2 });
+      const l2 = Math.min(g.a0 + off, cx), h2 = Math.max(g.a1 + off, cx);
+      if (h2 > l2) edges.push({ x1: l2, y1: bus2, x2: h2, y2: bus2 });
+      for (const n of g.nodes) nodes.push(n);
+      for (const e of g.edges) edges.push(e);
+      h = dy + g.h;
+    }
+    maxH = Math.max(maxH, h);
+  }
+  return { w: Math.max(total + gx, px + W / 2), h: maxH, cx: px, nodes, edges };
+}
+function layoutChildren(ids, collapsed) {
+  const segs = []; let i = 0;
+  while (i < ids.length) {
+    if (leafLike(ids[i], collapsed)) {
+      let j = i; const run = [];
+      while (j < ids.length && leafLike(ids[j], collapsed)) { run.push(ids[j]); j++; }
+      const nodes = []; const edges = []; let y = 28; let last = 28;
+      for (const id of run) {
+        const nd = boxFor(PIDX[id], true, y, INDENT, false);
+        nd.toggle = hasKids(id) ? "+" + descCount(id) : "";
+        nodes.push(nd); last = y + Math.min(nd.h / 2, 20);
+        edges.push({ x1: 6, y1: last, x2: INDENT, y2: last });
+        y += nd.h + SGAP;
+      }
+      edges.push({ x1: 6, y1: 12, x2: 6, y2: last });
+      segs.push({ w: INDENT + W, h: y - SGAP, a: 6, nodes, edges });
+      i = j;
+    } else {
+      const b = layoutPerson(ids[i], collapsed);
+      shift(b.nodes, b.edges, 0, 28);
+      const edges = b.edges; edges.push({ x1: b.cx, y1: 12, x2: b.cx, y2: 28 });
+      segs.push({ w: b.w, h: 28 + b.h, a: b.cx, nodes: b.nodes, edges });
+      i++;
+    }
+  }
+  const nodes = []; const edges = []; let x = 0; let a0 = 0, a1 = 0; let h = 0;
+  segs.forEach((s, k) => {
+    shift(s.nodes, s.edges, x, 0);
+    if (k === 0) a0 = s.a + x;
+    a1 = s.a + x;
+    for (const n of s.nodes) nodes.push(n);
+    for (const e of s.edges) edges.push(e);
+    h = Math.max(h, s.h); x += s.w + GX;
+  });
+  return { w: x - GX, h, a0, a1, nodes, edges };
+}
+function notesFor(ids) {
+  const out = [];
+  for (const id of ids) { const p = PIDX[id]; if (p && p.wn) for (const w of p.wn) if (out.indexOf(w) < 0) out.push(w); }
+  return out.sort((a, b) => a - b);
+}
+
+// ---------- UI ----------
+const DEFAULT_COLLAPSED = {};
+for (const p of PPL) if (p.g && p.g >= 3 && hasKids(p.i)) DEFAULT_COLLAPSED[p.i] = true;
+const state = { selected: "P1", collapsed: Object.assign({}, DEFAULT_COLLAPSED), q: "", view: { x: 0, y: 16, k: 0.8 } };
+let pending = "root";
+let layout = null;
+
+const $ = id => document.getElementById(id);
+const vp = $("viewport"), svg = $("svg"), scene = $("scene");
+const SVGNS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, text) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function h(tag, attrs, children) {
+  const e = document.createElement(tag);
+  for (const k in (attrs || {})) {
+    if (k === "class") e.className = attrs[k];
+    else if (k === "text") e.textContent = attrs[k];
+    else if (k.indexOf("on") === 0) e.addEventListener(k.slice(2), attrs[k]);
+    else e.setAttribute(k, attrs[k]);
+  }
+  for (const c of children || []) if (c) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+  return e;
+}
+
+function famsOf(id) { return FAM.filter(f => f.h === id || f.w === id).sort((a, b) => a.o - b.o); }
+function evText(e) {
+  if (!e) return "";
+  let s = "";
+  if (e[0] && e[1]) s = e[0] + " · " + e[1];
+  else if (e[0]) s = e[0];
+  else if (e[1]) s = "date not given · " + e[1];
+  if (e[2]) s += (s ? " — " : "") + "note in report: " + e[2];
+  if (e[3]) s += (s ? " — " : "") + "Document 2 gives: " + e[3];
+  return s;
+}
+function divText(e) {
+  if (!e) return "";
+  let s = e[0] || "";
+  if (e[2]) s += (s ? " — " : "") + e[2];
+  return s;
+}
+function isStepOf(childId, parentId) { return !!PIDX[childId].sc && parentId === STEP_PARENT; }
+function roleOf(p) {
+  if (p.g) return "Generation " + p.g + (p.r ? " · paragraph #" + p.r + " in Document 1" : " · no paragraph number (no children listed)");
+  const fs = famsOf(p.i);
+  if (p.sp) return "Spouse of " + fs.map(f => PIDX[spouseOf(f, p.i)].n).join(" and ");
+  return "Named as parent of " + fs.map(f => f.c.map(c => PIDX[c].n).join(" and ")).join("; ");
+}
+function homeOf(id, depth) {
+  const p = PIDX[id];
+  if (p.g || depth > 4) return id;
+  const f = famsOf(id)[0];
+  const cand = [f.h, f.w].concat(f.c).filter(x => x !== id);
+  const g = cand.find(x => !!PIDX[x].g);
+  if (g) return g;
+  return homeOf(cand[cand.length - 1], depth + 1);
+}
+function expandPath(id, c) {
+  const n = Object.assign({}, c); let cur = id;
+  for (let i = 0; i < 8; i++) {
+    const p = PIDX[cur]; if (!p.f) break;
+    const f = FIDX[p.f];
+    const par = [f.h, f.w].find(x => !!PIDX[x].g);
+    if (!par) break;
+    delete n[par]; cur = par;
+  }
+  return n;
+}
+function lifeShort(p) { const b = year(p.b), d = year(p.d); return b || d ? " (" + (b ? b : "") + (d ? " – " + d : "") + ")" : ""; }
+
+function applyView() { scene.setAttribute("transform", "translate(" + state.view.x + "," + state.view.y + ") scale(" + state.view.k + ")"); }
+function vpSize() { const r = vp.getBoundingClientRect(); return { width: r.width, height: r.height }; }
+function setViewTo(mode) {
+  const r = vpSize(), b = layout;
+  if (mode === "fit") {
+    const k = Math.max(0.1, Math.min(1.2, (r.width - 24) / b.w, (r.height - 24) / b.h));
+    state.view = { k, x: (r.width - b.w * k) / 2, y: 12 };
+  } else if (mode === "root") {
+    const k = r.width < 600 ? 0.62 : 0.8;
+    state.view = { k, x: r.width / 2 - b.cx * k, y: 16 };
+  } else if (mode.indexOf("go:") === 0) {
+    const id = mode.slice(3);
+    const n = b.nodes.find(nn => nn.kind === "person" && nn.id === id);
+    if (n) {
+      const k = r.width < 600 ? 0.7 : 0.9;
+      state.view = { k, x: r.width / 2 - (n.x + n.w / 2) * k, y: r.height / 2 - (n.y + n.h / 2) * k };
+    }
+  }
+  applyView();
+}
+function zoomAt(f, mx, my) {
+  const v = state.view;
+  const nk = Math.max(0.1, Math.min(2.5, v.k * f));
+  state.view = { k: nk, x: mx - (mx - v.x) * (nk / v.k), y: my - (my - v.y) * (nk / v.k) };
+  applyView();
+}
+function zoomBy(f) { const r = vpSize(); zoomAt(f, r.width / 2, r.height / 2); }
+
+// --- hits from search
+function hits() {
+  const ql = state.q.trim().toLowerCase();
+  const set = new Set(), results = [];
+  if (ql.length >= 2) for (const p of PPL) if (p.n.toLowerCase().includes(ql)) { set.add(p.i); if (results.length < 10) results.push(p); }
+  return { set, results };
+}
+
+function renderTree() {
+  layout = layoutPerson("P1", state.collapsed);
+  const H = hits();
+  scene.textContent = "";
+  for (const e of layout.edges) scene.appendChild(el("line", { x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, stroke: "#b9aa93", "stroke-width": 1.5 }));
+  for (const n of layout.nodes) scene.appendChild(renderNode(n, H.set));
+  if (pending) { setViewTo(pending); pending = ""; }
+}
+
+function renderNode(n, hitset) {
+  const chip = n.kind === "chip";
+  const isSel = n.regions.some(r => r.id === state.selected);
+  const wns = notesFor(n.regions.map(r => r.id));
+  const bw = Math.max(58, 40 + wns.join(", ").length * 7);
+  const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")" });
+  const box = { width: n.w, height: n.h, rx: 8, fill: chip ? "#f4efe6" : "#fffdf8", stroke: isSel ? "#1d5fbf" : "#b9aa93", "stroke-width": isSel ? 2.5 : 1.2 };
+  if (chip) box["stroke-dasharray"] = "5 3";
+  g.appendChild(el("rect", box));
+  if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6] }));
+  for (const r of n.regions) {
+    const rc = el("rect", { x: 3, y: r.y + 1, width: n.w - 6, height: Math.max(4, r.h - 2), rx: 5, fill: hitset.has(r.id) ? "#cfe3ff" : r.id === state.selected ? "#eee7da" : "transparent", style: "cursor:pointer" });
+    rc.setAttribute("data-person", r.id);
+    rc.addEventListener("click", () => { if (moved < 6) select(r.id); });
+    g.appendChild(rc);
+  }
+  let y = 8, personEnd = 0, seenSep = false;
+  n.lines.forEach(l => {
+    if (l.k === 0) { seenSep = true; const yy = y + 4; y += LH[0]; g.appendChild(el("line", { x1: 14, x2: n.w - 10, y1: yy, y2: yy, stroke: "#d6cab6", "stroke-width": 1 })); return; }
+    const base = y + LH[l.k] - 4; y += LH[l.k];
+    if (!seenSep && !chip) personEnd = base;
+    g.appendChild(el("text", { x: chip ? 12 : 16, y: base, "font-size": l.k === 1 ? 14 : l.k === 2 ? 12.5 : 11.5, "font-weight": l.k === 1 ? 700 : 400, fill: l.k === 3 ? "#5c5147" : "#2b241d", "pointer-events": "none" }, l.t));
+  });
+  if (!chip && PIDX[n.id].r) g.appendChild(el("text", { x: n.w - 8, y: personEnd, "font-size": 10, "text-anchor": "end", fill: "#8a7d70", "pointer-events": "none" }, "#" + PIDX[n.id].r));
+  if (wns.length > 0) {
+    const bg = el("g", { transform: "translate(12," + (n.h - 20) + ")", style: "cursor:pointer" });
+    bg.setAttribute("data-note", wns.join(","));
+    bg.appendChild(el("rect", { width: bw, height: 16, rx: 8, fill: "#fdfbf6", stroke: "#9C3B1E" }));
+    bg.appendChild(el("text", { x: bw / 2, y: 12, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#9C3B1E", "pointer-events": "none" }, "⚠ note " + wns.join(", ")));
+    bg.addEventListener("pointerdown", e => e.stopPropagation());
+    bg.addEventListener("click", e => { e.stopPropagation(); openPopup(wns); });
+    g.appendChild(bg);
+  }
+  if (n.toggle) {
+    const tw = Math.max(26, n.toggle.length * 7 + 14);
+    const tg = el("g", { transform: "translate(" + (n.w - tw - 6) + "," + (n.h - 20) + ")", style: "cursor:pointer" });
+    tg.setAttribute("data-toggle", n.id);
+    tg.appendChild(el("rect", { width: tw, height: 16, rx: 8, fill: "#fdfbf6", stroke: "#b9aa93" }));
+    tg.appendChild(el("text", { x: tw / 2, y: 12, "font-size": 11, "text-anchor": "middle", fill: "#2b241d", "pointer-events": "none" }, n.toggle === "-" ? "−" : n.toggle));
+    tg.addEventListener("pointerdown", e => e.stopPropagation());
+    tg.addEventListener("click", () => { if (moved < 6) toggle(n.id); });
+    g.appendChild(tg);
+  }
+  return g;
+}
+function toggle(pid) {
+  const c = Object.assign({}, state.collapsed);
+  if (c[pid]) delete c[pid]; else c[pid] = true;
+  state.collapsed = c; renderTree();
+}
+function select(id) { state.selected = id; renderTree(); renderDetail(); }
+function goTo(id) {
+  const home = homeOf(id, 0);
+  state.selected = id; state.q = ""; $("search").value = "";
+  pending = "go:" + home;
+  state.collapsed = expandPath(home, state.collapsed);
+  renderTree(); renderDetail(); renderResults();
+  if (window.innerWidth < 900) $("details").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// --- pop-up
+function openPopup(nums) {
+  const body = $("popupbody"); body.textContent = "";
+  for (const num of nums) {
+    const nt = DISC.find(x => x.n === num); if (!nt) continue;
+    body.appendChild(h("div", {}, [h("h3", { text: "⚠ Note " + nt.n + ": " + nt.title }), h("p", { text: nt.text })]));
+  }
+  $("popup").hidden = false;
+}
+function closePopup() { $("popup").hidden = true; }
+
+// --- details
+function relRow(label, ids) {
+  const row = h("div", { class: "rels" }, [h("span", { class: "lbl", text: label })]);
+  for (const id of ids) row.appendChild(h("button", { class: "rel", text: PIDX[id].n + lifeShort(PIDX[id]), onclick: () => goTo(id) }));
+  return row;
+}
+function table(cols, rows, cls) {
+  const t = h("table", { class: cls || "" });
+  t.appendChild(h("thead", {}, [h("tr", {}, cols.map(c => h("th", { text: c })))]));
+  t.appendChild(h("tbody", {}, rows.map(r => h("tr", {}, r.map(c => h("td", { text: c }))))));
+  return h("div", { class: "tablewrap" }, [t]);
+}
+function renderDetail() {
+  const sel = PIDX[state.selected];
+  const selFams = famsOf(sel.i);
+  const par = sel.f ? FIDX[sel.f] : undefined;
+  const box = $("details"); box.textContent = "";
+  box.appendChild(h("h2", { text: sel.n + (sel.r ? " (#" + sel.r + ")" : "") }));
+  const props = [{ label: "Role", value: roleOf(sel) }];
+  if (sel.n2) props.push({ label: "Name in Document 2", value: sel.n2 });
+  if (sel.b) props.push({ label: "Born", value: evText(sel.b) });
+  if (sel.d) props.push({ label: "Died", value: evText(sel.d) });
+  props.push({ label: "Source", value: sel.an ? "Document 1 only (parents of spouses are not named in Document 2)" : "Document 1 (Jan 2025)" + (sel.n2 ? "; Document 2 (Feb 2021) uses the shorter name above" : "; Document 2 (Feb 2021) where noted") });
+  const dl = h("dl", { class: "props" });
+  for (const p of props) if (p.value) dl.appendChild(h("div", {}, [h("dt", { text: p.label }), h("dd", { text: p.value })]));
+  box.appendChild(dl);
+  if (par && sel.sc) { box.appendChild(relRow("Mother", [par.w])); box.appendChild(relRow("Stepfather", [par.h])); }
+  if (par && !sel.sc) box.appendChild(relRow("Parents", [par.h, par.w]));
+  if (selFams.length > 0) box.appendChild(relRow("Spouses and partners", selFams.map(f => spouseOf(f, sel.i))));
+  const kids = selFams.reduce((a, f) => a.concat(f.c), []);
+  if (kids.some(c => !isStepOf(c, sel.i))) box.appendChild(relRow("Children", kids.filter(c => !isStepOf(c, sel.i))));
+  if (kids.some(c => isStepOf(c, sel.i))) box.appendChild(relRow("Stepchildren", kids.filter(c => isStepOf(c, sel.i))));
+  const placeRows = [];
+  if (sel.b && (sel.b[0] || sel.b[1])) placeRows.push(["Born", sel.b[0] || "not given", sel.b[1] || "not given", sel.b[3] || ""]);
+  for (const f of selFams) if (f.m && (f.m[0] || f.m[1])) placeRows.push(["Married " + PIDX[spouseOf(f, sel.i)].n, f.m[0] || "not given", f.m[1] || "not given", f.m[3] || ""]);
+  if (sel.d && (sel.d[0] || sel.d[1])) placeRows.push(["Died", sel.d[0] || "not given", sel.d[1] || "not given", sel.d[3] || ""]);
+  if (placeRows.length) box.appendChild(table(["Event", "Date", "Place", "Document 2 gives"], placeRows));
+  const mrows = selFams.map(f => {
+    const o = PIDX[spouseOf(f, sel.i)];
+    return [o.n + (f.k === "met" ? " (met, not married)" : ""), f.m && f.m[0] ? f.m[0] : "not given", f.m && f.m[1] ? f.m[1] : "not given", f.v ? divText(f.v) : "", evText(o.b), evText(o.d), f.c.map(c => PIDX[c].n + (PIDX[c].sc ? " (step)" : "")).join(", ")];
+  });
+  if (mrows.length) box.appendChild(table(["Spouse or partner", "Married", "Where married", "Divorced", "Spouse born", "Spouse died", "Children of this union"], mrows));
+  const notes = [];
+  for (const t of sel.nt || []) notes.push(t);
+  if (sel.sc) notes.push("Stepchild of Michael R. Genova (#37). " + STEPNOTE);
+  for (const f of selFams) if (f.m && f.m[2]) notes.push("Marriage to " + PIDX[spouseOf(f, sel.i)].n + ": \"" + f.m[2] + "\"");
+  if (notes.length) box.appendChild(h("div", { class: "callout" }, [h("b", { text: "Notes" }), notes.join("  ·  ")]));
+  const own = notesFor([sel.i]);
+  if (own.length) {
+    const c = h("div", { class: "callout" }, [h("b", { text: "Possible discrepancies (⚠)" })]);
+    own.forEach(num => { const nt = DISC.find(x => x.n === num); if (nt) { c.appendChild(h("div", { text: "Note " + nt.n + ": " + nt.text })); } });
+    const btn = h("button", { text: "Open ⚠ note pop-up", onclick: () => openPopup(own) });
+    btn.style.marginTop = "6px"; c.appendChild(btn);
+    box.appendChild(c);
+  }
+}
+
+// --- search results
+function renderResults() {
+  const H = hits(); const box = $("results"); box.textContent = "";
+  for (const p of H.results) {
+    const lab = p.n + lifeShort(p) + (p.g ? (p.r ? " #" + p.r : "") : p.sp ? " (spouse)" : " (parent)");
+    box.appendChild(h("button", { class: "quiet", text: lab, onclick: () => goTo(p.i) }));
+  }
+  if (state.q.trim().length >= 2 && H.results.length === 0) box.appendChild(h("span", { text: "No name matches.", class: "lbl" }));
+}
+
+// --- pan / zoom / pinch
+const pointers = new Map();
+let moved = 0;
+let drag = null; // {sx,sy,vx,vy}
+let pinch = null; // {d, k, cx, cy, vx, vy}
+function ptPos(e) { const r = vp.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+vp.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  pointers.set(e.pointerId, ptPos(e));
+  if (pointers.size === 1) { moved = 0; drag = { s: ptPos(e), v: Object.assign({}, state.view) }; vp.classList.add("dragging"); }
+  else if (pointers.size === 2) { startPinch(); drag = null; moved = 99; }
+});
+function startPinch() {
+  const [a, b] = Array.from(pointers.values());
+  pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v: Object.assign({}, state.view) };
+}
+vp.addEventListener("pointermove", e => {
+  if (!pointers.has(e.pointerId)) return;
+  const p = ptPos(e); pointers.set(e.pointerId, p);
+  if (pointers.size === 2 && pinch) {
+    const [a, b] = Array.from(pointers.values());
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const nk = Math.max(0.1, Math.min(2.5, pinch.v.k * (d / (pinch.d || 1))));
+    // keep the point under the initial midpoint fixed, follow the midpoint's movement
+    const px = (pinch.m.x - pinch.v.x) / pinch.v.k, py = (pinch.m.y - pinch.v.y) / pinch.v.k;
+    state.view = { k: nk, x: m.x - px * nk, y: m.y - py * nk };
+    applyView();
+  } else if (drag && pointers.size === 1) {
+    const dx = p.x - drag.s.x, dy = p.y - drag.s.y;
+    moved = Math.max(moved, Math.abs(dx) + Math.abs(dy));
+    state.view = { k: state.view.k, x: drag.v.x + dx, y: drag.v.y + dy };
+    applyView();
+  }
+});
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (pointers.size === 1) { const [only] = Array.from(pointers.values()); drag = { s: only, v: Object.assign({}, state.view) }; }
+  if (pointers.size === 0) { drag = null; vp.classList.remove("dragging"); setTimeout(() => { moved = 0; }, 0); }
+}
+window.addEventListener("pointerup", endPointer);
+window.addEventListener("pointercancel", endPointer);
+vp.addEventListener("wheel", e => {
+  e.preventDefault();
+  const p = ptPos(e);
+  zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, p.x, p.y);
+}, { passive: false });
+// double tap / double click to zoom in
+vp.addEventListener("dblclick", e => { const p = ptPos(e); zoomAt(1.5, p.x, p.y); });
+
+// --- wiring
+$("zin").addEventListener("click", () => zoomBy(1.25));
+$("zout").addEventListener("click", () => zoomBy(1 / 1.25));
+$("fit").addEventListener("click", () => { pending = "fit"; renderTree(); });
+$("expand").addEventListener("click", () => { state.collapsed = {}; pending = "fit"; renderTree(); });
+$("three").addEventListener("click", () => { state.collapsed = Object.assign({}, DEFAULT_COLLAPSED); pending = "root"; renderTree(); });
+$("search").addEventListener("input", e => { state.q = e.target.value; renderResults(); renderTree(); });
+$("popupclose").addEventListener("click", closePopup);
+$("popup").addEventListener("click", e => { if (e.target === $("popup")) closePopup(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
+window.addEventListener("resize", () => applyView());
+
+renderTree(); renderDetail(); renderResults();
+window.__tree = { state, openPopup, goTo, get layout() { return layout; } };
+
+</script>
+</body>
+</html>
