@@ -86,6 +86,11 @@ h1{
 
 /* ---------- sections ---------- */
 section{margin:clamp(26px,5vw,48px) 0 0}
+@media (min-width:720px){
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:clamp(14px,2.4vw,24px);align-items:start}
+  .pair .cards.n1{grid-template-columns:1fr}
+  .pair .cards.n1 .card{grid-column:auto;width:100%}
+}
 .sec-head{text-align:center;margin-bottom:clamp(16px,3vw,26px)}
 .sec-title{display:flex;align-items:center;justify-content:center;gap:clamp(10px,2.4vw,22px);margin:0;
   font-family:"Limelight","Didot",Georgia,serif;font-weight:400;font-size:clamp(1.9rem,5.2vw,2.9rem);line-height:1.1;letter-spacing:.04em;color:var(--gold-hi);
@@ -298,6 +303,7 @@ footer .zig{margin-bottom:10px}
       </nav>
     </section>
 
+    <div class="pair">
     <section>
       <div class="sec-head">
         <h2 class="sec-title">Weather</h2>
@@ -325,6 +331,7 @@ footer .zig{margin-bottom:10px}
         </a>
       </nav>
     </section>
+    </div>
 
     <section>
       <div class="sec-head">
