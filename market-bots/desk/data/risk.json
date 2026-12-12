@@ -1,0 +1,33 @@
+{
+  "updatedAt": "2026-12-06T17:05:00-08:00",
+  "headline": "Challenge the URI chase; size any IP add carefully",
+  "challenges": [
+    {
+      "source": "MarketScout",
+      "proposal": "Investigate URI unusual volume as a potential add.",
+      "risks": [
+        "Volume can fade as quickly as it appeared.",
+        "Already owned — concentration risk if thesis is rental cycle late-stage."
+      ],
+      "severity": "high"
+    },
+    {
+      "source": "MarketMonitor",
+      "proposal": "URI +2.4% with heavy volume supports momentum.",
+      "risks": [
+        "Momentum without catalyst can reverse into the close.",
+        "Gap risk if tomorrow’s print disappoints rental utilization."
+      ],
+      "severity": "medium"
+    },
+    {
+      "source": "MarketNews",
+      "proposal": "Biotech sector heat may spill into Healthcare watchlist names.",
+      "risks": [
+        "No direct asset exposure on Table 1 — distraction risk.",
+        "Binary event risk if chasing sector noise."
+      ],
+      "severity": "medium"
+    }
+  ]
+}
