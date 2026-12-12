@@ -78,25 +78,7 @@ canvas{display:block}
  :root{--slot:50px}
 }
 
-#rot{position:absolute;right:calc(env(safe-area-inset-right,0px) + 10px);bottom:calc(env(safe-area-inset-bottom,0px) + 10px);z-index:6;display:flex;flex-direction:column;gap:6px;align-items:stretch;pointer-events:none}
-#rot>*{pointer-events:auto}
-#rot .panel{background:rgba(28,16,6,.82);border-radius:10px;padding:8px 8px 6px;box-shadow:inset 0 0 0 1px rgba(255,220,160,.08),0 2px 8px rgba(0,0,0,.45);color:#f3ead2}
-#rot .lab{font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.85;margin:0 0 6px;text-align:center}
-#rot .axes{display:grid;grid-template-columns:auto auto auto;gap:4px 6px;align-items:center;justify-content:center}
-#rot .ax{font-size:13px;font-weight:700;color:#f8dd8c;min-width:1.1em}
-#rot .nudge{font:inherit;font-weight:700;font-size:16px;width:34px;height:30px;border-radius:7px;border:1px solid #7d520c;color:#3a2708;cursor:pointer;padding:0;
- background:linear-gradient(#f7dc84 0%,#ebbd4c 45%,#c4861c 100%);box-shadow:inset 0 1px 0 rgba(255,250,220,.7),0 1px 2px rgba(0,0,0,.45)}
-#rot .nudge:active{filter:brightness(.88)}
-#rot .deg{font-size:14px;font-variant-numeric:tabular-nums;text-align:center;opacity:.9;min-width:3em;font-weight:700}
-#rot .rowbtns{display:flex;gap:6px;margin-top:6px}
-#rot .rowbtns .gold{flex:1;height:32px;font-size:13px;padding:0 8px}
-#rot .hint{font-size:11px;opacity:.75;text-align:center;margin:6px 0 0;line-height:1.25;max-width:150px}
-@media (max-width:430px){#rot{right:calc(env(safe-area-inset-right,0px) + 6px);bottom:calc(env(safe-area-inset-bottom,0px) + 6px)}#rot .hint{display:none}}
-@media (max-height:500px) and (orientation:landscape){
- #rot{right:calc(env(safe-area-inset-right,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
- #rot .panel{padding:6px}
-}
-a.home-menu{position:fixed;z-index:30;right:calc(env(safe-area-inset-right,0px) + 10px);bottom:calc(env(safe-area-inset-bottom,0px) + 168px);
+a.home-menu{position:fixed;z-index:30;right:calc(env(safe-area-inset-right,0px) + 10px);bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
  min-height:44px;min-width:44px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;
  text-decoration:none;font:600 15px/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Roboto,Arial,sans-serif;color:#3a2708;
  border:1px solid #7d520c;border-radius:7px;cursor:pointer;
@@ -120,18 +102,6 @@ a.home-menu:active{filter:brightness(.88);transform:translateY(1px)}
   <button id="menuBtn" class="gold">Menu</button>
  </div>
  <div id="info"><div id="slot"><canvas id="infoIcon"></canvas></div><div id="infoText"></div></div>
- <div id="rot" aria-label="Board rotation">
-  <div class="panel">
-   <div class="lab">Rotate</div>
-   <div class="axes">
-    <button type="button" class="nudge" data-axis="z" data-dir="-1" aria-label="Rotate counterclockwise">↺</button>
-    <span class="deg" id="rotReadout">0°</span>
-    <button type="button" class="nudge" data-axis="z" data-dir="1" aria-label="Rotate clockwise">↻</button>
-   </div>
-   <div class="rowbtns"><button type="button" class="gold" id="rotReset">Reset</button></div>
-   <div class="hint">Drag empty space to spin</div>
-  </div>
- </div>
  <div id="overlay"><div id="dlg" class="parch"></div></div>
  <div id="end"><div id="endCard"><canvas id="fw"></canvas><div class="sp"></div><h1>Congratulations!</h1><div class="lbl">SCORE</div><div id="endScore">0</div><div id="endNote"></div><div id="endBest"></div><button id="again">↻&nbsp; Play Again</button></div></div>
 </div>
@@ -217,69 +187,94 @@ const FACES=[
  {k:'dblack',name:'Dragon : Black',v:5,mat:'gold',draw:dragon('#141414','#000')},
 ];
 const FACE_BY_KEY={};FACES.forEach((f,i)=>{f.i=i;FACE_BY_KEY[f.k]=f;});
-// ---- tile face (local box): taller rectangles, shiny metal like AARP Age of Alchemy
-// Gold tiles ≈ bright metallic gold; blue tiles ≈ silver-steel. Specular edge gleam.
+// ---- tile face (local box): cast-metal bar photo texture (silver / gold-tinted)
+// Blue mats = silver bar; gold mats = same cast grain recolored gold. Soft rim only — texture carries the shine.
 const FW=82, FH=132, TR=8, MARBLE_N=8; // MARBLE_N kept as vein count for slight face variance
+const METAL_SILVER=new Image(); METAL_SILVER.src='metal-bar.jpg';
+const METAL_GOLD=new Image(); METAL_GOLD.src='metal-bar-gold.jpg';
+const METAL_READY=[];
+function metalReady(img){return !!(img&&img.complete&&img.naturalWidth);}
+function whenMetalReady(fn){
+ if(metalReady(METAL_SILVER)&&metalReady(METAL_GOLD))fn();
+ else METAL_READY.push(fn);
+}
+function onMetalLoaded(){
+ if(!(metalReady(METAL_SILVER)&&metalReady(METAL_GOLD)))return;
+ while(METAL_READY.length)METAL_READY.shift()();
+}
+METAL_SILVER.onload=METAL_GOLD.onload=onMetalLoaded;
+METAL_SILVER.onerror=METAL_GOLD.onerror=onMetalLoaded;
+function drawMetalCover(c,img,w,h,ox,oy){
+ // Cover-fit photo into tile face; ox/oy shift sample origin slightly per-tile for variety
+ if(!metalReady(img))return false;
+ const iw=img.naturalWidth,ih=img.naturalHeight;
+ const scale=Math.max(w/iw,h/ih);
+ const dw=iw*scale, dh=ih*scale;
+ const jx=((ox||0)%1)*Math.max(0,dw-w);
+ const jy=((oy||0)%1)*Math.max(0,dh-h);
+ c.drawImage(img, -(jx||0), -(jy||0), dw, dh);
+ return true;
+}
 function lerp3(a,b,t){return[0,1,2].map(i=>Math.round(a[i]+(b[i]-a[i])*t));}
 function rgb3(a){return 'rgb('+a.join(',')+')';}
 function isBlue(mat){return mat==='blue';}
-function sideColor(mat,fr){ // fr 0 near face .. 1 deep edge; metallic sides
+function sideColor(mat,fr){ // fr 0 near face .. 1 deep edge; metallic sides matching cast bars
  const shine=Math.exp(-((fr-.26)/.12)*((fr-.26)/.12));
  let a,b,t,boost;
  if(isBlue(mat)){
-  if(fr<.4){a=[120,150,188];b=[56,84,122];t=fr/.4;boost=shine*70;}
-  else{a=[56,84,122];b=[16,28,48];t=(fr-.4)/.6;boost=shine*32;}
+  if(fr<.4){a=[168,172,178];b=[88,94,104];t=fr/.4;boost=shine*55;}
+  else{a=[88,94,104];b=[28,32,38];t=(fr-.4)/.6;boost=shine*24;}
  }else{
   if(fr<.4){a=[255,210,90];b=[196,136,24];t=fr/.4;boost=shine*65;}
   else{a=[196,136,24];b=[78,46,8];t=(fr-.4)/.6;boost=shine*30;}
  }
  return rgb3(lerp3(a,b,t).map(v=>Math.min(255,v+boost)));
 }
-function sideDeep(mat){return isBlue(mat)?'#0f1c30':'#3a2206';}
+function sideDeep(mat){return isBlue(mat)?'#1a1e24':'#3a2206';}
 function goldSide(fr){return sideColor('gold',fr);} // legacy alias
 function drawTileFace(c,f,st,vein){vein=(vein||0)%MARBLE_N;const blue=isBlue(f.mat);
  rr(c,0,0,FW,FH,TR);c.save();c.clip();
- // AARP Age of Alchemy: metallic gold vs silver-steel faces, lacquer shine
- const face=c.createLinearGradient(0,0,0,FH);
- if(blue){face.addColorStop(0,'#ffffff');face.addColorStop(.25,'#e8eef6');face.addColorStop(.55,'#c8d6e8');face.addColorStop(.82,'#9eb4d0');face.addColorStop(1,'#7a94b4');}
- else{face.addColorStop(0,'#fff3b0');face.addColorStop(.22,'#ffd95a');face.addColorStop(.5,'#efb820');face.addColorStop(.78,'#d09010');face.addColorStop(1,'#a86808');}
- c.fillStyle=face;c.fillRect(0,0,FW,FH);
- // glossy sweep
- const gloss=c.createLinearGradient(0,0,FW,FH);
- gloss.addColorStop(0,'rgba(255,255,255,.62)');gloss.addColorStop(.25,'rgba(255,255,255,.18)');gloss.addColorStop(.5,'rgba(255,255,255,0)');gloss.addColorStop(.78,'rgba(0,0,0,.05)');gloss.addColorStop(1,'rgba(0,0,0,.14)');
- c.fillStyle=gloss;c.fillRect(0,0,FW,FH);
- // inset rim
- const inset=5;rr(c,inset,inset,FW-inset*2,FH-inset*2,TR-3);
- c.strokeStyle='rgba(255,255,255,.78)';c.lineWidth=2.4;c.stroke();
- c.strokeStyle=blue?'rgba(35,55,90,.35)':'rgba(120,70,0,.32)';c.lineWidth=2;rr(c,inset+2.4,inset+2.4,FW-(inset+2.4)*2,FH-(inset+2.4)*2,TR-4);c.stroke();
- // hot specular
- const hl=c.createRadialGradient(15,9,0.4,28,22,48);
- hl.addColorStop(0,'rgba(255,255,255,1)');hl.addColorStop(.18,'rgba(255,255,255,.85)');hl.addColorStop(.45,'rgba(255,255,255,.22)');hl.addColorStop(1,'rgba(255,255,255,0)');
- c.fillStyle=hl;c.beginPath();c.ellipse(18,12,34,20,-.5,0,7);c.fill();
- const edge=c.createLinearGradient(0,0,FW,0);edge.addColorStop(0,'rgba(255,255,255,0)');edge.addColorStop(.12,'rgba(255,255,255,1)');edge.addColorStop(.4,'rgba(255,255,255,.65)');edge.addColorStop(.75,'rgba(255,255,255,.1)');edge.addColorStop(1,'rgba(255,255,255,0)');
- c.fillStyle=edge;c.fillRect(4,2,FW-8,2.6);
- const band=c.createLinearGradient(0,FH*.6,0,FH*.92);band.addColorStop(0,'rgba(255,255,255,0)');band.addColorStop(.5,'rgba(255,255,255,.4)');band.addColorStop(1,'rgba(255,255,255,0)');
- c.fillStyle=band;c.fillRect(7,FH*.64,FW-14,FH*.22);
+ // Cast-metal photo (silver bar / gold recolor). Fallback gradients if images not yet loaded.
+ const tex=blue?METAL_SILVER:METAL_GOLD;
+ const ox=((vein*0.17)+(f.id||0)*0.07)%1, oy=((vein*0.11)+(f.id||0)*0.05)%1;
+ if(!drawMetalCover(c,tex,FW,FH,ox,oy)){
+  const face=c.createLinearGradient(0,0,0,FH);
+  if(blue){face.addColorStop(0,'#f2f4f6');face.addColorStop(.45,'#c5CAD1');face.addColorStop(1,'#8a929c');}
+  else{face.addColorStop(0,'#fff3b0');face.addColorStop(.45,'#efb820');face.addColorStop(1,'#a86808');}
+  c.fillStyle=face;c.fillRect(0,0,FW,FH);
+ }
+ // Soft depth: light top wash + bottom shade (keeps photo grain visible)
+ const wash=c.createLinearGradient(0,0,0,FH);
+ wash.addColorStop(0,'rgba(255,255,255,.18)');wash.addColorStop(.35,'rgba(255,255,255,0)');wash.addColorStop(.75,'rgba(0,0,0,0)');wash.addColorStop(1,'rgba(0,0,0,.22)');
+ c.fillStyle=wash;c.fillRect(0,0,FW,FH);
+ // Subtle inset rim
+ const inset=4;rr(c,inset,inset,FW-inset*2,FH-inset*2,TR-3);
+ c.strokeStyle=blue?'rgba(255,255,255,.42)':'rgba(255,236,170,.4)';c.lineWidth=1.6;c.stroke();
+ c.strokeStyle=blue?'rgba(20,24,30,.28)':'rgba(90,50,0,.28)';c.lineWidth=1.4;rr(c,inset+2,inset+2,FW-(inset+2)*2,FH-(inset+2)*2,TR-4);c.stroke();
  c.restore();
- c.save();c.translate(FW/2,FH/2);c.scale(.88,.88);c.translate(-50,-50);f.draw(c);c.restore();
+ // Alchemy mark: slight shadow plate so ink reads on busy metal grain
+ c.save();c.translate(FW/2,FH/2);c.scale(.88,.88);c.translate(-50,-50);
+ c.fillStyle=blue?'rgba(255,255,255,.14)':'rgba(40,22,0,.16)';
+ c.beginPath();c.arc(50,50,38,0,7);c.fill();
+ f.draw(c);c.restore();
  if(st==='sel'){rr(c,0,0,FW,FH,TR);c.fillStyle='rgba(255,210,80,.28)';c.fill();c.strokeStyle='rgba(255,230,140,.95)';c.lineWidth=4.5;rr(c,2.5,2.5,FW-5,FH-5,TR-2);c.stroke();}
  else if(st==='hov'){rr(c,0,0,FW,FH,TR);c.fillStyle='rgba(255,255,255,.16)';c.fill();}
 }
-// ---- background: Joseph Wright painting, muted warm cover-fit backdrop
+// ---- background: Joseph Wright painting, zoomed-out contain-fit at 40% opacity
 const BG_IMG=new Image();BG_IMG.src=typeof BG_JPEG==='string'?BG_JPEG:'';
 const BG_READY=[];function whenBgReady(fn){if(BG_IMG.complete&&BG_IMG.naturalWidth)fn();else BG_READY.push(fn);}
 BG_IMG.onload=()=>{while(BG_READY.length)BG_READY.shift()();};
 function drawBackground(c,W,H){
  c.fillStyle='#140c08';c.fillRect(0,0,W,H);
- if(BG_IMG.complete&&BG_IMG.naturalWidth){const iw=BG_IMG.naturalWidth,ih=BG_IMG.naturalHeight,fx=.54,fy=.70;
-  const scale=Math.max(W/iw,H/ih),dw=iw*scale,dh=ih*scale;let ox=W/2-fx*dw,oy=H/2-fy*dh;
-  ox=Math.max(W-dw,Math.min(0,ox));oy=Math.max(H-dh,Math.min(0,oy));
-  c.save();c.filter='saturate(0.68) brightness(0.88) contrast(0.94) sepia(0.16)';c.drawImage(BG_IMG,ox,oy,dw,dh);c.filter='none';c.restore();
-  c.save();c.globalCompositeOperation='multiply';c.fillStyle='rgba(160,118,70,.26)';c.fillRect(0,0,W,H);c.restore();
-  c.fillStyle='rgba(16,8,4,.10)';c.fillRect(0,0,W,H);
+ if(BG_IMG.complete&&BG_IMG.naturalWidth){const iw=BG_IMG.naturalWidth,ih=BG_IMG.naturalHeight;
+  // Zoom out vs prior cover-fit: contain so more of the painting is visible, slight extra shrink
+  const scale=Math.min(W/iw,H/ih)*0.92,dw=iw*scale,dh=ih*scale;
+  const ox=(W-dw)/2,oy=(H-dh)/2;
+  c.save();c.globalAlpha=0.4;c.filter='saturate(0.68) brightness(0.88) contrast(0.94) sepia(0.16)';
+  c.drawImage(BG_IMG,ox,oy,dw,dh);c.filter='none';c.restore();
  }
- const v=c.createRadialGradient(W*.58,H*.62,Math.min(W,H)*.28,W*.5,H*.5,Math.max(W,H)*.82);
- v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(.7,'rgba(0,0,0,.14)');v.addColorStop(1,'rgba(0,0,0,.52)');
+ const v=c.createRadialGradient(W*.5,H*.5,Math.min(W,H)*.22,W*.5,H*.5,Math.max(W,H)*.85);
+ v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(.75,'rgba(0,0,0,.12)');v.addColorStop(1,'rgba(0,0,0,.45)');
  c.fillStyle=v;c.fillRect(0,0,W,H);
 }
 // ---- torn parchment
@@ -382,7 +377,6 @@ function openMenu(){if(G.state!=='play')return;sfx('click');const html=()=>`<but
  const refresh=()=>showDialog(html(),acts);function openMenuAgain(){refresh();}refresh();}
 function showHelp(back){showDialog(`<div class="help"><h2 style="font-size:1.3em">Welcome to Gail's Age of Alchemy!</h2>
  <p>- Tap two matching tiles to remove them.</p><p>- Only free tiles can be selected. Free tiles are not covered by any other tiles and have a free edge on the left or right side.</p>
- <p>- Rotate the layout (spin on Z) with the corner controls, or drag empty space to spin.</p>
  <p>- There are five tilesets for each game. Tap "Deal New Tileset" to move on to the next tileset.</p><p>- Score as much as you can before the 15:00 clock runs out. Rarer tiles are worth more: touch and hold a tile to see its value.</p></div>
  <div class="row"><button class="gold" data-a="ok">OK</button></div>`,{ok:back||closeDialog});}
 function setView(v){G.view=v;LS.set('view',v);applyViewBasis();layoutBoard();dirty=true;}
@@ -414,51 +408,25 @@ let infoFace=null;function setInfo(f){infoFace=f;const cv=$('infoIcon');const t=
  cv.style.visibility='visible';t.textContent=f.name+'. Value: '+f.v;const dpr=Math.min(3,devicePixelRatio||1),W=72,H=96;cv.width=W*dpr;cv.height=H*dpr;const c=cv.getContext('2d');
  c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);const sc=.72,ox=(W-FW*sc)/2;for(let i=8;i>=1;i--){c.save();c.translate(ox,i);c.scale(sc,sc);rr(c,0,0,FW,FH,TR);c.fillStyle=i===8?sideDeep(f.mat):sideColor(f.mat,i/8);c.fill();c.restore();}c.save();c.translate(ox,0);c.scale(sc,sc);drawTileFace(c,f,'n',0);c.restore();}
 
-// ---------- Rendering (layout spin on Z; canvas projection)
+// ---------- Rendering (fixed camera projection; no layout rotation)
 // Camera matrices map board axes (tile X, tile Y, stack Z) into the screen basis
 // used by the existing sprite drawer (U = width, V = face height, E = extrusion).
 const CAMS={
  persp:{X:[.955,-.27],Y:[.48,1.42],Z:[.05,-.26]},
  front:{X:[1,0],Y:[0,1.55],Z:[.12,-.12]}
 };
-const ROT={x:0,y:0,z:0}; // degrees; only Z is used (layout spin)
 const VIEW={s:60,ox:0,oy:0,U:[1,0],V:[0,1],E:[0,0],depth:[0,0,1]};let dpr=1,W=0,H=0,dirty=true,sprites={},shadowCv=null;
 const bc=$('board'),ctx=bc.getContext('2d'),bg=$('bg');
-const DEG=Math.PI/180;
-function clampRot(){
- ROT.x=0;ROT.y=0;
- ROT.z=((ROT.z%360)+360)%360; if(ROT.z>180)ROT.z-=360;
-}
-function rotMat(){
- const x=ROT.x*DEG,y=ROT.y*DEG,z=ROT.z*DEG;
- const cx=Math.cos(x),sx=Math.sin(x),cy=Math.cos(y),sy=Math.sin(y),cz=Math.cos(z),sz=Math.sin(z);
- // R = Rz * Ry * Rx
- return [
-  cy*cz, cz*sx*sy-cx*sz, sx*sz+cx*sy*cz,
-  cy*sz, cx*cz+sx*sy*sz, cx*sy*sz-sx*cz,
-  -sy,   sx*cy,          cx*cy
- ];
-}
-function mulRM(m,vx,vy,vz){return[m[0]*vx+m[1]*vy+m[2]*vz, m[3]*vx+m[4]*vy+m[5]*vz, m[6]*vx+m[7]*vy+m[8]*vz];}
 function camProj(cam,vx,vy,vz){return[cam.X[0]*vx+cam.Y[0]*vy+cam.Z[0]*vz, cam.X[1]*vx+cam.Y[1]*vy+cam.Z[1]*vz];}
 function applyViewBasis(){
- const cam=CAMS[G.view]||CAMS.persp;const m=rotMat();
- const X=mulRM(m,1,0,0),Y=mulRM(m,0,1,0),Z=mulRM(m,0,0,1);
- VIEW.U=camProj(cam,X[0],X[1],X[2]);
- VIEW.V=camProj(cam,Y[0],Y[1],Y[2]);
+ const cam=CAMS[G.view]||CAMS.persp;
+ VIEW.U=camProj(cam,1,0,0);
+ VIEW.V=camProj(cam,0,1,0);
  // Extrusion points away from the camera; stacking uses -E in tileO (toward +Z).
- const toward=camProj(cam,Z[0],Z[1],Z[2]);
+ const toward=camProj(cam,0,0,1);
  VIEW.E=[-toward[0],-toward[1]];
- VIEW.depth=Z; // world +Z after layout rotation → painter's depth
+ VIEW.depth=[0,0,1];
 }
-function updateRotReadout(){const el=$('rotReadout');if(el)el.textContent=`${Math.round(ROT.z)}°`;}
-function setRotation(nx,ny,nz,refit){
- ROT.x=0;ROT.y=0;ROT.z=nz;clampRot();updateRotReadout();
- applyViewBasis();sprites={};shadowCv=null;sortTiles();
- if(refit!==false)layoutBoard(false); else dirty=true;
-}
-function nudgeRotation(axis,dir,deg){deg=deg||8;setRotation(0,0,ROT.z+dir*deg,true);sfx('click');}
-function resetRotation(){setRotation(0,0,0,true);sfx('click');}
 function resize(){dpr=Math.min(3,window.devicePixelRatio||1);W=innerWidth;H=innerHeight;for(const cv of [bc,bg]){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
  const g=bg.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);drawBackground(g,W,H);layoutBoard();dirty=true;}
 function tileO(t,s){s=s||VIEW.s;return{x:(t.x/2*VIEW.U[0]+t.y/2*VIEW.V[0]-t.z*VIEW.E[0])*s,y:(t.x/2*VIEW.U[1]+t.y/2*VIEW.V[1]-t.z*VIEW.E[1])*s};}
@@ -468,12 +436,10 @@ function layoutBoard(warm){applyViewBasis();if(!G.tiles.length||!W)return;
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const C=corners(1);for(const t of G.tiles){const o=tileO(t,1);for(const p of C){x0=Math.min(x0,o.x+p[0]);x1=Math.max(x1,o.x+p[0]);y0=Math.min(y0,o.y+p[1]);y1=Math.max(y1,o.y+p[1]);}}
  const hr=$('hud').getBoundingClientRect(),side=matchMedia('(max-height:500px) and (orientation:landscape)').matches;let L=12,T,Rt=W-12,B;
  const sr=$('slot').getBoundingClientRect();
- const rr=$('rot')?$('rot').getBoundingClientRect():{left:W,top:H,right:W,bottom:H};
  if(side){L=hr.right+10;T=8;B=H-8;}else{T=hr.bottom+8;B=H-8;}
  const fit=(B)=>{const aw=Rt-L,ah=B-T;const s=Math.min(aw/Math.max(.001,x1-x0),ah/Math.max(.001,y1-y0),110);return{s,ox:L+(aw-(x1-x0)*s)/2-x0*s,oy:T+(ah-(y1-y0)*s)/2-y0*s};};
- // avoid overlapping the info slot and the rotate panel
+ // avoid overlapping the info slot
  const zones=[{l:0,t:sr.top-6,r:side?sr.right+6:sr.right+Math.min(320,W*.45),b:H}];
- if(rr.left<W)zones.push({l:rr.left-8,t:rr.top-8,r:W,b:H});
  const hm=$('home-menu');if(hm){const b=hm.getBoundingClientRect();if(b.width){if(b.top>H*0.45)zones.push({l:0,t:b.top-14,r:W,b:H});else zones.push({l:b.left-8,t:b.top-8,r:b.right+8,b:b.bottom+8});}}
  const hits=f=>{const C=corners(f.s);for(const t of G.tiles){const o=tileO(t,f.s);for(const p of C){const x=f.ox+o.x+p[0],y=f.oy+o.y+p[1];for(const zone of zones){if(x>zone.l&&x<zone.r&&y>zone.t&&y<zone.b)return true;}}}return false;};
  let f=fit(B);if(!side){let b=B;while(hits(f)&&b>T+100){b-=6;f=fit(b);}}
@@ -507,40 +473,20 @@ function tileAt(px,py){const s=VIEW.s,U=VIEW.U,V=VIEW.V,det=U[0]*V[1]-U[1]*V[0];
   if(pass){dx-=VIEW.E[0]*s*.6;dy-=VIEW.E[1]*s*.6;}const a=(dx*V[1]-dy*V[0])/(det*s),b=(U[0]*dy-U[1]*dx)/(det*s);if(a>=-.02&&a<=1.02&&b>=-.02&&b<=1.02)return t;}return null;}
 function tileCenter(t){const o=tileO(t),s=VIEW.s;return{x:VIEW.ox+o.x+(VIEW.U[0]+VIEW.V[0])*s/2,y:VIEW.oy+o.y+(VIEW.U[1]+VIEW.V[1])*s/2};}
 
-// ---------- Pointer input (tap = select, drag empty space = orbit, buttons = X/Y/Z)
-let press=null, orbit=null;
+// ---------- Pointer input (tap = select)
+let press=null;
 bc.addEventListener('pointerdown',e=>{audioUnlock();const r=bc.getBoundingClientRect();const x=e.clientX-r.left,y=e.clientY-r.top;const t=tileAt(x,y);
- const wantOrbit=!t||e.altKey||e.button===1||e.button===2||e.shiftKey;
- if(wantOrbit&&(G.state==='play'||G.state==='paused'||G.state==='start')){
-  orbit={x:e.clientX,y:e.clientY,rx:ROT.x,ry:ROT.y,rz:ROT.z,id:e.pointerId,moved:false};try{bc.setPointerCapture(e.pointerId);}catch(err){}
-  press=null;return;}
  press={x,y,t,id:e.pointerId,long:false,timer:setTimeout(()=>{if(press&&press.t){press.long=true;setInfo(press.t.face);G.hover=press.t;dirty=true;}},450)};});
 bc.addEventListener('pointermove',e=>{
- if(orbit&&orbit.id===e.pointerId){const dx=e.clientX-orbit.x,dy=e.clientY-orbit.y;
-  if(Math.hypot(dx,dy)>4)orbit.moved=true;
-  // drag spins the layout on Z (use larger of dx/dy so vertical swipes work too)
-  const delta=Math.abs(dx)>=Math.abs(dy)?dx:dy;
-  setRotation(0,0,orbit.rz+delta*.25,false);
-  return;}
  const r=bc.getBoundingClientRect();const x=e.clientX-r.left,y=e.clientY-r.top;
  if(press&&Math.hypot(x-press.x,y-press.y)>14){clearTimeout(press.timer);press.moved=true;}
  if(e.pointerType==='mouse'&&G.state==='play'){const t=tileAt(x,y);if(t!==G.hover){G.hover=t;if(t)setInfo(t.face);dirty=true;}}});
 bc.addEventListener('pointerup',e=>{
- if(orbit&&orbit.id===e.pointerId){const moved=orbit.moved;orbit=null;if(moved)layoutBoard();return;}
  if(!press)return;clearTimeout(press.timer);const p=press;press=null;if(p.moved)return;if(p.long){if(e.pointerType!=='mouse'){G.hover=null;dirty=true;}return;}if(p.t)tapTile(p.t);});
-bc.addEventListener('pointercancel',()=>{if(press)clearTimeout(press.timer);press=null;orbit=null;});
+bc.addEventListener('pointercancel',()=>{if(press)clearTimeout(press.timer);press=null;});
 bc.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&G.hover){G.hover=null;dirty=true;}});
 document.addEventListener('pointerdown',audioUnlock,{passive:true});document.addEventListener('touchend',audioUnlock,{passive:true});
 $('dealBtn').onclick=askDeal;$('menuBtn').onclick=openMenu;$('again').onclick=playAgain;
-$('rotReset').onclick=resetRotation;
-document.querySelectorAll('#rot .nudge').forEach(btn=>{
- const axis=btn.dataset.axis;const dir=+btn.dataset.dir;let hold=null,raf=0;
- const step=()=>{nudgeRotation(axis,dir,6);raf=0;};
- btn.addEventListener('pointerdown',e=>{e.preventDefault();nudgeRotation(axis,dir,10);hold=setInterval(()=>{if(!raf)raf=requestAnimationFrame(step);},120);try{btn.setPointerCapture(e.pointerId);}catch(err){};});
- const stop=()=>{clearInterval(hold);hold=null;if(raf)cancelAnimationFrame(raf);raf=0;};
- btn.addEventListener('pointerup',stop);btn.addEventListener('pointercancel',stop);btn.addEventListener('lostpointercapture',stop);
-});
-updateRotReadout();
 document.addEventListener('gesturestart',e=>e.preventDefault());bc.addEventListener('contextmenu',e=>e.preventDefault());document.addEventListener('dblclick',e=>e.preventDefault());
 
 // ---------- Sound (synthesized clinks)
@@ -584,9 +530,12 @@ if(window.visualViewport)visualViewport.addEventListener('resize',()=>{clearTime
 window.__AA={G,LAYOUTS,FACES,isFree:id=>isFree(G.tiles[id]),tap:id=>tapTile(G.tiles[id]),tileCenter:id=>tileCenter(G.tiles[id]),tileAtPoint:(x,y)=>{const t=tileAt(x,y);return t?t.id:null;},
  hasMoves,aliveCount,freeIds:()=>freeTiles().map(t=>t.id),deal:i=>dealLayout(i),reshuffle,askDeal,openMenu,closeDialog,setView,layoutBoard,
  tiles:()=>G.tiles.map(t=>({id:t.id,x:t.x,y:t.y,z:t.z,alive:t.alive,face:t.face.k,v:t.face.v})),state:()=>G.state,
- setTime:s=>{G.time=s;},freeze:b=>{G.frozen=b;},view:()=>({...VIEW}),rot:()=>({...ROT}),setRot:(x,y,z)=>setRotation(x,y,z,true),
+ setTime:s=>{G.time=s;},freeze:b=>{G.frozen=b;},view:()=>({...VIEW}),
  buildCheck(i,n){const res=[];for(let k=0;k<n;k++){const pos=LAYOUTS[i].build();const T=pos.map((p,id)=>({id,...p,alive:true}));linkTiles(T);const t0=performance.now();const o=removalOrder(T);res.push(o?performance.now()-t0:-1);}return res;}};
-resize();whenBgReady(()=>{if(W){const g=bg.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);drawBackground(g,W,H);dirty=true;}});showStart();requestAnimationFrame(frame);
+resize();whenBgReady(()=>{if(W){const g=bg.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);drawBackground(g,W,H);dirty=true;}});
+// Metal textures may finish after first sprite bake — clear cache and warm again so cast grain replaces gradient fallback.
+whenMetalReady(()=>{sprites={};shadowCv=null;if(typeof warmSprites==='function'&&G&&G.tiles&&G.tiles.length)warmSprites();dirty=true;});
+showStart();requestAnimationFrame(frame);
 </script>
 <script>
 (function(){var a=document.getElementById('home-menu');if(!a)return;function stop(e){e.stopPropagation();}
