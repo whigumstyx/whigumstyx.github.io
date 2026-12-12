@@ -10,7 +10,7 @@ For Gideon's Mom, Gail
 
 ## Arcade
 
-Gideon's arcade games
+Michael's arcade games
 
 - [Space Invaders](https://whigumstyx.github.io/space-invaders/)
 - [THE GRID](https://whigumstyx.github.io/tron/) (Tron light cycles & tanks)
