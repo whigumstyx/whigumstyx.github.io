@@ -1,0 +1,8 @@
+Mac POP Mail build stamp: 2026-12-11-microsoft-oauth-v5
+
+Fixes Xcode build:
+- MicrosoftOAuthClient try/?? compile error
+- TCPClient concurrency warnings
+- POP3/SMTP unnecessary await warnings
+
+Microsoft 365 sign-in via OAuth + Graph — see README.

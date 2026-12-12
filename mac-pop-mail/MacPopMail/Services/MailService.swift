@@ -1,0 +1,236 @@
+import Foundation
+
+@MainActor
+final class MailService: ObservableObject {
+    @Published var isBusy = false
+    @Published var statusMessage: String?
+    @Published var lastError: String?
+
+    let store: MailStore
+
+    init(store: MailStore) {
+        self.store = store
+    }
+
+    func checkMail() async {
+        guard !isBusy else { return }
+        let account = store.account
+
+        if account.authMethod == .microsoft {
+            await checkMailMicrosoft(account)
+            return
+        }
+
+        guard account.isConfigured else {
+            lastError = "Configure your account in Settings first (receive + SMTP)."
+            return
+        }
+
+        if looksLikeMicrosoftHost(account) {
+            lastError = "Microsoft / Outlook hosts need Settings → Sign-in method → Microsoft 365 → Sign in with Microsoft. Password POP/IMAP is blocked by Microsoft."
+            return
+        }
+
+        isBusy = true
+        lastError = nil
+        defer { isBusy = false }
+
+        do {
+            guard let password = try KeychainStore.loadPassword(), !password.isEmpty else {
+                lastError = "No password in Keychain. Save it in Settings."
+                statusMessage = nil
+                return
+            }
+
+            let known = store.knownRemoteUIDs()
+            let fetched: [POP3FetchedMessage]
+
+            switch account.receiveProtocol {
+            case .pop3:
+                statusMessage = "Connecting to POP3…"
+                fetched = try await POP3Client.fetchNewMessages(
+                    host: account.popHost,
+                    port: account.popPort,
+                    useTLS: account.popUseTLS,
+                    username: account.username,
+                    password: password,
+                    knownUIDLs: known
+                )
+            case .imap:
+                statusMessage = "Connecting to IMAP…"
+                fetched = try await IMAPClient.fetchNewMessages(
+                    host: account.imapHost,
+                    port: account.imapPort,
+                    useTLS: account.imapUseTLS,
+                    username: account.username,
+                    password: password,
+                    knownUIDs: known
+                )
+            }
+
+            var imported: [MailMessage] = []
+            for item in fetched {
+                imported.append(RFC822Parser.parse(item.raw, folder: .inbox, uidl: item.uidl))
+            }
+            try store.upsertMany(imported)
+            let proto = account.receiveProtocol.rawValue
+            statusMessage = imported.isEmpty
+                ? "Up to date — no new \(proto) messages."
+                : "Downloaded \(imported.count) new message\(imported.count == 1 ? "" : "s") via \(proto)."
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = nil
+        }
+    }
+
+    private func checkMailMicrosoft(_ account: AccountSettings) async {
+        guard !account.microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            lastError = "Add your Azure Application (client) ID in Settings, then Sign in with Microsoft."
+            return
+        }
+        guard KeychainStore.hasMicrosoftRefreshToken() else {
+            lastError = "Sign in with Microsoft in Settings first."
+            return
+        }
+
+        isBusy = true
+        statusMessage = "Fetching Inbox from Microsoft Graph…"
+        lastError = nil
+        defer { isBusy = false }
+
+        do {
+            let token = try await MicrosoftOAuthClient.shared.validAccessToken(
+                clientId: account.microsoftClientId,
+                tenant: account.microsoftTenant
+            )
+            let imported = try await GraphMailClient.fetchNewInboxMessages(
+                accessToken: token,
+                knownIDs: store.knownRemoteUIDs()
+            )
+            try store.upsertMany(imported)
+            statusMessage = imported.isEmpty
+                ? "Up to date — no new Microsoft messages."
+                : "Downloaded \(imported.count) new Microsoft message\(imported.count == 1 ? "" : "s")."
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = nil
+        }
+    }
+
+    func send(_ draft: MailMessage) async -> Bool {
+        let account = store.account
+
+        if account.authMethod == .microsoft {
+            return await sendMicrosoft(draft, account: account)
+        }
+
+        guard account.isConfigured else {
+            lastError = "Configure your account in Settings first (receive + SMTP)."
+            return false
+        }
+
+        isBusy = true
+        statusMessage = "Sending via SMTP…"
+        lastError = nil
+        defer { isBusy = false }
+
+        do {
+            guard let password = try KeychainStore.loadPassword(), !password.isEmpty else {
+                lastError = "No password in Keychain. Save it in Settings."
+                statusMessage = nil
+                return false
+            }
+
+            try await SMTPClient.send(
+                host: account.smtpHost,
+                port: account.smtpPort,
+                useTLS: account.smtpUseTLS,
+                username: account.username,
+                password: password,
+                from: account.emailAddress,
+                to: draft.to,
+                subject: draft.subject,
+                body: draft.body,
+                displayName: account.displayName
+            )
+
+            var sent = draft
+            sent.folder = .sent
+            sent.from = account.emailAddress
+            sent.date = Date()
+            sent.isRead = true
+            try store.upsert(sent)
+            statusMessage = "Message sent."
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = nil
+            return false
+        }
+    }
+
+    private func sendMicrosoft(_ draft: MailMessage, account: AccountSettings) async -> Bool {
+        guard KeychainStore.hasMicrosoftRefreshToken() else {
+            lastError = "Sign in with Microsoft in Settings first."
+            return false
+        }
+
+        isBusy = true
+        statusMessage = "Sending via Microsoft Graph…"
+        lastError = nil
+        defer { isBusy = false }
+
+        do {
+            let token = try await MicrosoftOAuthClient.shared.validAccessToken(
+                clientId: account.microsoftClientId,
+                tenant: account.microsoftTenant
+            )
+            try await GraphMailClient.sendMail(
+                accessToken: token,
+                subject: draft.subject,
+                body: draft.body,
+                to: draft.to
+            )
+
+            var sent = draft
+            sent.folder = .sent
+            sent.from = account.emailAddress
+            sent.date = Date()
+            sent.isRead = true
+            try store.upsert(sent)
+            statusMessage = "Message sent via Microsoft."
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = nil
+            return false
+        }
+    }
+
+    func saveDraft(_ draft: MailMessage) throws {
+        var copy = draft
+        copy.folder = .drafts
+        try store.replaceDraft(copy)
+        statusMessage = "Draft saved."
+    }
+
+    func moveToTrash(_ id: UUID) throws {
+        try store.move(id, to: .trash)
+    }
+
+    func deleteForever(_ id: UUID) throws {
+        try store.deletePermanently(id)
+    }
+
+    private func looksLikeMicrosoftHost(_ account: AccountSettings) -> Bool {
+        let hosts = [account.popHost, account.imapHost, account.smtpHost]
+            .map { $0.lowercased() }
+        return hosts.contains { host in
+            host.contains("office365")
+                || host.contains("outlook.office")
+                || host.contains("outlook.com")
+                || host.contains("hotmail.com")
+                || host.contains("live.com")
+        }
+    }
+}

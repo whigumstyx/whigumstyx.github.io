@@ -1,0 +1,263 @@
+import AppKit
+import AuthenticationServices
+import CryptoKit
+import Foundation
+
+/// Microsoft identity platform OAuth (public client + PKCE) for Graph mail.
+final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationContextProviding {
+    @MainActor static let shared = MicrosoftOAuthClient()
+
+    static let redirectURI = "macpopmail://auth"
+    static let scopes = [
+        "openid",
+        "profile",
+        "email",
+        "offline_access",
+        "User.Read",
+        "Mail.Read",
+        "Mail.Send"
+    ].joined(separator: " ")
+
+    enum OAuthError: LocalizedError {
+        case missingClientId
+        case badRedirect
+        case token(String)
+        case cancelled
+        case missingRefresh
+
+        var errorDescription: String? {
+            switch self {
+            case .missingClientId:
+                return "Enter your Azure Application (client) ID in Settings first."
+            case .badRedirect:
+                return "Microsoft sign-in did not return an authorization code."
+            case .token(let message):
+                return "Microsoft token error: \(message)"
+            case .cancelled:
+                return "Microsoft sign-in was cancelled."
+            case .missingRefresh:
+                return "Not signed in to Microsoft. Use Sign in with Microsoft in Settings."
+            }
+        }
+    }
+
+    private var session: ASWebAuthenticationSession?
+
+    @MainActor
+    func signIn(clientId: String, tenant: String) async throws -> (email: String, displayName: String) {
+        let trimmedId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedId.isEmpty else { throw OAuthError.missingClientId }
+
+        let tenantPath = tenant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "common"
+            : tenant.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let verifier = Self.makeCodeVerifier()
+        let challenge = Self.makeCodeChallenge(verifier)
+        let state = UUID().uuidString
+
+        var components = URLComponents(string: "https://login.microsoftonline.com/\(tenantPath)/oauth2/v2.0/authorize")!
+        components.queryItems = [
+            URLQueryItem(name: "client_id", value: trimmedId),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
+            URLQueryItem(name: "response_mode", value: "query"),
+            URLQueryItem(name: "scope", value: Self.scopes),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "prompt", value: "select_account")
+        ]
+
+        guard let authURL = components.url else { throw OAuthError.badRedirect }
+
+        let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(
+                url: authURL,
+                callbackURLScheme: "macpopmail"
+            ) { url, error in
+                if let error {
+                    let ns = error as NSError
+                    if ns.domain == ASWebAuthenticationSessionErrorDomain,
+                       ns.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                        continuation.resume(throwing: OAuthError.cancelled)
+                    } else {
+                        continuation.resume(throwing: error)
+                    }
+                    return
+                }
+                guard let url else {
+                    continuation.resume(throwing: OAuthError.badRedirect)
+                    return
+                }
+                continuation.resume(returning: url)
+            }
+            session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = false
+            self.session = session
+            if !session.start() {
+                continuation.resume(throwing: OAuthError.badRedirect)
+            }
+        }
+
+        let code = try Self.code(from: callbackURL, expectedState: state)
+        try await exchangeCode(
+            code: code,
+            verifier: verifier,
+            clientId: trimmedId,
+            tenant: tenantPath
+        )
+
+        let profile = try await GraphMailClient.fetchProfile(accessToken: try await validAccessToken(clientId: trimmedId, tenant: tenantPath))
+        return profile
+    }
+
+    func signOut() throws {
+        try KeychainStore.deleteMicrosoftTokens()
+    }
+
+    @MainActor
+    func validAccessToken(clientId: String, tenant: String) async throws -> String {
+        let trimmedId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedId.isEmpty else { throw OAuthError.missingClientId }
+
+        let existingAccess = try KeychainStore.loadMicrosoftAccessToken()
+        let existingExpiry = try KeychainStore.loadMicrosoftExpiry()
+        if let access = existingAccess,
+           let expiry = existingExpiry,
+           expiry > Date().addingTimeInterval(60) {
+            return access
+        }
+
+        guard let refresh = try KeychainStore.loadMicrosoftRefreshToken(), !refresh.isEmpty else {
+            throw OAuthError.missingRefresh
+        }
+
+        let tenantPath = tenant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "common"
+            : tenant.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        try await refreshTokens(refreshToken: refresh, clientId: trimmedId, tenant: tenantPath)
+        guard let access = try KeychainStore.loadMicrosoftAccessToken() else {
+            throw OAuthError.missingRefresh
+        }
+        return access
+    }
+
+    // MARK: - ASWebAuthenticationPresentationContextProviding
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        if let key = NSApplication.shared.keyWindow {
+            return key
+        }
+        if let visible = NSApplication.shared.windows.first(where: { $0.isVisible }) {
+            return visible
+        }
+        return NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+    }
+
+    // MARK: - Token HTTP
+
+    private func exchangeCode(code: String, verifier: String, clientId: String, tenant: String) async throws {
+        var request = URLRequest(url: URL(string: "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        let body = [
+            "client_id": clientId,
+            "scope": Self.scopes,
+            "code": code,
+            "redirect_uri": Self.redirectURI,
+            "grant_type": "authorization_code",
+            "code_verifier": verifier
+        ]
+        request.httpBody = Self.formURLEncoded(body).data(using: .utf8)
+        try await storeTokens(from: request)
+    }
+
+    private func refreshTokens(refreshToken: String, clientId: String, tenant: String) async throws {
+        var request = URLRequest(url: URL(string: "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        let body = [
+            "client_id": clientId,
+            "scope": Self.scopes,
+            "refresh_token": refreshToken,
+            "grant_type": "refresh_token"
+        ]
+        request.httpBody = Self.formURLEncoded(body).data(using: .utf8)
+        try await storeTokens(from: request)
+    }
+
+    private func storeTokens(from request: URLRequest) async throws {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw OAuthError.token("No HTTP response")
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw OAuthError.token("Invalid JSON")
+        }
+        if http.statusCode >= 400 {
+            let description = (json["error_description"] as? String)
+                ?? (json["error"] as? String)
+                ?? String(data: data, encoding: .utf8)
+                ?? "HTTP \(http.statusCode)"
+            throw OAuthError.token(description)
+        }
+        guard let access = json["access_token"] as? String else {
+            throw OAuthError.token("Missing access_token")
+        }
+        let previousRefresh = try KeychainStore.loadMicrosoftRefreshToken()
+        let refresh = (json["refresh_token"] as? String) ?? previousRefresh ?? ""
+        let expiresIn = (json["expires_in"] as? Double) ?? (json["expires_in"] as? Int).map(Double.init) ?? 3600
+        let expiry = Date().addingTimeInterval(expiresIn)
+        try KeychainStore.saveMicrosoftTokens(access: access, refresh: refresh, expiresAt: expiry)
+    }
+
+    private static func code(from url: URL, expectedState: String) throws -> String {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else {
+            throw OAuthError.badRedirect
+        }
+        if let err = items.first(where: { $0.name == "error" })?.value {
+            let detail = items.first(where: { $0.name == "error_description" })?.value ?? err
+            throw OAuthError.token(detail.replacingOccurrences(of: "+", with: " "))
+        }
+        let state = items.first(where: { $0.name == "state" })?.value
+        guard state == expectedState else { throw OAuthError.badRedirect }
+        guard let code = items.first(where: { $0.name == "code" })?.value else {
+            throw OAuthError.badRedirect
+        }
+        return code
+    }
+
+    private static func makeCodeVerifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64URLEncodedString()
+    }
+
+    private static func makeCodeChallenge(_ verifier: String) -> String {
+        let hash = SHA256.hash(data: Data(verifier.utf8))
+        return Data(hash).base64URLEncodedString()
+    }
+
+    private static func formURLEncoded(_ fields: [String: String]) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return fields
+            .map { key, value in
+                let k = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+                let v = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+                return "\(k)=\(v)"
+            }
+            .joined(separator: "&")
+    }
+}
+
+private extension Data {
+    func base64URLEncodedString() -> String {
+        base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}

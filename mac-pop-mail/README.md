@@ -1,0 +1,95 @@
+# Mac POP Mail
+
+A simple native **macOS** email client (Swift / SwiftUI) with:
+
+- **Password** accounts: POP3 or IMAP receive + SMTP send
+- **Microsoft 365 / Outlook**: OAuth sign-in + Microsoft Graph (Inbox + send)
+
+## Requirements
+
+- A Mac
+- [Xcode](https://developer.apple.com/xcode/) 15+ (macOS 14+)
+- For Microsoft mail: a free [Azure app registration](#microsoft-365--outlook-setup) (public client)
+
+## Open and run
+
+1. Fresh zip: https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/heads/cursor/mac-pop-mail-f1c4.zip
+2. Open **`mac-pop-mail/MacPopMail.xcodeproj`**
+3. Confirm `VERSION.txt` says `microsoft-oauth-v4`
+4. Scheme **MacPopMail** → **My Mac** → Clean Build Folder → **⌘R**
+
+## Microsoft 365 / Outlook setup
+
+Microsoft blocked username/password IMAP (“basic auth”). This app signs in with **OAuth** and uses **Microsoft Graph** for Inbox + send.
+
+### 1. Create an Azure app (once)
+
+1. Open [Azure Portal → App registrations](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) → **New registration**
+2. Name: e.g. `Mac POP Mail`
+3. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**
+4. Redirect URI:
+   - Platform: **Public client/native (mobile & desktop)**
+   - URI: `macpopmail://auth`
+5. Register → copy the **Application (client) ID**
+6. **Authentication** → enable **Allow public client flows** = **Yes**
+7. **API permissions** → **Microsoft Graph** → Delegated:
+   - `User.Read`
+   - `Mail.Read`
+   - `Mail.Send`
+   - (openid / profile / email / offline_access are requested by the app at sign-in)
+8. Click **Grant admin consent** if your work tenant requires it (personal Outlook.com usually does not)
+
+No client secret is needed (public client + PKCE).
+
+### 2. In Mac POP Mail
+
+1. **Settings** → Sign-in method → **Microsoft 365**
+2. Paste **Application (client) ID**
+3. Tenant: `common` (default), or `consumers` for personal-only
+4. **Sign in with Microsoft…** → approve permissions
+5. **Save**
+6. **Check Mail** / **Compose**
+
+Tokens are stored in Keychain only.
+
+## Password POP / IMAP accounts
+
+1. Settings → Sign-in method → **Password**
+2. Identity + POP3 or IMAP + SMTP as usual
+3. Password → Keychain
+4. Check Mail / Compose
+
+## What works
+
+| Feature | Status |
+| --- | --- |
+| Microsoft OAuth (PKCE) + Graph Inbox/send | Implemented |
+| POP3 / IMAP password receive | Implemented |
+| SMTP password send | Implemented |
+| Local folders Inbox/Sent/Drafts/Trash | Implemented |
+| Keychain secrets | Implemented |
+
+## Limitations
+
+- Microsoft path uses **Graph**, not IMAP/SMTP sockets (avoids basic-auth + STARTTLS issues)
+- Graph Inbox only (no full folder tree sync)
+- Work tenants may require **admin consent** for Mail.Read / Mail.Send
+- You must create your own Azure client ID (not shipped in the repo)
+- No attachments; basic HTML→text for Graph bodies
+- Single account
+
+## Security
+
+- Do not commit passwords, tokens, or Azure secrets
+- Redirect scheme: `macpopmail://auth` (Info.plist)
+
+## Layout
+
+```
+mac-pop-mail/
+  README.md
+  MacPopMail.xcodeproj/
+  MacPopMail/
+    Services/   # POP3, IMAP, SMTP, Microsoft OAuth, Graph
+    Views/
+```
