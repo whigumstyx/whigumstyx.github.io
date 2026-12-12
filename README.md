@@ -2,7 +2,7 @@
 
 ## Gail's Games
 
-For Gideon's Mom, Gail
+For Michael's Mom, Gail
 
 - [Gail's Puppy Match](https://whigumstyx.github.io/puppy-match/)
 - [Meadow Slide Puzzle](https://whigumstyx.github.io/meadow-puzzle/)
