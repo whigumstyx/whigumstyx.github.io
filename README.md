@@ -1,4 +1,4 @@
-# Gideon's Games
+# Games & Things
 
 ## Gail's Games
 
