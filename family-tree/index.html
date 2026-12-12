@@ -665,12 +665,16 @@ function renderNode(n, hitset) {
   const wns = notesFor(n.regions.map(r => r.id));
   const bw = Math.max(58, 40 + wns.join(", ").length * 7);
   const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")" });
-  const box = { width: n.w, height: n.h, rx: 8, fill: chip ? "#fff6d2" : "#fffdf8", stroke: isSel ? "#143a78" : "#c5b48a", "stroke-width": isSel ? 2.5 : 1.2 };
+  const box = { width: n.w, height: n.h, rx: 8, fill: chip ? "#fff6d2" : "#fffdf8", stroke: isSel ? "#143a78" : "#c5b48a", "stroke-width": isSel ? 2.5 : 1.2, "pointer-events": "all", style: "cursor:pointer" };
   if (chip) box["stroke-dasharray"] = "5 3";
-  g.appendChild(el("rect", box));
-  if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6] }));
+  const shell = el("rect", box);
+  shell.setAttribute("data-person", n.id);
+  shell.addEventListener("click", () => { if (moved < 6 && PIDX[n.id]) select(n.id); });
+  g.appendChild(shell);
+  if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6], "pointer-events": "none" }));
   for (const r of n.regions) {
-    const rc = el("rect", { x: 3, y: r.y + 1, width: n.w - 6, height: Math.max(4, r.h - 2), rx: 5, fill: hitset.has(r.id) ? "#fff1a8" : r.id === state.selected ? "#e4eef8" : "transparent", style: "cursor:pointer" });
+    const hot = hitset.has(r.id) || r.id === state.selected;
+    const rc = el("rect", { x: 3, y: r.y + 1, width: n.w - 6, height: Math.max(4, r.h - 2), rx: 5, fill: hitset.has(r.id) ? "#fff1a8" : r.id === state.selected ? "#e4eef8" : "#fffdf8", "fill-opacity": hot ? "1" : "0", "pointer-events": "all", style: "cursor:pointer" });
     rc.setAttribute("data-person", r.id);
     rc.addEventListener("click", () => { if (moved < 6 && PIDX[r.id]) select(r.id); });
     g.appendChild(rc);
@@ -717,7 +721,11 @@ function toggle(pid) {
   if (c[pid]) delete c[pid]; else c[pid] = true;
   state.collapsed = c; renderTree();
 }
-function select(id) { state.selected = id; renderTree(); renderDetail(); }
+function showPersonPanel() {
+  const det = $("details");
+  if (det && det.querySelector("h2")) det.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function select(id) { state.selected = id; renderTree(); renderDetail(); showPersonPanel(); }
 function isDrawnFamily(fid) {
   const f = FIDX[fid];
   if (!f) return false;
@@ -750,7 +758,7 @@ function goTo(id) {
   }
   pending = "go:" + focus;
   renderTree(); renderDetail(); renderResults();
-  if (window.innerWidth < 900) $("details").scrollIntoView({ behavior: "smooth", block: "start" });
+  showPersonPanel();
 }
 
 // --- pop-up
@@ -855,8 +863,17 @@ let moved = 0;
 let drag = null; // {sx,sy,vx,vy}
 let pinch = null; // {d, k, cx, cy, vx, vy}
 function ptPos(e) { const r = vp.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+function onPersonCard(node) {
+  let n = node;
+  while (n && n !== vp) {
+    if (n.getAttribute && (n.hasAttribute("data-person") || n.hasAttribute("data-toggle") || n.hasAttribute("data-note"))) return true;
+    n = n.parentNode;
+  }
+  return false;
+}
 vp.addEventListener("pointerdown", e => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
+  if (onPersonCard(e.target)) return;
   pointers.set(e.pointerId, ptPos(e));
   if (pointers.size === 1) { moved = 0; drag = { s: ptPos(e), v: Object.assign({}, state.view) }; vp.classList.add("dragging"); }
   else if (pointers.size === 2) { startPinch(); drag = null; moved = 99; }
