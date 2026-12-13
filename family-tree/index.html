@@ -556,11 +556,38 @@ function setViewTo(mode) {
   }
   applyView();
 }
+let zoomFrame = 0;
+let zoomGoal = null;
+function stopZoom() {
+  if (zoomFrame) cancelAnimationFrame(zoomFrame);
+  zoomFrame = 0;
+  zoomGoal = null;
+}
 function zoomAt(f, mx, my) {
-  const v = state.view;
+  const v = zoomGoal || state.view;
   const nk = Math.max(0.04, Math.min(2.5, v.k * f));
-  state.view = { k: nk, x: mx - (mx - v.x) * (nk / v.k), y: my - (my - v.y) * (nk / v.k) };
+  const ratio = nk / v.k;
+  const next = { k: nk, x: mx - (mx - v.x) * ratio, y: my - (my - v.y) * ratio };
+  if (reduceMotion) {
+    stopZoom();
+    state.view = next;
+    applyView();
+    return;
+  }
+  zoomGoal = next;
+  if (!zoomFrame) zoomFrame = requestAnimationFrame(glideZoom);
+}
+function glideZoom() {
+  if (!zoomGoal) { zoomFrame = 0; return; }
+  const v = state.view, t = zoomGoal;
+  const e = 0.08;
+  const k = v.k + (t.k - v.k) * e;
+  const x = v.x + (t.x - v.x) * e;
+  const y = v.y + (t.y - v.y) * e;
+  state.view = { k: k, x: x, y: y };
   applyView();
+  if (Math.abs(t.k - k) > 0.0015 || Math.abs(t.x - x) > 0.35 || Math.abs(t.y - y) > 0.35) zoomFrame = requestAnimationFrame(glideZoom);
+  else { state.view = t; zoomGoal = null; zoomFrame = 0; applyView(); }
 }
 function zoomBy(f) { const r = vpSize(); zoomAt(f, r.width / 2, r.height / 2); }
 
@@ -982,6 +1009,7 @@ function onPersonCard(node) {
 }
 vp.addEventListener("pointerdown", e => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
+  stopZoom();
   stopTour();
   if (onPersonCard(e.target)) return;
   pointers.set(e.pointerId, ptPos(e));
@@ -999,7 +1027,8 @@ vp.addEventListener("pointermove", e => {
     const [a, b] = Array.from(pointers.values());
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const nk = Math.max(0.04, Math.min(2.5, pinch.v.k * (d / (pinch.d || 1))));
+    const raw = d / (pinch.d || 1);
+    const nk = Math.max(0.04, Math.min(2.5, pinch.v.k * (1 + (raw - 1) * 0.45)));
     // keep the point under the initial midpoint fixed, follow the midpoint's movement
     const px = (pinch.m.x - pinch.v.x) / pinch.v.k, py = (pinch.m.y - pinch.v.y) / pinch.v.k;
     state.view = { k: nk, x: m.x - px * nk, y: m.y - py * nk };
@@ -1022,10 +1051,14 @@ window.addEventListener("pointercancel", endPointer);
 vp.addEventListener("wheel", e => {
   e.preventDefault();
   const p = ptPos(e);
-  zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, p.x, p.y);
+  let dy = e.deltaY;
+  if (e.deltaMode === 1) dy *= 16;
+  else if (e.deltaMode === 2) dy *= vp.clientHeight || 800;
+  dy = Math.max(-120, Math.min(120, dy));
+  zoomAt(Math.exp(-dy * 0.00065), p.x, p.y);
 }, { passive: false });
 // double tap / double click to zoom in
-vp.addEventListener("dblclick", e => { const p = ptPos(e); zoomAt(1.5, p.x, p.y); });
+vp.addEventListener("dblclick", e => { const p = ptPos(e); zoomAt(1.16, p.x, p.y); });
 
 // --- fly between branches
 const BRANCHES = [
@@ -1129,6 +1162,7 @@ function stopTour() {
   applyView();
 }
 function animateView(to, ms, done) {
+  stopZoom();
   if (reduceMotion) {
     state.view = to; state.yaw = 0; state.gliding = false; applyView();
     if (done) done();
@@ -1272,8 +1306,8 @@ function initFlight() {
 }
 
 // --- wiring
-$("zin").addEventListener("click", () => zoomBy(1.25));
-$("zout").addEventListener("click", () => zoomBy(1 / 1.25));
+$("zin").addEventListener("click", () => zoomBy(1.1));
+$("zout").addEventListener("click", () => zoomBy(1 / 1.1));
 $("fit").addEventListener("click", () => { pending = "fit"; renderTree(); });
 $("expand").addEventListener("click", () => {
   state.collapsed = {};
