@@ -27,8 +27,19 @@ input[type=search]{font:inherit;padding:8px 10px;border:1.5px solid #c4a574;bord
 button:focus-visible,a.menu-link:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offset:2px}
 .results{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .treewrap{position:relative;margin-top:6px}
-.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:#fffdf8;box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.viewport svg{display:block;width:100%;height:100%}
+.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:radial-gradient(ellipse at 50% 42%, #1a3d6e 0%, #07111f 52%, #04060d 100%);box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;perspective:1400px}
+.stars{position:absolute;left:-30%;top:-30%;width:160%;height:160%;pointer-events:none;z-index:0}
+.viewport svg{display:block;width:100%;height:100%;position:relative;z-index:1;transform-style:preserve-3d;transition:transform .55s ease}
+.viewport.dragging svg,.viewport.dragging .screen{transition:none}
+#scene .screen{transform-box:fill-box;transform-origin:center;transition:transform .45s ease}
+.flight{margin:10px 0 2px}
+.flight-title{margin:0 0 6px;font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:18px;color:#8a3b28;font-weight:700}
+.flight-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+#flight-now{font-size:14px;color:#4e463c;font-style:italic}
+button.on{background:#8a3b28;color:#fffdf8;border-color:#6e2c1c}
+@media (prefers-reduced-motion:reduce){
+  .viewport svg,#scene .screen{transition:none}
+}
 .viewport.dragging{cursor:grabbing}
 .popup{position:fixed;inset:0;background:rgba(60,36,24,.4);display:flex;align-items:center;justify-content:center;z-index:50}
 .popup[hidden]{display:none}
@@ -95,14 +106,32 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </header>
 <section>
 <h2>Family tree</h2>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch, and the relatives button under an ancestral couple to show brothers, sisters and other spouses. Drag to pan, and use the wheel, pinch or the buttons to zoom. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch, and the relatives button under an ancestral couple to show brothers, sisters and other spouses. Drag to pan, and use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped.</p>
 <div class="toolbar">
 <button id="zin" class="quiet">Zoom in</button><button id="zout" class="quiet">Zoom out</button><button id="fit" class="quiet">Fit all</button><button id="expand" class="quiet">Expand all</button><button id="three" class="quiet">Show 3 generations</button>
+</div>
+<div class="flight" id="flight">
+<p class="flight-title">Fly</p>
+<div class="flight-row" id="branch-buttons" role="group" aria-label="Family branches"></div>
+<div class="flight-row">
+<button id="branch-prev" type="button">Previous branch</button>
+<button id="branch-next" type="button">Next branch</button>
+<button id="fly-through" type="button">Fly through</button>
+<button id="fly-stop" type="button" hidden>Stop</button>
+<span id="flight-now"></span>
+</div>
+<div class="flight-row" role="group" aria-label="Move to a neighbouring person">
+<button id="mv-up" type="button">Parents</button>
+<button id="mv-down" type="button">Children</button>
+<button id="mv-left" type="button">Previous sibling</button>
+<button id="mv-right" type="button">Next sibling</button>
+</div>
 </div>
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <div class="treewrap">
 <div id="viewport" class="viewport">
+<canvas id="stars" class="stars" aria-hidden="true"></canvas>
 <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="scene"></g></svg>
 </div>
 </div>
@@ -456,7 +485,30 @@ function expandPath(id, c) {
 }
 function lifeShort(p) { const b = year(p.b), d = year(p.d); return b || d ? " (" + (b ? b : "") + (d ? " – " + d : "") + ")" : ""; }
 
-function applyView() { scene.setAttribute("transform", "translate(" + state.view.x + "," + state.view.y + ") scale(" + state.view.k + ")"); }
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function applyView() {
+  scene.setAttribute("transform", "translate(" + state.view.x + "," + state.view.y + ") scale(" + state.view.k + ")");
+  const stars = $("stars");
+  if (stars) stars.style.transform = "translate(" + (state.view.x * 0.15) + "px," + (state.view.y * 0.15) + "px)";
+  if (!reduceMotion) {
+    svg.style.transform = "rotateX(" + (state.gliding ? 14 : 9) + "deg) rotateY(" + (state.yaw || 0) + "deg)";
+    tiltScreens();
+  }
+}
+function tiltScreens() {
+  const r = vpSize();
+  const camX = (r.width / 2 - state.view.x) / state.view.k;
+  const camY = (r.height / 2 - state.view.y) / state.view.k;
+  const faces = scene.querySelectorAll(".screen");
+  for (let i = 0; i < faces.length; i++) {
+    const face = faces[i];
+    const cx = +face.getAttribute("data-cx");
+    const cy = +face.getAttribute("data-cy");
+    const rotY = Math.max(-14, Math.min(14, (camX - cx) / 42));
+    const rotX = Math.max(-10, Math.min(10, (cy - camY) / 56));
+    face.style.transform = "rotateX(" + rotX.toFixed(2) + "deg) rotateY(" + rotY.toFixed(2) + "deg)";
+  }
+}
 function vpSize() { const r = vp.getBoundingClientRect(); return { width: r.width, height: r.height }; }
 function setViewTo(mode) {
   const r = vpSize(), b = layout;
@@ -656,7 +708,7 @@ function renderSib(n) {
   g.appendChild(el("text", { x: n.w / 2, y: 15, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#2b241d" }, n.label));
   g.addEventListener("pointerdown", e => e.stopPropagation());
   g.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) toggle(n.id); });
-  return g;
+  return wrapScreen(g, n);
 }
 function renderNode(n, hitset) {
   if (n.kind === "sib") return renderSib(n);
@@ -706,6 +758,15 @@ function renderNode(n, hitset) {
     tg.addEventListener("click", () => { if (moved < 6) toggle(n.id); });
     g.appendChild(tg);
   }
+  if (!chip) g.appendChild(el("rect", { x: 10, y: 7, width: n.w - 20, height: 7, rx: 3, fill: "#fff", opacity: "0.35", "pointer-events": "none" }));
+  return wrapScreen(g, n);
+}
+function wrapScreen(g, n) {
+  const face = el("g", { class: "screen" });
+  face.setAttribute("data-cx", String(n.x + n.w / 2));
+  face.setAttribute("data-cy", String(n.y + n.h / 2));
+  while (g.firstChild) face.appendChild(g.firstChild);
+  g.appendChild(face);
   return g;
 }
 function toggle(pid) {
@@ -725,7 +786,7 @@ function showPersonPanel() {
   const det = $("details");
   if (det && det.querySelector("h2")) det.scrollIntoView({ behavior: "smooth", block: "start" });
 }
-function select(id) { state.selected = id; renderTree(); renderDetail(); showPersonPanel(); }
+function select(id) { state.selected = id; renderTree(); renderDetail(); showPersonPanel(); noteFlight(id); }
 function isDrawnFamily(fid) {
   const f = FIDX[fid];
   if (!f) return false;
@@ -759,6 +820,7 @@ function goTo(id) {
   pending = "go:" + focus;
   renderTree(); renderDetail(); renderResults();
   showPersonPanel();
+  noteFlight(id);
 }
 
 // --- pop-up
@@ -873,6 +935,7 @@ function onPersonCard(node) {
 }
 vp.addEventListener("pointerdown", e => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
+  stopTour();
   if (onPersonCard(e.target)) return;
   pointers.set(e.pointerId, ptPos(e));
   if (pointers.size === 1) { moved = 0; drag = { s: ptPos(e), v: Object.assign({}, state.view) }; vp.classList.add("dragging"); }
@@ -917,6 +980,250 @@ vp.addEventListener("wheel", e => {
 // double tap / double click to zoom in
 vp.addEventListener("dblclick", e => { const p = ptPos(e); zoomAt(1.5, p.x, p.y); });
 
+// --- fly between branches
+const BRANCHES = [
+  { id: "A1", label: "Vittorio 1842", line: "anc" },
+  { id: "A2", label: "Anna 1846", line: "anc" },
+  { id: "P1", label: "Domenico 1881", line: "root" },
+  { id: "P54", label: "Vittorio 1911", line: "desc" },
+  { id: "P69", label: "John 1912", line: "desc" },
+  { id: "P2", label: "Samuel 1916", line: "desc" },
+  { id: "P12", label: "Giuseppe 1918", line: "desc" },
+  { id: "P28", label: "Domenico 1920", line: "desc" },
+  { id: "P45", label: "Anna 1", line: "desc" },
+  { id: "P46", label: "Anna 2", line: "desc" }
+];
+let branchId = "P1";
+let flyFrame = 0;
+let tourTimer = 0;
+function descendants(id) {
+  const out = [], seen = {};
+  const walk = pid => {
+    for (const f of famsOf(pid)) for (const c of f.c || []) {
+      if (!c || seen[c]) continue;
+      seen[c] = 1; out.push(c); walk(c);
+    }
+  };
+  walk(id);
+  return out;
+}
+function ancestorChain(id) {
+  const out = [], seen = {};
+  while (id && PIDX[id] && !seen[id]) {
+    seen[id] = 1;
+    out.push(id);
+    const p = PIDX[id];
+    if (!p.f || !FIDX[p.f] || !FIDX[p.f].h) break;
+    id = FIDX[p.f].h;
+  }
+  return out;
+}
+function branchContaining(id) {
+  for (const b of BRANCHES) if (b.line === "desc" && (id === b.id || descendants(b.id).indexOf(id) >= 0)) return b.id;
+  if (ancestorChain("A1").indexOf(id) >= 0) return "A1";
+  if (ancestorChain("A2").indexOf(id) >= 0) return "A2";
+  if (id === "P1") return "P1";
+  return branchId;
+}
+function noteFlight(id) {
+  if (!PIDX[id]) return;
+  branchId = branchContaining(id);
+  markBranches();
+  setFlightNow(id, "At");
+}
+function setFlightNow(id, prefix) {
+  const p = PIDX[id];
+  const elNow = $("flight-now");
+  if (!elNow || !p) return;
+  const y = year(p.b);
+  elNow.textContent = prefix + " " + p.n + (y ? " (" + y + ")" : "");
+}
+function markBranches() {
+  const buttons = document.querySelectorAll("#branch-buttons button");
+  for (let i = 0; i < buttons.length; i++) {
+    const on = buttons[i].getAttribute("data-branch") === branchId;
+    buttons[i].classList.toggle("on", on);
+    buttons[i].setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+function ensureVisible(id) {
+  const p = PIDX[id];
+  if (!p) return;
+  if (p.ag) state.ancGen = Math.max(state.ancGen || 3, p.ag);
+  else if (p.src === "anc" && !p.g) state.ancGen = 8;
+  if (p.g) state.collapsed = expandPath(homeOf(id, 0), state.collapsed);
+  else if (!DIRECT[id]) {
+    const fid = drawnFamilyFor(id);
+    if (fid) { const sib = Object.assign({}, state.sib); sib[fid] = true; state.sib = sib; }
+  }
+}
+function findNode(id) {
+  return layout.nodes.find(nn => nn.id === id) || layout.nodes.find(nn => nn.regions && nn.regions.some(r => r.id === id));
+}
+function viewFor(node) {
+  const r = vpSize();
+  const k = r.width < 600 ? 0.72 : 0.95;
+  return { k: k, x: r.width / 2 - (node.x + node.w / 2) * k, y: r.height / 2 - (node.y + node.h / 2) * k };
+}
+function stopMotion() {
+  if (flyFrame) cancelAnimationFrame(flyFrame);
+  flyFrame = 0;
+  state.gliding = false;
+  state.yaw = 0;
+  vp.classList.remove("gliding");
+}
+function stopTour() {
+  if (tourTimer) clearTimeout(tourTimer);
+  tourTimer = 0;
+  stopMotion();
+  const stop = $("fly-stop");
+  if (stop) stop.hidden = true;
+  if (state.selected && PIDX[state.selected]) setFlightNow(state.selected, "At");
+  applyView();
+}
+function animateView(to, ms, done) {
+  if (reduceMotion) {
+    state.view = to; state.yaw = 0; state.gliding = false; applyView();
+    if (done) done();
+    return;
+  }
+  const from = { k: state.view.k, x: state.view.x, y: state.view.y };
+  const yaw = Math.max(-12, Math.min(12, (to.x - from.x) / 80));
+  state.gliding = true;
+  vp.classList.add("gliding");
+  const t0 = performance.now();
+  if (flyFrame) cancelAnimationFrame(flyFrame);
+  const step = now => {
+    const t = Math.min(1, (now - t0) / ms);
+    const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    state.view = { k: from.k + (to.k - from.k) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
+    state.yaw = (1 - e) * yaw;
+    applyView();
+    if (t < 1) flyFrame = requestAnimationFrame(step);
+    else { flyFrame = 0; state.gliding = false; state.yaw = 0; vp.classList.remove("gliding"); applyView(); if (done) done(); }
+  };
+  flyFrame = requestAnimationFrame(step);
+}
+function flyTo(id) {
+  if (!PIDX[id]) return;
+  ensureVisible(id);
+  state.selected = id;
+  branchId = branchContaining(id);
+  pending = "";
+  renderTree();
+  renderDetail();
+  markBranches();
+  const node = findNode(id);
+  if (!node) { setFlightNow(id, "At"); return; }
+  setFlightNow(id, "Flying to");
+  animateView(viewFor(node), 900, () => setFlightNow(id, "At"));
+}
+function prepareBranch(id) {
+  const b = BRANCHES.find(x => x.id === id);
+  if (!b) return [];
+  if (b.line === "anc") {
+    const ids = ancestorChain(b.id);
+    let maxAg = 3;
+    for (const pid of ids) if (PIDX[pid] && PIDX[pid].ag) maxAg = Math.max(maxAg, PIDX[pid].ag);
+    state.ancGen = maxAg;
+    return ids;
+  }
+  if (b.id === "P1") return ["P1"].concat((FIDX.F2.c || []).concat(FIDX.F3.c || []));
+  const ids = [b.id].concat(descendants(b.id));
+  const c = Object.assign({}, state.collapsed);
+  for (const pid of ids) delete c[pid];
+  state.collapsed = c;
+  return ids;
+}
+function flyThrough() {
+  stopTour();
+  const ids = prepareBranch(branchId);
+  if (!ids.length) return;
+  $("fly-stop").hidden = false;
+  let i = 0;
+  const step = () => {
+    if (i >= ids.length) { const last = ids[ids.length - 1]; stopTour(); setFlightNow(last, "At"); return; }
+    flyTo(ids[i]);
+    i += 1;
+    tourTimer = setTimeout(step, reduceMotion ? 400 : 1250);
+  };
+  step();
+}
+function stepBranch(dir) {
+  stopTour();
+  let i = BRANCHES.findIndex(b => b.id === branchId);
+  if (i < 0) i = 0;
+  branchId = BRANCHES[(i + dir + BRANCHES.length) % BRANCHES.length].id;
+  flyTo(branchId);
+}
+function parentStep(id) {
+  const p = PIDX[id];
+  if (!p || !p.f || !FIDX[p.f]) return null;
+  const f = FIDX[p.f];
+  if (f.h && (DIRECT[f.h] || PIDX[f.h].g)) return f.h;
+  if (f.w && (DIRECT[f.w] || PIDX[f.w].g)) return f.w;
+  return f.h || f.w || null;
+}
+function childStep(id) {
+  const kids = [];
+  for (const f of famsOf(id)) for (const c of f.c || []) kids.push(c);
+  return kids.find(c => DIRECT[c] || c === "P1" || (PIDX[c] && PIDX[c].g)) || kids[0] || null;
+}
+function siblingStep(id, dir) {
+  const p = PIDX[id];
+  if (!p || !p.f || !FIDX[p.f]) return null;
+  const kids = FIDX[p.f].c || [];
+  const i = kids.indexOf(id);
+  if (i < 0) return null;
+  return kids[i + dir] || null;
+}
+function stepPerson(dir) {
+  stopTour();
+  const id = state.selected;
+  let next = null;
+  if (dir === "up") next = parentStep(id);
+  else if (dir === "down") next = childStep(id);
+  else next = siblingStep(id, dir === "right" ? 1 : -1);
+  if (!next) {
+    $("flight-now").textContent = dir === "up" ? "No parent is recorded from here." : dir === "down" ? "No child is recorded from here." : "No further sibling this way.";
+    return;
+  }
+  flyTo(next);
+}
+function paintStars() {
+  const c = $("stars");
+  if (!c || !c.getContext) return;
+  c.width = 1600; c.height = 1000;
+  const g = c.getContext("2d");
+  for (let i = 0; i < 280; i++) {
+    g.fillStyle = i % 7 === 0 ? "#f7e6b0" : "#ffffff";
+    g.globalAlpha = 0.25 + ((i * 47) % 70) / 100;
+    g.beginPath();
+    g.arc((i * 97) % c.width, (i * 53) % c.height, (i % 5) * 0.28 + 0.35, 0, 6.2832);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}
+function initFlight() {
+  const box = $("branch-buttons");
+  for (const b of BRANCHES) {
+    const btn = h("button", { class: "quiet", type: "button", text: b.label, onclick: () => { stopTour(); branchId = b.id; flyTo(b.id); } });
+    btn.setAttribute("data-branch", b.id);
+    btn.setAttribute("aria-pressed", "false");
+    box.appendChild(btn);
+  }
+  $("branch-prev").addEventListener("click", () => stepBranch(-1));
+  $("branch-next").addEventListener("click", () => stepBranch(1));
+  $("fly-through").addEventListener("click", flyThrough);
+  $("fly-stop").addEventListener("click", stopTour);
+  $("mv-up").addEventListener("click", () => stepPerson("up"));
+  $("mv-down").addEventListener("click", () => stepPerson("down"));
+  $("mv-left").addEventListener("click", () => stepPerson("left"));
+  $("mv-right").addEventListener("click", () => stepPerson("right"));
+  markBranches();
+  setFlightNow("P1", "At");
+}
+
 // --- wiring
 $("zin").addEventListener("click", () => zoomBy(1.25));
 $("zout").addEventListener("click", () => zoomBy(1 / 1.25));
@@ -937,8 +1244,10 @@ $("popup").addEventListener("click", e => { if (e.target === $("popup")) closePo
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
 window.addEventListener("resize", () => applyView());
 
+paintStars();
+initFlight();
 renderTree(); renderDetail(); renderResults();
-window.__tree = { state, openPopup, goTo, get layout() { return layout; } };
+window.__tree = { state, openPopup, goTo, flyTo, get layout() { return layout; } };
 
 </script>
 </body>
