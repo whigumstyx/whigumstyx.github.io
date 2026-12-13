@@ -125,7 +125,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </header>
 <section>
 <h2>Family tree</h2>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch, and the relatives button under an ancestral couple to show brothers, sisters and other spouses. Drag to pan, and use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and still scrolls down to a person's info when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch, and the relatives button under an ancestral couple to show brothers, sisters and other spouses. Drag to pan. A sideways swipe glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and still scrolls down to a person's info when their card is clicked.</p>
 <div id="stage">
 <div class="stage-bar">
 <div class="toolbar">
@@ -590,6 +590,33 @@ function glideZoom() {
   else { state.view = t; zoomGoal = null; zoomFrame = 0; applyView(); }
 }
 function zoomBy(f) { const r = vpSize(); zoomAt(f, r.width / 2, r.height / 2); }
+let panFrame = 0;
+let panGoal = null;
+function stopPan() {
+  if (panFrame) cancelAnimationFrame(panFrame);
+  panFrame = 0;
+  panGoal = null;
+}
+function panXBy(dx) {
+  const base = panGoal != null ? panGoal : state.view.x;
+  const next = base + dx;
+  if (reduceMotion) {
+    stopPan();
+    state.view = { k: state.view.k, x: next, y: state.view.y };
+    applyView();
+    return;
+  }
+  panGoal = next;
+  if (!panFrame) panFrame = requestAnimationFrame(glidePan);
+}
+function glidePan() {
+  if (panGoal == null) { panFrame = 0; return; }
+  const x = state.view.x + (panGoal - state.view.x) * 0.08;
+  state.view = { k: state.view.k, x: x, y: state.view.y };
+  applyView();
+  if (Math.abs(panGoal - x) > 0.35) panFrame = requestAnimationFrame(glidePan);
+  else { state.view = { k: state.view.k, x: panGoal, y: state.view.y }; panGoal = null; panFrame = 0; applyView(); }
+}
 
 // --- hits from search
 function hits() {
@@ -1010,10 +1037,16 @@ function onPersonCard(node) {
 vp.addEventListener("pointerdown", e => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
   stopZoom();
+  stopPan();
   stopTour();
   if (onPersonCard(e.target)) return;
   pointers.set(e.pointerId, ptPos(e));
-  if (pointers.size === 1) { moved = 0; drag = { s: ptPos(e), v: Object.assign({}, state.view) }; vp.classList.add("dragging"); }
+  if (pointers.size === 1) {
+    moved = 0;
+    const s = ptPos(e);
+    drag = { s: s, v: Object.assign({}, state.view), last: s, vx: 0, vy: 0, t: performance.now() };
+    vp.classList.add("dragging");
+  }
   else if (pointers.size === 2) { startPinch(); drag = null; moved = 99; }
 });
 function startPinch() {
@@ -1034,27 +1067,52 @@ vp.addEventListener("pointermove", e => {
     state.view = { k: nk, x: m.x - px * nk, y: m.y - py * nk };
     applyView();
   } else if (drag && pointers.size === 1) {
-    const dx = p.x - drag.s.x, dy = p.y - drag.s.y;
-    moved = Math.max(moved, Math.abs(dx) + Math.abs(dy));
-    state.view = { k: state.view.k, x: drag.v.x + dx, y: drag.v.y + dy };
+    const now = performance.now();
+    const dt = Math.max(16, now - drag.t);
+    drag.vx = (p.x - drag.last.x) / dt;
+    drag.vy = (p.y - drag.last.y) / dt;
+    drag.last = p;
+    drag.t = now;
+    const rawX = p.x - drag.s.x;
+    const dy = p.y - drag.s.y;
+    moved = Math.max(moved, Math.abs(rawX) + Math.abs(dy));
+    state.view = { k: state.view.k, x: drag.v.x + rawX * 0.55, y: drag.v.y + dy };
     applyView();
   }
 });
 function endPointer(e) {
+  const coast = pointers.size === 1 && drag && !pinch ? { vx: drag.vx, vy: drag.vy } : null;
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
-  if (pointers.size === 1) { const [only] = Array.from(pointers.values()); drag = { s: only, v: Object.assign({}, state.view) }; }
-  if (pointers.size === 0) { drag = null; vp.classList.remove("dragging"); setTimeout(() => { moved = 0; }, 0); }
+  if (pointers.size === 1) {
+    const [only] = Array.from(pointers.values());
+    drag = { s: only, v: Object.assign({}, state.view), last: only, vx: 0, vy: 0, t: performance.now() };
+  }
+  if (pointers.size === 0) {
+    drag = null;
+    vp.classList.remove("dragging");
+    setTimeout(() => { moved = 0; }, 0);
+    if (coast && Math.abs(coast.vx) > Math.abs(coast.vy) && Math.abs(coast.vx) > 0.08) {
+      panXBy(Math.max(-480, Math.min(480, coast.vx * 260)));
+    }
+  }
 }
 window.addEventListener("pointerup", endPointer);
 window.addEventListener("pointercancel", endPointer);
 vp.addEventListener("wheel", e => {
   e.preventDefault();
+  let dx = e.deltaX, dy = e.deltaY;
+  if (e.deltaMode === 1) { dx *= 16; dy *= 16; }
+  else if (e.deltaMode === 2) { const h = vp.clientHeight || 800; dx *= h; dy *= h; }
+  if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 0.5) {
+    stopZoom();
+    dx = Math.max(-160, Math.min(160, dx));
+    panXBy(-dx * 0.42);
+    return;
+  }
   const p = ptPos(e);
-  let dy = e.deltaY;
-  if (e.deltaMode === 1) dy *= 16;
-  else if (e.deltaMode === 2) dy *= vp.clientHeight || 800;
   dy = Math.max(-120, Math.min(120, dy));
+  stopPan();
   zoomAt(Math.exp(-dy * 0.00065), p.x, p.y);
 }, { passive: false });
 // double tap / double click to zoom in
@@ -1163,6 +1221,7 @@ function stopTour() {
 }
 function animateView(to, ms, done) {
   stopZoom();
+  stopPan();
   if (reduceMotion) {
     state.view = to; state.yaw = 0; state.gliding = false; applyView();
     if (done) done();
