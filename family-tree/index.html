@@ -12,6 +12,7 @@ header{padding:16px 18px 8px}
 header h1{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:28px;margin:0 0 6px;color:#8a3b28;font-weight:700;letter-spacing:.01em}
 .summary{margin:0;color:#4e463c;max-width:1000px}
 section{padding:6px 18px 14px}
+#details{padding:6px 18px 28px}
 h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:22px;margin:12px 0 6px;color:#8a3b28;font-weight:700}
 h2::after{content:"";display:block;width:88px;height:3px;margin-top:4px;background:linear-gradient(90deg,#c45c3e 0 28px,#e4c48a 28px 48px,#5d8f3a 48px 68px,#2f8f9a 68px)}
 p.help{margin:4px 0 8px;color:#3f382f}
@@ -37,6 +38,13 @@ button:focus-visible,a.menu-link:focus-visible,input:focus-visible{outline:2px s
 .flight-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 #flight-now{font-size:14px;color:#4e463c;font-style:italic}
 button.on{background:#8a3b28;color:#fffdf8;border-color:#6e2c1c}
+#stage.is-full{background:#f4efe6;overflow:auto;height:100%;padding:0 12px 32px}
+#stage.is-full .stage-bar{position:sticky;top:0;z-index:5;background:#f4efe6;padding:8px 2px 8px;border-bottom:2px solid #e4c48a}
+#stage.is-full .viewport{height:calc(100vh - var(--bar, 200px));min-height:240px}
+@supports (height:100dvh){#stage.is-full .viewport{height:calc(100dvh - var(--bar, 200px))}}
+#stage.is-full .legend{display:none}
+#stage.is-full:not(:fullscreen):not(:-webkit-full-screen){position:fixed;inset:0;z-index:30}
+html:has(#stage.is-full:not(:fullscreen):not(:-webkit-full-screen)){overflow:hidden}
 @media (prefers-reduced-motion:reduce){
   .viewport svg,#scene .screen{transition:none}
 }
@@ -106,9 +114,11 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </header>
 <section>
 <h2>Family tree</h2>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch, and the relatives button under an ancestral couple to show brothers, sisters and other spouses. Drag to pan, and use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch, and the relatives button under an ancestral couple to show brothers, sisters and other spouses. Drag to pan, and use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and still scrolls down to a person's info when their card is clicked.</p>
+<div id="stage">
+<div class="stage-bar">
 <div class="toolbar">
-<button id="zin" class="quiet">Zoom in</button><button id="zout" class="quiet">Zoom out</button><button id="fit" class="quiet">Fit all</button><button id="expand" class="quiet">Expand all</button><button id="three" class="quiet">Show 3 generations</button>
+<button id="zin" class="quiet">Zoom in</button><button id="zout" class="quiet">Zoom out</button><button id="fit" class="quiet">Fit all</button><button id="expand" class="quiet">Expand all</button><button id="three" class="quiet">Show 3 generations</button><button id="full" class="quiet" type="button" aria-pressed="false">Full screen</button>
 </div>
 <div class="flight" id="flight">
 <p class="flight-title">Fly</p>
@@ -129,6 +139,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </div>
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
+</div>
 <div class="treewrap">
 <div id="viewport" class="viewport">
 <canvas id="stars" class="stars" aria-hidden="true"></canvas>
@@ -136,8 +147,9 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </div>
 </div>
 <p class="legend">Stripe colour marks the generation, in the colours of these pictures: terracotta roofs, warm tile, farmland green, sea, sky, then cathedral stone. Below Domenico that runs from his own generation to the sixth. Above him it marks the ancestor generation in the seven-generation report. The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Michael.</p>
+<div id="details"></div>
+</div>
 </section>
-<section id="details"></section>
 <section>
 <h2>What was checked, and what to look at</h2>
 <dl class="props">
@@ -784,7 +796,17 @@ function toggle(pid) {
 }
 function showPersonPanel() {
   const det = $("details");
-  if (det && det.querySelector("h2")) det.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!det || !det.querySelector("h2")) return;
+  const behavior = reduceMotion ? "auto" : "smooth";
+  const stage = $("stage");
+  if (stage && stage.classList.contains("is-full")) {
+    const bar = stage.querySelector(".stage-bar");
+    const barH = bar ? bar.offsetHeight : 0;
+    const top = det.getBoundingClientRect().top - stage.getBoundingClientRect().top + stage.scrollTop;
+    stage.scrollTo({ top: Math.max(0, top - barH), behavior: behavior });
+    return;
+  }
+  det.scrollIntoView({ behavior: behavior, block: "start" });
 }
 function select(id) { state.selected = id; renderTree(); renderDetail(); showPersonPanel(); noteFlight(id); }
 function isDrawnFamily(fid) {
@@ -917,6 +939,7 @@ function renderResults() {
     box.appendChild(h("button", { class: "quiet", text: lab, onclick: () => goTo(p.i) }));
   }
   if (state.q.trim().length >= 2 && H.results.length === 0) box.appendChild(h("span", { text: "No name matches.", class: "lbl" }));
+  fitStage();
 }
 
 // --- pan / zoom / pinch
@@ -1242,7 +1265,57 @@ $("search").addEventListener("input", e => { state.q = e.target.value; renderRes
 $("popupclose").addEventListener("click", closePopup);
 $("popup").addEventListener("click", e => { if (e.target === $("popup")) closePopup(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
-window.addEventListener("resize", () => applyView());
+function fitStage() {
+  const stage = $("stage");
+  if (!stage || !stage.classList.contains("is-full")) return;
+  const bar = stage.querySelector(".stage-bar");
+  if (bar) stage.style.setProperty("--bar", bar.offsetHeight + "px");
+}
+function parkPopup(inside) {
+  const pop = $("popup");
+  if (!pop) return;
+  if (inside) { if (pop.parentNode !== $("stage")) $("stage").appendChild(pop); }
+  else if (pop.parentNode !== document.body) document.body.appendChild(pop);
+}
+function syncFullButton() {
+  const on = $("stage").classList.contains("is-full");
+  const b = $("full");
+  b.textContent = on ? "Exit full screen" : "Full screen";
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+}
+function onFullChange() {
+  const stage = $("stage");
+  const el = document.fullscreenElement || document.webkitFullscreenElement;
+  stage.classList.toggle("is-full", el === stage);
+  parkPopup(stage.classList.contains("is-full"));
+  syncFullButton();
+  requestAnimationFrame(() => { fitStage(); applyView(); });
+}
+function enterFull() {
+  const stage = $("stage");
+  stage.classList.add("is-full");
+  parkPopup(true);
+  syncFullButton();
+  const req = stage.requestFullscreen || stage.webkitRequestFullscreen;
+  if (req) { const p = req.call(stage); if (p && p.catch) p.catch(() => {}); }
+  requestAnimationFrame(() => { fitStage(); applyView(); });
+}
+function leaveFull() {
+  const stage = $("stage");
+  const el = document.fullscreenElement || document.webkitFullscreenElement;
+  if (el) {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    const p = exit.call(document); if (p && p.catch) p.catch(() => {});
+  }
+  stage.classList.remove("is-full");
+  parkPopup(false);
+  syncFullButton();
+  requestAnimationFrame(() => applyView());
+}
+$("full").addEventListener("click", () => { if ($("stage").classList.contains("is-full")) leaveFull(); else enterFull(); });
+document.addEventListener("fullscreenchange", onFullChange);
+document.addEventListener("webkitfullscreenchange", onFullChange);
+window.addEventListener("resize", () => { fitStage(); applyView(); });
 
 paintStars();
 initFlight();
