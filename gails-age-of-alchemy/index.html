@@ -259,23 +259,24 @@ function drawTileFace(c,f,st,vein){vein=(vein||0)%MARBLE_N;const blue=isBlue(f.m
  f.draw(c);c.restore();
  if(st==='sel'){rr(c,0,0,FW,FH,TR);c.fillStyle='rgba(255,210,80,.28)';c.fill();c.strokeStyle='rgba(255,230,140,.95)';c.lineWidth=4.5;rr(c,2.5,2.5,FW-5,FH-5,TR-2);c.stroke();}
  else if(st==='hov'){
-  // Glossy lacquer over cast metal — grain stays visible underneath
+  // Glossy lacquer over cast metal — no rock. Silver kept a bit softer so ink stays readable.
+  const k=blue?.82:1;
   rr(c,0,0,FW,FH,TR);c.save();c.clip();
   const gloss=c.createLinearGradient(0,0,FW,FH);
-  gloss.addColorStop(0,'rgba(255,255,255,.58)');gloss.addColorStop(.2,'rgba(255,255,255,.28)');
-  gloss.addColorStop(.42,'rgba(255,255,255,0)');gloss.addColorStop(.7,'rgba(255,255,255,.14)');gloss.addColorStop(1,'rgba(255,255,255,0)');
+  gloss.addColorStop(0,'rgba(255,255,255,'+(0.48*k)+')');gloss.addColorStop(.18,'rgba(255,255,255,'+(0.22*k)+')');
+  gloss.addColorStop(.4,'rgba(255,255,255,0)');gloss.addColorStop(.72,'rgba(255,255,255,'+(0.12*k)+')');gloss.addColorStop(1,'rgba(255,255,255,0)');
   c.fillStyle=gloss;c.fillRect(0,0,FW,FH);
-  const hl=c.createRadialGradient(16,10,0.4,26,22,44);
-  hl.addColorStop(0,'rgba(255,255,255,.95)');hl.addColorStop(.22,'rgba(255,255,255,.45)');hl.addColorStop(1,'rgba(255,255,255,0)');
-  c.fillStyle=hl;c.beginPath();c.ellipse(18,12,34,18,-.5,0,7);c.fill();
+  const hl=c.createRadialGradient(16,10,0.4,26,22,42);
+  hl.addColorStop(0,'rgba(255,255,255,'+(0.88*k)+')');hl.addColorStop(.2,'rgba(255,255,255,'+(0.38*k)+')');hl.addColorStop(1,'rgba(255,255,255,0)');
+  c.fillStyle=hl;c.beginPath();c.ellipse(18,12,32,17,-.5,0,7);c.fill();
   const edge=c.createLinearGradient(0,0,FW,0);
-  edge.addColorStop(0,'rgba(255,255,255,0)');edge.addColorStop(.12,'rgba(255,255,255,.9)');edge.addColorStop(.38,'rgba(255,255,255,.4)');edge.addColorStop(1,'rgba(255,255,255,0)');
-  c.fillStyle=edge;c.fillRect(3,2,FW-6,2.8);
+  edge.addColorStop(0,'rgba(255,255,255,0)');edge.addColorStop(.12,'rgba(255,255,255,'+(0.82*k)+')');edge.addColorStop(.38,'rgba(255,255,255,'+(0.32*k)+')');edge.addColorStop(1,'rgba(255,255,255,0)');
+  c.fillStyle=edge;c.fillRect(3,2,FW-6,2.6);
   const sheen=c.createLinearGradient(0,FH*.55,0,FH*.9);
-  sheen.addColorStop(0,'rgba(255,255,255,0)');sheen.addColorStop(.5,'rgba(255,255,255,.28)');sheen.addColorStop(1,'rgba(255,255,255,0)');
+  sheen.addColorStop(0,'rgba(255,255,255,0)');sheen.addColorStop(.5,'rgba(255,255,255,'+(0.24*k)+')');sheen.addColorStop(1,'rgba(255,255,255,0)');
   c.fillStyle=sheen;c.fillRect(6,FH*.58,FW-12,FH*.26);
   c.restore();
-  c.strokeStyle='rgba(255,255,255,.62)';c.lineWidth=2.2;rr(c,1.5,1.5,FW-3,FH-3,TR-1);c.stroke();
+  c.strokeStyle='rgba(255,255,255,'+(0.58*k)+')';c.lineWidth=2;rr(c,1.5,1.5,FW-3,FH-3,TR-1);c.stroke();
  }
 }
 // ---- background: Joseph Wright painting, zoomed-out contain-fit at 40% opacity
