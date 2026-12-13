@@ -28,11 +28,13 @@ input[type=search]{font:inherit;padding:8px 10px;border:1.5px solid #c4a574;bord
 button:focus-visible,a.menu-link:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offset:2px}
 .results{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .treewrap{position:relative;margin-top:6px}
-.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:radial-gradient(ellipse at 50% 42%, #1a3d6e 0%, #07111f 52%, #04060d 100%);box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;perspective:1400px}
+.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:radial-gradient(ellipse at 50% 42%, #1a3d6e 0%, #07111f 52%, #04060d 100%);box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;perspective:780px}
 .stars{position:absolute;left:-30%;top:-30%;width:160%;height:160%;pointer-events:none;z-index:0}
 .viewport svg{display:block;width:100%;height:100%;position:relative;z-index:1;transform-style:preserve-3d;transition:transform .55s ease}
 .viewport.dragging svg,.viewport.dragging .screen{transition:none}
-#scene .screen{transform-box:fill-box;transform-origin:center;transition:transform .45s ease}
+#scene .screen{transform-box:fill-box;transform-origin:center;transform-style:preserve-3d;transition:transform .45s ease}
+#scene .slab,#scene .face{transform-box:fill-box;transform-origin:center;transform-style:preserve-3d}
+#scene .face{filter:drop-shadow(10px 18px 6px rgba(0,0,0,.55))}
 .flight{margin:10px 0 2px}
 .flight-title{margin:0 0 6px;font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:18px;color:#8a3b28;font-weight:700}
 .flight-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
@@ -503,7 +505,7 @@ function applyView() {
   const stars = $("stars");
   if (stars) stars.style.transform = "translate(" + (state.view.x * 0.15) + "px," + (state.view.y * 0.15) + "px)";
   if (!reduceMotion) {
-    svg.style.transform = "rotateX(" + (state.gliding ? 14 : 9) + "deg) rotateY(" + (state.yaw || 0) + "deg)";
+    svg.style.transform = "rotateX(" + (state.gliding ? 16 : 6) + "deg) rotateY(" + (state.yaw || 0) + "deg)";
     tiltScreens();
   }
 }
@@ -516,9 +518,12 @@ function tiltScreens() {
     const face = faces[i];
     const cx = +face.getAttribute("data-cx");
     const cy = +face.getAttribute("data-cy");
-    const rotY = Math.max(-14, Math.min(14, (camX - cx) / 42));
-    const rotX = Math.max(-10, Math.min(10, (cy - camY) / 56));
-    face.style.transform = "rotateX(" + rotX.toFixed(2) + "deg) rotateY(" + rotY.toFixed(2) + "deg)";
+    const dx = camX - cx, dy = cy - camY;
+    const rotY = Math.max(-28, Math.min(28, dx / 14));
+    const rotX = Math.max(-18, Math.min(18, dy / 20));
+    const dist = Math.hypot(dx, dy);
+    const z = Math.max(-28, 46 - dist / 11);
+    face.style.transform = "translateZ(" + z.toFixed(1) + "px) rotateX(" + rotX.toFixed(2) + "deg) rotateY(" + rotY.toFixed(2) + "deg)";
   }
 }
 function vpSize() { const r = vp.getBoundingClientRect(); return { width: r.width, height: r.height }; }
@@ -777,7 +782,14 @@ function wrapScreen(g, n) {
   const face = el("g", { class: "screen" });
   face.setAttribute("data-cx", String(n.x + n.w / 2));
   face.setAttribute("data-cy", String(n.y + n.h / 2));
-  while (g.firstChild) face.appendChild(g.firstChild);
+  const slab = el("g", { class: "slab" });
+  slab.appendChild(el("rect", { x: 0, y: 0, width: n.w, height: n.h, rx: 8, fill: "#140e0a", "pointer-events": "none" }));
+  slab.appendChild(el("rect", { x: 0, y: 0, width: n.w, height: n.h, rx: 8, fill: "#6b5038", "pointer-events": "none" }));
+  slab.style.transform = "translateZ(-22px) translate(7px, 9px)";
+  const front = el("g", { class: "face" });
+  while (g.firstChild) front.appendChild(g.firstChild);
+  face.appendChild(slab);
+  face.appendChild(front);
   g.appendChild(face);
   return g;
 }
