@@ -248,9 +248,19 @@ final class MailService: ObservableObject {
         statusMessage = "Marked as Spam."
     }
 
-    func setFlagged(_ id: UUID, isFlagged: Bool) throws {
-        try store.setFlagged(id, isFlagged: isFlagged)
-        statusMessage = isFlagged ? "Flagged." : "Flag removed."
+    func setFlag(_ id: UUID, color: MessageFlagColor?) throws {
+        try store.setFlag(id, color: color)
+        if let color {
+            statusMessage = "Flagged \(color.title)."
+        } else {
+            statusMessage = "Flag cleared."
+        }
+    }
+
+    func toggleFlag(_ id: UUID) throws {
+        let wasFlagged = store.messages.first(where: { $0.id == id })?.isFlagged == true
+        try store.toggleFlag(id)
+        statusMessage = wasFlagged ? "Flag cleared." : "Flagged Orange."
     }
 
     /// Permanent delete — only for messages already in Trash.

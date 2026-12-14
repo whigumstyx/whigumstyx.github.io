@@ -6,6 +6,8 @@ final class MailStore: ObservableObject {
     @Published var account: AccountSettings = .empty
     /// Shared with the Folder menu and sidebar.
     @Published var selectedFolder: MailFolder = .inbox
+    /// Shared with Flag menu / toolbar (selected message in the list).
+    @Published var selectedMessageID: UUID?
 
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder = {
@@ -93,10 +95,25 @@ final class MailStore: ObservableObject {
         try persistMessages()
     }
 
-    func setFlagged(_ id: UUID, isFlagged: Bool) throws {
+    func setFlag(_ id: UUID, color: MessageFlagColor?) throws {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        messages[index].isFlagged = isFlagged
+        messages[index].flagColor = color
         try persistMessages()
+    }
+
+    func toggleFlag(_ id: UUID, defaultColor: MessageFlagColor = .orange) throws {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        if messages[index].flagColor == nil {
+            messages[index].flagColor = defaultColor
+        } else {
+            messages[index].flagColor = nil
+        }
+        try persistMessages()
+    }
+
+    var selectedMessage: MailMessage? {
+        guard let selectedMessageID else { return nil }
+        return messages.first { $0.id == selectedMessageID }
     }
 
     func move(_ id: UUID, to folder: MailFolder) throws {

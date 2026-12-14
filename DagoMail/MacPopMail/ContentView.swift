@@ -4,16 +4,20 @@ struct ContentView: View {
     @EnvironmentObject private var store: MailStore
     @EnvironmentObject private var mailService: MailService
 
-    @State private var selectedID: UUID?
+    @State private var showCompose = false
+    @State private var showSettings = false
+    @State private var composeReply: MailMessage?
+    @State private var composeDraft: MailMessage?
 
     private var folder: MailFolder {
         get { store.selectedFolder }
         nonmutating set { store.selectedFolder = newValue }
     }
-    @State private var showCompose = false
-    @State private var showSettings = false
-    @State private var composeReply: MailMessage?
-    @State private var composeDraft: MailMessage?
+
+    private var selectedID: UUID? {
+        get { store.selectedMessageID }
+        nonmutating set { store.selectedMessageID = newValue }
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -29,7 +33,7 @@ struct ContentView: View {
             MessageListView(
                 folder: folder,
                 messages: store.messages(in: folder),
-                selectedID: $selectedID,
+                selectedID: $store.selectedMessageID,
                 onMove: { id, destination in
                     _ = moveMessage(id, to: destination)
                 },
@@ -45,13 +49,16 @@ struct ContentView: View {
                 onToggleRead: { id, isRead in
                     try? store.markRead(id, isRead: isRead)
                 },
-                onToggleFlag: { id, isFlagged in
-                    try? mailService.setFlagged(id, isFlagged: isFlagged)
+                onSetFlag: { id, color in
+                    try? mailService.setFlag(id, color: color)
+                },
+                onToggleFlag: { id in
+                    try? mailService.toggleFlag(id)
                 }
             )
             .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 420)
             .onChange(of: store.selectedFolder) { _, _ in
-                selectedID = store.messages(in: store.selectedFolder).first?.id
+                store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
             }
         } detail: {
             MessageDetailView(
@@ -61,8 +68,11 @@ struct ContentView: View {
                     composeDraft = nil
                     showCompose = true
                 },
+                onSetFlag: { message, color in
+                    try? mailService.setFlag(message.id, color: color)
+                },
                 onToggleFlag: { message in
-                    try? mailService.setFlagged(message.id, isFlagged: !message.isFlagged)
+                    try? mailService.toggleFlag(message.id)
                 },
                 onMarkSpam: { message in
                     markSpam(message.id)
@@ -96,6 +106,24 @@ struct ContentView: View {
                     Label("Compose", systemImage: "square.and.pencil")
                 }
 
+                Menu {
+                    FlagMenuContent(
+                        current: selectedMessage?.flagColor,
+                        onSet: { color in
+                            guard let id = store.selectedMessageID else { return }
+                            try? mailService.setFlag(id, color: color)
+                        },
+                        onToggle: {
+                            guard let id = store.selectedMessageID else { return }
+                            try? mailService.toggleFlag(id)
+                        }
+                    )
+                } label: {
+                    Label("Flag", systemImage: selectedMessage?.isFlagged == true ? "flag.fill" : "flag")
+                }
+                .disabled(store.selectedMessageID == nil)
+                .tint(selectedMessage?.flagColor?.color)
+
                 Button {
                     showSettings = true
                 } label: {
@@ -122,8 +150,6 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            // Avoid NavigationStack+Form around settings fields — on macOS that combo
-            // often steals/blocks TextField first-responder when shown over a split view.
             SettingsView(settings: store.account) { settings, password in
                 try store.saveAccount(settings)
                 if password.isEmpty {
@@ -134,11 +160,11 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            if selectedID == nil {
-                selectedID = store.messages(in: folder).first?.id
+            if store.selectedMessageID == nil {
+                store.selectedMessageID = store.messages(in: folder).first?.id
             }
         }
-        .onChange(of: selectedID) { _, newValue in
+        .onChange(of: store.selectedMessageID) { _, newValue in
             guard let newValue else { return }
             try? store.markRead(newValue, isRead: true)
         }
@@ -151,7 +177,7 @@ struct ContentView: View {
         do {
             try mailService.move(id, to: destination)
             if selectedID == id {
-                selectedID = nil
+                store.selectedMessageID = nil
             }
             return true
         } catch {
@@ -163,7 +189,7 @@ struct ContentView: View {
     private func trashMessage(_ id: UUID) {
         do {
             try mailService.moveToTrash(id)
-            if selectedID == id { selectedID = nil }
+            if selectedID == id { store.selectedMessageID = nil }
         } catch {
             mailService.lastError = error.localizedDescription
         }
@@ -172,7 +198,7 @@ struct ContentView: View {
     private func markSpam(_ id: UUID) {
         do {
             try mailService.markAsSpam(id)
-            if selectedID == id { selectedID = nil }
+            if selectedID == id { store.selectedMessageID = nil }
         } catch {
             mailService.lastError = error.localizedDescription
         }
@@ -181,15 +207,14 @@ struct ContentView: View {
     private func deleteForever(_ id: UUID) {
         do {
             try mailService.deleteForever(id)
-            if selectedID == id { selectedID = nil }
+            if selectedID == id { store.selectedMessageID = nil }
         } catch {
             mailService.lastError = error.localizedDescription
         }
     }
 
     private var selectedMessage: MailMessage? {
-        guard let selectedID else { return nil }
-        return store.messages.first { $0.id == selectedID }
+        store.selectedMessage
     }
 
     private var folderCounts: [MailFolder: Int] {

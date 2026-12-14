@@ -12,8 +12,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var htmlBody: String?
     var date: Date
     var isRead: Bool
-    /// User flag / star.
-    var isFlagged: Bool
+    /// Colored flag; `nil` means no flag.
+    var flagColor: MessageFlagColor?
     /// Remote POP3 UIDL / IMAP UID / Graph id when known (used to skip re-download).
     var popUIDL: String?
 
@@ -27,7 +27,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         htmlBody: String? = nil,
         date: Date = Date(),
         isRead: Bool = false,
-        isFlagged: Bool = false,
+        flagColor: MessageFlagColor? = nil,
         popUIDL: String? = nil
     ) {
         self.id = id
@@ -39,12 +39,12 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.htmlBody = htmlBody
         self.date = date
         self.isRead = isRead
-        self.isFlagged = isFlagged
+        self.flagColor = flagColor
         self.popUIDL = popUIDL
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, folder, from, to, subject, body, htmlBody, date, isRead, isFlagged, popUIDL
+        case id, folder, from, to, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL
     }
 
     init(from decoder: Decoder) throws {
@@ -58,7 +58,13 @@ struct MailMessage: Identifiable, Codable, Hashable {
         htmlBody = try c.decodeIfPresent(String.self, forKey: .htmlBody)
         date = try c.decode(Date.self, forKey: .date)
         isRead = try c.decodeIfPresent(Bool.self, forKey: .isRead) ?? false
-        isFlagged = try c.decodeIfPresent(Bool.self, forKey: .isFlagged) ?? false
+        if let color = try c.decodeIfPresent(MessageFlagColor.self, forKey: .flagColor) {
+            flagColor = color
+        } else if try c.decodeIfPresent(Bool.self, forKey: .isFlagged) == true {
+            flagColor = .orange
+        } else {
+            flagColor = nil
+        }
         popUIDL = try c.decodeIfPresent(String.self, forKey: .popUIDL)
     }
 
@@ -73,9 +79,12 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encodeIfPresent(htmlBody, forKey: .htmlBody)
         try c.encode(date, forKey: .date)
         try c.encode(isRead, forKey: .isRead)
-        try c.encode(isFlagged, forKey: .isFlagged)
+        try c.encode(flagColor != nil, forKey: .isFlagged)
+        try c.encodeIfPresent(flagColor, forKey: .flagColor)
         try c.encodeIfPresent(popUIDL, forKey: .popUIDL)
     }
+
+    var isFlagged: Bool { flagColor != nil }
 
     var hasHTML: Bool {
         guard let htmlBody else { return false }

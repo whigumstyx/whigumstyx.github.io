@@ -3,6 +3,7 @@ import SwiftUI
 struct MessageDetailView: View {
     let message: MailMessage?
     var onReply: (MailMessage) -> Void
+    var onSetFlag: (MailMessage, MessageFlagColor?) -> Void
     var onToggleFlag: (MailMessage) -> Void
     var onMarkSpam: (MailMessage) -> Void
     var onTrash: (MailMessage) -> Void
@@ -14,9 +15,9 @@ struct MessageDetailView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            if message.isFlagged {
+                            if let flag = message.flagColor {
                                 Image(systemName: "flag.fill")
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(flag.color)
                             }
                             Text(message.displaySubject)
                                 .font(.title2.weight(.semibold))
@@ -74,15 +75,16 @@ struct MessageDetailView: View {
                         }
                         .disabled(message.folder == .drafts)
 
-                        Button {
-                            onToggleFlag(message)
-                        } label: {
-                            Label(
-                                message.isFlagged ? "Remove Flag" : "Flag",
-                                systemImage: message.isFlagged ? "flag.fill" : "flag"
+                        Menu {
+                            FlagMenuContent(
+                                current: message.flagColor,
+                                onSet: { onSetFlag(message, $0) },
+                                onToggle: { onToggleFlag(message) }
                             )
+                        } label: {
+                            Label("Flag", systemImage: message.isFlagged ? "flag.fill" : "flag")
                         }
-                        .tint(message.isFlagged ? .orange : nil)
+                        .tint(message.flagColor?.color)
 
                         if message.folder == .trash {
                             Button(role: .destructive) {

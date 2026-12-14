@@ -9,7 +9,8 @@ struct MessageListView: View {
     var onMarkSpam: (UUID) -> Void
     var onDeleteForever: (UUID) -> Void
     var onToggleRead: (UUID, Bool) -> Void
-    var onToggleFlag: (UUID, Bool) -> Void
+    var onSetFlag: (UUID, MessageFlagColor?) -> Void
+    var onToggleFlag: (UUID) -> Void
 
     var body: some View {
         List(selection: $selectedID) {
@@ -21,7 +22,7 @@ struct MessageListView: View {
                 )
             } else {
                 ForEach(messages) { message in
-                    MessageRow(message: message)
+                    MessageRow(message: message, showUnreadDot: folder == .inbox)
                         .tag(message.id)
                         .draggable(MailDragPayload(messageID: message.id)) {
                             Label(message.displaySubject, systemImage: "envelope")
@@ -48,12 +49,11 @@ struct MessageListView: View {
             )
         }
 
-        Button {
-            onToggleFlag(message.id, !message.isFlagged)
-        } label: {
-            Label(
-                message.isFlagged ? "Remove Flag" : "Flag",
-                systemImage: message.isFlagged ? "flag.slash" : "flag"
+        Menu("Flag") {
+            FlagMenuContent(
+                current: message.flagColor,
+                onSet: { onSetFlag(message.id, $0) },
+                onToggle: { onToggleFlag(message.id) }
             )
         }
 
@@ -120,32 +120,45 @@ struct MessageListView: View {
 
 private struct MessageRow: View {
     let message: MailMessage
+    let showUnreadDot: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                if message.isFlagged {
-                    Image(systemName: "flag.fill")
-                        .foregroundStyle(.orange)
-                        .font(.caption)
+        HStack(alignment: .top, spacing: 8) {
+            ZStack(alignment: .topLeading) {
+                Color.clear.frame(width: 14, height: 14)
+                if showUnreadDot && !message.isRead {
+                        Circle()
+                        .fill(Color.blue)
+                        .frame(width: 8, height: 8)
+                        .padding(.top, 4)
                 }
-                Text(primaryParty)
-                    .font(.headline)
-                    .fontWeight(message.isRead ? .regular : .semibold)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    if let flag = message.flagColor {
+                        Image(systemName: "flag.fill")
+                            .foregroundStyle(flag.color)
+                            .font(.caption)
+                    }
+                    Text(primaryParty)
+                        .font(.headline)
+                        .fontWeight(message.isRead ? .regular : .semibold)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(message.date, style: .date)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(message.displaySubject)
+                    .font(.subheadline)
+                    .foregroundStyle(message.isRead ? .secondary : .primary)
                     .lineLimit(1)
-                Spacer()
-                Text(message.date, style: .date)
+                Text(message.preview)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
-            Text(message.displaySubject)
-                .font(.subheadline)
-                .foregroundStyle(message.isRead ? .secondary : .primary)
-                .lineLimit(1)
-            Text(message.preview)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
         }
         .padding(.vertical, 2)
     }

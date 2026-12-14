@@ -42,6 +42,35 @@ struct MacPopMailApp: App {
                     }
                 }
             }
+            CommandMenu("Flag") {
+                let hasSelection = store.selectedMessageID != nil
+                ForEach(MessageFlagColor.allCases) { color in
+                    Button {
+                        guard let id = store.selectedMessageID else { return }
+                        try? mailService.setFlag(id, color: color)
+                    } label: {
+                        Label {
+                            Text(color.title)
+                        } icon: {
+                            Image(systemName: "flag.fill")
+                                .foregroundStyle(color.color)
+                        }
+                    }
+                    .disabled(!hasSelection)
+                }
+                Divider()
+                Button("Clear Flag") {
+                    guard let id = store.selectedMessageID else { return }
+                    try? mailService.setFlag(id, color: nil)
+                }
+                .disabled(!hasSelection || store.selectedMessage?.flagColor == nil)
+                Button("Toggle Flag") {
+                    guard let id = store.selectedMessageID else { return }
+                    try? mailService.toggleFlag(id)
+                }
+                .disabled(!hasSelection)
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+            }
         }
 
         Settings {
