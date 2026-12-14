@@ -1,11 +1,11 @@
-# DagoMail (Mac POP Mail)
+# DagoMail
 
 A simple native **macOS** email client (Swift / SwiftUI) with:
 
 - **Password** accounts: POP3 or IMAP receive + SMTP send
 - **Microsoft 365 / Outlook**: OAuth sign-in + Microsoft Graph (Inbox + send)
 
-App display name: **DagoMail**. Xcode target/project folder is still `MacPopMail` (OAuth redirect stays `macpopmail://auth`).
+OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 ## Requirements
 
@@ -15,10 +15,10 @@ App display name: **DagoMail**. Xcode target/project folder is still `MacPopMail
 
 ## Open and run
 
-1. Fresh zip: https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/heads/cursor/mac-pop-mail-f1c4.zip
-2. Open **`mac-pop-mail/MacPopMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v9-html`
-4. Scheme **MacPopMail** → **My Mac** → Clean Build Folder → **⌘R**
+1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
+2. Open **`DagoMail/DagoMail.xcodeproj`**
+3. Confirm `VERSION.txt` says `dagomail-v10`
+4. Scheme **DagoMail** → **My Mac** → Clean Build Folder → **⌘R**
 
 ## Microsoft 365 / Outlook setup
 
@@ -49,7 +49,7 @@ No client secret is needed (public client + PKCE).
 
 1. **Settings** → Sign-in method → **Microsoft 365**
 2. Paste **Application (client) ID**
-3. Tenant: `common` (default), or `consumers` for personal-only
+3. Tenant: `common` (default), or your Directory (tenant) ID if the Azure app is single-tenant, or `consumers` for personal-only
 4. **Sign in with Microsoft…** → a login window should open → approve permissions
 5. **Save**
 6. **Check Mail** / **Compose**
@@ -103,10 +103,10 @@ That almost always means Azure never redirected back to the app.
 ## Layout
 
 ```
-mac-pop-mail/
+DagoMail/
   README.md
-  MacPopMail.xcodeproj/
-  MacPopMail/
+  DagoMail.xcodeproj/
+  MacPopMail/   # source files (internal folder name)
     Services/   # POP3, IMAP, SMTP, Microsoft OAuth, Graph
     Views/
 ```

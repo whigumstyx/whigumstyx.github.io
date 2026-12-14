@@ -1,0 +1,12 @@
+If Xcode says: Invalid redeclaration of 'body'
+
+You are opening an OLD unzip. Use the latest DagoMail zip:
+
+https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
+
+Then open:
+
+  .../DagoMail/DagoMail.xcodeproj
+
+Confirm VERSION.txt says dagomail-v10.
+Clean Build Folder, then Run.
