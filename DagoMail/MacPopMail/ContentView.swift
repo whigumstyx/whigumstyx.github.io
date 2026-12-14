@@ -13,13 +13,31 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            SidebarView(selection: $folder, counts: folderCounts)
-                .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
+            SidebarView(
+                selection: $folder,
+                counts: folderCounts,
+                onDropMessage: { id, destination in
+                    moveMessage(id, to: destination)
+                }
+            )
+            .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
         } content: {
             MessageListView(
                 folder: folder,
                 messages: store.messages(in: folder),
-                selectedID: $selectedID
+                selectedID: $selectedID,
+                onMove: { id, destination in
+                    _ = moveMessage(id, to: destination)
+                },
+                onMoveToTrash: { id in
+                    trashMessage(id)
+                },
+                onDeleteForever: { id in
+                    deleteForever(id)
+                },
+                onToggleRead: { id, isRead in
+                    try? store.markRead(id, isRead: isRead)
+                }
             )
             .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 420)
             .onChange(of: folder) { _, _ in
@@ -34,12 +52,10 @@ struct ContentView: View {
                     showCompose = true
                 },
                 onTrash: { message in
-                    try? mailService.moveToTrash(message.id)
-                    if selectedID == message.id { selectedID = nil }
+                    trashMessage(message.id)
                 },
                 onDeleteForever: { message in
-                    try? mailService.deleteForever(message.id)
-                    if selectedID == message.id { selectedID = nil }
+                    deleteForever(message.id)
                 }
             )
         }
@@ -109,6 +125,40 @@ struct ContentView: View {
         .onChange(of: selectedID) { _, newValue in
             guard let newValue else { return }
             try? store.markRead(newValue, isRead: true)
+        }
+    }
+
+    @discardableResult
+    private func moveMessage(_ id: UUID, to destination: MailFolder) -> Bool {
+        guard let message = store.messages.first(where: { $0.id == id }) else { return false }
+        guard message.folder != destination else { return false }
+        do {
+            try mailService.move(id, to: destination)
+            if selectedID == id {
+                selectedID = nil
+            }
+            return true
+        } catch {
+            mailService.lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func trashMessage(_ id: UUID) {
+        do {
+            try mailService.moveToTrash(id)
+            if selectedID == id { selectedID = nil }
+        } catch {
+            mailService.lastError = error.localizedDescription
+        }
+    }
+
+    private func deleteForever(_ id: UUID) {
+        do {
+            try mailService.deleteForever(id)
+            if selectedID == id { selectedID = nil }
+        } catch {
+            mailService.lastError = error.localizedDescription
         }
     }
 

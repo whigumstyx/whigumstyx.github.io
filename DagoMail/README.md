@@ -17,8 +17,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v10`
+3. Confirm `VERSION.txt` says `dagomail-v11-folders`
 4. Scheme **DagoMail** → **My Mac** → Clean Build Folder → **⌘R**
+
+Drag messages onto sidebar folders to move them. Right-click a message for **Move to Trash** (or **Delete Forever** only while viewing Trash).
 
 ## Microsoft 365 / Outlook setup
 
@@ -84,6 +86,7 @@ That almost always means Azure never redirected back to the app.
 | POP3 / IMAP password receive | Implemented |
 | SMTP password send | Implemented |
 | Local folders Inbox/Sent/Drafts/Trash | Implemented |
+| Drag to folder + right-click Move to Trash | Implemented |
 | Keychain secrets | Implemented |
 
 ## Limitations

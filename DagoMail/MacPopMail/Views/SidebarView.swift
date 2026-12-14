@@ -3,6 +3,7 @@ import SwiftUI
 struct SidebarView: View {
     @Binding var selection: MailFolder
     let counts: [MailFolder: Int]
+    var onDropMessage: (UUID, MailFolder) -> Bool
 
     var body: some View {
         List(selection: $selection) {
@@ -22,6 +23,10 @@ struct SidebarView: View {
                         Image(systemName: folder.systemImage)
                     }
                     .tag(folder)
+                    .dropDestination(for: MailDragPayload.self) { payloads, _ in
+                        guard let id = payloads.first?.messageID else { return false }
+                        return onDropMessage(id, folder)
+                    } isTargeted: { _ in }
                 }
             }
         }

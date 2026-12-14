@@ -232,12 +232,21 @@ final class MailService: ObservableObject {
         statusMessage = "Draft saved."
     }
 
-    func moveToTrash(_ id: UUID) throws {
-        try store.move(id, to: .trash)
+    func move(_ id: UUID, to folder: MailFolder) throws {
+        try store.move(id, to: folder)
+        statusMessage = "Moved to \(folder.rawValue)."
     }
 
+    /// Soft-delete: messages always go to Trash.
+    func moveToTrash(_ id: UUID) throws {
+        try store.move(id, to: .trash)
+        statusMessage = "Moved to Trash."
+    }
+
+    /// Permanent delete — only for messages already in Trash.
     func deleteForever(_ id: UUID) throws {
         try store.deletePermanently(id)
+        statusMessage = "Deleted forever."
     }
 
     private func looksLikeMicrosoftHost(_ account: AccountSettings) -> Bool {

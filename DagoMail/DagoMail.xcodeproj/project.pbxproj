@@ -12,6 +12,7 @@
 		2C2A683A04E04111AF31E668 /* MailFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = E47564F7A22E4E4697D5EA30 /* MailFolder.swift */; };
 		2C2A683A04E04111AF31E669 /* MailMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0616C2997D8D4012862443D1 /* MailMessage.swift */; };
 		2C2A683A04E04111AF31E66A /* AccountSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33E96097CC374AA895F2DE21 /* AccountSettings.swift */; };
+		2C2A683A04E04111AF31E67A /* MailDragPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */; };
 		2C2A683A04E04111AF31E66B /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B398F37BD07C4F0EB2C0CBDA /* KeychainStore.swift */; };
 		2C2A683A04E04111AF31E66C /* MailStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6F6107E1C7D4BECB5BC723A /* MailStore.swift */; };
 		2C2A683A04E04111AF31E66D /* TCPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6253F76FC754AE8B94D9488 /* TCPClient.swift */; };
@@ -37,6 +38,7 @@
 		E47564F7A22E4E4697D5EA30 /* MailFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailFolder.swift; sourceTree = "<group>"; };
 		0616C2997D8D4012862443D1 /* MailMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailMessage.swift; sourceTree = "<group>"; };
 		33E96097CC374AA895F2DE21 /* AccountSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSettings.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailDragPayload.swift; sourceTree = "<group>"; };
 		B398F37BD07C4F0EB2C0CBDA /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		D6F6107E1C7D4BECB5BC723A /* MailStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailStore.swift; sourceTree = "<group>"; };
 		D6253F76FC754AE8B94D9488 /* TCPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TCPClient.swift; sourceTree = "<group>"; };
@@ -105,6 +107,7 @@
 				E47564F7A22E4E4697D5EA30 /* MailFolder.swift */,
 				0616C2997D8D4012862443D1 /* MailMessage.swift */,
 				33E96097CC374AA895F2DE21 /* AccountSettings.swift */,
+				A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -212,6 +215,7 @@
 				2C2A683A04E04111AF31E668 /* MailFolder.swift in Sources */,
 				2C2A683A04E04111AF31E669 /* MailMessage.swift in Sources */,
 				2C2A683A04E04111AF31E66A /* AccountSettings.swift in Sources */,
+				2C2A683A04E04111AF31E67A /* MailDragPayload.swift in Sources */,
 				2C2A683A04E04111AF31E66B /* KeychainStore.swift in Sources */,
 				2C2A683A04E04111AF31E66C /* MailStore.swift in Sources */,
 				2C2A683A04E04111AF31E66D /* TCPClient.swift in Sources */,
@@ -274,7 +278,7 @@
 				CODE_SIGN_ENTITLEMENTS = MacPopMail/MacPopMail.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacPopMail/Info.plist;
@@ -300,7 +304,7 @@
 				CODE_SIGN_ENTITLEMENTS = MacPopMail/MacPopMail.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacPopMail/Info.plist;
