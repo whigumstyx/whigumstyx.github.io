@@ -1,1 +1,1 @@
-Mac POP Mail build stamp: 2026-12-14-microsoft-oauth-v6
+DagoMail build stamp: 2026-12-14-dagomail-v7

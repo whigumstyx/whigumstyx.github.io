@@ -1,9 +1,11 @@
-# Mac POP Mail
+# DagoMail (Mac POP Mail)
 
 A simple native **macOS** email client (Swift / SwiftUI) with:
 
 - **Password** accounts: POP3 or IMAP receive + SMTP send
 - **Microsoft 365 / Outlook**: OAuth sign-in + Microsoft Graph (Inbox + send)
+
+App display name: **DagoMail**. Xcode target/project folder is still `MacPopMail` (OAuth redirect stays `macpopmail://auth`).
 
 ## Requirements
 
@@ -15,7 +17,7 @@ A simple native **macOS** email client (Swift / SwiftUI) with:
 
 1. Fresh zip: https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/heads/cursor/mac-pop-mail-f1c4.zip
 2. Open **`mac-pop-mail/MacPopMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `microsoft-oauth-v6`
+3. Confirm `VERSION.txt` says `dagomail-v7`
 4. Scheme **MacPopMail** → **My Mac** → Clean Build Folder → **⌘R**
 
 ## Microsoft 365 / Outlook setup
@@ -42,7 +44,7 @@ Microsoft blocked username/password IMAP (“basic auth”). This app signs in w
 
 No client secret is needed (public client + PKCE).
 
-### 2. In Mac POP Mail
+### 2. In DagoMail
 
 1. **Settings** → Sign-in method → **Microsoft 365**
 2. Paste **Application (client) ID**

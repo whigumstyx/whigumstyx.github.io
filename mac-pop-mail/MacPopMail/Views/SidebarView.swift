@@ -26,6 +26,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle("Mac POP Mail")
+        .navigationTitle("DagoMail")
     }
 }
