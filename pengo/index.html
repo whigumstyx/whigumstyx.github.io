@@ -1,0 +1,1449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#05070d">
+<title>Pengo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2305070d'/%3E%3Ccircle cx='8' cy='8' r='5' fill='%23e23a45'/%3E%3Ccircle cx='8' cy='9' r='2.2' fill='%23f4f8ff'/%3E%3Crect x='6.2' y='7.2' width='1.4' height='1.4' fill='%2314121a'/%3E%3Crect x='8.6' y='7.2' width='1.4' height='1.4' fill='%2314121a'/%3E%3Crect x='6.6' y='9.4' width='2.8' height='1.5' fill='%23ffd23a'/%3E%3C/svg%3E">
+<style>
+  :root { --btn:#0c1c33; --edge:#3d7eb8; --on:#164e86; --txt:#e7f4ff; --gold:#ffd56a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; background: #05070d; color: var(--txt); overflow: hidden;
+    font-family: "Courier New", ui-monospace, Menlo, Consolas, monospace;
+    touch-action: none; user-select: none; -webkit-user-select: none; overscroll-behavior: none;
+  }
+  #app {
+    position: fixed; inset: 0;
+    display: grid;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "util" "screen" "pad";
+  }
+  #util { grid-area: util; display: flex; gap: 6px; padding: 6px 8px 6px 108px; }
+  #screen { grid-area: screen; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  canvas#cv { display: block; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: none; background: #05070d; }
+  #side { display: contents; }
+  #pad { grid-area: pad; width: 100%; display: flex; justify-content: center; padding: 4px 8px 10px; }
+  #dpad { position: relative; width: min(240px, 68vw); aspect-ratio: 1; touch-action: none; }
+  #dpad button {
+    position: absolute; width: 38%; height: 38%; display: flex; align-items: center; justify-content: center;
+  }
+  #dpad svg { width: 48%; height: 48%; fill: var(--txt); pointer-events: none; }
+  #bU { left: 31%; top: 0; } #bD { left: 31%; bottom: 0; } #bL { left: 0; top: 31%; } #bR { right: 0; top: 31%; }
+  button {
+    font: inherit; color: var(--txt); background: var(--btn); border: 2px solid var(--edge);
+    border-radius: 10px; touch-action: none; padding: 0; cursor: pointer;
+  }
+  button.on, button:active { background: var(--on); }
+  .ub { flex: 1 1 0; min-height: 44px; font-size: 12px; font-weight: 800; letter-spacing: .05em; }
+  #legend {
+    display: none; flex-direction: column; justify-content: center; gap: 10px;
+    padding: 16px 18px 16px 8px; color: #c5dff3; font-size: 13px; line-height: 1.35; letter-spacing: .02em;
+  }
+  #legend b { color: var(--gold); font-size: 12px; letter-spacing: .14em; }
+  a.home-menu {
+    position: fixed; z-index: 20;
+    left: calc(env(safe-area-inset-left, 0px) + 8px);
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    min-height: 44px; min-width: 44px; height: 44px; padding: 0 12px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    text-decoration: none; text-transform: uppercase;
+    font: bold 12px/1 "Courier New", ui-monospace, Menlo, monospace; letter-spacing: .08em;
+    color: var(--txt); background: var(--btn); border: 2px solid var(--edge); border-radius: 10px;
+  }
+  a.home-menu svg { width: 15px; height: 15px; display: block; fill: currentColor; }
+  a.home-menu:active { background: var(--on); }
+  #help {
+    position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center;
+    background: rgba(2, 6, 14, .72); padding: 18px;
+  }
+  #help.open { display: flex; }
+  #help .panel {
+    width: min(440px, 100%); max-height: min(86dvh, 640px); overflow: auto;
+    background: #0c1c33; color: var(--txt); border: 2px solid var(--gold); border-radius: 14px;
+    padding: 16px 16px 14px; touch-action: pan-y;
+  }
+  #help h2 { margin: 0 0 8px; font-size: 18px; letter-spacing: .08em; color: var(--gold); }
+  #help p, #help li { font-size: 14px; line-height: 1.4; color: #d7ebf8; }
+  #help ul { margin: 8px 0 12px; padding-left: 18px; }
+  #helpClose { width: 100%; min-height: 48px; font-weight: 800; letter-spacing: .08em; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (orientation: landscape) and (max-height: 740px) {
+    #app {
+      grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas: "util screen" "pad screen";
+    }
+    #util { display: grid; grid-template-columns: 1fr 1fr; padding: 52px 8px 4px; }
+    #pad { align-self: end; padding: 4px 8px 8px; }
+    #dpad { width: min(100%, 42dvh, 200px); }
+  }
+  @media (min-width: 980px) {
+    #app {
+      grid-template-columns: 200px minmax(0, 1fr) 250px;
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas: "util screen legend" "pad screen legend";
+    }
+    #util { flex-direction: column; display: flex; padding: 58px 12px 8px; }
+    #pad { align-self: end; padding: 8px 12px 18px; }
+    #dpad { width: min(180px, 32dvh); }
+    #legend { display: flex; }
+  }
+</style>
+</head>
+<body>
+<a class="home-menu" href="../" aria-label="Back to the games menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a>
+<div id="app">
+  <div id="util">
+    <button class="ub" id="uStart" type="button">START</button>
+    <button class="ub" id="uPause" type="button">PAUSE</button>
+    <button class="ub" id="uSound" type="button">SOUND</button>
+    <button class="ub" id="uHelp" type="button">HELP</button>
+  </div>
+  <div id="screen"><canvas id="cv" width="240" height="308" aria-label="Pengo ice field"></canvas></div>
+  <div id="side">
+    <div id="pad">
+      <div id="dpad" aria-label="Move">
+        <button id="bU" type="button" aria-label="Up"><svg viewBox="0 0 10 10"><path d="M5 1 9 8H1z"/></svg></button>
+        <button id="bL" type="button" aria-label="Left"><svg viewBox="0 0 10 10"><path d="M1 5 8 1v8z"/></svg></button>
+        <button id="bR" type="button" aria-label="Right"><svg viewBox="0 0 10 10"><path d="M9 5 2 1v8z"/></svg></button>
+        <button id="bD" type="button" aria-label="Down"><svg viewBox="0 0 10 10"><path d="M5 9 1 2h8z"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <aside id="legend">
+    <b>HOW TO PLAY</b>
+    <div>Arrows or WASD move Pengo. Walking into a block pushes it. The block slides until it hits something.</div>
+    <div>Crush a Sno-Bee between a sliding block and a wall, or another block, for 1600. A bee in the open is 400.</div>
+    <div>Walk into a wall to stun bees on that edge. Shove a stuck block to stun a bee beside it, then step on it for 100.</div>
+    <div>Line the three diamond blocks up for 5000. Pack them into a solid row for 10000.</div>
+  </aside>
+</div>
+<div id="help" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="panel">
+    <h2 id="helpTitle">HOW TO PLAY</h2>
+    <p>Clear each ice field of Sno-Bees. You have three lives, and the rounds get faster.</p>
+    <ul>
+      <li>Move with the arrows, WASD, the pad, or by swiping the field.</li>
+      <li>Walk into an ice block to push it. It slides until it hits a wall, a block, or Pengo.</li>
+      <li>Crush a Sno-Bee between that block and a wall or another block for 1600 points. Hitting a bee in the open scores 400.</li>
+      <li>Walk into the border to stun every Sno-Bee along that wall. Pushing a block that cannot move stuns bees next to it. Step on a stunned bee for 100.</li>
+      <li>Sno-Bees hatch out of ice and nibble paths toward you. Diamond blocks take them much longer to break.</li>
+      <li>Three diamond blocks in one line score 5000. Touching in a straight row of three scores 10000.</li>
+      <li>Clear every bee to finish the round and take a time bonus.</li>
+    </ul>
+    <button id="helpClose" type="button">CLOSE</button>
+  </div>
+</div>
+<div id="status" class="sr" aria-live="polite"></div>
+<script>
+(function () {
+  'use strict';
+
+  var COLS = 15, ROWS = 17, TILE = 16, HUD = 36;
+  var W = COLS * TILE, H = HUD + ROWS * TILE;
+  var EMPTY = 0, ICE = 1, DIAMOND = 2, WALL = 3;
+  var DIRS = [{x:0,y:-1},{x:1,y:0},{x:0,y:1},{x:-1,y:0}];
+  var FONT = {
+    ' ':['000','000','000','000','000'],
+    'A':['010','101','111','101','101'],'B':['110','101','110','101','110'],
+    'C':['011','100','100','100','011'],'D':['110','101','101','101','110'],
+    'E':['111','100','110','100','111'],'F':['111','100','110','100','100'],
+    'G':['011','100','101','101','011'],'H':['101','101','111','101','101'],
+    'I':['111','010','010','010','111'],'J':['001','001','001','101','010'],
+    'K':['101','110','100','110','101'],'L':['100','100','100','100','111'],
+    'M':['101','111','101','101','101'],'N':['110','101','101','101','101'],
+    'O':['010','101','101','101','010'],'P':['110','101','110','100','100'],
+    'Q':['010','101','101','011','001'],'R':['110','101','110','101','101'],
+    'S':['011','100','010','001','110'],'T':['111','010','010','010','010'],
+    'U':['101','101','101','101','111'],'V':['101','101','101','101','010'],
+    'W':['101','101','101','111','101'],'X':['101','101','010','101','101'],
+    'Y':['101','101','010','010','010'],'Z':['111','001','010','100','111'],
+    '0':['111','101','101','101','111'],'1':['010','110','010','010','111'],
+    '2':['110','001','010','100','111'],'3':['110','001','110','001','110'],
+    '4':['101','101','111','001','001'],'5':['111','100','110','001','110'],
+    '6':['011','100','111','101','111'],'7':['111','001','010','010','010'],
+    '8':['111','101','111','101','111'],'9':['111','101','111','001','110'],
+    '-':['000','000','111','000','000'],'.':['000','000','000','000','010'],
+    '!':['010','010','010','000','010'],'?':['110','001','010','000','010']
+  };
+
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var grid = null, pengo = null, bees = [], eggs = [], slides = [];
+  var popups = [], particles = [], shakes = new Map();
+  var mode = 'title', score = 0, high = 0, highAtStart = 0, lives = 3, round = 1;
+  var cfg = null, rand = Math.random, frame = 0;
+  var readyT = 0, clearT = 0, deathT = 0, bonusShow = 0, diamondLevel = 0;
+  var cam = 0, wallFlash = -1, wallFlashT = 0, scoreFlash = 0, roundFrames = 0;
+  var paused = false, helpOpen = false, muted = false, running = true, sandbox = false, beesFrozen = false;
+  var forcedDir = -1, audio = null;
+  var pointers = new Map();
+  var keysDown = Object.create(null);
+  var lastKeyDir = -1;
+
+  try { high = parseInt(localStorage.getItem('pengo-high') || '0', 10) || 0; } catch (e) { high = 0; }
+  try { muted = localStorage.getItem('pengo-muted') === '1'; } catch (e) { muted = false; }
+
+  function makeRand(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = (rand() * (i + 1)) | 0;
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function inb(x, y) { return x >= 0 && y >= 0 && x < COLS && y < ROWS; }
+  function pad(n) { n = Math.max(0, Math.min(999999, n|0)); var s = String(n); while (s.length < 6) s = '0' + s; return s; }
+  function cfgFor(r) {
+    var table = [
+      {bees:4, steps:52, pengoSp:0.13, beeSp:0.062, slideSp:0.38, aggr:0.62, brk:0.2, breakT:62, diamondT:200, hatch0:55, hatchGap:100, seed:4811},
+      {bees:5, steps:46, pengoSp:0.14, beeSp:0.074, slideSp:0.4, aggr:0.7, brk:0.24, breakT:52, diamondT:170, hatch0:40, hatchGap:80, seed:9022},
+      {bees:6, steps:40, pengoSp:0.15, beeSp:0.086, slideSp:0.42, aggr:0.78, brk:0.3, breakT:44, diamondT:145, hatch0:30, hatchGap:64, seed:1337},
+      {bees:6, steps:34, pengoSp:0.16, beeSp:0.096, slideSp:0.44, aggr:0.86, brk:0.36, breakT:36, diamondT:120, hatch0:22, hatchGap:48, seed:7771}
+    ];
+    var i = Math.min(r - 1, table.length - 1);
+    var c = Object.assign({}, table[i]);
+    if (r > table.length) {
+      var extra = r - table.length;
+      c.beeSp = Math.min(c.pengoSp * 0.9, c.beeSp + extra * 0.006);
+      c.hatch0 = Math.max(14, c.hatch0 - extra * 3);
+      c.aggr = Math.min(0.93, c.aggr + extra * 0.02);
+      c.seed = (1000 + r * 97) >>> 0;
+    }
+    return c;
+  }
+  function say(msg) { document.getElementById('status').textContent = msg; }
+  function saveHigh() { try { localStorage.setItem('pengo-high', String(high)); } catch (e) {} }
+  function addScore(n) {
+    score = Math.min(999999, score + n);
+    scoreFlash = 12;
+    if (score > high) { high = score; saveHigh(); }
+  }
+  function unlock() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audio) { try { audio = new AC(); } catch (e) { return; } }
+    if (audio.state === 'suspended') audio.resume();
+  }
+  function tone(freq, len, type, vol, slideTo) {
+    if (muted || !audio) return;
+    try {
+      var t = audio.currentTime;
+      var o = audio.createOscillator();
+      var g = audio.createGain();
+      o.type = type || 'square';
+      o.frequency.setValueAtTime(Math.max(40, freq), t);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + len);
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g); g.connect(audio.destination);
+      o.start(t); o.stop(t + len + 0.02);
+    } catch (e) {}
+  }
+  function noise(dur, vol) {
+    if (muted || !audio) return;
+    try {
+      var n = Math.max(1, (audio.sampleRate * dur) | 0);
+      var buf = audio.createBuffer(1, n, audio.sampleRate);
+      var data = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      var src = audio.createBufferSource();
+      var g = audio.createGain();
+      src.buffer = buf; g.gain.value = vol;
+      src.connect(g); g.connect(audio.destination);
+      src.start();
+    } catch (e) {}
+  }
+  function sfxPush() { tone(210, 0.07, 'square', 0.035, 110); }
+  function sfxStop() { tone(90, 0.05, 'square', 0.03); }
+  function sfxSmash() { tone(360, 0.09, 'square', 0.04, 180); }
+  function sfxCrush() { noise(0.12, 0.05); tone(240, 0.14, 'square', 0.045, 70); }
+  function sfxKick() { tone(160, 0.06, 'square', 0.03, 70); }
+  function sfxShake() { noise(0.05, 0.03); }
+  function sfxHatch() { tone(520, 0.08, 'square', 0.035, 760); }
+  function sfxSquish() { tone(180, 0.06, 'triangle', 0.04, 90); }
+  function sfxBreak() { noise(0.06, 0.025); }
+  function sfxDie() { tone(420, 0.28, 'square', 0.05, 70); }
+  function sfxClear() { tone(523, 0.1, 'square', 0.04); setTimeout(function(){ tone(659, 0.1, 'square', 0.04); }, 90); setTimeout(function(){ tone(784, 0.16, 'square', 0.045); }, 180); }
+  function sfxDiamond() { tone(880, 0.08, 'square', 0.04); setTimeout(function(){ tone(1175, 0.12, 'square', 0.04); }, 70); }
+  function sfxStart() { tone(392, 0.08, 'square', 0.04); setTimeout(function(){ tone(523, 0.08, 'square', 0.04); }, 80); setTimeout(function(){ tone(659, 0.12, 'square', 0.045); }, 160); }
+
+  function liveBee(b) { return b && (b.state === 'walk' || b.state === 'break' || b.state === 'hatch' || b.state === 'stun'); }
+  function beeCell(b) {
+    if (b.p >= 0.5) return {x: b.tx, y: b.ty};
+    return {x: b.x, y: b.y};
+  }
+  function ip(e) { return {x: e.x + (e.tx - e.x) * e.p, y: e.y + (e.ty - e.y) * e.p}; }
+  function overlap(a, b, dist) {
+    var pa = ip(a), pb = ip(b), dx = pa.x - pb.x, dy = pa.y - pb.y;
+    return dx * dx + dy * dy < dist * dist;
+  }
+  function slideBlocks(x, y, self) {
+    for (var i = 0; i < slides.length; i++) {
+      var s = slides[i];
+      if (s === self) continue;
+      if (s.tx === x && s.ty === y) return true;
+      if (s.p < 0.82 && s.x === x && s.y === y) return true;
+    }
+    return false;
+  }
+  function pengoHits(x, y) {
+    if (!pengo) return false;
+    if (pengo.x === x && pengo.y === y && pengo.p < 0.5) return true;
+    if (pengo.p >= 0.45 && pengo.tx === x && pengo.ty === y) return true;
+    return false;
+  }
+  function isStaticSolid(x, y) {
+    if (!inb(x, y)) return true;
+    var c = grid[y][x];
+    return c === WALL || c === ICE || c === DIAMOND;
+  }
+  function canPlace(x, y) {
+    if (!inb(x, y)) return false;
+    if (grid[y][x] !== EMPTY) return false;
+    if (pengoHits(x, y)) return false;
+    if (slideBlocks(x, y, null)) return false;
+    return true;
+  }
+  function eggAt(x, y) {
+    for (var i = 0; i < eggs.length; i++) if (eggs[i].x === x && eggs[i].y === y) return eggs[i];
+    return null;
+  }
+  function pullEgg(x, y) {
+    for (var i = 0; i < eggs.length; i++) {
+      if (eggs[i].x === x && eggs[i].y === y) return eggs.splice(i, 1)[0];
+    }
+    return null;
+  }
+  function spawnBee(x, y) {
+    bees.push({
+      x: x, y: y, tx: x, ty: y, p: 0, dir: (rand() * 4) | 0,
+      state: 'hatch', timer: 16, step: 0, breakX: -1, breakY: -1, pause: 0
+    });
+  }
+  function stunBee(b) {
+    var c = beeCell(b);
+    b.x = c.x; b.y = c.y; b.tx = c.x; b.ty = c.y; b.p = 0;
+    b.state = 'stun'; b.timer = 150;
+  }
+  function popup(text, cx, cy, gold) {
+    popups.push({text: String(text), x: cx * TILE + 8, y: cy * TILE + HUD - 2, life: 48, gold: !!gold});
+    if (popups.length > 8) popups.shift();
+  }
+  function bursts(cx, cy, col) {
+    for (var i = 0; i < 8; i++) {
+      particles.push({
+        x: cx * TILE + 8, y: cy * TILE + HUD + 8,
+        vx: (Math.random() - 0.5) * 2.4, vy: (Math.random() - 0.6) * 2.2,
+        life: 14 + ((Math.random() * 8) | 0), col: col
+      });
+    }
+  }
+  function diamondPositions() {
+    var ds = [];
+    if (!grid) return ds;
+    for (var y = 0; y < ROWS; y++) for (var x = 0; x < COLS; x++) if (grid[y][x] === DIAMOND) ds.push({x:x,y:y});
+    for (var i = 0; i < slides.length; i++) if (slides[i].kind === DIAMOND) {
+      var s = slides[i];
+      ds.push(s.p >= 0.5 ? {x:s.tx,y:s.ty} : {x:s.x,y:s.y});
+    }
+    return ds;
+  }
+  function alignmentLevel() {
+    var ds = diamondPositions();
+    if (ds.length !== 3) return 0;
+    var sameY = ds[0].y === ds[1].y && ds[1].y === ds[2].y;
+    var sameX = ds[0].x === ds[1].x && ds[1].x === ds[2].x;
+    if (sameY) {
+      var xs = [ds[0].x, ds[1].x, ds[2].x].sort(function(a,b){return a-b;});
+      return xs[2] - xs[0] === 2 ? 2 : 1;
+    }
+    if (sameX) {
+      var ys = [ds[0].y, ds[1].y, ds[2].y].sort(function(a,b){return a-b;});
+      return ys[2] - ys[0] === 2 ? 2 : 1;
+    }
+    return 0;
+  }
+  function checkDiamonds() {
+    var level = alignmentLevel();
+    if (level > diamondLevel) {
+      var add = level === 2 ? (diamondLevel === 1 ? 5000 : 10000) : 5000;
+      diamondLevel = level;
+      addScore(add);
+      popup(level === 2 ? '10000' : '5000', 7, 8, true);
+      sfxDiamond();
+      cam = 4;
+    }
+  }
+  function countDiamonds() {
+    var n = 0;
+    for (var y = 1; y < ROWS - 1; y++) for (var x = 1; x < COLS - 1; x++) if (grid[y][x] === DIAMOND) n++;
+    return n;
+  }
+  function foesLeft() {
+    var n = eggs.length;
+    for (var i = 0; i < slides.length; i++) if (slides[i].egg && slides[i].egg.t > 0) n++;
+    for (var j = 0; j < bees.length; j++) if (bees[j].state !== 'dead') n++;
+    return n;
+  }
+
+  function reserved(x, y) {
+    if (y === 15 && x >= 6 && x <= 8) return true;
+    if (y === 14 && x >= 6 && x <= 8) return true;
+    if (x === 7 && (y === 13 || y === 12)) return true;
+    return false;
+  }
+  function beginRound() {
+    sandbox = false;
+    beesFrozen = false;
+    cfg = cfgFor(round);
+    rand = makeRand(cfg.seed + round * 17);
+    grid = [];
+    for (var y = 0; y < ROWS; y++) {
+      var row = [];
+      for (var x = 0; x < COLS; x++) row.push((x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1) ? WALL : ICE);
+      grid.push(row);
+    }
+    var lobby = [[6,15],[7,15],[8,15],[6,14],[7,14],[8,14],[7,12]];
+    for (var i = 0; i < lobby.length; i++) grid[lobby[i][1]][lobby[i][0]] = EMPTY;
+    var x = 7, y = 12, dir = 0;
+    for (var s = 0; s < cfg.steps; s++) {
+      if (rand() < 0.34) dir = (dir + (rand() < 0.5 ? 1 : 3)) & 3;
+      var nx = x + DIRS[dir].x, ny = y + DIRS[dir].y;
+      if (nx < 1 || ny < 1 || nx > COLS - 2 || ny > ROWS - 2) { dir = (dir + 1) & 3; continue; }
+      x = nx; y = ny;
+      if (!(x === 7 && y === 13)) grid[y][x] = EMPTY;
+    }
+    for (var L = 0; L < lobby.length; L++) grid[lobby[L][1]][lobby[L][0]] = EMPTY;
+    grid[13][7] = ICE;
+
+    var spots = [];
+    for (var yy = 1; yy < ROWS - 1; yy++) for (var xx = 1; xx < COLS - 1; xx++) {
+      if (grid[yy][xx] !== ICE || reserved(xx, yy)) continue;
+      var edge = false;
+      for (var d = 0; d < 4; d++) {
+        var ax = xx + DIRS[d].x, ay = yy + DIRS[d].y;
+        if (inb(ax, ay) && grid[ay][ax] === EMPTY) edge = true;
+      }
+      spots.push({x:xx, y:yy, edge:edge ? 0 : 1});
+    }
+    shuffle(spots);
+    spots.sort(function(a, b){ return a.edge - b.edge; });
+    var diamonds = [];
+    for (var p = 0; p < spots.length && diamonds.length < 3; p++) {
+      var ok = true;
+      for (var q = 0; q < diamonds.length; q++) {
+        var md = Math.abs(spots[p].x - diamonds[q].x) + Math.abs(spots[p].y - diamonds[q].y);
+        if (md < 5) ok = false;
+      }
+      if (!ok && diamonds.length && spots.length < 12) ok = true;
+      if (!ok) continue;
+      diamonds.push(spots[p]);
+      grid[spots[p].y][spots[p].x] = DIAMOND;
+    }
+    var guard = 0;
+    while (alignmentLevel() > 0 && guard++ < 24) {
+      var last = diamonds[diamonds.length - 1];
+      grid[last.y][last.x] = ICE;
+      var moved = false;
+      for (var t = 0; t < spots.length; t++) {
+        var sp = spots[t];
+        if (grid[sp.y][sp.x] !== ICE) continue;
+        grid[sp.y][sp.x] = DIAMOND;
+        if (alignmentLevel() === 0) { last.x = sp.x; last.y = sp.y; moved = true; break; }
+        grid[sp.y][sp.x] = ICE;
+      }
+      if (!moved) { grid[last.y][last.x] = DIAMOND; break; }
+    }
+    diamondLevel = alignmentLevel();
+
+    eggs = []; bees = []; slides = []; popups = []; particles = []; shakes = new Map();
+    var eggSpots = [];
+    for (var ey = 1; ey < ROWS - 1; ey++) for (var ex = 1; ex < COLS - 1; ex++) {
+      if (grid[ey][ex] !== ICE) continue;
+      if (Math.abs(ex - 7) + Math.abs(ey - 15) < 5) continue;
+      var nearOpen = false;
+      for (var ed = 0; ed < 4; ed++) {
+        var ox = ex + DIRS[ed].x, oy = ey + DIRS[ed].y;
+        if (inb(ox, oy) && grid[oy][ox] === EMPTY) nearOpen = true;
+      }
+      eggSpots.push({x:ex, y:ey, open: nearOpen ? 0 : 1});
+    }
+    shuffle(eggSpots);
+    eggSpots.sort(function(a, b){ return a.open - b.open; });
+    for (var e = 0; e < cfg.bees && e < eggSpots.length; e++) {
+      eggs.push({x: eggSpots[e].x, y: eggSpots[e].y, t: cfg.hatch0 + e * cfg.hatchGap});
+    }
+    pengo = {x:7, y:15, tx:7, ty:15, p:0, dir:0, face:0, inv:0, step:0, kickCool:0, pushCool:0, lunge:0};
+    mode = 'ready';
+    readyT = 75;
+    roundFrames = 0;
+    say('Round ' + round);
+  }
+
+  function startGame() {
+    unlock();
+    score = 0; lives = 3; round = 1; highAtStart = high; paused = false;
+    startGameCloseHelp();
+    beginRound();
+    sfxStart();
+  }
+  function startGameCloseHelp() {
+    helpOpen = false;
+    document.getElementById('help').classList.remove('open');
+  }
+
+  function wallKick(dir) {
+    if (pengo.kickCool > 0) return;
+    pengo.kickCool = 32;
+    pengo.lunge = 5;
+    wallFlash = dir; wallFlashT = 12;
+    cam = Math.max(cam, 2.5);
+    sfxKick();
+    for (var i = 0; i < bees.length; i++) {
+      var b = bees[i];
+      if (b.state === 'squash' || b.state === 'dead') continue;
+      var c = beeCell(b), on = false;
+      if (dir === 0 && c.y === 1) on = true;
+      if (dir === 2 && c.y === ROWS - 2) on = true;
+      if (dir === 3 && c.x === 1) on = true;
+      if (dir === 1 && c.x === COLS - 2) on = true;
+      if (on) stunBee(b);
+    }
+  }
+  function shakeBlock(x, y) {
+    shakes.set(x + ',' + y, 12);
+    pengo.lunge = 4;
+    sfxShake();
+    for (var i = 0; i < bees.length; i++) {
+      var b = bees[i];
+      if (b.state === 'squash' || b.state === 'dead') continue;
+      var c = beeCell(b);
+      if (Math.abs(c.x - x) + Math.abs(c.y - y) === 1) stunBee(b);
+    }
+  }
+  function tryPush(nx, ny, dir) {
+    var dx = DIRS[dir].x, dy = DIRS[dir].y;
+    var bx = nx + dx, by = ny + dy;
+    pengo.pushCool = 12;
+    var blocked = !inb(bx, by) || grid[by][bx] === WALL || grid[by][bx] === ICE || grid[by][bx] === DIAMOND || slideBlocks(bx, by, null) || pengoHits(bx, by);
+    if (blocked) { shakeBlock(nx, ny); return; }
+    var kind = grid[ny][nx];
+    var egg = pullEgg(nx, ny);
+    grid[ny][nx] = EMPTY;
+    slides.push({x:nx, y:ny, tx:bx, ty:by, p:0, dir:dir, kind:kind, egg:egg});
+    pengo.lunge = 4;
+    sfxPush();
+  }
+  function dirHeld(d) {
+    var names = [['ArrowUp','KeyW'],['ArrowRight','KeyD'],['ArrowDown','KeyS'],['ArrowLeft','KeyA']];
+    for (var i = 0; i < names[d].length; i++) if (keysDown[names[d][i]]) return true;
+    var vals = pointers.values();
+    var n = vals.next();
+    while (!n.done) { if (n.value === d) return true; n = vals.next(); }
+    return false;
+  }
+  function currentDir() {
+    if (forcedDir >= 0) return forcedDir;
+    if (lastKeyDir >= 0 && dirHeld(lastKeyDir)) return lastKeyDir;
+    var order = ['ArrowUp','KeyW','ArrowRight','KeyD','ArrowDown','KeyS','ArrowLeft','KeyA'];
+    var map = {ArrowUp:0,KeyW:0,ArrowRight:1,KeyD:1,ArrowDown:2,KeyS:2,ArrowLeft:3,KeyA:3};
+    for (var i = 0; i < order.length; i++) if (keysDown[order[i]]) return map[order[i]];
+    var last = -1;
+    pointers.forEach(function(d){ last = d; });
+    return last;
+  }
+  function updatePengo() {
+    if (pengo.inv > 0) pengo.inv--;
+    if (pengo.kickCool > 0) pengo.kickCool--;
+    if (pengo.pushCool > 0) pengo.pushCool--;
+    if (pengo.lunge > 0) pengo.lunge--;
+    if (pengo.p > 0) {
+      pengo.p += cfg.pengoSp;
+      if (pengo.p >= 1) {
+        pengo.x = pengo.tx; pengo.y = pengo.ty; pengo.p = 0;
+        pengo.tx = pengo.x; pengo.ty = pengo.y; pengo.step++;
+      } else return;
+    }
+    var d = currentDir();
+    if (d < 0) return;
+    pengo.face = d; pengo.dir = d;
+    var nx = pengo.x + DIRS[d].x, ny = pengo.y + DIRS[d].y;
+    if (!inb(nx, ny) || grid[ny][nx] === WALL) { wallKick(d); return; }
+    if (slideBlocks(nx, ny, null)) return;
+    for (var i = 0; i < bees.length; i++) {
+      var b = bees[i];
+      if (!liveBee(b)) continue;
+      var c = beeCell(b);
+      if (c.x === nx && c.y === ny) {
+        if (b.state === 'stun') collectBee(b);
+        else killPengo();
+        return;
+      }
+    }
+    var cell = grid[ny][nx];
+    if (cell === EMPTY) {
+      pengo.tx = nx; pengo.ty = ny; pengo.p = cfg.pengoSp;
+      return;
+    }
+    if ((cell === ICE || cell === DIAMOND) && pengo.pushCool === 0) tryPush(nx, ny, d);
+  }
+  function collectBee(b) {
+    if (b.state === 'dead') return;
+    var c = beeCell(b);
+    b.state = 'dead';
+    addScore(100);
+    popup('100', c.x, c.y, false);
+    bursts(c.x, c.y, '#ffe08a');
+    sfxSquish();
+  }
+  function killPengo() {
+    if (mode !== 'play' || pengo.inv > 0) return;
+    mode = 'death';
+    deathT = 68;
+    lives--;
+    cam = 5;
+    sfxDie();
+    say(lives > 0 ? 'Pengo is down' : 'Game over');
+  }
+  function evictPengo(x, y) {
+    var on = pengo.x === x && pengo.y === y;
+    var into = pengo.tx === x && pengo.ty === y && pengo.p > 0;
+    if (!on && !into) return;
+    if (on) {
+      for (var d = 0; d < 4; d++) {
+        var nx = x + DIRS[d].x, ny = y + DIRS[d].y;
+        if (inb(nx, ny) && grid[ny][nx] === EMPTY && !slideBlocks(nx, ny, null)) {
+          pengo.x = nx; pengo.y = ny; pengo.tx = nx; pengo.ty = ny; pengo.p = 0;
+          return;
+        }
+      }
+    }
+    pengo.p = 0; pengo.tx = pengo.x; pengo.ty = pengo.y;
+  }
+  function placeSlide(s, x, y) {
+    if (!canPlace(x, y)) {
+      evictPengo(x, y);
+    }
+    if (!inb(x, y) || grid[y][x] === WALL) return;
+    if (grid[y][x] === ICE || grid[y][x] === DIAMOND) return;
+    evictPengo(x, y);
+    var kind = s.kind;
+    s.kind = -1;
+    grid[y][x] = kind;
+    if (s.egg && s.egg.t > 0) eggs.push({x:x, y:y, t:s.egg.t});
+    s.egg = null;
+    checkDiamonds();
+  }
+  function squashBee(b, pts, dir) {
+    var c = beeCell(b);
+    b.state = 'squash'; b.timer = 22; b.dir = dir;
+    b.x = c.x; b.y = c.y; b.tx = c.x; b.ty = c.y; b.p = 0;
+    addScore(pts);
+    popup(String(pts), c.x, c.y, pts >= 1600);
+    bursts(c.x, c.y, pts >= 1600 ? '#ffd56a' : '#d7f3ff');
+    if (pts >= 1600) sfxCrush(); else sfxSmash();
+    cam = pts >= 1600 ? 6 : 3;
+  }
+  function crush(slide, bee) {
+    if (!liveBee(bee)) return false;
+    var dx = DIRS[slide.dir].x, dy = DIRS[slide.dir].y;
+    var bc = beeCell(bee);
+    var fx = bc.x + dx, fy = bc.y + dy;
+    var pinned = isStaticSolid(fx, fy) || slideBlocks(fx, fy, slide);
+    var sx = pinned ? bc.x - dx : bc.x;
+    var sy = pinned ? bc.y - dy : bc.y;
+    if (!inb(sx, sy) || grid[sy][sx] === WALL || grid[sy][sx] === ICE || grid[sy][sx] === DIAMOND) {
+      sx = slide.x; sy = slide.y;
+    }
+    squashBee(bee, pinned ? 1600 : 400, slide.dir);
+    placeSlide(slide, sx, sy);
+    return true;
+  }
+  function updateSlides() {
+    for (var i = slides.length - 1; i >= 0; i--) {
+      var s = slides[i];
+      if (s.egg) {
+        s.egg.t--;
+        if (s.egg.t <= 0) {
+          var c = s.p >= 0.5 ? {x:s.tx, y:s.ty} : {x:s.x, y:s.y};
+          slides.splice(i, 1);
+          if (inb(c.x, c.y) && grid[c.y][c.x] === EMPTY) spawnBee(c.x, c.y);
+          bursts(c.x, c.y, '#d7f3ff');
+          sfxHatch();
+          continue;
+        }
+      }
+      s.p += cfg.slideSp;
+      if (s.p >= 1) {
+        var bee = null;
+        for (var b = 0; b < bees.length; b++) {
+          if (!liveBee(bees[b])) continue;
+          var bc = beeCell(bees[b]);
+          if (bc.x === s.tx && bc.y === s.ty) bee = bees[b];
+        }
+        if (!bee) {
+          for (var b2 = 0; b2 < bees.length; b2++) {
+            if (liveBee(bees[b2]) && overlap(s, bees[b2], 0.62)) { bee = bees[b2]; break; }
+          }
+        }
+        if (bee && crush(s, bee)) { slides.splice(i, 1); continue; }
+        var dx = DIRS[s.dir].x, dy = DIRS[s.dir].y;
+        var nx = s.tx + dx, ny = s.ty + dy;
+        var nextBlocked = !inb(nx, ny) || grid[ny][nx] !== EMPTY || slideBlocks(nx, ny, s) || pengoHits(nx, ny);
+        if (nextBlocked) {
+          placeSlide(s, s.tx, s.ty);
+          slides.splice(i, 1);
+          sfxStop();
+          continue;
+        }
+        s.x = s.tx; s.y = s.ty; s.p = 0;
+        s.tx = nx; s.ty = ny;
+      } else {
+        for (var k = 0; k < bees.length; k++) {
+          if (liveBee(bees[k]) && overlap(s, bees[k], 0.58)) {
+            if (crush(s, bees[k])) slides.splice(i, 1);
+            break;
+          }
+        }
+      }
+    }
+  }
+  function updateEggs() {
+    for (var i = eggs.length - 1; i >= 0; i--) {
+      var e = eggs[i];
+      if (!inb(e.x, e.y) || grid[e.y][e.x] !== ICE) { eggs.splice(i, 1); continue; }
+      e.t--;
+      if (e.t <= 0) {
+        eggs.splice(i, 1);
+        grid[e.y][e.x] = EMPTY;
+        spawnBee(e.x, e.y);
+        bursts(e.x, e.y, '#d7f3ff');
+        sfxHatch();
+      }
+    }
+  }
+  function beeCanStep(x, y, self) {
+    if (!inb(x, y) || grid[y][x] !== EMPTY) return false;
+    if (slideBlocks(x, y, null)) return false;
+    for (var i = 0; i < bees.length; i++) {
+      if (bees[i] === self || !liveBee(bees[i])) continue;
+      var c = beeCell(bees[i]);
+      if (c.x === x && c.y === y) return false;
+      if (bees[i].p > 0 && bees[i].tx === x && bees[i].ty === y) return false;
+    }
+    return true;
+  }
+  function adjacentIce(b) {
+    var list = [];
+    for (var d = 0; d < 4; d++) {
+      var x = b.x + DIRS[d].x, y = b.y + DIRS[d].y;
+      if (!inb(x, y)) continue;
+      if (grid[y][x] === ICE || grid[y][x] === DIAMOND) list.push({x:x, y:y});
+    }
+    return list;
+  }
+  function finishBreak(x, y) {
+    if (!inb(x, y)) return;
+    if (grid[y][x] !== ICE && grid[y][x] !== DIAMOND) return;
+    var egg = pullEgg(x, y);
+    grid[y][x] = EMPTY;
+    bursts(x, y, grid ? '#d7f3ff' : '#fff');
+    sfxBreak();
+    if (egg) spawnBee(x, y);
+    checkDiamonds();
+  }
+  function updateBees() {
+    for (var i = 0; i < bees.length; i++) {
+      var b = bees[i];
+      if (b.state === 'squash') {
+        b.timer--;
+        if (b.timer <= 0) b.state = 'dead';
+        continue;
+      }
+      if (beesFrozen || b.state === 'dead') continue;
+      if (b.state === 'hatch') { b.timer--; if (b.timer <= 0) b.state = 'walk'; continue; }
+      if (b.state === 'stun') { b.timer--; if (b.timer <= 0) b.state = 'walk'; continue; }
+      if (b.state === 'break') {
+        b.timer--;
+        if (!inb(b.breakX, b.breakY) || (grid[b.breakY][b.breakX] !== ICE && grid[b.breakY][b.breakX] !== DIAMOND)) {
+          b.state = 'walk'; continue;
+        }
+        if (b.timer <= 0) { finishBreak(b.breakX, b.breakY); b.state = 'walk'; }
+        continue;
+      }
+      if (b.p > 0) {
+        b.p += cfg.beeSp;
+        if (b.p >= 1) { b.x = b.tx; b.y = b.ty; b.p = 0; b.tx = b.x; b.ty = b.y; b.step++; }
+        else continue;
+      }
+      if (b.pause > 0) { b.pause--; continue; }
+      var choices = [];
+      for (var d = 0; d < 4; d++) if (beeCanStep(b.x + DIRS[d].x, b.y + DIRS[d].y, b)) choices.push(d);
+      var iceN = adjacentIce(b);
+      if (iceN.length && (choices.length === 0 || rand() < cfg.brk)) {
+        iceN.sort(function(a, c){
+          return (Math.abs(a.x - pengo.x) + Math.abs(a.y - pengo.y)) - (Math.abs(c.x - pengo.x) + Math.abs(c.y - pengo.y));
+        });
+        var target = iceN[0];
+        b.state = 'break'; b.breakX = target.x; b.breakY = target.y;
+        b.timer = grid[target.y][target.x] === DIAMOND ? cfg.diamondT : cfg.breakT;
+        continue;
+      }
+      if (!choices.length) continue;
+      var pick = choices[(rand() * choices.length) | 0];
+      if (rand() < cfg.aggr) {
+        var pref = [];
+        if (pengo.x > b.x && choices.indexOf(1) >= 0) pref.push(1);
+        if (pengo.x < b.x && choices.indexOf(3) >= 0) pref.push(3);
+        if (pengo.y > b.y && choices.indexOf(2) >= 0) pref.push(2);
+        if (pengo.y < b.y && choices.indexOf(0) >= 0) pref.push(0);
+        if (pref.length) pick = pref[(rand() * pref.length) | 0];
+      }
+      var back = (b.dir + 2) & 3;
+      if (choices.length > 1 && pick === back) {
+        var alt = [];
+        for (var c = 0; c < choices.length; c++) if (choices[c] !== back) alt.push(choices[c]);
+        if (alt.length) pick = alt[(rand() * alt.length) | 0];
+      }
+      b.dir = pick;
+      b.tx = b.x + DIRS[pick].x; b.ty = b.y + DIRS[pick].y; b.p = cfg.beeSp;
+    }
+  }
+  function collideActors() {
+    if (mode !== 'play') return;
+    for (var i = 0; i < bees.length; i++) {
+      var b = bees[i];
+      if (!liveBee(b)) continue;
+      if (!overlap(pengo, b, 0.55)) continue;
+      if (b.state === 'stun') collectBee(b);
+      else killPengo();
+      if (mode !== 'play') return;
+    }
+  }
+  function checkClear() {
+    if (sandbox || mode !== 'play') return;
+    if (slides.length || eggs.length) return;
+    for (var i = 0; i < bees.length; i++) if (bees[i].state !== 'dead') return;
+    var timeBonus = Math.max(0, 1500 - roundFrames) * 2;
+    bonusShow = 2000 + countDiamonds() * 1000 + timeBonus;
+    addScore(bonusShow);
+    mode = 'roundclear';
+    clearT = 110;
+    sfxClear();
+    say('Round ' + round + ' clear');
+  }
+  function respawn() {
+    var x = 7, y = 15;
+    if (grid[y][x] === ICE || grid[y][x] === DIAMOND) { pullEgg(x, y); grid[y][x] = EMPTY; }
+    for (var i = 0; i < bees.length; i++) {
+      var b = bees[i];
+      if (!liveBee(b)) continue;
+      var c = beeCell(b);
+      if (c.x === x && c.y === y) {
+        for (var d = 0; d < 4; d++) {
+          var nx = x + DIRS[d].x, ny = y + DIRS[d].y;
+          if (inb(nx, ny) && grid[ny][nx] === EMPTY) { b.x = nx; b.y = ny; b.tx = nx; b.ty = ny; b.p = 0; break; }
+        }
+        stunBee(b);
+      }
+    }
+    pengo.x = x; pengo.y = y; pengo.tx = x; pengo.ty = y; pengo.p = 0;
+    pengo.inv = 160; pengo.face = 0; pengo.lunge = 0;
+    mode = 'play';
+  }
+  function animFx() {
+    for (var i = 0; i < popups.length; i++) { popups[i].y -= 0.4; popups[i].life--; }
+    popups = popups.filter(function(p){ return p.life > 0; });
+    for (var j = 0; j < particles.length; j++) {
+      var p = particles[j]; p.x += p.vx; p.y += p.vy; p.vy += 0.08; p.life--;
+    }
+    particles = particles.filter(function(p){ return p.life > 0; });
+    shakes.forEach(function(v, k){ if (v <= 1) shakes.delete(k); else shakes.set(k, v - 1); });
+    if (cam > 0) { cam *= 0.82; if (cam < 0.35) cam = 0; }
+    if (scoreFlash > 0) scoreFlash--;
+  }
+  function update() {
+    frame++;
+    if (mode === 'title' || mode === 'gameover') return;
+    if (paused || helpOpen) return;
+    if (mode === 'ready') {
+      readyT--;
+      if (readyT <= 0) { mode = 'play'; roundFrames = 0; say('Round ' + round + '. Sno-Bees are hatching.'); }
+      return;
+    }
+    if (mode === 'roundclear') {
+      clearT--;
+      animFx();
+      if (clearT <= 0) { round++; beginRound(); }
+      return;
+    }
+    if (mode === 'death') {
+      deathT--;
+      animFx();
+      if (deathT <= 0) {
+        if (lives <= 0) { mode = 'gameover'; say('Game over. Score ' + score); }
+        else respawn();
+      }
+      return;
+    }
+    roundFrames++;
+    updatePengo();
+    updateSlides();
+    updateEggs();
+    updateBees();
+    bees = bees.filter(function(b){ return b.state !== 'dead'; });
+    collideActors();
+    animFx();
+    if (wallFlashT > 0) wallFlashT--;
+    checkClear();
+  }
+
+  var PAL = {
+    K:'#14181f', R:'#e23a45', D:'#9a2030', W:'#f7fbff', B:'#16141c',
+    Y:'#ffd23a', O:'#ff8c32', F:'#fff6d0', V:'#d5e8ff', E:'#e0a020'
+  };
+  var PENGO = {
+    down0:[
+      '................','.....KKKKK......','....KRRRRRRK....','...KRWWWWWWWRK..',
+      '...KRWBBWWBBRK..','...KRWWYYYYWRK..','...KRRRYYYRRRK..','....KRRRRRRK....',
+      '.....KRRRRK.....','.....KKDDKK.....','......K..K......','.....KO..OK.....',
+      '.....KK..KK.....','................','................','................'],
+    down1:[
+      '................','.....KKKKK......','....KRRRRRRK....','...KRWWWWWWWRK..',
+      '...KRWBBWWBBRK..','...KRWWYYYYWRK..','...KRRRYYYRRRK..','....KRRRRRRK....',
+      '.....KRRRRK.....','.....KKDDKK.....','......K..K......','....KO....OK....',
+      '....KK....KK....','................','................','................'],
+    up0:[
+      '................','.....KKKKK......','....KRRRRRRK....','...KRRWWWWWRRK..',
+      '...KRRWDDDWWRK..','...KRRWWWWWRRK..','...KRRRRRRRRRK..','....KRRRRRRK....',
+      '.....KDDDDK.....','......KRRK......','......K..K......','.....KO..OK.....',
+      '.....KK..KK.....','................','................','................'],
+    up1:[
+      '................','.....KKKKK......','....KRRRRRRK....','...KRRWWWWWRRK..',
+      '...KRRWDDDWWRK..','...KRRWWWWWRRK..','...KRRRRRRRRRK..','....KRRRRRRK....',
+      '.....KDDDDK.....','......KRRK......','......K..K......','....KO....OK....',
+      '....KK....KK....','................','................','................'],
+    right0:[
+      '................','.....KKKK.......','....KRRRRK......','...KRRRRRRK.....',
+      '...KRWWWRRK.....','...KRBBRWYK.....','...KRWWWRYYK....','...KRRRRRYYK....',
+      '....KRRRRRK.....','....KKDDDKK.....','.....K..KK......','....KO..OK......',
+      '....KK..KK......','................','................','................'],
+    right1:[
+      '................','.....KKKK.......','....KRRRRK......','...KRRRRRRK.....',
+      '...KRWWWRRK.....','...KRBBRWYK.....','...KRWWWRYYK....','...KRRRRRYYK....',
+      '....KRRRRRK.....','....KKDDDKK.....','.....K..KK......','...KO....K......',
+      '...KK...KK......','................','................','................']
+  };
+  var BEE = {
+    fly0:[
+      '................','.....K....K.....','....KVV..VVK....','.....KWWWWK.....',
+      '....KKYYYYKK....','...KYYYYYYYYK...','...KYYBBYYBBYK..','...KYYYYYYYYYK..',
+      '...KYYYKKKYYYK..','....KYYYYYYYYK..','.....KKYYYYKK...','.......KOOK.....',
+      '........KK......','................','................','................'],
+    fly1:[
+      '....KVV..VVK....','.....K....K.....','......KWWK......','....KKYYYYKK....',
+      '...KYYYYYYYYK...','...KYYBBYYBBYK..','...KYYYYYYYYYK..','...KYYYKKKYYYK..',
+      '....KYYYYYYYYK..','.....KKYYYYKK...','.......KOOK.....','........KK......',
+      '................','................','................','................'],
+    flat:[
+      '................','................','................','................',
+      '................','................','...KKKKKKKKKK...','..KYYYYYYYYYYK..',
+      '..KYYBBYYBBYYK..','..KYYYYYYYYYYK..','...KKKKKKKKKK...','................',
+      '................','................','................','................']
+  };
+  function blit(rows, px, py, flip) {
+    for (var y = 0; y < rows.length; y++) {
+      var row = rows[y];
+      for (var x = 0; x < row.length; x++) {
+        var ch = row.charAt(flip ? row.length - 1 - x : x);
+        var col = PAL[ch];
+        if (!col) continue;
+        ctx.fillStyle = col;
+        ctx.fillRect(px + x, py + y, 1, 1);
+      }
+    }
+  }
+  function drawPengoAt(px, py, dir, step, blinkOff) {
+    if (blinkOff) return;
+    var frameName, flip = false;
+    if (dir === 0) frameName = (step & 1) ? 'up1' : 'up0';
+    else if (dir === 2) frameName = (step & 1) ? 'down1' : 'down0';
+    else { frameName = (step & 1) ? 'right1' : 'right0'; flip = dir === 3; }
+    blit(PENGO[frameName], px, py, flip);
+  }
+  function drawBeeAt(px, py, dir, step, state) {
+    if (state === 'squash') { blit(BEE.flat, px, py + 2, false); return; }
+    blit((step & 1) ? BEE.fly1 : BEE.fly0, px, py, dir === 3);
+    if (state === 'stun') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(px + 2, py + 1, 2, 2);
+      ctx.fillStyle = '#9ad7ff';
+      ctx.fillRect(px + 12, py + 2, 2, 2);
+    }
+  }
+  function drawBlock(px, py, kind, crack, eggGlow) {
+    ctx.fillStyle = '#10141c';
+    ctx.fillRect(px + 1, py + 1, 14, 14);
+    if (kind === DIAMOND) {
+      ctx.fillStyle = '#ffd56a';
+      ctx.fillRect(px + 2, py + 2, 12, 12);
+      ctx.fillStyle = '#fff1c2';
+      ctx.fillRect(px + 2, py + 2, 12, 3);
+      ctx.fillStyle = '#e09420';
+      ctx.fillRect(px + 2, py + 11, 12, 3);
+      ctx.fillStyle = '#14181f';
+      ctx.fillRect(px + 7, py + 5, 2, 6);
+      ctx.fillRect(px + 5, py + 7, 6, 2);
+      ctx.fillStyle = (frame & 8) ? '#fffef8' : '#ffb703';
+      ctx.fillRect(px + 7, py + 7, 2, 2);
+      if (diamondLevel === 2 && (frame & 4)) {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(px + 4, py + 4, 1, 1);
+        ctx.fillRect(px + 11, py + 5, 1, 1);
+      }
+    } else {
+      ctx.fillStyle = '#b9e7ff';
+      ctx.fillRect(px + 2, py + 2, 12, 12);
+      ctx.fillStyle = '#f4fcff';
+      ctx.fillRect(px + 2, py + 2, 12, 3);
+      ctx.fillStyle = '#3d86c4';
+      ctx.fillRect(px + 11, py + 3, 3, 10);
+      ctx.fillStyle = '#8fd0f2';
+      ctx.fillRect(px + 3, py + 5, 7, 6);
+      if (eggGlow) {
+        ctx.fillStyle = '#ffd23a';
+        ctx.fillRect(px + 6, py + 7, 2, 2);
+        ctx.fillRect(px + 8, py + 8, 1, 1);
+      }
+    }
+    if (crack > 0) {
+      ctx.fillStyle = '#142033';
+      ctx.fillRect(px + 4, py + 5, 1, 2);
+      ctx.fillRect(px + 8, py + 8, 2, 1);
+      if (crack > 1) { ctx.fillRect(px + 6, py + 11, 2, 1); ctx.fillRect(px + 11, py + 6, 1, 2); }
+      if (crack > 2) { ctx.fillRect(px + 5, py + 6, 1, 1); ctx.fillRect(px + 9, py + 10, 1, 2); }
+    }
+  }
+  function drawWall(px, py, flash) {
+    ctx.fillStyle = flash ? '#d7ecff' : '#061428';
+    ctx.fillRect(px, py, 16, 16);
+    ctx.fillStyle = flash ? '#8ec8ff' : '#1a4a86';
+    ctx.fillRect(px, py, 7, 7);
+    ctx.fillRect(px + 8, py, 8, 7);
+    ctx.fillRect(px, py + 8, 3, 8);
+    ctx.fillRect(px + 4, py + 8, 7, 8);
+    ctx.fillRect(px + 12, py + 8, 4, 8);
+  }
+  function drawEmpty(px, py, x, y) {
+    ctx.fillStyle = '#1a4f9c';
+    ctx.fillRect(px, py, 16, 16);
+    ctx.fillStyle = '#215aae';
+    ctx.fillRect(px + 2, py + 2, 12, 12);
+    if (((x * 3 + y * 5) % 7) === 0) {
+      ctx.fillStyle = '#3a78c8';
+      ctx.fillRect(px + 4, py + 4, 2, 1);
+    }
+  }
+  function crackAt(x, y) {
+    for (var i = 0; i < bees.length; i++) {
+      var b = bees[i];
+      if (b.state === 'break' && b.breakX === x && b.breakY === y) {
+        var total = grid[y][x] === DIAMOND ? cfg.diamondT : cfg.breakT;
+        var p = 1 - b.timer / Math.max(1, total);
+        return p > 0.66 ? 3 : p > 0.33 ? 2 : 1;
+      }
+    }
+    var e = eggAt(x, y);
+    if (e && e.t < 80) return e.t < 36 ? 2 : 1;
+    return 0;
+  }
+  function text(str, x, y, scale, color) {
+    ctx.fillStyle = color;
+    var cx = x;
+    for (var i = 0; i < str.length; i++) {
+      var g = FONT[str.charAt(i)] || FONT[' '];
+      for (var r = 0; r < 5; r++) for (var c = 0; c < 3; c++) {
+        if (g[r].charAt(c) === '1') ctx.fillRect(cx + c * scale, y + r * scale, scale, scale);
+      }
+      cx += 4 * scale;
+    }
+  }
+  function textW(str, scale) { return str.length * 4 * scale; }
+  function drawHUD() {
+    ctx.fillStyle = '#07111c';
+    ctx.fillRect(0, 0, W, HUD);
+    ctx.fillStyle = '#ffd56a';
+    ctx.fillRect(0, HUD - 2, W, 2);
+    text('SCORE', 4, 4, 2, '#8ec8ea');
+    text(pad(score), 52, 4, 2, scoreFlash ? '#ffd56a' : '#f4fbff');
+    text('HI', 132, 4, 2, '#8ec8ea');
+    text(pad(high), 156, 4, 2, '#ffd56a');
+    text('R' + round, 4, 20, 2, '#f4fbff');
+    text('BEES ' + (grid ? foesLeft() : 0), 40, 20, 2, '#9ad7ff');
+    for (var i = 0; i < lives; i++) {
+      var lx = W - 18 - i * 16;
+      ctx.fillStyle = '#e23a45';
+      ctx.fillRect(lx + 1, 20, 6, 5);
+      ctx.fillStyle = '#14181f';
+      ctx.fillRect(lx, 21, 1, 3); ctx.fillRect(lx + 7, 21, 1, 3);
+      ctx.fillStyle = '#f4f8ff';
+      ctx.fillRect(lx + 2, 23, 4, 2);
+      ctx.fillStyle = '#ffd23a';
+      ctx.fillRect(lx + 2, 25, 2, 1);
+    }
+  }
+  function drawWorld() {
+    for (var y = 0; y < ROWS; y++) for (var x = 0; x < COLS; x++) {
+      var px = x * TILE, py = HUD + y * TILE;
+      var cell = grid[y][x];
+      if (cell === WALL) drawWall(px, py, wallIsFlash(x, y));
+      else if (cell === EMPTY) drawEmpty(px, py, x, y);
+      else {
+        var ox = 0;
+        var sk = shakes.get(x + ',' + y);
+        var eg = eggAt(x, y);
+        if (sk) ox = (frame & 2) ? 1 : -1;
+        else if (eg && eg.t < 80) ox = (frame & 4) ? 1 : -1;
+        drawBlock(px + ox, py, cell, crackAt(x, y), !!(eg && eg.t < 90));
+      }
+    }
+    for (var i = 0; i < slides.length; i++) {
+      var s = slides[i];
+      var sx = Math.round((s.x + (s.tx - s.x) * s.p) * TILE);
+      var sy = HUD + Math.round((s.y + (s.ty - s.y) * s.p) * TILE);
+      drawBlock(sx, sy, s.kind, 0, !!(s.egg && s.egg.t < 90));
+    }
+    for (var b = 0; b < bees.length; b++) {
+      var bee = bees[b];
+      if (bee.state === 'dead') continue;
+      var bp = ip(bee);
+      var wob = bee.state === 'stun' && (frame & 2) ? -1 : 0;
+      drawBeeAt(Math.round(bp.x * TILE), HUD + Math.round(bp.y * TILE) + wob, bee.dir, (frame >> 3) + bee.step, bee.state);
+    }
+    if (pengo && mode !== 'title') {
+      var pp = ip(pengo);
+      var lx = 0, ly = 0;
+      if (pengo.lunge > 0) { lx = DIRS[pengo.face].x * 2; ly = DIRS[pengo.face].y * 2; }
+      var face = pengo.face;
+      if (mode === 'death') face = (frame >> 2) & 3;
+      var blink = pengo.inv > 0 && ((pengo.inv < 40 ? frame & 2 : frame & 4) === 0);
+      if (mode === 'death') blink = false;
+      drawPengoAt(Math.round(pp.x * TILE) + lx, HUD + Math.round(pp.y * TILE) + ly, face, pengo.step + (pengo.p > 0 ? 1 : 0), blink && mode !== 'death');
+    }
+    for (var q = 0; q < particles.length; q++) {
+      var part = particles[q];
+      ctx.globalAlpha = Math.max(0, part.life / 16);
+      ctx.fillStyle = part.col;
+      ctx.fillRect(part.x | 0, part.y | 0, 2, 2);
+      ctx.globalAlpha = 1;
+    }
+    for (var u = 0; u < popups.length; u++) {
+      var pop = popups[u];
+      var sc = pop.text.length > 4 ? 2 : 2;
+      var tw = textW(pop.text, sc);
+      text(pop.text, (pop.x - tw / 2) | 0, pop.y | 0, sc, pop.gold ? '#ffd56a' : '#f4fbff');
+    }
+  }
+  function wallIsFlash(x, y) {
+    if (wallFlashT <= 0) return false;
+    if (wallFlash === 3 && x === 0) return true;
+    if (wallFlash === 1 && x === COLS - 1) return true;
+    if (wallFlash === 0 && y === 0) return true;
+    if (wallFlash === 2 && y === ROWS - 1) return true;
+    return false;
+  }
+  function banner(lines) {
+    ctx.fillStyle = 'rgba(4,10,22,0.78)';
+    ctx.fillRect(18, HUD + 96, W - 36, 28 + lines.length * 22);
+    for (var i = 0; i < lines.length; i++) {
+      var scale = i === 0 ? 3 : 2;
+      var tw = textW(lines[i], scale);
+      text(lines[i], ((W - tw) / 2) | 0, HUD + 108 + i * 22, scale, i === 0 ? '#ffd56a' : '#f4fbff');
+    }
+  }
+  function drawTitle() {
+    ctx.fillStyle = '#071428';
+    ctx.fillRect(0, 0, W, H);
+    for (var y = 2; y < ROWS; y++) for (var x = 0; x < COLS; x++) {
+      if (x === 0 || y === ROWS - 1 || x === COLS - 1 || y === 2) drawWall(x * TILE, HUD + (y - 2) * TILE, false);
+    }
+    ctx.fillStyle = '#123e86';
+    ctx.fillRect(16, HUD + 16, W - 32, H - HUD - 48);
+    text('HI ' + pad(high), 8, 8, 2, '#ffd56a');
+    var title = 'PENGO';
+    var tw = textW(title, 5);
+    text(title, ((W - tw) / 2) + 1 | 0, 52, 5, '#7a1c28');
+    text(title, (W - tw) / 2 | 0, 50, 5, '#ffd56a');
+    drawBlock(96, 92, DIAMOND, 0, false);
+    drawPengoAt(28, 128, 1, (frame >> 4) & 1, false);
+    drawBlock(78, 128, ICE, 0, false);
+    drawBeeAt(132, 126, 1, frame >> 3, 'walk');
+    drawWall(176, 128, false);
+    var lines = ['ARROWS OR WASD', 'PUSH BLOCKS', 'CRUSH BEES', 'LINE UP DIAMONDS'];
+    for (var i = 0; i < lines.length; i++) {
+      var w = textW(lines[i], 2);
+      text(lines[i], (W - w) / 2 | 0, 176 + i * 16, 2, '#d7ecff');
+    }
+    if ((frame >> 5) & 1) {
+      var p = 'PRESS START';
+      var pw = textW(p, 2);
+      text(p, (W - pw) / 2 | 0, 252, 2, '#ffd56a');
+    }
+  }
+  function render() {
+    ctx.fillStyle = '#05070d';
+    ctx.fillRect(0, 0, W, H);
+    if (mode === 'title') { drawTitle(); return; }
+    drawHUD();
+    ctx.save();
+    if (cam && !reduced) ctx.translate(Math.round(Math.sin(frame * 1.7) * cam), Math.round(Math.cos(frame * 1.3) * cam));
+    if (grid) drawWorld();
+    ctx.restore();
+    if (mode === 'ready') banner(['ROUND ' + round, 'GET READY']);
+    else if (mode === 'roundclear') banner(['ROUND CLEAR', 'BONUS ' + bonusShow]);
+    else if (mode === 'gameover') {
+      ctx.fillStyle = 'rgba(4,8,16,0.45)';
+      ctx.fillRect(0, HUD, W, H - HUD);
+      var lines = ['GAME OVER', 'SCORE ' + score];
+      if (score > highAtStart && score > 0) lines.push('NEW HIGH');
+      else lines.push('PRESS START');
+      banner(lines);
+    } else if (mode === 'death') banner(['OUCH']);
+    if (paused || helpOpen) banner([paused ? 'PAUSED' : 'HELP']);
+  }
+
+  function renderCard() {
+    var small = document.createElement('canvas');
+    small.width = 100; small.height = 100;
+    var prev = ctx;
+    ctx = small.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#123e86';
+    ctx.fillRect(0, 0, 100, 100);
+    ctx.fillStyle = '#071628';
+    ctx.fillRect(0, 0, 100, 4); ctx.fillRect(0, 96, 100, 4);
+    ctx.fillRect(0, 0, 4, 100); ctx.fillRect(96, 0, 4, 100);
+    ctx.fillStyle = '#1a56a4';
+    for (var y = 8; y < 92; y += 8) for (var x = 8; x < 92; x += 8) ctx.fillRect(x, y, 2, 2);
+    drawBlock(30, 8, DIAMOND, 0, false);
+    drawBlock(8, 8, ICE, 0, false);
+    drawPengoAt(6, 36, 1, 1, false);
+    drawBlock(26, 36, ICE, 0, false);
+    drawBeeAt(46, 36, 1, 0, 'walk');
+    drawWall(64, 36, false);
+    drawWall(80, 36, false);
+    var label = 'PENGO';
+    text(label, ((100 - textW(label, 2)) / 2) | 0, 78, 2, '#f4fbff');
+    var big = document.createElement('canvas');
+    big.width = 400; big.height = 400;
+    var g = big.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(small, 0, 0, 400, 400);
+    ctx = prev;
+    return big.toDataURL('image/png');
+  }
+
+  function blank() {
+    sandbox = true; beesFrozen = false; paused = false;
+    cfg = cfgFor(1); rand = makeRand(1);
+    grid = [];
+    for (var y = 0; y < ROWS; y++) {
+      var row = [];
+      for (var x = 0; x < COLS; x++) row.push((x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1) ? WALL : EMPTY);
+      grid.push(row);
+    }
+    pengo = {x:2, y:2, tx:2, ty:2, p:0, dir:1, face:1, inv:0, step:0, kickCool:0, pushCool:0, lunge:0};
+    bees = []; eggs = []; slides = []; popups = []; particles = []; shakes = new Map();
+    score = 0; lives = 3; round = 1; diamondLevel = 0; mode = 'play'; roundFrames = 0;
+    bonusShow = 0; cam = 0;
+  }
+  function makeBee(x, y, state) {
+    return {x:x, y:y, tx:x, ty:y, p:0, dir:1, state:state || 'walk', timer:200, step:0, breakX:-1, breakY:-1, pause:0};
+  }
+
+  window.__pengo = {
+    pauseLoop: function(){ running = false; },
+    start: startGame,
+    tick: function(n){ for (var i = 0; i < n; i++) update(); render(); },
+    hold: function(d){ forcedDir = d; },
+    release: function(){ forcedDir = -1; },
+    mode: function(){ return mode; },
+    score: function(){ return score; },
+    lives: function(){ return lives; },
+    round: function(){ return round; },
+    bees: function(){ return bees.filter(liveBee).map(function(b){ return {x:b.x,y:b.y,state:b.state}; }); },
+    eggs: function(){ return eggs.length; },
+    foes: function(){ return foesLeft(); },
+    cell: function(x, y){ return grid[y][x]; },
+    pengo: function(){ return {x:pengo.x, y:pengo.y, tx:pengo.tx, ty:pengo.ty, p:pengo.p, face:pengo.face, inv:pengo.inv}; },
+    slides: function(){ return slides.length; },
+    level: function(){ return diamondLevel; },
+    blank: blank,
+    freeze: function(v){ beesFrozen = !!v; },
+    set: function(x, y, kind){
+      if (kind !== ICE) pullEgg(x, y);
+      grid[y][x] = kind;
+      checkDiamonds();
+    },
+    addBee: function(x, y, state){ bees.push(makeBee(x, y, state)); },
+    addEgg: function(x, y, t){ grid[y][x] = ICE; eggs.push({x:x, y:y, t:t}); },
+    placePengo: function(x, y){ pengo.x = x; pengo.y = y; pengo.tx = x; pengo.ty = y; pengo.p = 0; },
+    card: renderCard,
+    sandboxOff: function(){ sandbox = false; }
+  };
+
+  function fit() {
+    var r = document.getElementById('screen').getBoundingClientRect();
+    var s = Math.min(r.width / W, r.height / H);
+    var n = Math.floor(s);
+    if (n >= 1 && n / s > 0.82) s = n;
+    s = Math.max(0.45, s);
+    cv.style.width = Math.max(1, Math.floor(W * s)) + 'px';
+    cv.style.height = Math.max(1, Math.floor(H * s)) + 'px';
+  }
+  window.addEventListener('resize', fit);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);
+
+  var keyMap = {ArrowUp:0, KeyW:0, ArrowRight:1, KeyD:1, ArrowDown:2, KeyS:2, ArrowLeft:3, KeyA:3};
+  window.addEventListener('keydown', function(e) {
+    unlock();
+    if (keyMap[e.code] != null) {
+      if (!keysDown[e.code]) lastKeyDir = keyMap[e.code];
+      keysDown[e.code] = 1;
+      e.preventDefault();
+    }
+    if (e.code === 'Space' || e.key === 'Enter') {
+      e.preventDefault();
+      if (helpOpen) { closeHelp(); return; }
+      if (mode === 'title' || mode === 'gameover') startGame();
+    } else if (e.code === 'Escape' || e.code === 'KeyP') {
+      e.preventDefault();
+      if (helpOpen) closeHelp();
+      else togglePause();
+    } else if (e.code === 'KeyM') {
+      toggleMute();
+    }
+  });
+  window.addEventListener('keyup', function(e) {
+    if (keyMap[e.code] != null) keysDown[e.code] = 0;
+  });
+  window.addEventListener('blur', function(){ keysDown = Object.create(null); });
+
+  function bindDir(el, dir) {
+    function down(e) {
+      e.preventDefault();
+      unlock();
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      pointers.set(e.pointerId, dir);
+      el.classList.add('on');
+    }
+    function up(e) {
+      pointers.delete(e.pointerId);
+      el.classList.remove('on');
+    }
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  }
+  bindDir(document.getElementById('bU'), 0);
+  bindDir(document.getElementById('bR'), 1);
+  bindDir(document.getElementById('bD'), 2);
+  bindDir(document.getElementById('bL'), 3);
+
+  var swipe = null;
+  cv.addEventListener('pointerdown', function(e) {
+    if (e.target !== cv) return;
+    unlock();
+    swipe = {id:e.pointerId, x:e.clientX, y:e.clientY, set:false};
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  cv.addEventListener('pointermove', function(e) {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    var dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (Math.abs(dx) + Math.abs(dy) < 14) return;
+    var dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    pointers.set(e.pointerId, dir);
+    swipe.set = true;
+    swipe.x = e.clientX; swipe.y = e.clientY;
+  });
+  function endSwipe(e) {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    pointers.delete(e.pointerId);
+    swipe = null;
+  }
+  cv.addEventListener('pointerup', endSwipe);
+  cv.addEventListener('pointercancel', endSwipe);
+
+  function tap(id, fn) {
+    document.getElementById(id).addEventListener('pointerdown', function(e) {
+      e.preventDefault();
+      unlock();
+      fn();
+    });
+  }
+  function togglePause() {
+    if (mode === 'title' || mode === 'gameover') return;
+    paused = !paused;
+    document.getElementById('uPause').textContent = paused ? 'RESUME' : 'PAUSE';
+    say(paused ? 'Paused' : 'Running');
+  }
+  function toggleMute() {
+    muted = !muted;
+    document.getElementById('uSound').textContent = muted ? 'MUTED' : 'SOUND';
+    try { localStorage.setItem('pengo-muted', muted ? '1' : '0'); } catch (e) {}
+  }
+  function openHelp() {
+    helpOpen = true;
+    document.getElementById('help').classList.add('open');
+  }
+  function closeHelp() {
+    helpOpen = false;
+    document.getElementById('help').classList.remove('open');
+  }
+  tap('uStart', function(){ if (mode === 'title' || mode === 'gameover') startGame(); });
+  tap('uPause', togglePause);
+  tap('uSound', toggleMute);
+  tap('uHelp', function(){ if (helpOpen) closeHelp(); else openHelp(); });
+  document.getElementById('helpClose').addEventListener('pointerdown', function(e){ e.preventDefault(); closeHelp(); });
+  document.getElementById('help').addEventListener('pointerdown', function(e){ if (e.target.id === 'help') closeHelp(); });
+  if (muted) document.getElementById('uSound').textContent = 'MUTED';
+
+  var acc = 0, lastT = 0;
+  function loop(t) {
+    requestAnimationFrame(loop);
+    if (!lastT) lastT = t;
+    var dt = t - lastT; lastT = t;
+    if (dt > 80) dt = 80;
+    acc += dt;
+    var guard = 0;
+    while (running && acc >= 1000 / 60 && guard++ < 4) {
+      acc -= 1000 / 60;
+      update();
+    }
+    if (!running) acc = 0;
+    render();
+  }
+  fit();
+  requestAnimationFrame(loop);
+  say('Pengo. Press start.');
+})();
+</script>
+</body>
+</html>

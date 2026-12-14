@@ -1,0 +1,1816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#120e09">
+<title>Boulder Dash</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2307080c'/%3E%3Cpath fill='%233ad4f0' d='M8 1l2 4 5 1-4 3 1 5-4-2-4 2 1-5L1 6l5-1z'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; background: #120e09; color: #f6e2a8;
+    font-family: "Courier New", Courier, ui-monospace, monospace;
+    overflow: hidden; user-select: none; -webkit-user-select: none;
+    touch-action: none; overscroll-behavior: none;
+  }
+  #app {
+    height: 100%;
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    padding:
+      env(safe-area-inset-top)
+      env(safe-area-inset-right)
+      env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+  #hud {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 8px 6px 108px;
+    background: #1a140e;
+    border-bottom: 3px solid #6a4a22;
+    font-weight: 700; font-size: 13px; letter-spacing: 0.04em;
+    color: #f3d48a;
+  }
+  #hudStats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+  #hudBtns { display: flex; gap: 6px; flex: 0 0 auto; }
+  #hud b { color: #fff6d0; font-weight: 700; }
+  #hud .sp { flex: 1 1 8px; }
+  #hGem.met { color: #c6f25a; }
+  #hTime.warn { color: #ff6a4a; }
+  #hud button, #ovActions button, .key {
+    font: 700 13px/1 "Courier New", Courier, ui-monospace, monospace;
+    color: #f6e2a8; background: #24180f;
+    border: 2px solid #c9a24a; border-radius: 8px;
+    min-height: 40px; padding: 0 10px; cursor: pointer;
+    touch-action: none;
+  }
+  #hud button:active, #ovActions button:active, .key.down, .key:active {
+    background: #f3d48a; color: #1a120c; border-color: #fff1c2;
+  }
+  #stage { position: relative; min-height: 0; min-width: 0; background: #07080c; }
+  canvas {
+    display: block; width: 100%; height: 100%;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    background: #07080c; touch-action: none;
+  }
+  #pad {
+    display: grid;
+    grid-template-columns: 72px 72px 72px;
+    grid-template-rows: 64px 64px 64px;
+    gap: 6px;
+    justify-content: center;
+    padding: 8px 8px 10px;
+    background: #120e09;
+  }
+  #pad[hidden] { display: none !important; }
+  .key { width: 72px; height: 64px; padding: 0; font-size: 22px; }
+  #kU { grid-column: 2; grid-row: 1; }
+  #kL { grid-column: 1; grid-row: 2; }
+  #kR { grid-column: 3; grid-row: 2; }
+  #kD { grid-column: 2; grid-row: 3; }
+  #overlay {
+    position: absolute; inset: 0; z-index: 4;
+    display: flex; align-items: flex-end; justify-content: center;
+    padding: 12px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,0.2) 42%, rgba(0,0,0,0.72) 100%);
+  }
+  body[data-state="intro"] #overlay,
+  body[data-state="pause"] #overlay,
+  body[data-state="dead"] #overlay,
+  body[data-state="clear"] #overlay,
+  body[data-state="won"] #overlay,
+  body[data-state="over"] #overlay {
+    align-items: center;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  #overlay[hidden] { display: none !important; }
+  #card {
+    width: min(460px, 100%);
+    background: rgba(16, 11, 7, 0.94);
+    border: 3px solid #e0b85a;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    padding: 16px 16px 14px;
+    text-align: center;
+    max-height: 100%;
+    overflow: auto;
+  }
+  #ovTitle {
+    margin: 0 0 8px;
+    font-size: clamp(22px, 6vw, 34px);
+    letter-spacing: 0.12em;
+    color: #ffe08a;
+    text-shadow: 0 2px 0 #3a280c;
+  }
+  #ovBody {
+    margin: 0 0 12px;
+    font-size: clamp(13px, 3.4vw, 16px);
+    line-height: 1.45;
+    color: #f6e7c4;
+    white-space: pre-line;
+  }
+  #ovActions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  #ovActions button { min-width: 72px; letter-spacing: 0.06em; }
+  #ovActions button.primary { background: #f0c43a; color: #1a120c; border-color: #fff1c2; }
+  a.home-menu {
+    position: fixed; z-index: 6;
+    top: calc(env(safe-area-inset-top, 0px) + 6px);
+    left: calc(env(safe-area-inset-left, 0px) + 6px);
+    min-height: 44px; min-width: 44px; height: 44px; padding: 0 10px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    text-decoration: none; text-transform: uppercase;
+    font: bold 11px/1 "Courier New", ui-monospace, monospace;
+    letter-spacing: 0.06em; color: #f0c43a; background: #120e09;
+    border: 2px solid #f0c43a; border-radius: 6px; touch-action: manipulation;
+  }
+  a.home-menu svg { width: 14px; height: 14px; display: block; flex: 0 0 auto; }
+  a.home-menu:active { background: #f0c43a; color: #120e09; }
+  @media (max-height: 520px) {
+    #pad { grid-template-columns: 54px 54px 54px; grid-template-rows: 46px 46px 46px; gap: 4px; padding: 4px; }
+    .key { width: 54px; height: 46px; }
+    #hud { font-size: 11px; padding-top: 6px; padding-bottom: 4px; }
+  }
+  @media (min-width: 900px), (max-height: 520px) {
+    #app { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    #hud { grid-column: 1 / -1; }
+    #pad { grid-column: 1; grid-row: 2; align-self: end; padding: 12px; }
+    #stage { grid-column: 2; grid-row: 2; }
+  }
+  body.preview { background: #000; }
+  body.preview #app {
+    display: block; width: 400px; height: 400px; padding: 0;
+  }
+  body.preview #hud, body.preview #pad, body.preview #overlay, body.preview .home-menu { display: none !important; }
+  body.preview #stage { width: 400px; height: 400px; }
+</style>
+</head>
+<body>
+<a id="home-menu" class="home-menu" href="../"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a>
+<div id="app">
+  <header id="hud">
+    <div id="hudStats">
+      <span id="hCave">CAVE</span>
+      <span id="hGem">◆ 0/0</span>
+      <span id="hTime">TIME 0</span>
+      <span id="hLives">LIVES 3</span>
+      <span id="hScore">000000</span>
+    </div>
+    <div id="hudBtns">
+      <button id="btnPause" type="button">PAUSE</button>
+      <button id="btnSound" type="button">SOUND</button>
+    </div>
+  </header>
+  <div id="stage">
+    <canvas id="cv" width="400" height="400" aria-label="Boulder Dash"></canvas>
+    <div id="overlay">
+      <div id="card">
+        <h1 id="ovTitle">BOULDER DASH</h1>
+        <p id="ovBody"></p>
+        <div id="ovActions"></div>
+      </div>
+    </div>
+  </div>
+  <div id="pad">
+    <button id="kU" class="key" type="button" data-dir="0" aria-label="Up">▲</button>
+    <button id="kL" class="key" type="button" data-dir="3" aria-label="Left">◀</button>
+    <button id="kR" class="key" type="button" data-dir="1" aria-label="Right">▶</button>
+    <button id="kD" class="key" type="button" data-dir="2" aria-label="Down">▼</button>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var SPACE = 0, DIRT = 1, BOULDER = 2, DIAMOND = 3, STEEL = 4, BRICK = 5;
+  var PLAYER = 6, EXIT = 7, FIREFLY = 8, BUTTERFLY = 9, BOOM = 10;
+  var DX = [0, 1, 0, -1];
+  var DY = [-1, 0, 1, 0];
+  var TICK = 150;
+  var CHAR = {
+    " ": SPACE, ".": DIRT, "O": BOULDER, "*": DIAMOND, "#": STEEL,
+    "+": BRICK, "@": PLAYER, "X": EXIT, "F": FIREFLY, "B": BUTTERFLY
+  };
+
+  var W = 40, H = 22;
+  var tiles = new Uint8Array(0);
+  var flags = new Uint8Array(0);
+  var px = 1, py = 1;
+  var state = "title";
+  var score = 0, lives = 3, collected = 0, quota = 1, timeLeft = 150;
+  var exitOpen = false, caveIndex = 0, face = 1, walk = 0;
+  var lastBonus = 0, deadReason = "", exitFlash = 0, shake = 0;
+  var order = [];
+  var scanMark = null;
+  var camX = 0, camY = 0;
+  var TILE = 24, cssW = 400, cssH = 400;
+  var sprites = {};
+  var actx = null, muted = false;
+  var boomSounded = false, thudThisTick = false;
+  var reduceMotion = false;
+
+  var CAVES = [
+    { id: "A", name: "Dusty Start", quota: 6, time: 160, build: buildA },
+    { id: "B", name: "Loose Rocks", quota: 10, time: 180, build: buildB },
+    { id: "C", name: "Winged Vein", quota: 8, time: 170, build: buildC },
+    { id: "D", name: "The Shaft", quota: 12, time: 210, build: buildD }
+  ];
+
+  function makeCave(build) {
+    var rows = [];
+    var y, x, row;
+    for (y = 0; y < 22; y++) {
+      row = [];
+      for (x = 0; x < 40; x++) row.push(x === 0 || y === 0 || x === 39 || y === 21 ? "#" : ".");
+      rows.push(row);
+    }
+    build({
+      set: function (sx, sy, ch) { rows[sy][sx] = ch; },
+      text: function (sx, sy, s) { for (var i = 0; i < s.length; i++) rows[sy][sx + i] = s.charAt(i); },
+      rect: function (sx, sy, w, h, ch) {
+        for (var yy = sy; yy < sy + h; yy++)
+          for (var xx = sx; xx < sx + w; xx++) rows[yy][xx] = ch;
+      }
+    });
+    return rows.map(function (r) { return r.join(""); });
+  }
+
+  function buildA(g) {
+    g.set(2, 2, "X");
+    g.rect(6, 14, 14, 5, " ");
+    g.set(12, 16, "@");
+    g.text(7, 13, "***");
+    g.text(16, 13, "**");
+    g.text(8, 10, "**");
+    g.text(20, 16, "**");
+    g.text(4, 6, "**");
+    g.text(10, 4, "*");
+    g.text(10, 12, "OOOO");
+    g.text(22, 18, "OO");
+    g.rect(26, 6, 11, 6, "+");
+    g.rect(27, 7, 9, 4, " ");
+    g.set(30, 8, "F");
+    g.set(26, 9, ".");
+  }
+
+  function buildB(g) {
+    g.rect(2, 14, 13, 1, "#");
+    g.rect(2, 18, 13, 1, "#");
+    g.rect(3, 15, 11, 3, " ");
+    g.set(4, 17, "@");
+    g.set(7, 17, "O");
+    g.set(9, 17, "*");
+    var x, sx, y;
+    for (x = 14; x <= 36; x++) g.set(x, 17, " ");
+    [12, 19, 26].forEach(function (col) {
+      g.set(col, 3, "O");
+      g.set(col + 1, 7, "*");
+      g.set(col + 1, 11, "*");
+      for (y = 7; y <= 17; y++) g.set(col + 2, y, " ");
+    });
+    g.text(4, 6, "***");
+    g.text(4, 10, "**");
+    g.set(36, 2, "X");
+    g.rect(30, 18, 8, 3, "+");
+    g.rect(31, 19, 6, 1, " ");
+    g.set(33, 19, "B");
+    g.set(33, 18, ".");
+  }
+
+  function buildC(g) {
+    g.rect(3, 15, 8, 4, " ");
+    g.set(5, 16, "@");
+    var x;
+    for (x = 2; x <= 34; x++) g.set(x, 11, " ");
+    g.set(8, 11, "F");
+    for (x = 16; x <= 36; x++) g.set(x, 19, " ");
+    g.set(26, 19, "F");
+    g.text(10, 7, "***");
+    g.text(18, 5, "**");
+    g.text(24, 8, "**");
+    g.text(12, 14, "***");
+    g.set(36, 2, "X");
+    g.rect(30, 13, 8, 5, "+");
+    g.rect(31, 14, 6, 3, " ");
+    g.set(33, 15, "B");
+    g.set(33, 13, ".");
+  }
+
+  function buildD(g) {
+    g.rect(3, 2, 8, 3, " ");
+    g.set(6, 3, "@");
+    g.set(35, 19, "X");
+    g.text(16, 4, "***");
+    g.text(8, 8, "**");
+    g.text(20, 8, "***");
+    g.text(28, 6, "**");
+    g.text(12, 15, "***");
+    g.text(22, 17, "**");
+    g.text(6, 12, "*");
+    g.text(14, 6, "OOO");
+    g.text(18, 10, "OOOO");
+    g.text(8, 16, "OO");
+    g.text(26, 14, "OOO");
+    var x;
+    for (x = 14; x <= 34; x++) g.set(x, 12, " ");
+    g.set(22, 12, "F");
+    for (x = 4; x <= 22; x++) g.set(x, 18, " ");
+    g.set(12, 18, "F");
+    g.rect(30, 2, 8, 6, "+");
+    g.rect(31, 3, 6, 4, " ");
+    g.set(33, 4, "B");
+    g.set(30, 5, ".");
+  }
+
+  function bakeCaves() {
+    CAVES.forEach(function (c) { c.rows = makeCave(c.build); });
+  }
+
+  function idx(x, y) { return y * W + x; }
+
+  function at(x, y) {
+    if (x < 0 || y < 0 || x >= W || y >= H) return STEEL;
+    return tiles[idx(x, y)];
+  }
+
+  function load(rows) {
+    H = rows.length;
+    W = rows[0].length;
+    tiles = new Uint8Array(W * H);
+    flags = new Uint8Array(W * H);
+    var found = 0;
+    var y, x, ch, t, i;
+    for (y = 0; y < H; y++) {
+      if (rows[y].length !== W) throw new Error("ragged row " + y);
+      for (x = 0; x < W; x++) {
+        ch = rows[y].charAt(x);
+        t = CHAR[ch];
+        if (t === undefined) throw new Error("bad tile '" + ch + "'");
+        i = idx(x, y);
+        if (ch === "@") { found++; px = x; py = y; }
+        if (ch === "F" || ch === "B") flags[i] = 1 << 1;
+        tiles[i] = t;
+      }
+    }
+    if (found !== 1) throw new Error("player count " + found);
+    face = 1;
+    walk = 0;
+  }
+
+  function bootMap(rows) {
+    load(rows);
+    state = "play";
+    collected = 0;
+    exitOpen = false;
+    quota = 99;
+    timeLeft = 9999;
+    order.length = 0;
+    lives = 3;
+    score = 0;
+    deadReason = "";
+    exitFlash = 0;
+  }
+
+  function currentDir() {
+    return order.length ? order[order.length - 1] : null;
+  }
+
+  function setHeld(dir, on) {
+    var i = order.indexOf(dir);
+    if (on) {
+      if (i >= 0) order.splice(i, 1);
+      order.push(dir);
+    } else if (i >= 0) {
+      order.splice(i, 1);
+    }
+  }
+
+  function relocate(x, y, nx, ny, mark) {
+    var i = idx(x, y);
+    var j = idx(nx, ny);
+    tiles[j] = tiles[i];
+    flags[j] = flags[i];
+    tiles[i] = SPACE;
+    flags[i] = 0;
+    if (mark && scanMark) scanMark[j] = 1;
+    return j;
+  }
+
+  function isRounded(t) {
+    return t === BOULDER || t === DIAMOND || t === BRICK;
+  }
+
+  function canRoll(x, y, d) {
+    var nx = x + d;
+    if (nx < 0 || nx >= W || y + 1 >= H) return false;
+    return tiles[idx(nx, y)] === SPACE && tiles[idx(nx, y + 1)] === SPACE;
+  }
+
+  function tryRoll(x, y) {
+    var d = 0;
+    if (canRoll(x, y, -1)) d = -1;
+    else if (canRoll(x, y, 1)) d = 1;
+    else return false;
+    var j = relocate(x, y, x + d, y, true);
+    flags[j] |= 1;
+    return true;
+  }
+
+  function explode(cx, cy, kind) {
+    if (cx < 0 || cy < 0 || cx >= W || cy >= H) return;
+    soundBoom();
+    var q = [[cx, cy, kind]];
+    var seen = {};
+    var n, x, y, k, key, dy, dx, nx, ny, j, t;
+    while (q.length) {
+      n = q.shift();
+      x = n[0]; y = n[1]; k = n[2];
+      key = y * W + x;
+      if (seen[key]) continue;
+      if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      seen[key] = 1;
+      for (dy = -1; dy <= 1; dy++) {
+        for (dx = -1; dx <= 1; dx++) {
+          nx = x + dx; ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          j = idx(nx, ny);
+          t = tiles[j];
+          if (t === STEEL || t === EXIT) continue;
+          if ((t === FIREFLY || t === BUTTERFLY) && (dx !== 0 || dy !== 0)) {
+            q.push([nx, ny, t === BUTTERFLY ? 1 : 0]);
+          }
+          if (t === PLAYER) killPlayer(k ? "wings" : "zapped");
+          tiles[j] = BOOM;
+          flags[j] = (k & 1) << 6;
+          if (scanMark) scanMark[j] = 1;
+        }
+      }
+    }
+  }
+
+  function killPlayer(reason) {
+    if (state !== "play") return;
+    state = "dead";
+    deadReason = reason || "zapped";
+    lives -= 1;
+    shake = reduceMotion ? 0 : 10;
+    deadLeft = 0;
+    boomAnim = 0;
+    tickAcc = 0;
+    explode(px, py, 0);
+    soundDie();
+  }
+
+  function winCave() {
+    if (state !== "play") return;
+    lastBonus = 100 + timeLeft * 5;
+    score += lastBonus;
+    clearLeft = 0;
+    state = "clear";
+    soundWin();
+    considerBest();
+  }
+
+  function placePlayer(nx, ny) {
+    tiles[idx(px, py)] = SPACE;
+    flags[idx(px, py)] = 0;
+    px = nx;
+    py = ny;
+    tiles[idx(px, py)] = PLAYER;
+    flags[idx(px, py)] = 0;
+    walk ^= 1;
+  }
+
+  function collectAt(x, y) {
+    tiles[idx(x, y)] = SPACE;
+    flags[idx(x, y)] = 0;
+    collected += 1;
+    score += 10;
+    soundGem();
+    spark(x, y, "#e8ffff");
+    if (collected >= quota && !exitOpen) {
+      exitOpen = true;
+      exitFlash = 1600;
+      soundExit();
+    }
+  }
+
+  function movePlayer(dir) {
+    if (state !== "play") return;
+    var nx = px + DX[dir];
+    var ny = py + DY[dir];
+    face = dir;
+    if (nx < 0 || ny < 0 || nx >= W || ny >= H) return;
+    var t = tiles[idx(nx, ny)];
+    if (t === BOOM) { killPlayer("blast"); return; }
+    if (t === STEEL || t === BRICK) return;
+    if (t === EXIT) {
+      if (exitOpen) winCave();
+      return;
+    }
+    if (t === FIREFLY || t === BUTTERFLY) {
+      explode(nx, ny, t === BUTTERFLY ? 1 : 0);
+      return;
+    }
+    if (t === DIAMOND) {
+      collectAt(nx, ny);
+      if (state === "play") placePlayer(nx, ny);
+      return;
+    }
+    if (t === BOULDER) {
+      if (DY[dir] !== 0) return;
+      if (flags[idx(nx, ny)] & 1) return;
+      var bx = nx + DX[dir];
+      var by = ny;
+      if (bx < 0 || bx >= W || by < 0 || by >= H) return;
+      if (tiles[idx(bx, by)] !== SPACE) return;
+      relocate(nx, ny, bx, by, false);
+      flags[idx(bx, by)] &= ~1;
+      placePlayer(nx, ny);
+      soundPush();
+      return;
+    }
+    if (t === DIRT || t === SPACE) {
+      placePlayer(nx, ny);
+      if (t === DIRT) {
+        soundDig();
+        spark(nx, ny, "#c4a36a");
+      }
+    }
+  }
+
+  function moveRounded(x, y) {
+    var i = idx(x, y);
+    var falling = flags[i] & 1;
+    var below = at(x, y + 1);
+    if (below === SPACE) {
+      var j = relocate(x, y, x, y + 1, true);
+      flags[j] |= 1;
+      return;
+    }
+    if (below === PLAYER) {
+      if (falling) killPlayer("crushed");
+      else flags[i] |= 1;
+      return;
+    }
+    if (below === FIREFLY || below === BUTTERFLY) {
+      explode(x, y + 1, below === BUTTERFLY ? 1 : 0);
+      return;
+    }
+    if (isRounded(below) && tryRoll(x, y)) return;
+    if (falling) soundThud();
+    flags[i] &= ~1;
+  }
+
+  function moveCritter(x, y) {
+    var i = idx(x, y);
+    var t = tiles[i];
+    var dir = (flags[i] >> 1) & 3;
+    var prefs = t === FIREFLY
+      ? [(dir + 3) & 3, dir, (dir + 1) & 3, (dir + 2) & 3]
+      : [(dir + 1) & 3, dir, (dir + 3) & 3, (dir + 2) & 3];
+    var p, nd, nx, ny, dest, j;
+    for (p = 0; p < 4; p++) {
+      nd = prefs[p];
+      nx = x + DX[nd];
+      ny = y + DY[nd];
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      j = idx(nx, ny);
+      dest = tiles[j];
+      if (dest === SPACE) {
+        relocate(x, y, nx, ny, true);
+        flags[j] = nd << 1;
+        return;
+      }
+      if (dest === PLAYER || dest === BOOM) {
+        explode(x, y, t === BUTTERFLY ? 1 : 0);
+        return;
+      }
+    }
+  }
+
+  function ageBoom(i) {
+    var stage = (flags[i] >> 3) & 7;
+    stage += 1;
+    if (stage >= 4) {
+      var kind = (flags[i] >> 6) & 1;
+      tiles[i] = kind ? DIAMOND : SPACE;
+      flags[i] = 0;
+    } else {
+      flags[i] = (flags[i] & ~(7 << 3)) | (stage << 3);
+    }
+  }
+
+  function step() {
+    if (state !== "play") return;
+    boomSounded = false;
+    thudThisTick = false;
+    scanMark = new Uint8Array(W * H);
+    var dir = currentDir();
+    if (dir !== null) movePlayer(dir);
+    if (state !== "play") { scanMark = null; return; }
+    var y, x, i, t;
+    for (y = 0; y < H; y++) {
+      for (x = 0; x < W; x++) {
+        if (state !== "play") { scanMark = null; return; }
+        i = idx(x, y);
+        if (scanMark[i]) continue;
+        t = tiles[i];
+        if (t === BOULDER || t === DIAMOND) moveRounded(x, y);
+        else if (t === FIREFLY || t === BUTTERFLY) moveCritter(x, y);
+        else if (t === BOOM) ageBoom(i);
+      }
+    }
+    scanMark = null;
+    if (state === "play" && collected >= quota && !exitOpen) {
+      exitOpen = true;
+      exitFlash = 1600;
+      soundExit();
+    }
+  }
+
+  function ageAllBooms() {
+    var i;
+    for (i = 0; i < tiles.length; i++) if (tiles[i] === BOOM) ageBoom(i);
+  }
+
+  /* ---------- caves ---------- */
+
+  function loadCave(index) {
+    caveIndex = index;
+    var c = CAVES[index];
+    quota = c.quota;
+    timeLeft = c.time;
+    collected = 0;
+    exitOpen = false;
+    exitFlash = 0;
+    deadReason = "";
+    load(c.rows);
+    state = "intro";
+    introLeft = 1100;
+    snapCam();
+    sparks = [];
+  }
+
+  function newGame(index) {
+    score = 0;
+    lives = 3;
+    loadCave(index || 0);
+    state = "intro";
+  }
+
+  function retryCave() {
+    if (state === "title") return;
+    if (state === "won" || state === "over") { newGame(0); return; }
+    var s = score;
+    var L = lives;
+    if (state === "dead" && L < 0) L = 0;
+    loadCave(caveIndex);
+    score = s;
+    lives = Math.max(0, L);
+    if (lives <= 0) {
+      state = "over";
+      considerBest();
+    }
+  }
+
+  function afterDeath() {
+    considerBest();
+    if (lives <= 0) {
+      state = "over";
+      return;
+    }
+    var s = score;
+    var L = lives;
+    loadCave(caveIndex);
+    score = s;
+    lives = L;
+  }
+
+  function afterClear() {
+    if (caveIndex + 1 >= CAVES.length) {
+      state = "won";
+      considerBest();
+    } else {
+      var s = score;
+      var L = lives;
+      loadCave(caveIndex + 1);
+      score = s;
+      lives = L;
+    }
+  }
+
+  /* ---------- audio ---------- */
+
+  function ensureAudio() {
+    if (muted) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!actx) actx = new AC();
+      if (actx.state === "suspended") actx.resume();
+    } catch (e) { actx = null; }
+  }
+
+  function beep(freq, dur, type, gain) {
+    if (muted || !actx) return;
+    var o = actx.createOscillator();
+    var g = actx.createGain();
+    o.type = type || "square";
+    o.frequency.value = freq;
+    g.gain.value = gain || 0.04;
+    o.connect(g);
+    g.connect(actx.destination);
+    var t0 = actx.currentTime;
+    g.gain.setValueAtTime(gain || 0.04, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.start(t0);
+    o.stop(t0 + dur);
+  }
+
+  function noise(dur) {
+    if (muted || !actx) return;
+    var n = Math.max(1, Math.floor(actx.sampleRate * dur));
+    var buf = actx.createBuffer(1, n, actx.sampleRate);
+    var data = buf.getChannelData(0);
+    var i;
+    for (i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    var src = actx.createBufferSource();
+    src.buffer = buf;
+    var g = actx.createGain();
+    g.gain.value = 0.07;
+    src.connect(g);
+    g.connect(actx.destination);
+    src.start();
+  }
+
+  function soundDig() { beep(160, 0.04, "square", 0.025); }
+  function soundGem() { beep(880, 0.07, "square", 0.05); beep(1320, 0.09, "square", 0.04); }
+  function soundPush() { beep(90, 0.05, "square", 0.03); }
+  function soundThud() {
+    if (thudThisTick) return;
+    thudThisTick = true;
+    beep(70, 0.07, "sawtooth", 0.04);
+  }
+  function soundBoom() {
+    if (boomSounded) return;
+    boomSounded = true;
+    noise(0.16);
+  }
+  function soundExit() { beep(523, 0.1, "square", 0.05); beep(659, 0.12, "square", 0.05); beep(784, 0.16, "square", 0.05); }
+  function soundWin() { beep(523, 0.1, "square", 0.05); beep(659, 0.1, "square", 0.05); beep(784, 0.18, "square", 0.05); }
+  function soundDie() { beep(220, 0.12, "sawtooth", 0.05); beep(110, 0.22, "sawtooth", 0.05); }
+
+  function considerBest() {
+    try {
+      var best = +(localStorage.getItem("bd-best") || 0);
+      if (score > best) localStorage.setItem("bd-best", String(score));
+    } catch (e) { /* ignore */ }
+  }
+
+  function bestScore() {
+    try { return +(localStorage.getItem("bd-best") || 0); } catch (e) { return 0; }
+  }
+
+  /* ---------- sprites (original 16x16 pixel art) ---------- */
+
+  function offscreen() {
+    var c = document.createElement("canvas");
+    c.width = 16;
+    c.height = 16;
+    return c;
+  }
+
+  function paint(rows, pal) {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    var img = g.createImageData(16, 16);
+    var y, x, ch, col, o;
+    for (y = 0; y < 16; y++) {
+      var row = rows[y] || "";
+      for (x = 0; x < 16; x++) {
+        ch = row.charAt(x) || ".";
+        col = pal[ch];
+        o = (y * 16 + x) * 4;
+        if (!col) { img.data[o + 3] = 0; continue; }
+        img.data[o] = col[0];
+        img.data[o + 1] = col[1];
+        img.data[o + 2] = col[2];
+        img.data[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  function flipH(src) {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    g.translate(16, 0);
+    g.scale(-1, 1);
+    g.drawImage(src, 0, 0);
+    return c;
+  }
+
+  function buildSprites() {
+    var miner = {
+      ".": null,
+      "5": [42, 28, 16],
+      "1": [242, 196, 60],
+      "4": [255, 248, 210],
+      "2": [243, 199, 164],
+      "6": [26, 18, 12],
+      "3": [60, 154, 85],
+      "7": [34, 104, 56],
+      "8": [107, 68, 40],
+      "w": [166, 108, 52]
+    };
+    sprites.manR = paint([
+      "................",
+      "....5111115.....",
+      "...511411115....",
+      "...511111115....",
+      "...522622225....",
+      "....5222225.....",
+      "...533333335....",
+      "...53333333w....",
+      "....533333ww....",
+      "...53.333.5w....",
+      "..53..333..5....",
+      "......333.......",
+      ".....85.58......",
+      "....885.588.....",
+      "....85...58.....",
+      "................"
+    ], miner);
+    sprites.manR2 = paint([
+      "................",
+      "....5111115.....",
+      "...511411115....",
+      "...511111115....",
+      "...522622225....",
+      "....5222225.....",
+      "...533333335....",
+      "...53333333w....",
+      "....533333ww....",
+      "...53.333.5w....",
+      "..53..333..5....",
+      "......333.......",
+      "....85...58.....",
+      "...85.....58....",
+      "..85.......58...",
+      "................"
+    ], miner);
+    sprites.manF = paint([
+      "................",
+      "....5111115.....",
+      "...511411115....",
+      "...522622225....",
+      "...526222625....",
+      "....5222225.....",
+      "...533333335....",
+      "...533773335....",
+      "....5333335.....",
+      "...55.333.55....",
+      "..55..333..55...",
+      "......333.......",
+      ".....85.58......",
+      "....885.588.....",
+      "....85...58.....",
+      "................"
+    ], miner);
+    sprites.manB = paint([
+      "................",
+      "....5111115.....",
+      "...511111115....",
+      "...511111115....",
+      "...511111115....",
+      "....5111115.....",
+      "...533333335....",
+      "...533333335....",
+      "....5333335.....",
+      "...533333335....",
+      "....5333335.....",
+      "......333.......",
+      ".....85.58......",
+      "....885.588.....",
+      "....85...58.....",
+      "................"
+    ], miner);
+    sprites.manL = flipH(sprites.manR);
+    sprites.manL2 = flipH(sprites.manR2);
+
+    var rockPal = { ".": null, "5": [22, 26, 30], "2": [93, 103, 112], "1": [168, 178, 187], "3": [232, 238, 244] };
+    sprites.rock = paint([
+      "................",
+      "......5555......",
+      "....55223355....",
+      "...52111331125..",
+      "..5211113311125.",
+      ".521111133111125",
+      ".521111111111125",
+      ".521111111111125",
+      ".521111111112255",
+      ".55211111122255.",
+      "..521111112255..",
+      "..55222222255...",
+      "...552222255....",
+      ".....555555.....",
+      "................",
+      "................"
+    ], rockPal);
+
+    var gemPal = { ".": null, "5": [6, 40, 51], "1": [58, 212, 240], "3": [216, 251, 255], "2": [255, 255, 255] };
+    sprites.gem = paint([
+      "................",
+      ".......55.......",
+      "......5335......",
+      ".....531135.....",
+      "....53111135....",
+      "...5311211135...",
+      "...5311111135...",
+      "....53111135....",
+      ".....531135.....",
+      "......5335......",
+      ".......55.......",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................"
+    ], gemPal);
+    sprites.gem2 = paint([
+      "................",
+      ".......55.......",
+      "......5325......",
+      ".....531135.....",
+      "....53111135....",
+      "...5311111135...",
+      "...5312111135...",
+      "....53111135....",
+      ".....531135.....",
+      "......5335......",
+      ".......55.......",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................"
+    ], gemPal);
+
+    var flyPal = { ".": null, "5": [90, 20, 8], "1": [255, 86, 34], "2": [255, 196, 64], "3": [255, 244, 210], "6": [20, 8, 6] };
+    sprites.fly = paint([
+      "................",
+      "....5......5....",
+      "...525....525...",
+      "...5222222225...",
+      "....52222225....",
+      ".....521125.....",
+      "....52211225....",
+      "...5222332225...",
+      "..522223322225..",
+      "...5222222225...",
+      "....52222225....",
+      "......5665......",
+      "................",
+      "................",
+      "................",
+      "................"
+    ], flyPal);
+    sprites.fly2 = paint([
+      "................",
+      "..5..........5..",
+      ".525........525.",
+      ".5225......5225.",
+      "..52222222225...",
+      "...522222225....",
+      "....5211125.....",
+      "...5222332225...",
+      "....52233225....",
+      ".....522225.....",
+      "......5555......",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................"
+    ], flyPal);
+
+    var butPal = { ".": null, "5": [40, 32, 8], "1": [255, 220, 60], "2": [186, 230, 70], "3": [40, 30, 16], "4": [255, 255, 220] };
+    sprites.but = paint([
+      "................",
+      "...11......11...",
+      "..1221....1221..",
+      "..12221..12221..",
+      "...1222112221...",
+      "....12255221....",
+      ".....125521.....",
+      "....122333221...",
+      "...12223333221..",
+      "..1221.333.1221.",
+      "..121...3...121.",
+      "...1....3....1..",
+      "................",
+      "................",
+      "................",
+      "................"
+    ], butPal);
+    sprites.but2 = paint([
+      "..11........11..",
+      ".1221......1221.",
+      ".12221....12221.",
+      "..1221....1221..",
+      "...1222112221...",
+      "....12255221....",
+      ".....123321.....",
+      "......2333......",
+      ".....123321.....",
+      "....12.3.21.....",
+      "....1...3..1....",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................"
+    ], butPal);
+
+    sprites.dirt = [];
+    var s;
+    for (s = 0; s < 4; s++) sprites.dirt.push(makeDirt(s + 1));
+    sprites.steel = makeSteel();
+    sprites.brick = makeBrick();
+    sprites.exitC = makeExit(false, 0);
+    sprites.exitO = makeExit(true, 0);
+    sprites.exitO2 = makeExit(true, 1);
+    sprites.boom = [makeBoom("#fff6d0", 7), makeBoom("#ffd24a", 6), makeBoom("#ff7a32", 5), makeBoom("#ff3a2a", 3)];
+  }
+
+  function makeDirt(seed) {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    g.fillStyle = "#6a3b1d";
+    g.fillRect(0, 0, 16, 16);
+    var i, x, y;
+    for (i = 0; i < 14; i++) {
+      x = (seed * 17 + i * 13) % 16;
+      y = (seed * 9 + i * 7) % 16;
+      g.fillStyle = i % 3 === 0 ? "#c4a36a" : (i % 3 === 1 ? "#4a2814" : "#8d542c");
+      g.fillRect(x, y, i % 5 === 0 ? 2 : 1, 1);
+    }
+    return c;
+  }
+
+  function makeSteel() {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    g.fillStyle = "#31465f";
+    g.fillRect(0, 0, 16, 16);
+    g.fillStyle = "#24344a";
+    g.fillRect(1, 1, 6, 6);
+    g.fillRect(9, 9, 6, 6);
+    g.fillStyle = "#4e6988";
+    g.fillRect(9, 1, 6, 6);
+    g.fillRect(1, 9, 6, 6);
+    g.fillStyle = "#152033";
+    g.fillRect(0, 0, 16, 1);
+    g.fillRect(0, 8, 16, 1);
+    g.fillRect(0, 0, 1, 16);
+    g.fillRect(8, 0, 1, 16);
+    g.fillStyle = "#d5e2f0";
+    g.fillRect(3, 3, 2, 2);
+    g.fillRect(11, 3, 2, 2);
+    g.fillRect(3, 11, 2, 2);
+    g.fillRect(11, 11, 2, 2);
+    g.fillStyle = "#8ea6c4";
+    g.fillRect(3, 3, 1, 1);
+    g.fillRect(11, 3, 1, 1);
+    g.fillRect(3, 11, 1, 1);
+    g.fillRect(11, 11, 1, 1);
+    return c;
+  }
+
+  function makeBrick() {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    g.fillStyle = "#a24a30";
+    g.fillRect(0, 0, 16, 16);
+    g.fillStyle = "#d07a58";
+    g.fillRect(1, 1, 6, 6);
+    g.fillRect(9, 1, 6, 6);
+    g.fillRect(1, 9, 14, 6);
+    g.fillStyle = "#3a221c";
+    g.fillRect(0, 0, 16, 1);
+    g.fillRect(0, 8, 16, 1);
+    g.fillRect(0, 0, 1, 8);
+    g.fillRect(8, 0, 1, 8);
+    g.fillRect(0, 8, 1, 8);
+    return c;
+  }
+
+  function makeExit(open, frame) {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    g.fillStyle = "#3a2a14";
+    g.fillRect(0, 0, 16, 16);
+    g.fillStyle = "#e0b85a";
+    g.fillRect(1, 1, 14, 14);
+    g.fillStyle = open ? "#07140c" : "#140e09";
+    g.fillRect(3, 3, 10, 11);
+    if (open) {
+      g.fillStyle = frame ? "#d6ff6a" : "#7dff9a";
+      g.fillRect(frame ? 6 : 5, 4, frame ? 4 : 6, 9);
+      g.fillStyle = "#f4ffe0";
+      g.fillRect(7, 5, 2, 7);
+    } else {
+      g.fillStyle = "#e0b85a";
+      g.fillRect(6, 8, 4, 3);
+      g.fillStyle = "#fff1c2";
+      g.fillRect(7, 9, 2, 1);
+    }
+    return c;
+  }
+
+  function makeBoom(color, radius) {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    var y, x, dx, dy;
+    g.fillStyle = color;
+    for (y = 0; y < 16; y++) {
+      for (x = 0; x < 16; x++) {
+        dx = x - 7.5; dy = y - 7.5;
+        if (dx * dx + dy * dy <= radius * radius) g.fillRect(x, y, 1, 1);
+      }
+    }
+    return c;
+  }
+
+  /* ---------- render ---------- */
+
+  var sparks = [];
+  function spark(x, y, color) {
+    var i;
+    for (i = 0; i < 5; i++) {
+      sparks.push({
+        x: x + 0.5, y: y + 0.5,
+        vx: (Math.random() - 0.5) * 0.12,
+        vy: (Math.random() - 0.5) * 0.12 - 0.02,
+        life: 1, color: color
+      });
+    }
+    if (sparks.length > 80) sparks.splice(0, sparks.length - 80);
+  }
+
+  function layout() {
+    var r = stage.getBoundingClientRect();
+    cssW = Math.max(1, r.width);
+    cssH = Math.max(1, r.height);
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    var tile = Math.floor(Math.min(cssW / 13, cssH / 9));
+    if (tile < 12) tile = 12;
+    if (tile > 44) tile = 44;
+    var fit = Math.floor(Math.min(cssW / W, cssH / H));
+    if (fit > tile && fit <= 44) tile = fit;
+    TILE = tile;
+  }
+
+  function snapCam() {
+    var cols = cssW / TILE;
+    var rows = cssH / TILE;
+    camX = clamp(px + 0.5 - cols / 2, 0, Math.max(0, W - cols));
+    camY = clamp(py + 0.5 - rows / 2, 0, Math.max(0, H - rows));
+  }
+
+  function followCam() {
+    var cols = cssW / TILE;
+    var rows = cssH / TILE;
+    var tx = clamp(px + 0.5 - cols / 2, 0, Math.max(0, W - cols));
+    var ty = clamp(py + 0.5 - rows / 2, 0, Math.max(0, H - rows));
+    camX += (tx - camX) * (reduceMotion ? 1 : 0.2);
+    camY += (ty - camY) * (reduceMotion ? 1 : 0.2);
+  }
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  function blit(spr, x, y) {
+    if (!spr) return;
+    ctx.drawImage(spr, x, y, TILE, TILE);
+  }
+
+  function buried(x, y) {
+    var n = 0;
+    if (at(x - 1, y) === DIRT) n++;
+    if (at(x + 1, y) === DIRT) n++;
+    if (at(x, y - 1) === DIRT) n++;
+    if (at(x, y + 1) === DIRT) n++;
+    return n >= 2;
+  }
+
+  function renderWorld() {
+    var pixelW = W * TILE;
+    var pixelH = H * TILE;
+    var ox = pixelW < cssW ? Math.floor((cssW - pixelW) / 2) : Math.round(-camX * TILE);
+    var oy = pixelH < cssH ? Math.floor((cssH - pixelH) / 2) : Math.round(-camY * TILE);
+    var x0 = Math.max(0, Math.floor(-ox / TILE) - 1);
+    var y0 = Math.max(0, Math.floor(-oy / TILE) - 1);
+    var x1 = Math.min(W - 1, Math.ceil((cssW - ox) / TILE) + 1);
+    var y1 = Math.min(H - 1, Math.ceil((cssH - oy) / TILE) + 1);
+    var tw = ((Date.now() / 180) | 0);
+    var y, x, t, sx, sy, spr, st;
+    for (y = y0; y <= y1; y++) {
+      for (x = x0; x <= x1; x++) {
+        t = tiles[idx(x, y)];
+        sx = ox + x * TILE;
+        sy = oy + y * TILE;
+        if (t !== SPACE && t !== DIRT && t !== STEEL && t !== BRICK && t !== BOOM && buried(x, y)) {
+          blit(sprites.dirt[(x * 3 + y * 5) & 3], sx, sy);
+        }
+        if (t === DIRT) blit(sprites.dirt[(x * 3 + y * 5) & 3], sx, sy);
+        else if (t === STEEL) blit(sprites.steel, sx, sy);
+        else if (t === BRICK) blit(sprites.brick, sx, sy);
+        else if (t === BOULDER) blit(sprites.rock, sx, sy);
+        else if (t === DIAMOND) blit((tw + x + y) & 1 ? sprites.gem2 : sprites.gem, sx, sy);
+        else if (t === FIREFLY) blit(tw & 1 ? sprites.fly2 : sprites.fly, sx, sy);
+        else if (t === BUTTERFLY) blit(tw & 1 ? sprites.but2 : sprites.but, sx, sy);
+        else if (t === EXIT) blit(exitOpen ? (tw & 1 ? sprites.exitO2 : sprites.exitO) : sprites.exitC, sx, sy);
+        else if (t === BOOM) {
+          st = (flags[idx(x, y)] >> 3) & 3;
+          blit(sprites.boom[st] || sprites.boom[0], sx, sy);
+        } else if (t === PLAYER) {
+          if (face === 1) spr = walk ? sprites.manR2 : sprites.manR;
+          else if (face === 3) spr = walk ? sprites.manL2 : sprites.manL;
+          else if (face === 0) spr = sprites.manB;
+          else spr = sprites.manF;
+          blit(spr, sx, sy);
+        }
+      }
+    }
+    var i, p;
+    for (i = sparks.length - 1; i >= 0; i--) {
+      p = sparks[i];
+      p.x += p.vx; p.y += p.vy; p.life -= 0.04;
+      if (p.life <= 0) { sparks.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(ox + p.x * TILE, oy + p.y * TILE, Math.max(2, TILE * 0.15), Math.max(2, TILE * 0.15));
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function renderTitle() {
+    ctx.fillStyle = "#07080c";
+    ctx.fillRect(0, 0, cssW, cssH);
+    var s = Math.round(Math.max(40, Math.min(84, cssW / 7, cssH * 0.16)));
+    var y = 8;
+    var gap = Math.round(s * 0.28);
+    var items = [sprites.but, sprites.manR, sprites.rock, sprites.gem, sprites.fly];
+    var total = items.length * s + (items.length - 1) * gap;
+    var x = Math.round((cssW - total) / 2);
+    var i;
+    ctx.imageSmoothingEnabled = false;
+    for (i = 0; i < items.length; i++) ctx.drawImage(items[i], x + i * (s + gap), y, s, s);
+  }
+
+  function drawCard(g, size) {
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, size, size);
+    var i;
+    for (i = 0; i < 14; i++) g.drawImage(sprites.dirt[i & 3], i * 32 - 8, 348, 32, 32);
+    g.drawImage(((Date.now() / 180) | 0) & 1 ? sprites.but2 : sprites.but, 28, 36, 108, 108);
+    g.drawImage(sprites.manR, 36, 168, 176, 176);
+    g.drawImage(sprites.rock, 228, 36, 132, 132);
+    g.drawImage(((Date.now() / 140) | 0) & 1 ? sprites.fly2 : sprites.fly, 300, 16, 68, 68);
+    var gem = ((Date.now() / 220) | 0) & 1 ? sprites.gem2 : sprites.gem;
+    g.drawImage(gem, 240, 196, 80, 80);
+    g.drawImage(sprites.gem, 318, 248, 60, 60);
+  }
+
+  function render(dt) {
+    if (document.body.classList.contains("preview")) return;
+    layout();
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#07080c";
+    ctx.fillRect(0, 0, cssW, cssH);
+    if (state === "title") {
+      renderTitle();
+    } else if (W > 0 && tiles.length) {
+      followCam();
+      ctx.save();
+      if (shake > 0.4 && !reduceMotion) {
+        ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+        shake *= 0.86;
+      } else shake = 0;
+      renderWorld();
+      ctx.restore();
+      if (exitFlash > 0 && state === "play") {
+        exitFlash -= dt;
+        ctx.fillStyle = "#d6ff6a";
+        ctx.font = "700 " + Math.max(16, Math.min(28, cssW / 16)) + "px Courier New";
+        ctx.textAlign = "center";
+        ctx.fillText("EXIT OPEN", cssW / 2, Math.max(28, cssH * 0.08));
+      }
+    }
+    updateHud();
+    syncChrome();
+  }
+
+  /* ---------- ui ---------- */
+
+  var introLeft = 0;
+  var deadLeft = 0;
+  var clearLeft = 0;
+  var timeAcc = 0;
+  var tickAcc = 0;
+  var boomAnim = 0;
+
+  function padScore(n) {
+    var s = String(Math.max(0, n | 0));
+    while (s.length < 6) s = "0" + s;
+    return s;
+  }
+
+  function updateHud() {
+    var c = CAVES[caveIndex] || CAVES[0];
+    hCave.textContent = state === "title" ? "BOULDER DASH" : ("CAVE " + c.id);
+    hGem.textContent = "◆ " + collected + "/" + (state === "title" ? c.quota : quota);
+    hGem.className = exitOpen ? "met" : "";
+    hTime.textContent = "TIME " + Math.max(0, timeLeft | 0);
+    hTime.className = timeLeft <= 20 && state === "play" ? "warn" : "";
+    hLives.textContent = "LIVES " + Math.max(0, lives);
+    hScore.textContent = padScore(score);
+    btnPause.textContent = state === "pause" ? "RESUME" : "PAUSE";
+    btnSound.textContent = muted ? "MUTED" : "SOUND";
+    var d = currentDir();
+    var keys = pad.querySelectorAll(".key");
+    var i;
+    for (i = 0; i < keys.length; i++) keys[i].classList.toggle("down", d !== null && Number(keys[i].getAttribute("data-dir")) === d);
+  }
+
+  function syncChrome() {
+    document.body.dataset.state = state;
+    var showPad = state === "play" || state === "pause" || state === "intro";
+    pad.hidden = !showPad;
+    overlay.hidden = state === "play";
+    if (state !== "play") paintOverlay();
+  }
+
+  function paintOverlay() {
+    var c = CAVES[caveIndex] || CAVES[0];
+    var title = "BOULDER DASH";
+    var body = "";
+    var buttons = [];
+    if (state === "title") {
+      title = "BOULDER DASH";
+      body = "Dig dirt and collect the diamond quota.\nBoulders and diamonds fall. Stay under one and it crushes you — keep moving and you can slip past.\nPush boulders left or right. A firefly's blast clears rock. A butterfly's blast turns into diamonds.\nThe exit opens when you reach the quota. Reach it before time runs out.\n\nArrows or WASD. P pause, R retry, M mute.\nOn a phone, use the pad or swipe.\n\nBest " + padScore(bestScore());
+      buttons = [{ id: "play", label: "PLAY", primary: true }, { id: "c0", label: "A" }, { id: "c1", label: "B" }, { id: "c2", label: "C" }, { id: "c3", label: "D" }];
+    } else if (state === "intro") {
+      title = "CAVE " + c.id;
+      body = c.name + "\nCollect " + c.quota + " diamonds\nTime " + c.time;
+      buttons = [{ id: "go", label: "GO", primary: true }];
+    } else if (state === "pause") {
+      title = "PAUSED";
+      body = "Cave " + c.id + " · " + c.name;
+      buttons = [{ id: "resume", label: "RESUME", primary: true }];
+    } else if (state === "dead") {
+      title = deadReason === "crushed" ? "CRUSHED" : (deadReason === "time" ? "TIME'S UP" : (deadReason === "wings" ? "WINGS" : "ZAPPED"));
+      body = lives > 0 ? ("Lives left " + lives) : "No lives left";
+      buttons = [{ id: "cont", label: lives > 0 ? "CONTINUE" : "AGAIN", primary: true }];
+    } else if (state === "clear") {
+      title = "CAVE CLEAR";
+      body = "Bonus " + lastBonus + "\nScore " + padScore(score);
+      buttons = [{ id: "next", label: caveIndex + 1 >= CAVES.length ? "FINISH" : "NEXT", primary: true }];
+    } else if (state === "won") {
+      title = "ALL CLEAR";
+      body = "You escaped the mines.\nScore " + padScore(score) + "\nBest " + padScore(bestScore());
+      buttons = [{ id: "again", label: "PLAY AGAIN", primary: true }];
+    } else if (state === "over") {
+      title = "GAME OVER";
+      body = "Score " + padScore(score) + "\nBest " + padScore(bestScore());
+      buttons = [{ id: "again", label: "PLAY AGAIN", primary: true }];
+    }
+    if (ovTitle.textContent !== title) ovTitle.textContent = title;
+    if (ovBody.textContent !== body) ovBody.textContent = body;
+    var sig = buttons.map(function (b) { return b.id; }).join(",");
+    if (ovActions.getAttribute("data-sig") !== sig) {
+      ovActions.setAttribute("data-sig", sig);
+      ovActions.innerHTML = "";
+      buttons.forEach(function (b) {
+        var el = document.createElement("button");
+        el.type = "button";
+        el.textContent = b.label;
+        if (b.primary) el.className = "primary";
+        el.addEventListener("click", function () { onAction(b.id); });
+        ovActions.appendChild(el);
+      });
+    }
+  }
+
+  function onAction(id) {
+    ensureAudio();
+    if (id === "play" || id === "again") newGame(0);
+    else if (id === "c0") newGame(0);
+    else if (id === "c1") newGame(1);
+    else if (id === "c2") newGame(2);
+    else if (id === "c3") newGame(3);
+    else if (id === "go" || id === "resume") { if (state === "intro" || state === "pause") state = "play"; }
+    else if (id === "cont") { if (state === "dead") afterDeath(); }
+    else if (id === "next") { if (state === "clear") afterClear(); }
+  }
+
+  function togglePause() {
+    if (state === "play") state = "pause";
+    else if (state === "pause") state = "play";
+  }
+
+  function toggleMute() {
+    muted = !muted;
+    try { localStorage.setItem("bd-muted", muted ? "1" : "0"); } catch (e) { /* ignore */ }
+    if (!muted) ensureAudio();
+  }
+
+  /* ---------- loop ---------- */
+
+  var lastT = 0;
+  function frame(t) {
+    var dt = lastT ? Math.min(48, t - lastT) : 16;
+    lastT = t;
+    if (state === "play") {
+      tickAcc += dt;
+      var guard = 0;
+      while (tickAcc >= TICK && state === "play" && guard < 3) {
+        tickAcc -= TICK;
+        step();
+        guard++;
+      }
+      if (state === "play") {
+        timeAcc += dt;
+        while (timeAcc >= 1000 && state === "play") {
+          timeAcc -= 1000;
+          timeLeft -= 1;
+          if (timeLeft <= 0) killPlayer("time");
+        }
+      }
+    } else if (state === "intro") {
+      introLeft -= dt;
+      if (introLeft <= 0) state = "play";
+    } else if (state === "dead") {
+      deadLeft += dt;
+      tickAcc += dt;
+      if (tickAcc >= TICK && boomAnim < 5) {
+        tickAcc -= TICK;
+        ageAllBooms();
+        boomAnim++;
+      }
+      if (deadLeft >= 1400) afterDeath();
+    } else if (state === "clear") {
+      clearLeft += dt;
+      if (clearLeft >= 1600) afterClear();
+    } else {
+      tickAcc = 0;
+    }
+    render(dt);
+    requestAnimationFrame(frame);
+  }
+
+  function skipMoment() {
+    if (state === "intro") state = "play";
+    else if (state === "dead") afterDeath();
+    else if (state === "clear") afterClear();
+    else if (state === "pause") state = "play";
+  }
+
+  /* ---------- input ---------- */
+
+  var KEYDIR = {
+    ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3,
+    w: 0, d: 1, s: 2, a: 3, W: 0, D: 1, S: 2, A: 3
+  };
+
+  function onKeyDown(e) {
+    ensureAudio();
+    var dir = KEYDIR[e.key];
+    if (dir !== undefined) {
+      e.preventDefault();
+      if (state === "title") return;
+      if (state === "intro" || state === "pause" || state === "dead" || state === "clear") {
+        skipMoment();
+      }
+      setHeld(dir, true);
+      return;
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (state === "title" || state === "won" || state === "over") newGame(0);
+      else skipMoment();
+      return;
+    }
+    if (e.key === "p" || e.key === "P") { e.preventDefault(); togglePause(); return; }
+    if (e.key === "r" || e.key === "R") { e.preventDefault(); retryCave(); return; }
+    if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleMute(); return; }
+    if (e.key >= "1" && e.key <= "4" && (state === "title" || state === "won" || state === "over")) {
+      newGame(Number(e.key) - 1);
+    }
+  }
+
+  function onKeyUp(e) {
+    var dir = KEYDIR[e.key];
+    if (dir !== undefined) {
+      e.preventDefault();
+      setHeld(dir, false);
+    }
+  }
+
+  function bindPad(btn) {
+    var dir = Number(btn.getAttribute("data-dir"));
+    function down(e) {
+      e.preventDefault();
+      ensureAudio();
+      if (state === "intro") state = "play";
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      setHeld(dir, true);
+    }
+    function up(e) {
+      e.preventDefault();
+      setHeld(dir, false);
+    }
+    btn.addEventListener("pointerdown", down);
+    btn.addEventListener("pointerup", up);
+    btn.addEventListener("pointercancel", up);
+    btn.addEventListener("lostpointercapture", up);
+  }
+
+  var swipe = null;
+  function bindSwipe() {
+    canvas.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      ensureAudio();
+      if (state === "title" || state === "won" || state === "over") return;
+      if (state === "intro" || state === "pause" || state === "dead" || state === "clear") {
+        /* swipe also skips, but a small tap skips; movement starts if they drag during play */
+      }
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, dir: null };
+    });
+    canvas.addEventListener("pointermove", function (e) {
+      if (!swipe || e.pointerId !== swipe.id) return;
+      if (state !== "play" && state !== "intro") return;
+      var dx = e.clientX - swipe.x;
+      var dy = e.clientY - swipe.y;
+      if (Math.abs(dx) + Math.abs(dy) < 16) return;
+      if (state === "intro") state = "play";
+      var dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+      if (swipe.dir !== dir) {
+        if (swipe.dir !== null) setHeld(swipe.dir, false);
+        swipe.dir = dir;
+        setHeld(dir, true);
+      }
+    });
+    function end(e) {
+      if (!swipe || e.pointerId !== swipe.id) return;
+      if (swipe.dir !== null) setHeld(swipe.dir, false);
+      else if (state === "intro" || state === "pause" || state === "dead" || state === "clear") skipMoment();
+      else if (state === "title") newGame(0);
+      swipe = null;
+    }
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  }
+
+  /* ---------- tests ---------- */
+
+  function findTile(type) {
+    var i;
+    for (i = 0; i < tiles.length; i++) if (tiles[i] === type) return i;
+    return -1;
+  }
+
+  function floodInfo() {
+    var seen = new Uint8Array(W * H);
+    var q = [py * W + px];
+    seen[py * W + px] = 1;
+    var gems = 0, exit = false;
+    var pass = {};
+    pass[SPACE] = 1; pass[DIRT] = 1; pass[DIAMOND] = 1; pass[EXIT] = 1; pass[PLAYER] = 1;
+    while (q.length) {
+      var i = q.pop();
+      var t = tiles[i];
+      if (t === DIAMOND) gems++;
+      if (t === EXIT) exit = true;
+      var x = i % W, y = (i / W) | 0;
+      var d, nx, ny, j;
+      for (d = 0; d < 4; d++) {
+        nx = x + DX[d]; ny = y + DY[d];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        j = ny * W + nx;
+        if (seen[j] || !pass[tiles[j]]) continue;
+        seen[j] = 1;
+        q.push(j);
+      }
+    }
+    return { gems: gems, exit: exit };
+  }
+
+  function runTests() {
+    var lines = [];
+    var failed = 0;
+    function check(name, cond, extra) {
+      if (cond) lines.push("PASS " + name);
+      else { failed++; lines.push("FAIL " + name + (extra ? " :: " + extra : "")); }
+    }
+    try {
+      bakeCaves();
+      var ci, c, info, n, i, t;
+      for (ci = 0; ci < CAVES.length; ci++) {
+        c = CAVES[ci];
+        lines.push("\n== " + c.id + " " + c.name + " ==");
+        lines.push(c.rows.join("\n"));
+        check(c.id + " size", c.rows.length === 22 && c.rows.every(function (r) { return r.length === 40; }));
+        bootMap(c.rows);
+        quota = c.quota;
+        var placed = 0;
+        for (i = 0; i < tiles.length; i++) if (tiles[i] === DIAMOND) placed++;
+        check(c.id + " placed >= quota", placed >= c.quota, "placed " + placed + " quota " + c.quota);
+        info = floodInfo();
+        check(c.id + " exit reachable", info.exit);
+        check(c.id + " gems reachable", info.gems >= c.quota, "reachable " + info.gems);
+        var alive = true;
+        for (n = 0; n < 40; n++) {
+          if (state !== "play") { alive = false; break; }
+          step();
+        }
+        check(c.id + " idle safe", alive && state === "play" && tiles[idx(px, py)] === PLAYER, "state " + state + " reason " + deadReason);
+      }
+
+      bootMap(["#####", "#O  #", "#   #", "#  @#", "#####"]);
+      step();
+      check("fall one", tiles[idx(1, 2)] === BOULDER && (flags[idx(1, 2)] & 1) === 1 && tiles[idx(1, 1)] === SPACE);
+      step();
+      check("fall two", tiles[idx(1, 3)] === BOULDER);
+      step();
+      check("landed", tiles[idx(1, 3)] === BOULDER && (flags[idx(1, 3)] & 1) === 0);
+
+      bootMap(["#####", "#O..#", "#..@#", "#####"]);
+      step();
+      check("rests on dirt", tiles[idx(1, 1)] === BOULDER && (flags[idx(1, 1)] & 1) === 0);
+
+      bootMap(["######", "#O   #", "#O   #", "##  @#", "######"]);
+      step();
+      check("rolls off", tiles[idx(2, 1)] === BOULDER, "at 2,1 is " + tiles[idx(2, 1)] + " at 1,1 is " + tiles[idx(1, 1)]);
+
+      bootMap(["#####", "#O  #", "#@..#", "#####"]);
+      order.push(0);
+      step();
+      order.length = 0;
+      var livedEntry = state === "play";
+      step();
+      check("crush after grace", livedEntry && state === "dead" && deadReason === "crushed");
+
+      bootMap(["#####", "#O  #", "#@  #", "#####"]);
+      order.push(1);
+      step();
+      step();
+      check("slip past boulder", state === "play" && px === 3, "state " + state + " x " + px + " " + deadReason);
+
+      bootMap(["######", "#@.  #", "######"]);
+      order.push(1);
+      step();
+      check("digs dirt", px === 2 && tiles[idx(2, 1)] === PLAYER && tiles[idx(1, 1)] === SPACE);
+
+      bootMap(["######", "#@*X #", "######"]);
+      quota = 1;
+      order.length = 0;
+      order.push(1);
+      step();
+      check("collects", collected === 1 && score === 10 && exitOpen && px === 2);
+      step();
+      check("enters exit", state === "clear");
+
+      bootMap(["#####", "#@O #", "#####"]);
+      order.length = 0;
+      order.push(1);
+      step();
+      check("pushes boulder", px === 2 && tiles[idx(3, 1)] === BOULDER, "px " + px + " t3 " + tiles[idx(3, 1)]);
+
+      bootMap(["#####", "#@O.#", "#####"]);
+      order.length = 0;
+      order.push(1);
+      step();
+      check("no push into dirt", px === 1 && tiles[idx(2, 1)] === BOULDER);
+
+      bootMap(["#########", "#@      #", "#########", "#   F   #", "#########"]);
+      var reversed = false;
+      var fx = 4;
+      for (n = 0; n < 10; n++) {
+        step();
+        for (i = 0; i < tiles.length; i++) if (tiles[i] === FIREFLY) {
+          fx = i % W;
+          if (((flags[i] >> 1) & 3) === 3) reversed = true;
+        }
+      }
+      check("firefly reverses", reversed, "x " + fx);
+
+      bootMap(["#########", "#@      #", "#       #", "#   B   #", "#       #", "#########"]);
+      explode(4, 3, 1);
+      for (n = 0; n < 4; n++) step();
+      var gems = 0;
+      for (i = 0; i < tiles.length; i++) if (tiles[i] === DIAMOND) gems++;
+      check("butterfly yields diamonds", gems >= 8, "gems " + gems);
+
+      bootMap(["#######", "#@    #", "# +F+ #", "#     #", "#######"]);
+      explode(3, 2, 0);
+      check("steel spared at birth", tiles[idx(0, 0)] === STEEL);
+      for (n = 0; n < 4; n++) {
+        if (state === "play") step();
+        else ageAllBooms();
+      }
+      check("brick cleared", tiles[idx(2, 2)] === SPACE, "t " + tiles[idx(2, 2)]);
+      check("steel remains", tiles[idx(0, 0)] === STEEL && tiles[idx(6, 0)] === STEEL);
+
+      bootMap(["######", "#O   #", "#B   #", "#@   #", "######"]);
+      step();
+      check("boulder hits butterfly", tiles[idx(1, 2)] === BOOM, "t " + tiles[idx(1, 2)] + " state " + state);
+
+      bootMap(["#####", "#@  #", "#####"]);
+      timeLeft = 1;
+      state = "play";
+      killPlayer("time");
+      check("timeout death", state === "dead" && deadReason === "time");
+    } catch (err) {
+      failed++;
+      lines.push("THREW " + (err && err.stack ? err.stack : err));
+    }
+    document.body.innerHTML = "<pre id='out'></pre>";
+    document.getElementById("out").textContent = lines.join("\n");
+    document.title = failed ? "FAIL" : "PASS";
+  }
+
+  /* ---------- boot ---------- */
+
+  var canvas, ctx, stage, pad, overlay, ovTitle, ovBody, ovActions;
+  var hCave, hGem, hTime, hLives, hScore, btnPause, btnSound;
+  var deadLeftStarted = false;
+
+  function bootGame() {
+    canvas = document.getElementById("cv");
+    ctx = canvas.getContext("2d");
+    stage = document.getElementById("stage");
+    pad = document.getElementById("pad");
+    overlay = document.getElementById("overlay");
+    ovTitle = document.getElementById("ovTitle");
+    ovBody = document.getElementById("ovBody");
+    ovActions = document.getElementById("ovActions");
+    hCave = document.getElementById("hCave");
+    hGem = document.getElementById("hGem");
+    hTime = document.getElementById("hTime");
+    hLives = document.getElementById("hLives");
+    hScore = document.getElementById("hScore");
+    btnPause = document.getElementById("btnPause");
+    btnSound = document.getElementById("btnSound");
+    reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    try { muted = localStorage.getItem("bd-muted") === "1"; } catch (e) { muted = false; }
+    bakeCaves();
+    buildSprites();
+    state = "title";
+    var buttons = pad.querySelectorAll(".key");
+    var i;
+    for (i = 0; i < buttons.length; i++) bindPad(buttons[i]);
+    bindSwipe();
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", function () { order.length = 0; });
+    btnPause.addEventListener("click", function () { ensureAudio(); togglePause(); });
+    btnSound.addEventListener("click", function () { toggleMute(); });
+    window.addEventListener("resize", layout);
+    layout();
+    requestAnimationFrame(frame);
+  }
+
+  function bootPreview() {
+    document.body.classList.add("preview");
+    canvas = document.getElementById("cv");
+    ctx = canvas.getContext("2d");
+    stage = document.getElementById("stage");
+    buildSprites();
+    canvas.width = 400;
+    canvas.height = 400;
+    canvas.style.width = "400px";
+    canvas.style.height = "400px";
+    ctx.imageSmoothingEnabled = false;
+    drawCard(ctx, 400);
+    document.title = "PREVIEW";
+  }
+
+  if (/[?&]test=1/.test(location.search)) runTests();
+  else if (/[?&]preview=1/.test(location.search)) bootPreview();
+  else bootGame();
+})();
+</script>
+</body>
+</html>
