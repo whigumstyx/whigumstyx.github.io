@@ -265,7 +265,7 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
                 ?? (json["error"] as? String)
                 ?? String(data: data, encoding: .utf8)
                 ?? "HTTP \(http.statusCode)"
-            throw OAuthError.token(description)
+            throw OAuthError.token(Self.friendlyTokenError(description))
         }
         guard let access = json["access_token"] as? String else {
             throw OAuthError.token("Missing access_token")
@@ -314,6 +314,21 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
                 return "\(k)=\(v)"
             }
             .joined(separator: "&")
+    }
+
+    private static func friendlyTokenError(_ raw: String) -> String {
+        let text = raw.replacingOccurrences(of: "+", with: " ")
+        if text.contains("AADSTS50194") || text.localizedCaseInsensitiveContains("not configured as a multi-tenant") {
+            return """
+            Azure app is single-tenant, so Tenant cannot be "common". Fix one of these: (1) Azure → App registration → Authentication → Supported account types → "Accounts in any organizational directory and personal Microsoft accounts", Save; or (2) put your Directory (tenant) ID in the Tenant field instead of common (Azure → Microsoft Entra ID → Overview).
+            """
+        }
+        if text.contains("AADSTS50011") || text.localizedCaseInsensitiveContains("reply url") {
+            return """
+            Redirect URI mismatch. In Azure → Authentication → Mobile and desktop applications, add exactly: macpopmail://auth
+            """
+        }
+        return text
     }
 }
 

@@ -17,7 +17,7 @@ App display name: **DagoMail**. Xcode target/project folder is still `MacPopMail
 
 1. Fresh zip: https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/heads/cursor/mac-pop-mail-f1c4.zip
 2. Open **`mac-pop-mail/MacPopMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v7`
+3. Confirm `VERSION.txt` says `dagomail-v8`
 4. Scheme **MacPopMail** → **My Mac** → Clean Build Folder → **⌘R**
 
 ## Microsoft 365 / Outlook setup
@@ -28,7 +28,8 @@ Microsoft blocked username/password IMAP (“basic auth”). This app signs in w
 
 1. Open [Azure Portal → App registrations](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) → **New registration**
 2. Name: e.g. `DagoMail` (display name only — anything is fine)
-3. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**
+3. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**  
+   (If you leave this as single-tenant, Tenant in the app cannot be `common` — use your Directory/tenant ID instead. Error **AADSTS50194** means this mismatch.)
 4. Redirect URI:
    - Platform: **Public client/native (mobile & desktop)** — not Web
    - URI: `macpopmail://auth` (exact spelling; do not change this)

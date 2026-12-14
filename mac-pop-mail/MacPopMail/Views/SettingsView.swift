@@ -138,7 +138,7 @@ struct SettingsView: View {
         fieldGroup("Microsoft / Azure app") {
             labeledField("Application (client) ID", text: $microsoftClientId, focus: .clientId)
             labeledField("Tenant", text: $microsoftTenant, focus: .tenant)
-            Text("Tenant is usually `common` (work + personal), or `consumers` for personal Outlook only. Create a public-client app in Azure and add redirect URI `macpopmail://auth`. See README.")
+            Text("Tenant: use `common` only if Azure Supported account types is multi-tenant (+ personal accounts). If Azure is single-tenant, paste your Directory (tenant) ID here instead. Redirect URI must be `macpopmail://auth`.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
