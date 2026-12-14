@@ -1,12 +1,22 @@
 {
-  "updated": "December 10, 2026",
+  "updated": "December 14, 2026",
   "region": "Reno, Sparks, Storey County / TRIC, Washoe County, Fernley and Lyon County",
-  "summary": "State development officials this week approved nearly $137 million in tax breaks for data centers in Washoe, Storey, Lyon and Churchill counties, the biggest one-day package of its kind in more than a decade, while regional planners published a draft that would push the largest centers onto industrial land in Reno, Sparks and Washoe County. EdgeCore said the first building of its 216-megawatt campus at the Tahoe-Reno Industrial Center is open. A challenge filed December 1 is still sitting on the November approval of Switch's 510-megawatt gas plant at the same industrial center.",
+  "summary": "The fight over where data centers belong in the Truckee Meadows got louder this week. Regional leaders tabled the planning agency's data-center recommendations on December 10 after more than 90% of over 9,000 commenters opposed new projects, Washoe Commissioner Alexis Hill asked the incoming commission to consider a moratorium, and This Is Reno began a seven-part investigation into how Reno staff opened the door to three data centers without a public vote. Storey County commissioners vote Tuesday, December 15, on a 125-foot height permit for the 425 Battery Blvd. campus at the Tahoe-Reno Industrial Center.",
   "watch": [
     {
-      "when": "Thursday, December 10, 2026",
-      "title": "Regional Planning Governing Board",
-      "detail": "This Is Reno reported that the Truckee Meadows Regional Planning Agency was set to present its data-center report on this date to the board, which includes elected officials from Reno, Sparks and Washoe County. The report is guidance. It does not change local law by itself."
+      "when": "Tuesday, December 15, 2026",
+      "title": "Storey County Commission: SUP 2026-042",
+      "detail": "Commissioners consider a special use permit letting buildings at 425 Battery Blvd. in the Tahoe-Reno Industrial Center reach 125 feet instead of 75. Industry trackers identify the site as Microsoft's planned five-building campus."
+    },
+    {
+      "when": "January 2027, date not set",
+      "title": "Regional Governing Board special meeting",
+      "detail": "KOLO reports the board tabled the data-center recommendations until more public comment can be taken at a special meeting."
+    },
+    {
+      "when": "After January 4, 2027",
+      "title": "Washoe County moratorium request",
+      "detail": "Commissioner Alexis Hill asked that a data-center moratorium be put on the agenda once the new commission is seated."
     },
     {
       "when": "Monday, February 1, 2027",
@@ -26,46 +36,81 @@
   ],
   "stories": [
     {
-      "headline": "Regional planners propose limits for where data centers can go in Reno, Sparks and Washoe County",
-      "url": "https://thisisreno.com/2026/12/truckee-meadows-data-center-report/",
+      "headline": "TMRGB tables data center recommendations after over 90% of report's commenters oppose new projects",
+      "url": "https://www.kolotv.com/2026/12/11/tmrgb-tables-data-center-recommendations-after-over-90-reports-commenters-oppose-new-projects/",
+      "source": "KOLO",
+      "date": "December 11, 2026",
+      "summary": "The Truckee Meadows Regional Governing Board put off finalizing the planning agency's data-center recommendations until a special public-comment meeting, date not yet set, after residents said 24 hours was not enough to read the 137-page report and labor representatives argued against moratoriums. More than 90% of the 9,000-plus people who weighed in called for a moratorium or ban."
+    },
+    {
+      "headline": "Investigation: How the city of Reno bypassed public input and allowed data centers within city limits",
+      "url": "https://thisisreno.com/2026/12/data-center-permit-controversy-reno/",
       "source": "This Is Reno",
-      "date": "December 9, 2026",
-      "summary": "A draft dated December 9 would keep data centers larger than 20 megawatts on industrial land, away from homes, schools and waterways, and would tie permits to energy and water commitments. It does not change city or county law, but it is the blueprint Reno, Sparks and Washoe County were asked to use before Reno's approval pause ends."
+      "date": "December 11, 2026",
+      "summary": "Part 1 of a seven-part series reconstructs a January 2024 \"administrative interpretation\" that classed data centers like warehouses, made without public notice or a City Council vote, and that enabled the Webb, Oppidan and CENTRA Keystone data centers in Reno. It adds legal and political pressure on the rules Reno is now rewriting under its approval pause."
     },
     {
-      "headline": "GOED approves $137m in tax breaks for 4 data centers in Nevada",
-      "url": "https://nevadacurrent.com/2026/12/09/goed-approves-137m-in-tax-breaks-for-4-data-centers-in-nevada/",
-      "source": "Nevada Current",
-      "date": "December 9, 2026",
-      "summary": "On Monday the Governor's Office of Economic Development approved nearly $137 million in abatements: Colovore Reno 2 in Washoe County ($2.9 million), Microsoft projects in Lyon and Storey counties (a combined $56 million), and Wok LLC in Churchill County ($77 million). The office says the four would add up to 228 jobs at an average wage of $51.50 an hour."
+      "headline": "Hill calls on Washoe County Commissioners to pass data center moratorium",
+      "url": "https://www.kolotv.com/2026/12/08/hill-calls-washoe-county-commissioners-pass-data-center-moratorium/",
+      "source": "KOLO",
+      "date": "December 8, 2026",
+      "summary": "Commissioner Alexis Hill said developers are eyeing Washoe County and the county lacks the data and rules to decide, and asked for a moratorium vote after the new board, with a 4-1 Democratic majority, is sworn in January 4."
     },
     {
-      "headline": "Nevada officials want to reform data center tax breaks. The state just gave out $137M more.",
-      "url": "https://thenevadaindependent.com/article/nevada-officials-want-to-reform-data-center-tax-breaks-the-state-just-gave-out-137m-more",
-      "source": "The Nevada Independent",
-      "date": "December 9, 2026",
-      "summary": "The same Monday vote is the largest one-day data-center tax break in more than a decade, and the first since Gov. Joe Lombardo ordered companies to keep paying the local school sales tax and cover their own power costs. Lyon County now supports a Microsoft project it first opposed, and the Reno project is Colovore's Webb Data Center in the North Valleys, already under construction."
-    },
+      "headline": "Fernley sets Title 16 workshop, reviews data center rules and school routes",
+      "url": "https://www.fernleyreporter.com/article/6323,fernley-sets-title-16-workshop-reviews-data-center-rules-and-school-routes",
+      "source": "Fernley Reporter",
+      "date": "December 10, 2026",
+      "summary": "Fernley held a December 10 drop-in open house on its proposed data-center regulations, as Microsoft plans a campus in the city's Victory Logistics District."
+    }
+  ],
+  "earlier": [
     {
-      "headline": "Q&A: Power, water and payback: EdgeCore discusses new data center",
-      "url": "https://www.nnbw.com/news/2026/dec/07/qa-power-water-and-payback-edgecore-discusses-new-data-center/",
-      "source": "Northern Nevada Business Weekly",
-      "date": "December 7, 2026",
-      "summary": "EdgeCore says the first of three buildings at its Tahoe-Reno Industrial Center campus in Storey County is open and the second has topped out. At full size the site is nearly 1 million square feet and 216 megawatts; the company says cooling is a closed loop that needs almost no water after the first fill, and that it has pledged not to put power-infrastructure costs on residential bills."
-    },
-    {
-      "headline": "Switch gas plant approval faces formal challenge at Nevada PUC",
-      "url": "https://nevadanewsandviews.com/switch-gas-plant-approval-faces-formal-challenge-at-nevada-puc/",
-      "source": "Nevada News and Views",
-      "date": "December 4, 2026",
-      "summary": "On December 1, Nevadans for Clean Affordable Reliable Energy asked the Public Utilities Commission to rewrite parts of its approval of ASR-IX, a 510-megawatt gas plant at the old Sierra Biofuels site in the Tahoe-Reno Industrial Center that would power Switch. The request does not freeze the approval, but construction still cannot start until 13 other permits are filed."
-    },
-    {
-      "headline": "Switch receives PUCN approval for TRIC gas power plant",
-      "url": "https://nevbex.com/2026/11/16/switch-tric-power-plant-pucn-approval/",
-      "source": "NVBEX",
-      "date": "November 16, 2026",
-      "summary": "On November 10 the commission approved that plant: nine gas turbines, about 47 million gallons of water a year, with construction aimed at early 2027 and completion in 2029. Switch has told regulators it would be the customer and the ultimate owner. This story is older than the past two weeks; it is included because the December challenge is about this same order."
+      "week": "Week of December 10, 2026",
+      "stories": [
+        {
+          "headline": "Regional planners propose limits for where data centers can go in Reno, Sparks and Washoe County",
+          "url": "https://thisisreno.com/2026/12/truckee-meadows-data-center-report/",
+          "source": "This Is Reno",
+          "date": "December 9, 2026",
+          "summary": "A draft dated December 9 would keep data centers larger than 20 megawatts on industrial land, away from homes, schools and waterways, and would tie permits to energy and water commitments. It does not change city or county law, but it is the blueprint Reno, Sparks and Washoe County were asked to use before Reno's approval pause ends."
+        },
+        {
+          "headline": "GOED approves $137m in tax breaks for 4 data centers in Nevada",
+          "url": "https://nevadacurrent.com/2026/12/09/goed-approves-137m-in-tax-breaks-for-4-data-centers-in-nevada/",
+          "source": "Nevada Current",
+          "date": "December 9, 2026",
+          "summary": "On Monday the Governor's Office of Economic Development approved nearly $137 million in abatements: Colovore Reno 2 in Washoe County ($2.9 million), Microsoft projects in Lyon and Storey counties (a combined $56 million), and Wok LLC in Churchill County ($77 million). The office says the four would add up to 228 jobs at an average wage of $51.50 an hour."
+        },
+        {
+          "headline": "Nevada officials want to reform data center tax breaks. The state just gave out $137M more.",
+          "url": "https://thenevadaindependent.com/article/nevada-officials-want-to-reform-data-center-tax-breaks-the-state-just-gave-out-137m-more",
+          "source": "The Nevada Independent",
+          "date": "December 9, 2026",
+          "summary": "The same Monday vote is the largest one-day data-center tax break in more than a decade, and the first since Gov. Joe Lombardo ordered companies to keep paying the local school sales tax and cover their own power costs. Lyon County now supports a Microsoft project it first opposed, and the Reno project is Colovore's Webb Data Center in the North Valleys, already under construction."
+        },
+        {
+          "headline": "Q&A: Power, water and payback: EdgeCore discusses new data center",
+          "url": "https://www.nnbw.com/news/2026/dec/07/qa-power-water-and-payback-edgecore-discusses-new-data-center/",
+          "source": "Northern Nevada Business Weekly",
+          "date": "December 7, 2026",
+          "summary": "EdgeCore says the first of three buildings at its Tahoe-Reno Industrial Center campus in Storey County is open and the second has topped out. At full size the site is nearly 1 million square feet and 216 megawatts; the company says cooling is a closed loop that needs almost no water after the first fill, and that it has pledged not to put power-infrastructure costs on residential bills."
+        },
+        {
+          "headline": "Switch gas plant approval faces formal challenge at Nevada PUC",
+          "url": "https://nevadanewsandviews.com/switch-gas-plant-approval-faces-formal-challenge-at-nevada-puc/",
+          "source": "Nevada News and Views",
+          "date": "December 4, 2026",
+          "summary": "On December 1, Nevadans for Clean Affordable Reliable Energy asked the Public Utilities Commission to rewrite parts of its approval of ASR-IX, a 510-megawatt gas plant at the old Sierra Biofuels site in the Tahoe-Reno Industrial Center that would power Switch. The request does not freeze the approval, but construction still cannot start until 13 other permits are filed."
+        },
+        {
+          "headline": "Switch receives PUCN approval for TRIC gas power plant",
+          "url": "https://nevbex.com/2026/11/16/switch-tric-power-plant-pucn-approval/",
+          "source": "NVBEX",
+          "date": "November 16, 2026",
+          "summary": "On November 10 the commission approved that plant: nine gas turbines, about 47 million gallons of water a year, with construction aimed at early 2027 and completion in 2029. Switch has told regulators it would be the customer and the ultimate owner. This story is older than the past two weeks; it is included because the December challenge is about this same order."
+        }
+      ]
     }
   ]
 }

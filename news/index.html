@@ -164,6 +164,17 @@
       color: var(--ink);
     }
     .stories { display: grid; gap: 12px; }
+    .earlier-weeks { margin-top: 22px; }
+    .week-label {
+      margin: 0 0 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--orange);
+    }
+    .earlier-weeks .stories + .week-label { margin-top: 18px; }
     .story {
       display: block;
       position: relative;
@@ -285,6 +296,11 @@
       </div>
     </section>
 
+    <section class="earlier-weeks" id="earlier-section" aria-labelledby="earlier-kicker" hidden>
+      <h2 class="kicker" id="earlier-kicker">Earlier weeks</h2>
+      <div id="earlier"></div>
+    </section>
+
     <svg class="circuit" viewBox="0 0 1200 20" preserveAspectRatio="none" aria-hidden="true">
       <path d="M0 10 H360 L376 2 H470 L486 10 H760 L772 17 H860 L872 10 H1200" fill="none" stroke="#FF9A00" stroke-width="1.2" opacity="0.75"/>
     </svg>
@@ -299,7 +315,7 @@
 
     <p class="foot">
       Headlines go to the original story. Summaries on this page are short notes about why the item matters locally.
-      To refresh the page, edit news.json in this folder: summary, stories, and the watch list.
+      To refresh the page, edit news.json in this folder: summary, stories, earlier weeks, and the watch list.
     </p>
     <p><a class="menu" href="../"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3.2 3 11h2.2v8.3h5.1v-5.2h3.4v5.2h5.1V11H21L12 3.2z"/></svg>Menu</a></p>
   </main>
@@ -308,6 +324,30 @@
 
     function text(el, value) {
       el.textContent = value;
+    }
+
+    function storyCard(story) {
+      const a = document.createElement("a");
+      a.className = "story";
+      a.href = story.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+
+      const h = document.createElement("h2");
+      h.textContent = story.headline || "";
+      const meta = document.createElement("p");
+      meta.className = "meta";
+      const source = document.createElement("span");
+      source.className = "source";
+      source.textContent = story.source || "";
+      const date = document.createElement("span");
+      date.className = "date";
+      date.textContent = story.date || "";
+      meta.append(source, date);
+      const sum = document.createElement("p");
+      sum.textContent = story.summary || "";
+      a.append(h, meta, sum);
+      return a;
     }
 
     function render(data) {
@@ -323,35 +363,29 @@
 
       const stories = $("stories");
       stories.innerHTML = "";
-      (data.stories || []).forEach((story) => {
-        const a = document.createElement("a");
-        a.className = "story";
-        a.href = story.url;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-
-        const h = document.createElement("h2");
-        h.textContent = story.headline || "";
-        const meta = document.createElement("p");
-        meta.className = "meta";
-        const source = document.createElement("span");
-        source.className = "source";
-        source.textContent = story.source || "";
-        const date = document.createElement("span");
-        date.className = "date";
-        date.textContent = story.date || "";
-        meta.append(source, date);
-        const sum = document.createElement("p");
-        sum.textContent = story.summary || "";
-        a.append(h, meta, sum);
-        stories.append(a);
-      });
+      (data.stories || []).forEach((story) => stories.append(storyCard(story)));
       if (!stories.childElementCount) {
         const empty = document.createElement("p");
         empty.className = "status";
         empty.textContent = "No stories in news.json yet.";
         stories.append(empty);
       }
+
+      const earlierSection = $("earlier-section");
+      const earlier = $("earlier");
+      earlier.innerHTML = "";
+      (data.earlier || []).forEach((group) => {
+        const items = (group && group.stories) || [];
+        if (!items.length) return;
+        const label = document.createElement("p");
+        label.className = "week-label";
+        label.textContent = group.week || "";
+        const list = document.createElement("div");
+        list.className = "stories";
+        items.forEach((story) => list.append(storyCard(story)));
+        earlier.append(label, list);
+      });
+      earlierSection.hidden = !earlier.childElementCount;
 
       const watch = $("watch");
       watch.innerHTML = "";
@@ -384,6 +418,8 @@
         err.className = "err";
         err.textContent = "Could not read news.json.";
         stories.append(err);
+        const earlierSection = $("earlier-section");
+        if (earlierSection) earlierSection.hidden = true;
       });
   </script>
 </body>
