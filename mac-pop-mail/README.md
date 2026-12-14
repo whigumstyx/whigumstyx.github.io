@@ -17,7 +17,7 @@ App display name: **DagoMail**. Xcode target/project folder is still `MacPopMail
 
 1. Fresh zip: https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/heads/cursor/mac-pop-mail-f1c4.zip
 2. Open **`mac-pop-mail/MacPopMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v8`
+3. Confirm `VERSION.txt` says `dagomail-v9-html`
 4. Scheme **MacPopMail** → **My Mac** → Clean Build Folder → **⌘R**
 
 ## Microsoft 365 / Outlook setup
@@ -80,6 +80,7 @@ That almost always means Azure never redirected back to the app.
 | Feature | Status |
 | --- | --- |
 | Microsoft OAuth (PKCE) + Graph Inbox/send | Implemented |
+| HTML mail view + images (Graph) | Implemented |
 | POP3 / IMAP password receive | Implemented |
 | SMTP password send | Implemented |
 | Local folders Inbox/Sent/Drafts/Trash | Implemented |
@@ -91,7 +92,7 @@ That almost always means Azure never redirected back to the app.
 - Graph Inbox only (no full folder tree sync)
 - Work tenants may require **admin consent** for Mail.Read / Mail.Send
 - You must create your own Azure client ID (not shipped in the repo)
-- No attachments; basic HTML→text for Graph bodies
+- HTML viewing + remote/inline images for Graph mail; file attachment download UI still limited
 - Single account
 
 ## Security

@@ -9,7 +9,7 @@ struct MessageDetailView: View {
     var body: some View {
         Group {
             if let message {
-                ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(message.displaySubject)
                             .font(.title2.weight(.semibold))
@@ -32,15 +32,30 @@ struct MessageDetailView: View {
                         .font(.callout)
 
                         Divider()
-
-                        Text(message.body.isEmpty ? "(No content)" : message.body)
-                            .font(.body)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(24)
-                    .frame(maxWidth: 720, alignment: .leading)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 24)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: 900, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if message.hasHTML, let html = message.htmlBody {
+                        HTMLMailView(html: html)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 16)
+                    } else {
+                        ScrollView {
+                            Text(message.body.isEmpty ? "(No content)" : message.body)
+                                .font(.body)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 24)
+                                .padding(.bottom, 24)
+                                .frame(maxWidth: 900, alignment: .leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
                 }
                 .toolbar {
                     ToolbarItemGroup {

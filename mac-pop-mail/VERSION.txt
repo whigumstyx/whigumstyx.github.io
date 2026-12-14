@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-14-dagomail-v8
+DagoMail build stamp: 2026-12-14-dagomail-v9-html

@@ -108,9 +108,27 @@ final class MailService: ObservableObject {
                 knownIDs: store.knownRemoteUIDs()
             )
             try store.upsertMany(imported)
-            statusMessage = imported.isEmpty
-                ? "Up to date — no new Microsoft messages."
-                : "Downloaded \(imported.count) new Microsoft message\(imported.count == 1 ? "" : "s")."
+
+            // Upgrade older plain-text Graph downloads to HTML (images/layout).
+            statusMessage = "Updating message HTML…"
+            let plainGraph = store.messages.filter {
+                ($0.popUIDL?.hasPrefix("graph:") == true) && !$0.hasHTML
+            }
+            let refreshed = try await GraphMailClient.refreshPlainGraphMessages(
+                accessToken: token,
+                messages: plainGraph
+            )
+            try store.upsertMany(refreshed)
+
+            if imported.isEmpty && refreshed.isEmpty {
+                statusMessage = "Up to date — no new Microsoft messages."
+            } else if imported.isEmpty {
+                statusMessage = "Updated \(refreshed.count) message\(refreshed.count == 1 ? "" : "s") to HTML."
+            } else if refreshed.isEmpty {
+                statusMessage = "Downloaded \(imported.count) new Microsoft message\(imported.count == 1 ? "" : "s")."
+            } else {
+                statusMessage = "Downloaded \(imported.count) new, updated \(refreshed.count) to HTML."
+            }
         } catch {
             lastError = error.localizedDescription
             statusMessage = nil

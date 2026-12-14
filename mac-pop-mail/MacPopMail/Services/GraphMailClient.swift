@@ -37,58 +37,40 @@ enum GraphMailClient {
         knownIDs: Set<String>,
         top: Int = 50
     ) async throws -> [MailMessage] {
-        var components = URLComponents(string: "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages")!
-        components.queryItems = [
-            URLQueryItem(name: "$top", value: String(top)),
-            URLQueryItem(name: "$orderby", value: "receivedDateTime desc"),
-            URLQueryItem(
-                name: "$select",
-                value: "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,isRead"
-            )
-        ]
-
-        var request = URLRequest(url: components.url!)
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("outlook.body-content-type=\"text\"", forHTTPHeaderField: "Prefer")
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
-
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let values = root["value"] as? [[String: Any]] else {
-            throw GraphError.decoding
-        }
-
+        let values = try await listInbox(accessToken: accessToken, top: top)
         var messages: [MailMessage] = []
         for item in values {
             guard let id = item["id"] as? String else { continue }
             let remote = "graph:\(id)"
             if knownIDs.contains(remote) || knownIDs.contains(id) { continue }
-
-            let subject = item["subject"] as? String ?? ""
-            let isRead = item["isRead"] as? Bool ?? false
-            let from = formatRecipient(item["from"] as? [String: Any])
-            let toList = (item["toRecipients"] as? [[String: Any]] ?? []).map(formatRecipient)
-            let bodyObj = item["body"] as? [String: Any]
-            let bodyContent = bodyObj?["content"] as? String ?? ""
-            let contentType = (bodyObj?["contentType"] as? String)?.lowercased() ?? "text"
-            let plainBody = contentType == "html" ? stripHTML(bodyContent) : bodyContent
-            let date = parseGraphDate(item["receivedDateTime"] as? String) ?? Date()
-
-            messages.append(
-                MailMessage(
-                    folder: .inbox,
-                    from: from,
-                    to: toList.joined(separator: ", "),
-                    subject: subject,
-                    body: plainBody,
-                    date: date,
-                    isRead: isRead,
-                    popUIDL: remote
-                )
-            )
+            if let message = try await makeMailMessage(from: item, accessToken: accessToken) {
+                messages.append(message)
+            }
         }
         return messages
+    }
+
+    /// Re-downloads HTML for already-stored Graph messages that only have plain text.
+    static func refreshPlainGraphMessages(
+        accessToken: String,
+        messages: [MailMessage],
+        limit: Int = 40
+    ) async throws -> [MailMessage] {
+        var updated: [MailMessage] = []
+        for message in messages.prefix(limit) {
+            guard !message.hasHTML,
+                  let remote = message.popUIDL,
+                  remote.hasPrefix("graph:") else { continue }
+            let graphID = String(remote.dropFirst("graph:".count))
+            if let refreshed = try await fetchSingleMessage(id: graphID, accessToken: accessToken) {
+                var merged = refreshed
+                merged.id = message.id
+                merged.folder = message.folder
+                merged.isRead = message.isRead
+                updated.append(merged)
+            }
+        }
+        return updated
     }
 
     static func sendMail(
@@ -125,11 +107,156 @@ enum GraphMailClient {
         request.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        // sendMail returns 202 Accepted with empty body on success
         if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
             return
         }
         try throwIfNeeded(data: data, response: response)
+    }
+
+    // MARK: - Private
+
+    private static func listInbox(accessToken: String, top: Int) async throws -> [[String: Any]] {
+        var components = URLComponents(string: "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages")!
+        components.queryItems = [
+            URLQueryItem(name: "$top", value: String(top)),
+            URLQueryItem(name: "$orderby", value: "receivedDateTime desc"),
+            URLQueryItem(
+                name: "$select",
+                value: "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,isRead,hasAttachments"
+            )
+        ]
+
+        var request = URLRequest(url: components.url!)
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        // Prefer HTML so images/layout survive (plain Prefer was stripping them).
+        request.setValue("outlook.body-content-type=\"html\"", forHTTPHeaderField: "Prefer")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let values = root["value"] as? [[String: Any]] else {
+            throw GraphError.decoding
+        }
+        return values
+    }
+
+    private static func fetchSingleMessage(id: String, accessToken: String) async throws -> MailMessage? {
+        let encodedID = percentEncodePath(id)
+        var components = URLComponents(string: "https://graph.microsoft.com/v1.0/me/messages/\(encodedID)")!
+        components.queryItems = [
+            URLQueryItem(
+                name: "$select",
+                value: "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,isRead,hasAttachments"
+            )
+        ]
+        var request = URLRequest(url: components.url!)
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("outlook.body-content-type=\"html\"", forHTTPHeaderField: "Prefer")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+        guard let item = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw GraphError.decoding
+        }
+        return try await makeMailMessage(from: item, accessToken: accessToken)
+    }
+
+    private static func makeMailMessage(from item: [String: Any], accessToken: String) async throws -> MailMessage? {
+        guard let id = item["id"] as? String else { return nil }
+        let remote = "graph:\(id)"
+        let subject = item["subject"] as? String ?? ""
+        let isRead = item["isRead"] as? Bool ?? false
+        let from = formatRecipient(item["from"] as? [String: Any])
+        let toList = (item["toRecipients"] as? [[String: Any]] ?? []).map(formatRecipient)
+        let bodyObj = item["body"] as? [String: Any]
+        var bodyContent = bodyObj?["content"] as? String ?? ""
+        let contentType = (bodyObj?["contentType"] as? String)?.lowercased() ?? "text"
+        let date = parseGraphDate(item["receivedDateTime"] as? String) ?? Date()
+
+        var htmlBody: String?
+        var plainBody: String
+        if contentType == "html" {
+            if bodyContent.localizedCaseInsensitiveContains("cid:") {
+                bodyContent = try await embedInlineAttachments(
+                    messageID: id,
+                    html: bodyContent,
+                    accessToken: accessToken
+                )
+            }
+            htmlBody = bodyContent
+            plainBody = stripHTML(bodyContent)
+        } else {
+            plainBody = bodyContent
+            htmlBody = nil
+        }
+
+        return MailMessage(
+            folder: .inbox,
+            from: from,
+            to: toList.joined(separator: ", "),
+            subject: subject,
+            body: plainBody,
+            htmlBody: htmlBody,
+            date: date,
+            isRead: isRead,
+            popUIDL: remote
+        )
+    }
+
+    private static func embedInlineAttachments(
+        messageID: String,
+        html: String,
+        accessToken: String
+    ) async throws -> String {
+        let encodedID = percentEncodePath(messageID)
+        var request = URLRequest(
+            url: URL(string: "https://graph.microsoft.com/v1.0/me/messages/\(encodedID)/attachments")!
+        )
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let values = root["value"] as? [[String: Any]] else {
+            return html
+        }
+
+        var result = html
+        let angleBrackets = CharacterSet(charactersIn: "<>")
+        for attachment in values {
+            let isInline = attachment["isInline"] as? Bool ?? false
+            guard let contentId = attachment["contentId"] as? String,
+                  let bytes = attachment["contentBytes"] as? String,
+                  !contentId.isEmpty,
+                  !bytes.isEmpty else { continue }
+            let cleaned = contentId.trimmingCharacters(in: angleBrackets)
+            // Prefer inline attachments; still allow cid matches even if flag missing.
+            if !isInline,
+               !result.localizedCaseInsensitiveContains("cid:\(cleaned)"),
+               !result.localizedCaseInsensitiveContains("cid:\(contentId)") {
+                continue
+            }
+            let mime = attachment["contentType"] as? String ?? "application/octet-stream"
+            let dataURL = "data:\(mime);base64,\(bytes)"
+            let candidates = [
+                "cid:\(cleaned)",
+                "cid:\(contentId)",
+                "CID:\(cleaned)",
+                "CID:\(contentId)"
+            ]
+            for cid in candidates {
+                result = result.replacingOccurrences(of: "\"\(cid)\"", with: "\"\(dataURL)\"")
+                result = result.replacingOccurrences(of: "'\(cid)'", with: "'\(dataURL)'")
+                result = result.replacingOccurrences(of: "=\(cid)", with: "=\(dataURL)")
+            }
+        }
+        return result
+    }
+
+    private static func percentEncodePath(_ value: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/+")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
     private static func throwIfNeeded(data: Data, response: URLResponse) throws {

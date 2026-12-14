@@ -6,10 +6,13 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var from: String
     var to: String
     var subject: String
+    /// Plain-text body (list preview + compose quote).
     var body: String
+    /// HTML body when available (Microsoft Graph / rich mail).
+    var htmlBody: String?
     var date: Date
     var isRead: Bool
-    /// Remote POP3 UIDL when known (used to skip re-download).
+    /// Remote POP3 UIDL / IMAP UID / Graph id when known (used to skip re-download).
     var popUIDL: String?
 
     init(
@@ -19,6 +22,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         to: String,
         subject: String,
         body: String,
+        htmlBody: String? = nil,
         date: Date = Date(),
         isRead: Bool = false,
         popUIDL: String? = nil
@@ -29,9 +33,15 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.to = to
         self.subject = subject
         self.body = body
+        self.htmlBody = htmlBody
         self.date = date
         self.isRead = isRead
         self.popUIDL = popUIDL
+    }
+
+    var hasHTML: Bool {
+        guard let htmlBody else { return false }
+        return !htmlBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var preview: String {
