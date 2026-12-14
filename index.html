@@ -104,6 +104,13 @@ section{margin:clamp(26px,5vw,48px) 0 0}
 .sec-title::after{-webkit-mask-image:linear-gradient(270deg,transparent,#000 70%);mask-image:linear-gradient(270deg,transparent,#000 70%)}
 .sec-note{margin:8px 0 0;font-style:italic;font-weight:400;letter-spacing:.06em;color:var(--muted);font-size:clamp(1.1rem,2.6vw,1.35rem)}
 .sec-note::before,.sec-note::after{content:"\25C6";display:inline-block;margin:0 .6em;font-size:.55em;color:var(--gold);vertical-align:.18em;font-style:normal}
+/* parent section with a nested subsection (Games → Atari) */
+.group > .sec-head{margin-bottom:clamp(4px,1vw,10px)}
+section.subsec{margin:0}
+.subsec .sec-head{margin-bottom:clamp(12px,2.2vw,18px)}
+.subsec .sec-title{font-size:clamp(1.35rem,3.5vw,2rem);letter-spacing:.16em}
+.subsec .sec-title::before,.subsec .sec-title::after{max-width:128px;height:11px}
+.subsec .sec-note{font-size:clamp(.98rem,2.2vw,1.15rem)}
 
 /* ---------- cards ---------- */
 .cards{display:grid;grid-template-columns:1fr;gap:clamp(14px,2.4vw,24px)}
@@ -303,12 +310,16 @@ footer .zig{margin-bottom:10px}
       </nav>
     </section>
 
-    <section>
+    <section class="group" id="games">
       <div class="sec-head">
-        <h2 class="sec-title">ATARI Games</h2>
-        <p class="sec-note">Cabinet classics</p>
+        <h2 class="sec-title">Games</h2>
       </div>
-      <nav class="cards n3" aria-label="ATARI Games">
+      <section class="subsec" id="atari">
+        <div class="sec-head">
+          <h3 class="sec-title">Atari</h3>
+          <p class="sec-note">Cabinet classics</p>
+        </div>
+        <nav class="cards n3" aria-label="Atari">
         <a class="card navy" href="./frogger/">
           <span class="ln"></span><span class="lf"></span><span class="fx"></span>
           <span class="medal pix" aria-hidden="true"><img src="./menu-art/frogger.png" width="400" height="400" alt="" decoding="async"></span>
@@ -330,6 +341,7 @@ footer .zig{margin-bottom:10px}
           <span class="textwrap"><span class="name">Jumpman</span></span>
         </a>
       </nav>
+      </section>
     </section>
 
     <div class="pair">
