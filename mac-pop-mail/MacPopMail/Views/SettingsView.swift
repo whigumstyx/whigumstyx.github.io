@@ -149,6 +149,14 @@ struct SettingsView: View {
                 }
                 .disabled(microsoftBusy || microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
+                if microsoftBusy {
+                    Button("Cancel sign-in") {
+                        MicrosoftOAuthClient.shared.cancelSignIn()
+                    }
+                    ProgressView()
+                        .controlSize(.small)
+                }
+
                 if microsoftSignedIn {
                     Button("Sign out") {
                         try? MicrosoftOAuthClient.shared.signOut()
@@ -156,11 +164,13 @@ struct SettingsView: View {
                         statusNote = "Signed out of Microsoft."
                     }
                 }
+            }
 
-                if microsoftBusy {
-                    ProgressView()
-                        .controlSize(.small)
-                }
+            if microsoftBusy {
+                Text("A Microsoft login window should open. Finish signing in there. If Azure shows a redirect error, the URI must be exactly macpopmail://auth under Mobile and desktop applications.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if microsoftSignedIn {

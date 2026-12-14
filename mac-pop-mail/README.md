@@ -15,7 +15,7 @@ A simple native **macOS** email client (Swift / SwiftUI) with:
 
 1. Fresh zip: https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/heads/cursor/mac-pop-mail-f1c4.zip
 2. Open **`mac-pop-mail/MacPopMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `microsoft-oauth-v4`
+3. Confirm `VERSION.txt` says `microsoft-oauth-v6`
 4. Scheme **MacPopMail** → **My Mac** → Clean Build Folder → **⌘R**
 
 ## Microsoft 365 / Outlook setup
@@ -25,19 +25,20 @@ Microsoft blocked username/password IMAP (“basic auth”). This app signs in w
 ### 1. Create an Azure app (once)
 
 1. Open [Azure Portal → App registrations](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) → **New registration**
-2. Name: e.g. `Mac POP Mail`
+2. Name: e.g. `DagoMail` (display name only — anything is fine)
 3. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**
 4. Redirect URI:
-   - Platform: **Public client/native (mobile & desktop)**
-   - URI: `macpopmail://auth`
+   - Platform: **Public client/native (mobile & desktop)** — not Web
+   - URI: `macpopmail://auth` (exact spelling; do not change this)
 5. Register → copy the **Application (client) ID**
 6. **Authentication** → enable **Allow public client flows** = **Yes**
-7. **API permissions** → **Microsoft Graph** → Delegated:
+7. Under **Authentication**, confirm `macpopmail://auth` is listed under **Mobile and desktop applications**
+8. **API permissions** → **Microsoft Graph** → Delegated:
    - `User.Read`
    - `Mail.Read`
    - `Mail.Send`
    - (openid / profile / email / offline_access are requested by the app at sign-in)
-8. Click **Grant admin consent** if your work tenant requires it (personal Outlook.com usually does not)
+9. Click **Grant admin consent** if your work tenant requires it (personal Outlook.com usually does not)
 
 No client secret is needed (public client + PKCE).
 
@@ -46,11 +47,23 @@ No client secret is needed (public client + PKCE).
 1. **Settings** → Sign-in method → **Microsoft 365**
 2. Paste **Application (client) ID**
 3. Tenant: `common` (default), or `consumers` for personal-only
-4. **Sign in with Microsoft…** → approve permissions
+4. **Sign in with Microsoft…** → a login window should open → approve permissions
 5. **Save**
 6. **Check Mail** / **Compose**
 
 Tokens are stored in Keychain only.
+
+### Spinner never stops / sign-in hangs
+
+That almost always means Azure never redirected back to the app.
+
+1. In Azure → your app → **Authentication**
+2. Add redirect (if missing): platform **Mobile and desktop applications**, URI **`macpopmail://auth`**
+3. Remove any **Web** redirect like `https://…` if that is all you added
+4. **Allow public client flows** = **Yes** → Save
+5. Quit the Mac app, Clean Build Folder, run again, click **Sign in with Microsoft…**
+6. Watch the login window: if Microsoft shows **AADSTS50011** / redirect URI mismatch, the Azure URI is still wrong
+7. Use **Cancel sign-in** in Settings if the spinner is stuck, then retry after fixing Azure
 
 ## Password POP / IMAP accounts
 

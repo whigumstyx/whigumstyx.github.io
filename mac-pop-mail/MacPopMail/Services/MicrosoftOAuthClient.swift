@@ -24,27 +24,74 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
         case token(String)
         case cancelled
         case missingRefresh
+        case sessionFailedToStart
+        case timedOut
 
         var errorDescription: String? {
             switch self {
             case .missingClientId:
                 return "Enter your Azure Application (client) ID in Settings first."
             case .badRedirect:
-                return "Microsoft sign-in did not return an authorization code."
+                return """
+                Microsoft sign-in did not return an authorization code. In Azure → App registration → Authentication, add a Mobile and desktop redirect URI exactly: macpopmail://auth (not a Web redirect). Also set Allow public client flows = Yes.
+                """
             case .token(let message):
                 return "Microsoft token error: \(message)"
             case .cancelled:
                 return "Microsoft sign-in was cancelled."
             case .missingRefresh:
                 return "Not signed in to Microsoft. Use Sign in with Microsoft in Settings."
+            case .sessionFailedToStart:
+                return "Could not open the Microsoft sign-in window. Quit other auth prompts, then try again."
+            case .timedOut:
+                return """
+                Sign-in timed out. A browser/login window should have opened. If Microsoft showed an error, fix Azure redirect URI to exactly macpopmail://auth under Mobile and desktop applications, then try again.
+                """
             }
         }
     }
 
     private var session: ASWebAuthenticationSession?
+    private var authContinuation: CheckedContinuation<URL, Error>?
+    private var pendingCancelError: OAuthError = .cancelled
 
     @MainActor
-    func signIn(clientId: String, tenant: String) async throws -> (email: String, displayName: String) {
+    func cancelSignIn(reason: OAuthError = .cancelled) {
+        pendingCancelError = reason
+        let pending = authContinuation
+        authContinuation = nil
+        let active = session
+        session = nil
+        active?.cancel()
+        // Callback may no-op because authContinuation is already nil; resume here.
+        pending?.resume(throwing: reason)
+    }
+
+    /// Sign-in with a hard timeout so Settings never spins indefinitely.
+    @MainActor
+    func signIn(clientId: String, tenant: String, timeoutSeconds: TimeInterval = 180) async throws -> (email: String, displayName: String) {
+        try await withThrowingTaskGroup(of: (email: String, displayName: String).self) { group in
+            group.addTask { @MainActor in
+                try await self.performSignIn(clientId: clientId, tenant: tenant)
+            }
+            group.addTask { @MainActor in
+                try await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                self.cancelSignIn(reason: .timedOut)
+                throw OAuthError.timedOut
+            }
+            do {
+                let result = try await group.next()!
+                group.cancelAll()
+                return result
+            } catch {
+                group.cancelAll()
+                throw error
+            }
+        }
+    }
+
+    @MainActor
+    private func performSignIn(clientId: String, tenant: String) async throws -> (email: String, displayName: String) {
         let trimmedId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedId.isEmpty else { throw OAuthError.missingClientId }
 
@@ -71,32 +118,47 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
 
         guard let authURL = components.url else { throw OAuthError.badRedirect }
 
+        // Cancel any previous attempt so the spinner cannot hang forever.
+        cancelSignIn()
+
         let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+            self.authContinuation = continuation
+
             let session = ASWebAuthenticationSession(
                 url: authURL,
                 callbackURLScheme: "macpopmail"
-            ) { url, error in
-                if let error {
-                    let ns = error as NSError
-                    if ns.domain == ASWebAuthenticationSessionErrorDomain,
-                       ns.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
-                        continuation.resume(throwing: OAuthError.cancelled)
-                    } else {
-                        continuation.resume(throwing: error)
+            ) { [weak self] url, error in
+                Task { @MainActor in
+                    guard let self, let pending = self.authContinuation else { return }
+                    self.authContinuation = nil
+                    self.session = nil
+
+                    if let error {
+                        let ns = error as NSError
+                        if ns.domain == ASWebAuthenticationSessionErrorDomain,
+                           ns.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                            pending.resume(throwing: self.pendingCancelError)
+                            self.pendingCancelError = .cancelled
+                        } else {
+                            pending.resume(throwing: error)
+                        }
+                        return
                     }
-                    return
+                    guard let url else {
+                        pending.resume(throwing: OAuthError.badRedirect)
+                        return
+                    }
+                    pending.resume(returning: url)
                 }
-                guard let url else {
-                    continuation.resume(throwing: OAuthError.badRedirect)
-                    return
-                }
-                continuation.resume(returning: url)
             }
             session.presentationContextProvider = self
             session.prefersEphemeralWebBrowserSession = false
             self.session = session
+
             if !session.start() {
-                continuation.resume(throwing: OAuthError.badRedirect)
+                self.authContinuation = nil
+                self.session = nil
+                continuation.resume(throwing: OAuthError.sessionFailedToStart)
             }
         }
 
@@ -108,7 +170,9 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
             tenant: tenantPath
         )
 
-        let profile = try await GraphMailClient.fetchProfile(accessToken: try await validAccessToken(clientId: trimmedId, tenant: tenantPath))
+        let profile = try await GraphMailClient.fetchProfile(
+            accessToken: try await validAccessToken(clientId: trimmedId, tenant: tenantPath)
+        )
         return profile
     }
 
