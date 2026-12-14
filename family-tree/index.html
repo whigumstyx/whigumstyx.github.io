@@ -127,7 +127,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </header>
 <section>
 <h2>Family tree</h2>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch. Next line opens one more generation under that person, and All below opens every descendant. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch. Next line opens one more generation under that person while that card stays put, and All below opens every descendant. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 <div id="stage">
 <div class="stage-bar">
 <div class="toolbar">
@@ -787,6 +787,7 @@ function renderTree() {
 
 function renderSib(n) {
   const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")", style: "cursor:pointer" });
+  markNode(g, n);
   g.appendChild(el("rect", { width: n.w, height: n.h, rx: 11, fill: "#fff6d2", stroke: "#c68612" }));
   g.appendChild(el("text", { x: n.w / 2, y: 15, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#2b241d" }, n.label));
   g.addEventListener("pointerdown", e => e.stopPropagation());
@@ -800,6 +801,7 @@ function renderNode(n, hitset) {
   const wns = notesFor(n.regions.map(r => r.id));
   const bw = Math.max(58, 40 + wns.join(", ").length * 7);
   const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")" });
+  markNode(g, n);
   const box = { width: n.w, height: n.h, rx: 8, fill: chip ? "#fff6d2" : "#fffdf8", stroke: isSel ? "#143a78" : "#c5b48a", "stroke-width": isSel ? 2.5 : 1.2, "pointer-events": "all", style: "cursor:pointer" };
   if (chip) box["stroke-dasharray"] = "5 3";
   const shell = el("rect", box);
@@ -883,28 +885,146 @@ function childIds(pid) {
   for (const f of UNIONS[pid] || []) for (const c of f.c) ids.push(c);
   return ids;
 }
-function expandNextLine(pid) {
-  const c = Object.assign({}, state.collapsed);
-  if (c[pid]) delete c[pid];
-  else {
-    let level = childIds(pid);
-    while (level.length) {
-      const closed = level.filter(id => c[id]);
-      if (closed.length) { for (const id of closed) delete c[id]; break; }
-      const next = [];
-      for (const id of level) for (const ch of childIds(id)) next.push(ch);
-      level = next;
+function markNode(g, n) {
+  g.setAttribute("data-key", n.key || n.id);
+  g.setAttribute("data-nid", n.id || "");
+  g.setAttribute("data-x", n.x);
+  g.setAttribute("data-y", n.y);
+  g.setAttribute("data-w", n.w);
+  g.setAttribute("data-h", n.h);
+}
+function placeNode(g, x, y, s) {
+  const w = +g.getAttribute("data-w"), h = +g.getAttribute("data-h");
+  if (s >= 0.999) g.setAttribute("transform", "translate(" + x + "," + y + ")");
+  else g.setAttribute("transform", "translate(" + (x + w / 2) + "," + (y + h / 2) + ") scale(" + s + ") translate(" + (-w / 2) + "," + (-h / 2) + ")");
+}
+let expandFrame = 0;
+function stopExpand() {
+  if (!expandFrame) return;
+  cancelAnimationFrame(expandFrame);
+  expandFrame = 0;
+  const groups = scene.querySelectorAll(":scope > g[data-key]");
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i];
+    placeNode(g, +g.getAttribute("data-x"), +g.getAttribute("data-y"), 1);
+    g.style.opacity = "";
+  }
+  const lines = scene.querySelectorAll(":scope > line");
+  for (let i = 0; i < lines.length; i++) lines[i].style.opacity = "";
+}
+function cardAnchor(pid) {
+  const n = layout && layout.nodes.find(nn => nn.kind === "person" && nn.id === pid);
+  if (!n) return null;
+  const ax = n.x + n.w / 2, ay = n.y;
+  const prev = {};
+  for (const node of layout.nodes) prev[node.key || node.id] = { x: node.x, y: node.y };
+  return { id: pid, sx: state.view.x + ax * state.view.k, sy: state.view.y + ay * state.view.k, prev: prev };
+}
+function lockCard(hold) {
+  const n = layout.nodes.find(nn => nn.kind === "person" && nn.id === hold.id);
+  if (!n) return;
+  const ax = n.x + n.w / 2, ay = n.y;
+  state.view.x = hold.sx - ax * state.view.k;
+  state.view.y = hold.sy - ay * state.view.k;
+  applyView();
+}
+function drawnParent(id) {
+  const p = PIDX[id];
+  if (!p || !p.f || !FIDX[p.f]) return null;
+  const f = FIDX[p.f];
+  const par = [f.h, f.w].find(x => x && PIDX[x] && PIDX[x].g) || f.h || f.w;
+  if (!par) return null;
+  return layout.nodes.find(n => n.kind === "person" && n.id === par) || null;
+}
+function playExpand(hold) {
+  const groups = scene.querySelectorAll(":scope > g[data-key]");
+  const lines = scene.querySelectorAll(":scope > line");
+  const items = [];
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i];
+    const key = g.getAttribute("data-key");
+    const x1 = +g.getAttribute("data-x"), y1 = +g.getAttribute("data-y");
+    const w = +g.getAttribute("data-w"), h = +g.getAttribute("data-h");
+    const old = hold.prev[key];
+    if (key === hold.id) {
+      placeNode(g, x1, y1, 1);
+      continue;
+    }
+    if (old) items.push({ g: g, x0: old.x, y0: old.y, x1: x1, y1: y1, fresh: false, delay: 0 });
+    else {
+      const parent = drawnParent(g.getAttribute("data-nid"));
+      const oldParent = parent && hold.prev[parent.key || parent.id];
+      const px = oldParent ? oldParent.x : parent ? parent.x : x1;
+      const py = oldParent ? oldParent.y : parent ? parent.y : y1;
+      const ph = parent ? parent.h : h;
+      const pw = parent ? parent.w : w;
+      const x0 = parent ? px + pw / 2 - w / 2 : x1;
+      const y0 = parent ? py + ph - 6 : y1 - 24;
+      items.push({ g: g, x0: x0, y0: y0, x1: x1, y1: y1, fresh: true, delay: Math.min(180, items.length * 18) });
     }
   }
-  state.collapsed = c;
+  items.sort((a, b) => a.x1 - b.x1);
+  let freshN = 0;
+  for (const item of items) if (item.fresh) item.delay = Math.min(220, freshN++ * 28);
+  for (const item of items) {
+    placeNode(item.g, item.x0, item.y0, item.fresh ? 0.2 : 1);
+    if (item.fresh) item.g.style.opacity = "0";
+  }
+  for (let i = 0; i < lines.length; i++) lines[i].style.opacity = "0.12";
+  const t0 = performance.now();
+  const dur = 720;
+  const step = now => {
+    const t = Math.min(1, (now - t0) / dur);
+    for (const item of items) {
+      const local = item.fresh ? Math.max(0, Math.min(1, (now - t0 - item.delay) / (dur - 160))) : t;
+      const e = 1 - Math.pow(1 - local, 3);
+      const x = item.x0 + (item.x1 - item.x0) * e;
+      const y = item.y0 + (item.y1 - item.y0) * e;
+      const s = item.fresh ? 0.2 + 0.8 * e : 1;
+      placeNode(item.g, x, y, s);
+      if (item.fresh) item.g.style.opacity = String(local);
+    }
+    for (let i = 0; i < lines.length; i++) lines[i].style.opacity = String(0.12 + 0.88 * (1 - Math.pow(1 - t, 3)));
+    if (t < 1) expandFrame = requestAnimationFrame(step);
+    else stopExpand();
+  };
+  expandFrame = requestAnimationFrame(step);
+}
+function revealFrom(pid, mutate) {
+  stopZoom();
+  stopPan();
+  stopExpand();
+  const hold = cardAnchor(pid);
+  mutate();
   renderTree();
+  if (!hold) return;
+  lockCard(hold);
+  if (!reduceMotion) playExpand(hold);
+}
+function expandNextLine(pid) {
+  revealFrom(pid, () => {
+    const c = Object.assign({}, state.collapsed);
+    if (c[pid]) delete c[pid];
+    else {
+      let level = childIds(pid);
+      while (level.length) {
+        const closed = level.filter(id => c[id]);
+        if (closed.length) { for (const id of closed) delete c[id]; break; }
+        const next = [];
+        for (const id of level) for (const ch of childIds(id)) next.push(ch);
+        level = next;
+      }
+    }
+    state.collapsed = c;
+  });
 }
 function expandAllDesc(pid) {
-  const c = Object.assign({}, state.collapsed);
-  const walk = id => { delete c[id]; for (const ch of childIds(id)) walk(ch); };
-  walk(pid);
-  state.collapsed = c;
-  renderTree();
+  revealFrom(pid, () => {
+    const c = Object.assign({}, state.collapsed);
+    const walk = id => { delete c[id]; for (const ch of childIds(id)) walk(ch); };
+    walk(pid);
+    state.collapsed = c;
+  });
 }
 function toggle(pid) {
   if (String(pid).indexOf("sib:") === 0) {
@@ -1082,6 +1202,7 @@ vp.addEventListener("pointerdown", e => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
   stopZoom();
   stopPan();
+  stopExpand();
   stopTour();
   if (onPersonCard(e.target)) return;
   pointers.set(e.pointerId, ptPos(e));
