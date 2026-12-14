@@ -127,7 +127,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </header>
 <section>
 <h2>Family tree</h2>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch, and the relatives button under an ancestral couple to show brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch. Next line opens one more generation under that person, and All below opens every descendant. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 <div id="stage">
 <div class="stage-bar">
 <div class="toolbar">
@@ -297,7 +297,7 @@ function boxFor(p, withUnions, y, x, expanded) {
       regions.push({ y: start, h: h - start, id: spouseOf(f, p.i) });
     });
   }
-  h += hasKids(p.i) ? 22 : 8;
+  h += hasKids(p.i) ? 42 : 8;
   if (regions.some(r => !!(PIDX[r.id].wn && PIDX[r.id].wn.length))) h += 18;
   return { key: p.i, id: p.i, kind: "person", x, y, w: W, h, lines, regions, gen: p.g || 0, toggle: hasKids(p.i) ? (expanded ? "-" : "+") : "" };
 }
@@ -831,6 +831,12 @@ function renderNode(n, hitset) {
     bg.addEventListener("click", e => { e.stopPropagation(); openPopup(wns); });
     g.appendChild(bg);
   }
+  if (n.toggle && n.kind !== "chip") {
+    const gap = 6;
+    const bw2 = Math.floor((n.w - 16 - gap) / 2);
+    cardButton(g, 8, n.h - 38, bw2, "Next line", "Open one more generation", () => expandNextLine(n.id));
+    cardButton(g, 8 + bw2 + gap, n.h - 38, bw2, "All below", "Open every descendant", () => expandAllDesc(n.id));
+  }
   if (n.toggle) {
     const tw = Math.max(26, n.toggle.length * 7 + 14);
     const tg = el("g", { transform: "translate(" + (n.w - tw - 6) + "," + (n.h - 20) + ")", style: "cursor:pointer" });
@@ -861,6 +867,44 @@ function wrapScreen(g, n) {
   face.appendChild(rock);
   g.appendChild(face);
   return g;
+}
+function cardButton(parent, x, y, w, label, tip, fn) {
+  const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
+  tg.setAttribute("data-expand", label);
+  tg.appendChild(el("title", {}, tip));
+  tg.appendChild(el("rect", { width: w, height: 16, rx: 8, fill: "#f4f7ee", stroke: "#5d8f3a" }));
+  tg.appendChild(el("text", { x: w / 2, y: 12, "font-size": 10, "font-weight": 700, "text-anchor": "middle", fill: "#2f5a24", "pointer-events": "none" }, label));
+  tg.addEventListener("pointerdown", e => e.stopPropagation());
+  tg.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) fn(); });
+  parent.appendChild(tg);
+}
+function childIds(pid) {
+  const ids = [];
+  for (const f of UNIONS[pid] || []) for (const c of f.c) ids.push(c);
+  return ids;
+}
+function expandNextLine(pid) {
+  const c = Object.assign({}, state.collapsed);
+  if (c[pid]) delete c[pid];
+  else {
+    let level = childIds(pid);
+    while (level.length) {
+      const closed = level.filter(id => c[id]);
+      if (closed.length) { for (const id of closed) delete c[id]; break; }
+      const next = [];
+      for (const id of level) for (const ch of childIds(id)) next.push(ch);
+      level = next;
+    }
+  }
+  state.collapsed = c;
+  renderTree();
+}
+function expandAllDesc(pid) {
+  const c = Object.assign({}, state.collapsed);
+  const walk = id => { delete c[id]; for (const ch of childIds(id)) walk(ch); };
+  walk(pid);
+  state.collapsed = c;
+  renderTree();
 }
 function toggle(pid) {
   if (String(pid).indexOf("sib:") === 0) {
@@ -1029,7 +1073,7 @@ function ptPos(e) { const r = vp.getBoundingClientRect(); return { x: e.clientX 
 function onPersonCard(node) {
   let n = node;
   while (n && n !== vp) {
-    if (n.getAttribute && (n.hasAttribute("data-person") || n.hasAttribute("data-toggle") || n.hasAttribute("data-note"))) return true;
+    if (n.getAttribute && (n.hasAttribute("data-person") || n.hasAttribute("data-toggle") || n.hasAttribute("data-note") || n.hasAttribute("data-expand"))) return true;
     n = n.parentNode;
   }
   return false;
