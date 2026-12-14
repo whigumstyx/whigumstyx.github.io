@@ -8,5 +8,5 @@ Then open:
 
   .../DagoMail/DagoMail.xcodeproj
 
-Confirm VERSION.txt says dagomail-v11-folders.
+Confirm VERSION.txt says dagomail-v12-spam-flag.
 Clean Build Folder, then Run.

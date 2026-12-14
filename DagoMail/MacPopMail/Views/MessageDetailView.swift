@@ -3,6 +3,8 @@ import SwiftUI
 struct MessageDetailView: View {
     let message: MailMessage?
     var onReply: (MailMessage) -> Void
+    var onToggleFlag: (MailMessage) -> Void
+    var onMarkSpam: (MailMessage) -> Void
     var onTrash: (MailMessage) -> Void
     var onDeleteForever: (MailMessage) -> Void
 
@@ -11,9 +13,15 @@ struct MessageDetailView: View {
             if let message {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(message.displaySubject)
-                            .font(.title2.weight(.semibold))
-                            .textSelection(.enabled)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if message.isFlagged {
+                                Image(systemName: "flag.fill")
+                                    .foregroundStyle(.orange)
+                            }
+                            Text(message.displaySubject)
+                                .font(.title2.weight(.semibold))
+                                .textSelection(.enabled)
+                        }
 
                         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
                             GridRow {
@@ -66,6 +74,16 @@ struct MessageDetailView: View {
                         }
                         .disabled(message.folder == .drafts)
 
+                        Button {
+                            onToggleFlag(message)
+                        } label: {
+                            Label(
+                                message.isFlagged ? "Remove Flag" : "Flag",
+                                systemImage: message.isFlagged ? "flag.fill" : "flag"
+                            )
+                        }
+                        .tint(message.isFlagged ? .orange : nil)
+
                         if message.folder == .trash {
                             Button(role: .destructive) {
                                 onDeleteForever(message)
@@ -73,6 +91,13 @@ struct MessageDetailView: View {
                                 Label("Delete Forever", systemImage: "trash.slash")
                             }
                         } else {
+                            if message.folder != .spam {
+                                Button {
+                                    onMarkSpam(message)
+                                } label: {
+                                    Label("Spam", systemImage: "xmark.bin")
+                                }
+                            }
                             Button {
                                 onTrash(message)
                             } label: {

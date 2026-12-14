@@ -4,8 +4,12 @@ struct ContentView: View {
     @EnvironmentObject private var store: MailStore
     @EnvironmentObject private var mailService: MailService
 
-    @State private var folder: MailFolder = .inbox
     @State private var selectedID: UUID?
+
+    private var folder: MailFolder {
+        get { store.selectedFolder }
+        nonmutating set { store.selectedFolder = newValue }
+    }
     @State private var showCompose = false
     @State private var showSettings = false
     @State private var composeReply: MailMessage?
@@ -14,7 +18,7 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView(
-                selection: $folder,
+                selection: $store.selectedFolder,
                 counts: folderCounts,
                 onDropMessage: { id, destination in
                     moveMessage(id, to: destination)
@@ -32,16 +36,22 @@ struct ContentView: View {
                 onMoveToTrash: { id in
                     trashMessage(id)
                 },
+                onMarkSpam: { id in
+                    markSpam(id)
+                },
                 onDeleteForever: { id in
                     deleteForever(id)
                 },
                 onToggleRead: { id, isRead in
                     try? store.markRead(id, isRead: isRead)
+                },
+                onToggleFlag: { id, isFlagged in
+                    try? mailService.setFlagged(id, isFlagged: isFlagged)
                 }
             )
             .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 420)
-            .onChange(of: folder) { _, _ in
-                selectedID = store.messages(in: folder).first?.id
+            .onChange(of: store.selectedFolder) { _, _ in
+                selectedID = store.messages(in: store.selectedFolder).first?.id
             }
         } detail: {
             MessageDetailView(
@@ -50,6 +60,12 @@ struct ContentView: View {
                     composeReply = message
                     composeDraft = nil
                     showCompose = true
+                },
+                onToggleFlag: { message in
+                    try? mailService.setFlagged(message.id, isFlagged: !message.isFlagged)
+                },
+                onMarkSpam: { message in
+                    markSpam(message.id)
                 },
                 onTrash: { message in
                     trashMessage(message.id)
@@ -147,6 +163,15 @@ struct ContentView: View {
     private func trashMessage(_ id: UUID) {
         do {
             try mailService.moveToTrash(id)
+            if selectedID == id { selectedID = nil }
+        } catch {
+            mailService.lastError = error.localizedDescription
+        }
+    }
+
+    private func markSpam(_ id: UUID) {
+        do {
+            try mailService.markAsSpam(id)
             if selectedID == id { selectedID = nil }
         } catch {
             mailService.lastError = error.localizedDescription

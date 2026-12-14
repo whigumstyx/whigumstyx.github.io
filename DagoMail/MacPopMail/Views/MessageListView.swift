@@ -6,8 +6,10 @@ struct MessageListView: View {
     @Binding var selectedID: UUID?
     var onMove: (UUID, MailFolder) -> Void
     var onMoveToTrash: (UUID) -> Void
+    var onMarkSpam: (UUID) -> Void
     var onDeleteForever: (UUID) -> Void
     var onToggleRead: (UUID, Bool) -> Void
+    var onToggleFlag: (UUID, Bool) -> Void
 
     var body: some View {
         List(selection: $selectedID) {
@@ -46,6 +48,15 @@ struct MessageListView: View {
             )
         }
 
+        Button {
+            onToggleFlag(message.id, !message.isFlagged)
+        } label: {
+            Label(
+                message.isFlagged ? "Remove Flag" : "Flag",
+                systemImage: message.isFlagged ? "flag.slash" : "flag"
+            )
+        }
+
         Divider()
 
         Menu("Move to") {
@@ -61,7 +72,14 @@ struct MessageListView: View {
 
         Divider()
 
-        if folder == .trash {
+        if folder == .spam {
+            Button("Not Spam — Move to Inbox") {
+                onMove(message.id, .inbox)
+            }
+            Button("Move to Trash", role: .destructive) {
+                onMoveToTrash(message.id)
+            }
+        } else if folder == .trash {
             Button("Delete Forever", role: .destructive) {
                 onDeleteForever(message.id)
             }
@@ -69,6 +87,9 @@ struct MessageListView: View {
                 onMove(message.id, .inbox)
             }
         } else {
+            Button("Mark as Spam") {
+                onMarkSpam(message.id)
+            }
             Button("Move to Trash", role: .destructive) {
                 onMoveToTrash(message.id)
             }
@@ -91,6 +112,7 @@ struct MessageListView: View {
         case .inbox: return "Check mail to download messages."
         case .sent: return "Sent messages will appear here."
         case .drafts: return "Saved drafts will appear here."
+        case .spam: return "No spam messages."
         case .trash: return "Trash is empty."
         }
     }
@@ -102,6 +124,11 @@ private struct MessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
+                if message.isFlagged {
+                    Image(systemName: "flag.fill")
+                        .foregroundStyle(.orange)
+                        .font(.caption)
+                }
                 Text(primaryParty)
                     .font(.headline)
                     .fontWeight(message.isRead ? .regular : .semibold)
@@ -127,7 +154,7 @@ private struct MessageRow: View {
         switch message.folder {
         case .sent, .drafts:
             return message.to.isEmpty ? "(No recipient)" : message.to
-        case .inbox, .trash:
+        case .inbox, .spam, .trash:
             return message.from.isEmpty ? "(Unknown sender)" : message.from
         }
     }

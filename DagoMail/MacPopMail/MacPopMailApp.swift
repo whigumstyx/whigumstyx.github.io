@@ -27,6 +27,21 @@ struct MacPopMailApp: App {
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
             }
+            CommandMenu("Folder") {
+                ForEach(MailFolder.allCases) { folder in
+                    Button {
+                        store.selectedFolder = folder
+                    } label: {
+                        HStack {
+                            Text(folder.rawValue)
+                            if store.selectedFolder == folder {
+                                Spacer(minLength: 12)
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Settings {

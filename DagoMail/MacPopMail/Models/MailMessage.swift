@@ -12,6 +12,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var htmlBody: String?
     var date: Date
     var isRead: Bool
+    /// User flag / star.
+    var isFlagged: Bool
     /// Remote POP3 UIDL / IMAP UID / Graph id when known (used to skip re-download).
     var popUIDL: String?
 
@@ -25,6 +27,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         htmlBody: String? = nil,
         date: Date = Date(),
         isRead: Bool = false,
+        isFlagged: Bool = false,
         popUIDL: String? = nil
     ) {
         self.id = id
@@ -36,7 +39,42 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.htmlBody = htmlBody
         self.date = date
         self.isRead = isRead
+        self.isFlagged = isFlagged
         self.popUIDL = popUIDL
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, folder, from, to, subject, body, htmlBody, date, isRead, isFlagged, popUIDL
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        folder = try c.decode(MailFolder.self, forKey: .folder)
+        from = try c.decode(String.self, forKey: .from)
+        to = try c.decode(String.self, forKey: .to)
+        subject = try c.decode(String.self, forKey: .subject)
+        body = try c.decode(String.self, forKey: .body)
+        htmlBody = try c.decodeIfPresent(String.self, forKey: .htmlBody)
+        date = try c.decode(Date.self, forKey: .date)
+        isRead = try c.decodeIfPresent(Bool.self, forKey: .isRead) ?? false
+        isFlagged = try c.decodeIfPresent(Bool.self, forKey: .isFlagged) ?? false
+        popUIDL = try c.decodeIfPresent(String.self, forKey: .popUIDL)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(folder, forKey: .folder)
+        try c.encode(from, forKey: .from)
+        try c.encode(to, forKey: .to)
+        try c.encode(subject, forKey: .subject)
+        try c.encode(body, forKey: .body)
+        try c.encodeIfPresent(htmlBody, forKey: .htmlBody)
+        try c.encode(date, forKey: .date)
+        try c.encode(isRead, forKey: .isRead)
+        try c.encode(isFlagged, forKey: .isFlagged)
+        try c.encodeIfPresent(popUIDL, forKey: .popUIDL)
     }
 
     var hasHTML: Bool {

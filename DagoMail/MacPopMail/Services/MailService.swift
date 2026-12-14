@@ -243,6 +243,16 @@ final class MailService: ObservableObject {
         statusMessage = "Moved to Trash."
     }
 
+    func markAsSpam(_ id: UUID) throws {
+        try store.move(id, to: .spam)
+        statusMessage = "Marked as Spam."
+    }
+
+    func setFlagged(_ id: UUID, isFlagged: Bool) throws {
+        try store.setFlagged(id, isFlagged: isFlagged)
+        statusMessage = isFlagged ? "Flagged." : "Flag removed."
+    }
+
     /// Permanent delete — only for messages already in Trash.
     func deleteForever(_ id: UUID) throws {
         try store.deletePermanently(id)

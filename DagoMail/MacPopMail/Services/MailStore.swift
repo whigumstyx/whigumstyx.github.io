@@ -4,6 +4,8 @@ import Foundation
 final class MailStore: ObservableObject {
     @Published private(set) var messages: [MailMessage] = []
     @Published var account: AccountSettings = .empty
+    /// Shared with the Folder menu and sidebar.
+    @Published var selectedFolder: MailFolder = .inbox
 
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder = {
@@ -88,6 +90,12 @@ final class MailStore: ObservableObject {
     func markRead(_ id: UUID, isRead: Bool = true) throws {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
         messages[index].isRead = isRead
+        try persistMessages()
+    }
+
+    func setFlagged(_ id: UUID, isFlagged: Bool) throws {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        messages[index].isFlagged = isFlagged
         try persistMessages()
     }
 
