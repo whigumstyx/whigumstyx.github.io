@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-14-dagomail-v13-flags
+DagoMail build stamp: 2026-12-14-dagomail-v14-flag-right

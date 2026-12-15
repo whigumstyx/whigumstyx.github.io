@@ -136,16 +136,16 @@ private struct MessageRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    if let flag = message.flagColor {
-                        Image(systemName: "flag.fill")
-                            .foregroundStyle(flag.color)
-                            .font(.caption)
-                    }
                     Text(primaryParty)
                         .font(.headline)
                         .fontWeight(message.isRead ? .regular : .semibold)
                         .lineLimit(1)
                     Spacer()
+                    if let flag = message.flagColor {
+                        Image(systemName: "flag.fill")
+                            .foregroundStyle(flag.color)
+                            .font(.caption)
+                    }
                     Text(message.date, style: .date)
                         .font(.caption)
                         .foregroundStyle(.secondary)

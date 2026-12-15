@@ -15,13 +15,14 @@ struct MessageDetailView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(message.displaySubject)
+                                .font(.title2.weight(.semibold))
+                                .textSelection(.enabled)
+                            Spacer(minLength: 8)
                             if let flag = message.flagColor {
                                 Image(systemName: "flag.fill")
                                     .foregroundStyle(flag.color)
                             }
-                            Text(message.displaySubject)
-                                .font(.title2.weight(.semibold))
-                                .textSelection(.enabled)
                         }
 
                         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
