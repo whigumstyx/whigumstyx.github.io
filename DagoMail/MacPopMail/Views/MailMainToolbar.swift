@@ -1,9 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Customizable window toolbar, split out of ContentView so the Swift compiler
-/// does not stall type-checking one giant `body`.
-struct MailMainToolbar: ToolbarContent {
+/// Customizable window toolbar (`toolbar(id:)` requires CustomizableToolbarContent).
+struct MailMainToolbar: CustomizableToolbarContent {
     @ObservedObject var store: MailStore
     @ObservedObject var mailService: MailService
     @ObservedObject var appearance: AppearanceSettings
@@ -25,15 +24,7 @@ struct MailMainToolbar: ToolbarContent {
     var onPrint: () -> Void
     var onMove: (MailFolder) -> Void
 
-    var body: some ToolbarContent {
-        coreItems
-        actionItems
-        fontItems
-        utilityItems
-    }
-
-    @ToolbarContentBuilder
-    private var coreItems: some ToolbarContent {
+    var body: some CustomizableToolbarContent {
         ToolbarItem(id: "sidebar", placement: .navigation) {
             Button(action: onToggleSidebar) {
                 Label("Sidebar", systemImage: "sidebar.left")
@@ -65,10 +56,7 @@ struct MailMainToolbar: ToolbarContent {
             .help("Write and send a message")
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
-    }
 
-    @ToolbarContentBuilder
-    private var actionItems: some ToolbarContent {
         ToolbarItem(id: "reply-group") {
             ControlGroup {
                 Button(action: onReply) {
@@ -149,10 +137,7 @@ struct MailMainToolbar: ToolbarContent {
             }
             .disabled(!hasSelection)
         }
-    }
 
-    @ToolbarContentBuilder
-    private var fontItems: some ToolbarContent {
         ToolbarItem(id: "body-font") {
             Menu {
                 Section("Message body font") {
@@ -160,7 +145,7 @@ struct MailMainToolbar: ToolbarContent {
                         Button {
                             appearance.bodyFontName = name
                         } label: {
-                            fontMenuLabel(name, selected: appearance.bodyFontName == name)
+                            checkLabel(name, selected: appearance.bodyFontName == name)
                         }
                     }
                 }
@@ -170,7 +155,7 @@ struct MailMainToolbar: ToolbarContent {
                         Button {
                             appearance.bodyFontSize = size
                         } label: {
-                            fontMenuLabel("\(Int(size)) pt", selected: abs(appearance.bodyFontSize - size) < 0.1)
+                            checkLabel("\(Int(size)) pt", selected: abs(appearance.bodyFontSize - size) < 0.1)
                         }
                     }
                 }
@@ -187,7 +172,7 @@ struct MailMainToolbar: ToolbarContent {
                         Button {
                             appearance.uiFontName = name
                         } label: {
-                            fontMenuLabel(name, selected: appearance.uiFontName == name)
+                            checkLabel(name, selected: appearance.uiFontName == name)
                         }
                     }
                 }
@@ -197,7 +182,7 @@ struct MailMainToolbar: ToolbarContent {
                         Button {
                             appearance.uiFontSize = size
                         } label: {
-                            fontMenuLabel("\(Int(size)) pt", selected: abs(appearance.uiFontSize - size) < 0.1)
+                            checkLabel("\(Int(size)) pt", selected: abs(appearance.uiFontSize - size) < 0.1)
                         }
                     }
                 }
@@ -221,10 +206,7 @@ struct MailMainToolbar: ToolbarContent {
                 }
             }
         }
-    }
 
-    @ToolbarContentBuilder
-    private var utilityItems: some ToolbarContent {
         ToolbarItem(id: "read-unread-group") {
             ControlGroup {
                 Button {
@@ -270,7 +252,7 @@ struct MailMainToolbar: ToolbarContent {
     }
 
     @ViewBuilder
-    private func fontMenuLabel(_ title: String, selected: Bool) -> some View {
+    private func checkLabel(_ title: String, selected: Bool) -> some View {
         HStack {
             Text(title)
             if selected {
