@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v32-app-icon
+DagoMail build stamp: 2026-12-15-dagomail-v33-app-icon-fix
