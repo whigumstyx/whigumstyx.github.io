@@ -82,19 +82,23 @@ struct MailComposeView: View {
 
             Divider()
 
-            Form {
-                TextField("To", text: $toAddress)
-                TextField("Subject", text: $subjectText)
+            VStack(alignment: .leading, spacing: 0) {
+                composeField(label: "To", text: $toAddress)
+                Divider().padding(.leading, 72)
+                composeField(label: "Subject", text: $subjectText)
             }
-            .formStyle(.grouped)
-            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Divider()
 
             TextEditor(text: $messageText)
                 .font(.body)
-                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
                 .padding(.bottom, 8)
         }
-        .frame(minWidth: 560, minHeight: 420)
+        .frame(minWidth: 560, minHeight: 420, alignment: .topLeading)
         .navigationTitle(mode.navigationTitle)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -111,6 +115,21 @@ struct MailComposeView: View {
                 .disabled(!canSend)
             }
         }
+    }
+
+    private func composeField(label: String, text: Binding<String>) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(label)
+                .foregroundStyle(.secondary)
+                .frame(width: 60, alignment: .leading)
+            TextField(label, text: text)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func makeMessage(folder: MailFolder) -> MailMessage {
