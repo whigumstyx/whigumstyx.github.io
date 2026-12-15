@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v26-toolbar-compile
+DagoMail build stamp: 2026-12-15-dagomail-v27-build-unstuck
