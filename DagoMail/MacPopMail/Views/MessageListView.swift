@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct MessageListView: View {
+    @EnvironmentObject private var appearance: AppearanceSettings
+
     let folder: MailFolder
     let messages: [MailMessage]
     var searchText: String = ""
@@ -298,6 +300,7 @@ private struct SwipeableMessageRow: View {
 }
 
 private struct MessageRowContent: View {
+    @EnvironmentObject private var appearance: AppearanceSettings
     let message: MailMessage
     let showUnreadDot: Bool
 
@@ -316,12 +319,17 @@ private struct MessageRowContent: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(primaryParty)
-                        .font(.headline)
+                        .font(appearance.uiFontHeadline)
                         .fontWeight(message.isRead ? .regular : .semibold)
                         .lineLimit(1)
                     Spacer(minLength: 8)
+                    if message.hasViewableAttachments {
+                        Image(systemName: "paperclip")
+                            .font(appearance.uiFontCaption)
+                            .foregroundStyle(.secondary)
+                    }
                     Text(message.date.formatted(date: .numeric, time: .shortened))
-                        .font(.caption)
+                        .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                         .layoutPriority(1)
@@ -329,19 +337,19 @@ private struct MessageRowContent: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(message.displaySubject)
-                        .font(.subheadline)
+                        .font(appearance.uiFont)
                         .foregroundStyle(message.isRead ? .secondary : .primary)
                         .lineLimit(1)
                     if let flag = message.flagColor {
                         Image(systemName: "flag.fill")
                             .foregroundStyle(flag.color)
-                            .font(.caption)
+                            .font(appearance.uiFontCaption)
                     }
                     Spacer(minLength: 0)
                 }
 
                 Text(message.preview)
-                    .font(.caption)
+                    .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }

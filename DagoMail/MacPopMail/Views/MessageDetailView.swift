@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 struct MessageDetailView: View {
+    @EnvironmentObject private var appearance: AppearanceSettings
+
     let message: MailMessage?
     var onReply: (MailMessage) -> Void
     var onReplyAll: (MailMessage) -> Void
@@ -12,6 +14,8 @@ struct MessageDetailView: View {
     var onTrash: (MailMessage) -> Void
     var onDeleteForever: (MailMessage) -> Void
 
+    @State private var showAttachmentsSheet = false
+
     var body: some View {
         Group {
             if let message {
@@ -19,13 +23,18 @@ struct MessageDetailView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(message.displaySubject)
-                                .font(.title2.weight(.semibold))
+                                .font(appearance.uiFontHeadline)
                                 .textSelection(.enabled)
                             if let flag = message.flagColor {
                                 Image(systemName: "flag.fill")
                                     .foregroundStyle(flag.color)
                                     .imageScale(.medium)
                                     .accessibilityLabel("\(flag.title) flag")
+                            }
+                            if message.hasViewableAttachments {
+                                Image(systemName: "paperclip")
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Has attachments")
                             }
                             Spacer(minLength: 0)
                         }
@@ -44,7 +53,11 @@ struct MessageDetailView: View {
                                 Text(message.date.formatted(date: .long, time: .shortened))
                             }
                         }
-                        .font(.callout)
+                        .font(appearance.uiFontCaption)
+
+                        if message.hasViewableAttachments {
+                            AttachmentsPanel(attachments: message.viewableAttachments)
+                        }
 
                         Divider()
                     }
@@ -55,14 +68,18 @@ struct MessageDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     if message.hasHTML, let html = message.htmlBody {
-                        HTMLMailView(html: html)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 16)
+                        HTMLMailView(
+                            html: html,
+                            fontFamilyCSS: appearance.bodyCSSFamily,
+                            fontSize: appearance.bodyFontSize
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
                     } else {
                         ScrollView {
                             Text(message.body.isEmpty ? "(No content)" : message.body)
-                                .font(.body)
+                                .font(appearance.bodyFont)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 24)
@@ -94,6 +111,16 @@ struct MessageDetailView: View {
                             Label("Forward", systemImage: "arrowshape.turn.up.right")
                         }
                         .disabled(message.folder == .drafts)
+
+                        Button {
+                            showAttachmentsSheet = true
+                        } label: {
+                            Label("Attachments", systemImage: "paperclip")
+                        }
+                        .disabled(!message.hasViewableAttachments)
+                        .help(message.hasViewableAttachments
+                              ? "\(message.viewableAttachments.count) attachment(s)"
+                              : "No attachments")
 
                         Menu {
                             FlagMenuContent(
@@ -134,6 +161,9 @@ struct MessageDetailView: View {
                             }
                         }
                     }
+                }
+                .sheet(isPresented: $showAttachmentsSheet) {
+                    AttachmentsSheet(attachments: message.viewableAttachments)
                 }
             } else {
                 ContentUnavailableView(

@@ -16,6 +16,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var flagColor: MessageFlagColor?
     /// Remote POP3 UIDL / IMAP UID / Graph id when known (used to skip re-download).
     var popUIDL: String?
+    /// File attachments available to open / save.
+    var attachments: [MailAttachment]
 
     init(
         id: UUID = UUID(),
@@ -28,7 +30,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
         date: Date = Date(),
         isRead: Bool = false,
         flagColor: MessageFlagColor? = nil,
-        popUIDL: String? = nil
+        popUIDL: String? = nil,
+        attachments: [MailAttachment] = []
     ) {
         self.id = id
         self.folder = folder
@@ -41,10 +44,11 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.isRead = isRead
         self.flagColor = flagColor
         self.popUIDL = popUIDL
+        self.attachments = attachments
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, folder, from, to, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL
+        case id, folder, from, to, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments
     }
 
     init(from decoder: Decoder) throws {
@@ -66,6 +70,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
             flagColor = nil
         }
         popUIDL = try c.decodeIfPresent(String.self, forKey: .popUIDL)
+        attachments = try c.decodeIfPresent([MailAttachment].self, forKey: .attachments) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -82,6 +87,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encode(flagColor != nil, forKey: .isFlagged)
         try c.encodeIfPresent(flagColor, forKey: .flagColor)
         try c.encodeIfPresent(popUIDL, forKey: .popUIDL)
+        try c.encode(attachments, forKey: .attachments)
     }
 
     var isFlagged: Bool { flagColor != nil }
@@ -89,6 +95,14 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var hasHTML: Bool {
         guard let htmlBody else { return false }
         return !htmlBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var viewableAttachments: [MailAttachment] {
+        attachments.filter { !$0.isInline && !$0.contentBase64.isEmpty }
+    }
+
+    var hasViewableAttachments: Bool {
+        !viewableAttachments.isEmpty
     }
 
     var preview: String {

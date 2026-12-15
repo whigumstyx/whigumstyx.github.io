@@ -4,9 +4,11 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var store: MailStore
     @EnvironmentObject private var mailService: MailService
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     @State private var showCompose = false
     @State private var showSettings = false
+    @State private var showAttachments = false
     @State private var composeMode: ComposeMode = .new
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText = ""
@@ -296,6 +298,106 @@ struct ContentView: View {
                 .help("Flag")
             }
 
+            ToolbarItem(id: "attachments") {
+                Button {
+                    showAttachments = true
+                } label: {
+                    Label("Attachments", systemImage: "paperclip")
+                }
+                .disabled(!(selectedMessage?.hasViewableAttachments ?? false))
+                .help("View attachments")
+            }
+
+            ToolbarItem(id: "body-font") {
+                Menu {
+                    Section("Message body font") {
+                        ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                            Button {
+                                appearance.bodyFontName = name
+                            } label: {
+                                HStack {
+                                    Text(name)
+                                    if appearance.bodyFontName == name {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                    Section("Body size") {
+                        ForEach(AppearanceSettings.bodySizes, id: \.self) { size in
+                            Button {
+                                appearance.bodyFontSize = size
+                            } label: {
+                                HStack {
+                                    Text("\(Int(size)) pt")
+                                    if abs(appearance.bodyFontSize - size) < 0.1 {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Body Font", systemImage: "textformat")
+                }
+                .help("Font for the email body")
+            }
+
+            ToolbarItem(id: "ui-font") {
+                Menu {
+                    Section("Menu & folder font") {
+                        ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                            Button {
+                                appearance.uiFontName = name
+                            } label: {
+                                HStack {
+                                    Text(name)
+                                    if appearance.uiFontName == name {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                    Section("UI size") {
+                        ForEach(AppearanceSettings.uiSizes, id: \.self) { size in
+                            Button {
+                                appearance.uiFontSize = size
+                            } label: {
+                                HStack {
+                                    Text("\(Int(size)) pt")
+                                    if abs(appearance.uiFontSize - size) < 0.1 {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label("UI Font", systemImage: "textformat.size")
+                }
+                .help("Font for menus, folders, and message list")
+            }
+
+            ToolbarItemGroup(id: "font-sizes") {
+                Button {
+                    appearance.bumpBodySize(-1)
+                } label: {
+                    Label("Smaller", systemImage: "textformat.size.smaller")
+                }
+                .help("Smaller body text")
+
+                Button {
+                    appearance.bumpBodySize(1)
+                } label: {
+                    Label("Bigger", systemImage: "textformat.size.larger")
+                }
+                .help("Bigger body text")
+            }
+
             ToolbarItem(id: "move") {
                 Menu {
                     ForEach(MailFolder.allCases) { destination in
@@ -447,6 +549,9 @@ struct ContentView: View {
                     try KeychainStore.savePassword(password)
                 }
             }
+        }
+        .sheet(isPresented: $showAttachments) {
+            AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
         }
         .onAppear {
             if store.selectedMessageID == nil {

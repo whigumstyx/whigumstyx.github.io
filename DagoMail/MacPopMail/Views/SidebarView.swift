@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SidebarView: View {
+    @EnvironmentObject private var appearance: AppearanceSettings
     @Binding var selection: MailFolder
     let counts: [MailFolder: Int]
     var onDropMessage: (UUID, MailFolder) -> Bool
@@ -12,9 +13,11 @@ struct SidebarView: View {
                     Label {
                         HStack {
                             Text(folder.rawValue)
+                                .font(appearance.uiFont)
                             Spacer()
                             if let count = counts[folder], count > 0 {
                                 Text("\(count)")
+                                    .font(appearance.uiFontCaption)
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
                             }
@@ -31,6 +34,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .font(appearance.uiFont)
         .navigationTitle("DagoMail")
     }
 }

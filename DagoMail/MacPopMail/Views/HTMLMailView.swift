@@ -5,6 +5,8 @@ import WebKit
 /// Renders HTML email (including remote and inline data-URI images) in a WKWebView.
 struct HTMLMailView: NSViewRepresentable {
     let html: String
+    var fontFamilyCSS: String = #"-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif"#
+    var fontSize: Double = 15
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -21,12 +23,16 @@ struct HTMLMailView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        guard context.coordinator.lastHTML != html else { return }
-        context.coordinator.lastHTML = html
-        webView.loadHTMLString(Self.wrappedDocument(html), baseURL: URL(string: "about:blank"))
+        let signature = "\(fontFamilyCSS)|\(fontSize)|\(html)"
+        guard context.coordinator.lastSignature != signature else { return }
+        context.coordinator.lastSignature = signature
+        webView.loadHTMLString(
+            Self.wrappedDocument(html, fontFamilyCSS: fontFamilyCSS, fontSize: fontSize),
+            baseURL: URL(string: "about:blank")
+        )
     }
 
-    static func wrappedDocument(_ html: String) -> String {
+    static func wrappedDocument(_ html: String, fontFamilyCSS: String, fontSize: Double) -> String {
         """
         <!DOCTYPE html>
         <html>
@@ -38,7 +44,8 @@ struct HTMLMailView: NSViewRepresentable {
           html, body {
             margin: 0;
             padding: 0;
-            font: 15px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+            font-family: \(fontFamilyCSS);
+            font-size: \(fontSize)px;
             line-height: 1.45;
             word-wrap: break-word;
             overflow-wrap: anywhere;
@@ -54,7 +61,7 @@ struct HTMLMailView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        var lastHTML: String?
+        var lastSignature: String?
 
         func webView(
             _ webView: WKWebView,

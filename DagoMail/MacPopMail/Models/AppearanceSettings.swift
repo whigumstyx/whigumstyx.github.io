@@ -1,0 +1,102 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Persisted font choices for message body vs sidebar / list / menus.
+@MainActor
+final class AppearanceSettings: ObservableObject {
+    static let shared = AppearanceSettings()
+
+    @Published var bodyFontName: String {
+        didSet { UserDefaults.standard.set(bodyFontName, forKey: Keys.bodyFontName) }
+    }
+
+    @Published var bodyFontSize: Double {
+        didSet { UserDefaults.standard.set(bodyFontSize, forKey: Keys.bodyFontSize) }
+    }
+
+    @Published var uiFontName: String {
+        didSet { UserDefaults.standard.set(uiFontName, forKey: Keys.uiFontName) }
+    }
+
+    @Published var uiFontSize: Double {
+        didSet { UserDefaults.standard.set(uiFontSize, forKey: Keys.uiFontSize) }
+    }
+
+    static let fontChoices: [String] = [
+        "System",
+        "Helvetica Neue",
+        "Helvetica",
+        "Arial",
+        "Times New Roman",
+        "Georgia",
+        "Palatino",
+        "Avenir Next",
+        "Futura",
+        "Gill Sans",
+        "Courier New",
+        "Menlo",
+        "SF Mono",
+    ]
+
+    static let bodySizes: [Double] = [12, 13, 14, 15, 16, 18, 20, 22, 24]
+    static let uiSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18]
+
+    private enum Keys {
+        static let bodyFontName = "dagomail.bodyFontName"
+        static let bodyFontSize = "dagomail.bodyFontSize"
+        static let uiFontName = "dagomail.uiFontName"
+        static let uiFontSize = "dagomail.uiFontSize"
+    }
+
+    private init() {
+        let defaults = UserDefaults.standard
+        bodyFontName = defaults.string(forKey: Keys.bodyFontName) ?? "System"
+        let bodySize = defaults.double(forKey: Keys.bodyFontSize)
+        bodyFontSize = bodySize > 0 ? bodySize : 15
+        uiFontName = defaults.string(forKey: Keys.uiFontName) ?? "System"
+        let uiSize = defaults.double(forKey: Keys.uiFontSize)
+        uiFontSize = uiSize > 0 ? uiSize : 13
+    }
+
+    var bodyFont: Font {
+        font(named: bodyFontName, size: bodyFontSize)
+    }
+
+    var uiFont: Font {
+        font(named: uiFontName, size: uiFontSize)
+    }
+
+    var uiFontHeadline: Font {
+        font(named: uiFontName, size: uiFontSize + 1, weight: .semibold)
+    }
+
+    var uiFontCaption: Font {
+        font(named: uiFontName, size: max(10, uiFontSize - 2))
+    }
+
+    var bodyCSSFamily: String {
+        if bodyFontName == "System" || bodyFontName.isEmpty {
+            return #"-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif"#
+        }
+        return #""\#(bodyFontName)", -apple-system, sans-serif"#
+    }
+
+    func bumpBodySize(_ delta: Double) {
+        let next = min(28, max(10, bodyFontSize + delta))
+        bodyFontSize = next
+    }
+
+    func bumpUISize(_ delta: Double) {
+        let next = min(22, max(10, uiFontSize + delta))
+        uiFontSize = next
+    }
+
+    private func font(named name: String, size: Double, weight: Font.Weight = .regular) -> Font {
+        if name == "System" || name.isEmpty {
+            return .system(size: size, weight: weight)
+        }
+        // Custom fonts don't always honor weight; size is the primary control.
+        return .custom(name, size: size)
+    }
+}

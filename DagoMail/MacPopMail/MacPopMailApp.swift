@@ -18,6 +18,7 @@ struct MacPopMailApp: App {
             ContentView()
                 .environmentObject(store)
                 .environmentObject(mailService)
+                .environmentObject(AppearanceSettings.shared)
                 .frame(minWidth: 900, minHeight: 560)
         }
         .commands {

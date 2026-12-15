@@ -50,7 +50,7 @@ enum GraphMailClient {
         return messages
     }
 
-    /// Re-downloads HTML for already-stored Graph messages that only have plain text.
+    /// Re-downloads Graph messages that need HTML and/or file attachments.
     static func refreshPlainGraphMessages(
         accessToken: String,
         messages: [MailMessage],
@@ -58,7 +58,9 @@ enum GraphMailClient {
     ) async throws -> [MailMessage] {
         var updated: [MailMessage] = []
         for message in messages.prefix(limit) {
-            guard !message.hasHTML,
+            let needsHTML = !message.hasHTML
+            let needsAttachments = message.attachments.isEmpty
+            guard needsHTML || needsAttachments,
                   let remote = message.popUIDL,
                   remote.hasPrefix("graph:") else { continue }
             let graphID = String(remote.dropFirst("graph:".count))
@@ -67,6 +69,11 @@ enum GraphMailClient {
                 merged.id = message.id
                 merged.folder = message.folder
                 merged.isRead = message.isRead
+                merged.flagColor = message.flagColor
+                // Keep prior attachments if a re-fetch returned none.
+                if merged.attachments.isEmpty, !message.attachments.isEmpty {
+                    merged.attachments = message.attachments
+                }
                 updated.append(merged)
             }
         }
@@ -190,6 +197,11 @@ enum GraphMailClient {
             htmlBody = nil
         }
 
+        let hasAttachments = item["hasAttachments"] as? Bool ?? false
+        let attachments = hasAttachments
+            ? try await fetchFileAttachments(messageID: id, accessToken: accessToken)
+            : []
+
         return MailMessage(
             folder: .inbox,
             from: from,
@@ -199,8 +211,47 @@ enum GraphMailClient {
             htmlBody: htmlBody,
             date: date,
             isRead: isRead,
-            popUIDL: remote
+            popUIDL: remote,
+            attachments: attachments
         )
+    }
+
+    private static func fetchFileAttachments(messageID: String, accessToken: String) async throws -> [MailAttachment] {
+        let encodedID = percentEncodePath(messageID)
+        var request = URLRequest(
+            url: URL(string: "https://graph.microsoft.com/v1.0/me/messages/\(encodedID)/attachments")!
+        )
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let values = root["value"] as? [[String: Any]] else {
+            return []
+        }
+
+        var result: [MailAttachment] = []
+        for attachment in values {
+            let isInline = attachment["isInline"] as? Bool ?? false
+            let odataType = (attachment["@odata.type"] as? String) ?? ""
+            // Skip reference / item attachments without bytes.
+            guard odataType.contains("fileAttachment") || attachment["contentBytes"] != nil else { continue }
+            guard let bytes = attachment["contentBytes"] as? String, !bytes.isEmpty else { continue }
+            if isInline { continue }
+            let name = attachment["name"] as? String ?? "attachment"
+            let mime = attachment["contentType"] as? String ?? "application/octet-stream"
+            let size = attachment["size"] as? Int
+            result.append(
+                MailAttachment(
+                    filename: name,
+                    mimeType: mime,
+                    byteCount: size,
+                    isInline: false,
+                    contentBase64: bytes
+                )
+            )
+        }
+        return result
     }
 
     private static func embedInlineAttachments(

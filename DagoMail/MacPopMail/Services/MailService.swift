@@ -109,25 +109,25 @@ final class MailService: ObservableObject {
             )
             try store.upsertMany(imported)
 
-            // Upgrade older plain-text Graph downloads to HTML (images/layout).
-            statusMessage = "Updating message HTML…"
-            let plainGraph = store.messages.filter {
-                ($0.popUIDL?.hasPrefix("graph:") == true) && !$0.hasHTML
+            // Upgrade older Graph downloads (HTML body / attachments).
+            statusMessage = "Updating Microsoft messages…"
+            let staleGraph = store.messages.filter {
+                ($0.popUIDL?.hasPrefix("graph:") == true) && (!$0.hasHTML || $0.attachments.isEmpty)
             }
             let refreshed = try await GraphMailClient.refreshPlainGraphMessages(
                 accessToken: token,
-                messages: plainGraph
+                messages: staleGraph
             )
             try store.upsertMany(refreshed)
 
             if imported.isEmpty && refreshed.isEmpty {
                 statusMessage = "Up to date — no new Microsoft messages."
             } else if imported.isEmpty {
-                statusMessage = "Updated \(refreshed.count) message\(refreshed.count == 1 ? "" : "s") to HTML."
+                statusMessage = "Updated \(refreshed.count) message\(refreshed.count == 1 ? "" : "s")."
             } else if refreshed.isEmpty {
                 statusMessage = "Downloaded \(imported.count) new Microsoft message\(imported.count == 1 ? "" : "s")."
             } else {
-                statusMessage = "Downloaded \(imported.count) new, updated \(refreshed.count) to HTML."
+                statusMessage = "Downloaded \(imported.count) new, updated \(refreshed.count)."
             }
         } catch {
             lastError = error.localizedDescription

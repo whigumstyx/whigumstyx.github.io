@@ -98,17 +98,152 @@ enum RFC822Parser {
         let to = headers["to"] ?? ""
         let subject = decodeMIMEWords(headers["subject"] ?? "")
         let date = parseDate(headers["date"]) ?? Date()
+        let contentType = headers["content-type"] ?? ""
+        let parsed = parseMIMEEntity(contentType: contentType, body: body)
 
         return MailMessage(
             folder: folder,
             from: from,
             to: to,
             subject: subject,
-            body: unwrapBody(body),
+            body: parsed.plain.isEmpty ? unwrapBody(body) : parsed.plain,
+            htmlBody: parsed.html,
             date: date,
             isRead: false,
-            popUIDL: uidl
+            popUIDL: uidl,
+            attachments: parsed.attachments
         )
+    }
+
+    private struct MIMEParseResult {
+        var plain: String = ""
+        var html: String?
+        var attachments: [MailAttachment] = []
+    }
+
+    private static func parseMIMEEntity(contentType: String, body: String) -> MIMEParseResult {
+        let lower = contentType.lowercased()
+        if let boundary = mimeBoundary(from: contentType) {
+            return parseMultipart(body: body, boundary: boundary)
+        }
+
+        var result = MIMEParseResult()
+        if lower.contains("text/html") {
+            result.html = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            result.plain = stripTags(result.html ?? "")
+        } else {
+            result.plain = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return result
+    }
+
+    private static func parseMultipart(body: String, boundary: String) -> MIMEParseResult {
+        var result = MIMEParseResult()
+        let delimiter = "--\(boundary)"
+        let chunks = body.components(separatedBy: delimiter)
+        for chunk in chunks {
+            let trimmed = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty || trimmed == "--" || trimmed.hasPrefix("--") { continue }
+            let split = trimmed.split(separator: "\n\n", maxSplits: 1, omittingEmptySubsequences: false)
+            let partHeaders = parseHeaders(String(split.first ?? ""))
+            let partBody = split.count > 1 ? String(split[1]).trimmingCharacters(in: CharacterSet(charactersIn: "-").union(.whitespacesAndNewlines)) : ""
+            let partType = (partHeaders["content-type"] ?? "text/plain").lowercased()
+            let disposition = (partHeaders["content-disposition"] ?? "").lowercased()
+            let encoding = (partHeaders["content-transfer-encoding"] ?? "").lowercased()
+            let filename = mimeFilename(disposition: partHeaders["content-disposition"] ?? "", contentType: partHeaders["content-type"] ?? "")
+
+            if partType.contains("multipart/"), let nested = mimeBoundary(from: partHeaders["content-type"] ?? "") {
+                let nestedResult = parseMultipart(body: partBody, boundary: nested)
+                if result.plain.isEmpty { result.plain = nestedResult.plain }
+                if result.html == nil { result.html = nestedResult.html }
+                result.attachments.append(contentsOf: nestedResult.attachments)
+                continue
+            }
+
+            let isAttachment = disposition.contains("attachment")
+                || (filename != nil && !partType.hasPrefix("text/"))
+            if isAttachment, let name = filename ?? optionalAttachmentName(partType) {
+                if let data = decodePartBody(partBody, encoding: encoding) {
+                    result.attachments.append(
+                        MailAttachment(
+                            filename: name,
+                            mimeType: partType.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? "application/octet-stream",
+                            byteCount: data.count,
+                            isInline: disposition.contains("inline"),
+                            contentBase64: data.base64EncodedString()
+                        )
+                    )
+                }
+                continue
+            }
+
+            let decodedText: String
+            if encoding.contains("base64"), let data = Data(base64Encoded: partBody.filter { !$0.isWhitespace }, options: [.ignoreUnknownCharacters]) {
+                decodedText = String(data: data, encoding: .utf8) ?? partBody
+            } else if encoding.contains("quoted-printable") {
+                decodedText = decodeQuotedPrintable(partBody.replacingOccurrences(of: "=\n", with: ""), charset: "UTF-8") ?? partBody
+            } else {
+                decodedText = partBody
+            }
+
+            if partType.contains("text/html") {
+                if result.html == nil {
+                    result.html = decodedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            } else if partType.contains("text/plain") {
+                if result.plain.isEmpty {
+                    result.plain = decodedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+
+        if result.plain.isEmpty, let html = result.html {
+            result.plain = stripTags(html)
+        }
+        return result
+    }
+
+    private static func mimeBoundary(from contentType: String) -> String? {
+        guard let range = contentType.range(of: "boundary=", options: .caseInsensitive) else { return nil }
+        var value = String(contentType[range.upperBound...])
+        if let semi = value.firstIndex(of: ";") {
+            value = String(value[..<semi])
+        }
+        return value.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+    }
+
+    private static func mimeFilename(disposition: String, contentType: String) -> String? {
+        let sources = [disposition, contentType]
+        for source in sources {
+            guard let range = source.range(of: "filename=", options: .caseInsensitive)
+                    ?? source.range(of: "name=", options: .caseInsensitive) else { continue }
+            var value = String(source[range.upperBound...])
+            if let semi = value.firstIndex(of: ";") {
+                value = String(value[..<semi])
+            }
+            let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            if !cleaned.isEmpty { return decodeMIMEWords(cleaned) }
+        }
+        return nil
+    }
+
+    private static func optionalAttachmentName(_ mime: String) -> String? {
+        if mime.hasPrefix("image/") { return "image.\(mime.split(separator: "/").last ?? "bin")" }
+        if mime.hasPrefix("application/") { return "attachment.bin" }
+        return nil
+    }
+
+    private static func decodePartBody(_ body: String, encoding: String) -> Data? {
+        if encoding.contains("base64") {
+            return Data(base64Encoded: body.filter { !$0.isWhitespace }, options: [.ignoreUnknownCharacters])
+        }
+        return body.data(using: .utf8)
+    }
+
+    private static func stripTags(_ html: String) -> String {
+        html.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func parseHeaders(_ text: String) -> [String: String] {
