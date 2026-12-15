@@ -11,6 +11,9 @@ struct MessageListView: View {
     var onToggleRead: (UUID, Bool) -> Void
     var onSetFlag: (UUID, MessageFlagColor?) -> Void
     var onToggleFlag: (UUID) -> Void
+    var onReply: (MailMessage) -> Void
+    var onReplyAll: (MailMessage) -> Void
+    var onForward: (MailMessage) -> Void
 
     var body: some View {
         List(selection: $selectedID) {
@@ -22,15 +25,22 @@ struct MessageListView: View {
                 )
             } else {
                 ForEach(messages) { message in
-                    MessageRow(message: message, showUnreadDot: folder == .inbox)
-                        .tag(message.id)
-                        .draggable(MailDragPayload(messageID: message.id)) {
-                            Label(message.displaySubject, systemImage: "envelope")
-                                .padding(8)
-                        }
-                        .contextMenu {
-                            messageContextMenu(for: message)
-                        }
+                    MessageRow(
+                        message: message,
+                        showUnreadDot: folder == .inbox,
+                        showHoverActions: folder != .drafts,
+                        onReply: { onReply(message) },
+                        onReplyAll: { onReplyAll(message) },
+                        onForward: { onForward(message) }
+                    )
+                    .tag(message.id)
+                    .draggable(MailDragPayload(messageID: message.id)) {
+                        Label(message.displaySubject, systemImage: "envelope")
+                            .padding(8)
+                    }
+                    .contextMenu {
+                        messageContextMenu(for: message)
+                    }
                 }
                 .onDelete(perform: deleteAtOffsets)
             }
@@ -40,6 +50,13 @@ struct MessageListView: View {
 
     @ViewBuilder
     private func messageContextMenu(for message: MailMessage) -> some View {
+        if folder != .drafts {
+            Button("Reply") { onReply(message) }
+            Button("Reply All") { onReplyAll(message) }
+            Button("Forward") { onForward(message) }
+            Divider()
+        }
+
         Button {
             onToggleRead(message.id, !message.isRead)
         } label: {
@@ -121,18 +138,37 @@ struct MessageListView: View {
 private struct MessageRow: View {
     let message: MailMessage
     let showUnreadDot: Bool
+    let showHoverActions: Bool
+    var onReply: () -> Void
+    var onReplyAll: () -> Void
+    var onForward: () -> Void
+
+    @State private var isHovering = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             ZStack(alignment: .topLeading) {
-                Color.clear.frame(width: 14, height: 14)
+                Color.clear.frame(width: 14, height: 18)
                 if showUnreadDot && !message.isRead {
-                        Circle()
+                    Circle()
                         .fill(Color.blue)
                         .frame(width: 8, height: 8)
-                        .padding(.top, 4)
+                        .padding(.top, 5)
                 }
             }
+
+            ZStack {
+                Color.clear.frame(width: 78, height: 22)
+                if showHoverActions && isHovering {
+                    HStack(spacing: 0) {
+                        hoverButton("arrowshape.turn.up.left", help: "Reply", action: onReply)
+                        hoverButton("arrowshape.turn.up.left.2", help: "Reply All", action: onReplyAll)
+                        hoverButton("arrowshape.turn.up.right", help: "Forward", action: onForward)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            .frame(width: 78, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -162,6 +198,20 @@ private struct MessageRow: View {
             }
         }
         .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovering = hovering
+        }
+    }
+
+    private func hoverButton(_ systemImage: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+        }
+        .help(help)
     }
 
     private var primaryParty: String {

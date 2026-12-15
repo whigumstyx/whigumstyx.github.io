@@ -3,6 +3,8 @@ import SwiftUI
 struct MessageDetailView: View {
     let message: MailMessage?
     var onReply: (MailMessage) -> Void
+    var onReplyAll: (MailMessage) -> Void
+    var onForward: (MailMessage) -> Void
     var onSetFlag: (MailMessage, MessageFlagColor?) -> Void
     var onToggleFlag: (MailMessage) -> Void
     var onMarkSpam: (MailMessage) -> Void
@@ -73,6 +75,20 @@ struct MessageDetailView: View {
                             onReply(message)
                         } label: {
                             Label("Reply", systemImage: "arrowshape.turn.up.left")
+                        }
+                        .disabled(message.folder == .drafts)
+
+                        Button {
+                            onReplyAll(message)
+                        } label: {
+                            Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
+                        }
+                        .disabled(message.folder == .drafts)
+
+                        Button {
+                            onForward(message)
+                        } label: {
+                            Label("Forward", systemImage: "arrowshape.turn.up.right")
                         }
                         .disabled(message.folder == .drafts)
 

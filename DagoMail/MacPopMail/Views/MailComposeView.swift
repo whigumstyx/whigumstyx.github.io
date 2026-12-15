@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Compose / reply sheet. Named MailComposeView (not ComposeView) and uses
-/// `messageText` (not `body`) so it cannot clash with SwiftUI's `var body`.
+/// Compose / reply / forward sheet. Uses `messageText` (not `body`) so it cannot
+/// clash with SwiftUI's `var body`.
 struct MailComposeView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -10,41 +10,48 @@ struct MailComposeView: View {
     @State private var messageText: String
     @State private var draftID: UUID
 
+    let mode: ComposeMode
     let accountEmail: String
     var onSend: (MailMessage) async -> Bool
     var onSaveDraft: (MailMessage) throws -> Void
 
     init(
-        existing: MailMessage? = nil,
-        replyTo: MailMessage? = nil,
+        mode: ComposeMode,
         accountEmail: String,
         onSend: @escaping (MailMessage) async -> Bool,
         onSaveDraft: @escaping (MailMessage) throws -> Void
     ) {
+        self.mode = mode
         self.accountEmail = accountEmail
         self.onSend = onSend
         self.onSaveDraft = onSaveDraft
 
-        if let existing {
-            _draftID = State(initialValue: existing.id)
-            _toAddress = State(initialValue: existing.to)
-            _subjectText = State(initialValue: existing.subject)
-            _messageText = State(initialValue: existing.body)
-        } else if let replyTo {
-            _draftID = State(initialValue: UUID())
-            _toAddress = State(initialValue: replyTo.from)
-            let replySubject = replyTo.subject.hasPrefix("Re:") ? replyTo.subject : "Re: \(replyTo.subject)"
-            _subjectText = State(initialValue: replySubject)
-            let quoted = replyTo.body
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .map { "> \($0)" }
-                .joined(separator: "\n")
-            _messageText = State(initialValue: "\n\nOn \(replyTo.date.formatted()), \(replyTo.from) wrote:\n\(quoted)")
-        } else {
+        switch mode {
+        case .new:
             _draftID = State(initialValue: UUID())
             _toAddress = State(initialValue: "")
             _subjectText = State(initialValue: "")
             _messageText = State(initialValue: "")
+        case .draft(let existing):
+            _draftID = State(initialValue: existing.id)
+            _toAddress = State(initialValue: existing.to)
+            _subjectText = State(initialValue: existing.subject)
+            _messageText = State(initialValue: existing.body)
+        case .reply(let message):
+            _draftID = State(initialValue: UUID())
+            _toAddress = State(initialValue: Self.extractAddress(message.from))
+            _subjectText = State(initialValue: Self.replySubject(message.subject))
+            _messageText = State(initialValue: Self.quotedBody(for: message))
+        case .replyAll(let message):
+            _draftID = State(initialValue: UUID())
+            _toAddress = State(initialValue: Self.replyAllRecipients(for: message, accountEmail: accountEmail))
+            _subjectText = State(initialValue: Self.replySubject(message.subject))
+            _messageText = State(initialValue: Self.quotedBody(for: message))
+        case .forward(let message):
+            _draftID = State(initialValue: UUID())
+            _toAddress = State(initialValue: "")
+            _subjectText = State(initialValue: Self.forwardSubject(message.subject))
+            _messageText = State(initialValue: Self.forwardedBody(for: message))
         }
     }
 
@@ -63,7 +70,7 @@ struct MailComposeView: View {
                 .padding(.bottom, 8)
         }
         .frame(minWidth: 560, minHeight: 420)
-        .navigationTitle("New Message")
+        .navigationTitle(mode.navigationTitle)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
@@ -99,14 +106,77 @@ struct MailComposeView: View {
             try onSaveDraft(makeMessage(folder: .drafts))
             dismiss()
         } catch {
-            // Keep sheet open; parent status bar shows errors from send path.
+            // Keep sheet open; parent surfaces status separately.
         }
     }
 
     private func send() async {
-        let ok = await onSend(makeMessage(folder: .drafts))
-        if ok {
-            dismiss()
+        let ok = await onSend(makeMessage(folder: .sent))
+        if ok { dismiss() }
+    }
+
+    // MARK: - Recipients / quoting
+
+    private static func replySubject(_ subject: String) -> String {
+        subject.lowercased().hasPrefix("re:") ? subject : "Re: \(subject)"
+    }
+
+    private static func forwardSubject(_ subject: String) -> String {
+        let lower = subject.lowercased()
+        if lower.hasPrefix("fwd:") || lower.hasPrefix("fw:") { return subject }
+        return "Fwd: \(subject)"
+    }
+
+    private static func quotedBody(for message: MailMessage) -> String {
+        let quoted = message.body
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "> \($0)" }
+            .joined(separator: "\n")
+        return "\n\nOn \(message.date.formatted()), \(message.from) wrote:\n\(quoted)"
+    }
+
+    private static func forwardedBody(for message: MailMessage) -> String {
+        """
+
+
+        Begin forwarded message:
+
+        From: \(message.from)
+        To: \(message.to)
+        Date: \(message.date.formatted())
+        Subject: \(message.subject)
+
+        \(message.body)
+        """
+    }
+
+    private static func replyAllRecipients(for message: MailMessage, accountEmail: String) -> String {
+        let selfAddress = extractAddress(accountEmail).lowercased()
+        var addresses: [String] = []
+        let from = extractAddress(message.from)
+        if !from.isEmpty { addresses.append(from) }
+        for part in splitAddresses(message.to) {
+            let address = extractAddress(part)
+            guard !address.isEmpty else { continue }
+            if address.lowercased() == selfAddress { continue }
+            if addresses.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame }) { continue }
+            addresses.append(address)
         }
+        return addresses.joined(separator: ", ")
+    }
+
+    private static func splitAddresses(_ value: String) -> [String] {
+        value.split(whereSeparator: { $0 == "," || $0 == ";" }).map(String.init)
+    }
+
+    private static func extractAddress(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let start = trimmed.firstIndex(of: "<"),
+           let end = trimmed.firstIndex(of: ">"),
+           start < end {
+            return String(trimmed[trimmed.index(after: start)..<end])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return trimmed
     }
 }

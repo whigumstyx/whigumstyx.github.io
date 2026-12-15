@@ -6,8 +6,7 @@ struct ContentView: View {
 
     @State private var showCompose = false
     @State private var showSettings = false
-    @State private var composeReply: MailMessage?
-    @State private var composeDraft: MailMessage?
+    @State private var composeMode: ComposeMode = .new
 
     private var folder: MailFolder {
         get { store.selectedFolder }
@@ -17,6 +16,11 @@ struct ContentView: View {
     private var selectedID: UUID? {
         get { store.selectedMessageID }
         nonmutating set { store.selectedMessageID = newValue }
+    }
+
+    private var canReply: Bool {
+        guard let message = selectedMessage else { return false }
+        return message.folder != .drafts
     }
 
     var body: some View {
@@ -54,20 +58,30 @@ struct ContentView: View {
                 },
                 onToggleFlag: { id in
                     try? mailService.toggleFlag(id)
+                },
+                onReply: { message in
+                    composeMode = .reply(message)
+                    showCompose = true
+                },
+                onReplyAll: { message in
+                    composeMode = .replyAll(message)
+                    showCompose = true
+                },
+                onForward: { message in
+                    composeMode = .forward(message)
+                    showCompose = true
                 }
             )
-            .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 420)
+            .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
             .onChange(of: store.selectedFolder) { _, _ in
                 store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
             }
         } detail: {
             MessageDetailView(
                 message: selectedMessage,
-                onReply: { message in
-                    composeReply = message
-                    composeDraft = nil
-                    showCompose = true
-                },
+                onReply: { _ in startReply() },
+                onReplyAll: { _ in startReplyAll() },
+                onForward: { _ in startForward() },
                 onSetFlag: { message, color in
                     try? mailService.setFlag(message.id, color: color)
                 },
@@ -86,24 +100,63 @@ struct ContentView: View {
             )
         }
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     Task { await mailService.checkMail() }
                 } label: {
-                    Label("Check Mail", systemImage: "arrow.clockwise")
+                    Label("Get New Mail", systemImage: "envelope.badge")
                 }
+                .buttonStyle(.borderedProminent)
                 .disabled(mailService.isBusy)
+                .help("Get New Mail")
+            }
 
-                Button {
-                    composeReply = nil
-                    if folder == .drafts, let selectedMessage {
-                        composeDraft = selectedMessage
-                    } else {
-                        composeDraft = nil
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu("Mailbox") {
+                    Button("Get New Mail") {
+                        Task { await mailService.checkMail() }
                     }
-                    showCompose = true
-                } label: {
-                    Label("Compose", systemImage: "square.and.pencil")
+                    .disabled(mailService.isBusy)
+                    Button("Compose") {
+                        startCompose()
+                    }
+                    Divider()
+                    Button("Settings…") {
+                        showSettings = true
+                    }
+                }
+
+                Menu("Folder") {
+                    ForEach(MailFolder.allCases) { item in
+                        Button {
+                            store.selectedFolder = item
+                        } label: {
+                            HStack {
+                                Text(item.rawValue)
+                                if store.selectedFolder == item {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Menu("Message") {
+                    Button("Reply") { startReply() }
+                        .disabled(!canReply)
+                    Button("Reply All") { startReplyAll() }
+                        .disabled(!canReply)
+                    Button("Forward") { startForward() }
+                        .disabled(!canReply)
+                    Divider()
+                    Button("Move to Trash", role: .destructive) {
+                        if let id = store.selectedMessageID { trashMessage(id) }
+                    }
+                    .disabled(store.selectedMessageID == nil)
+                    Button("Mark as Spam") {
+                        if let id = store.selectedMessageID { markSpam(id) }
+                    }
+                    .disabled(store.selectedMessageID == nil || selectedMessage?.folder == .spam)
                 }
 
                 Menu {
@@ -125,6 +178,12 @@ struct ContentView: View {
                 .tint(selectedMessage?.flagColor?.color)
 
                 Button {
+                    startCompose()
+                } label: {
+                    Label("Compose", systemImage: "square.and.pencil")
+                }
+
+                Button {
                     showSettings = true
                 } label: {
                     Label("Settings", systemImage: "gearshape")
@@ -137,8 +196,7 @@ struct ContentView: View {
         .sheet(isPresented: $showCompose) {
             NavigationStack {
                 MailComposeView(
-                    existing: composeDraft,
-                    replyTo: composeReply,
+                    mode: composeMode,
                     accountEmail: store.account.emailAddress,
                     onSend: { draft in
                         await mailService.send(draft)
@@ -168,6 +226,33 @@ struct ContentView: View {
             guard let newValue else { return }
             try? store.markRead(newValue, isRead: true)
         }
+    }
+
+    private func startCompose() {
+        if folder == .drafts, let selectedMessage {
+            composeMode = .draft(selectedMessage)
+        } else {
+            composeMode = .new
+        }
+        showCompose = true
+    }
+
+    private func startReply() {
+        guard let message = selectedMessage, canReply else { return }
+        composeMode = .reply(message)
+        showCompose = true
+    }
+
+    private func startReplyAll() {
+        guard let message = selectedMessage, canReply else { return }
+        composeMode = .replyAll(message)
+        showCompose = true
+    }
+
+    private func startForward() {
+        guard let message = selectedMessage, canReply else { return }
+        composeMode = .forward(message)
+        showCompose = true
     }
 
     @discardableResult
