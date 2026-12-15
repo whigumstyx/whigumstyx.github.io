@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v24-fonts-attachments
+DagoMail build stamp: 2026-12-15-dagomail-v25-project-opens
