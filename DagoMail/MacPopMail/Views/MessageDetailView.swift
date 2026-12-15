@@ -11,6 +11,12 @@ struct MessageDetailView: View {
     var onTrash: (MailMessage) -> Void
     var onDeleteForever: (MailMessage) -> Void
 
+    @AppStorage(MailFontKind.emailKey) private var emailFontRaw = MailTypeface.system.rawValue
+    @AppStorage(MailFontKind.chromeKey) private var chromeFontRaw = MailTypeface.system.rawValue
+
+    private var emailFace: MailTypeface { .stored(emailFontRaw) }
+    private var chromeFace: MailTypeface { .stored(chromeFontRaw) }
+
     var body: some View {
         Group {
             if let message {
@@ -18,7 +24,7 @@ struct MessageDetailView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(message.displaySubject)
-                                .font(.title2.weight(.semibold))
+                                .font(emailFace.font(size: 22, weight: .semibold))
                                 .textSelection(.enabled)
                             if let flag = message.flagColor {
                                 Image(systemName: "flag.fill")
@@ -43,7 +49,7 @@ struct MessageDetailView: View {
                                 Text(message.date.formatted(date: .long, time: .shortened))
                             }
                         }
-                        .font(.callout)
+                        .font(chromeFace.font(size: 13))
 
                         Divider()
                     }
@@ -54,14 +60,14 @@ struct MessageDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     if message.hasHTML, let html = message.htmlBody {
-                        HTMLMailView(html: html)
+                        HTMLMailView(html: html, fontCSS: emailFace.cssFamily)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.horizontal, 16)
                             .padding(.bottom, 16)
                     } else {
                         ScrollView {
                             Text(message.body.isEmpty ? "(No content)" : message.body)
-                                .font(.body)
+                                .font(emailFace.font(size: 15))
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 24)

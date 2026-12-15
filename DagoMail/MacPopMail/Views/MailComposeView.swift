@@ -12,6 +12,11 @@ struct MailComposeView: View {
 
     let mode: ComposeMode
     let accountEmail: String
+    @AppStorage(MailFontKind.emailKey) private var emailFontRaw = MailTypeface.system.rawValue
+    @AppStorage(MailFontKind.chromeKey) private var chromeFontRaw = MailTypeface.system.rawValue
+
+    private var emailFace: MailTypeface { .stored(emailFontRaw) }
+    private var chromeFace: MailTypeface { .stored(chromeFontRaw) }
     var onSend: (MailMessage) async -> Bool
     var onSaveDraft: (MailMessage) throws -> Void
 
@@ -92,7 +97,7 @@ struct MailComposeView: View {
             Divider()
 
             TextEditor(text: $messageText)
-                .font(.body)
+                .font(emailFace.font(size: 15))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -120,9 +125,11 @@ struct MailComposeView: View {
     private func composeField(label: String, text: Binding<String>) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Text(label)
+                .font(chromeFace.font(size: 13))
                 .foregroundStyle(.secondary)
                 .frame(width: 60, alignment: .leading)
             TextField(label, text: text)
+                .font(emailFace.font(size: 15))
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -4,6 +4,11 @@ struct SidebarView: View {
     @Binding var selection: MailFolder
     let counts: [MailFolder: Int]
     var onDropMessage: (UUID, MailFolder) -> Bool
+    @AppStorage(MailFontKind.chromeKey) private var chromeFontRaw = MailTypeface.system.rawValue
+
+    private var chromeFont: Font {
+        MailTypeface.stored(chromeFontRaw).font(size: 13)
+    }
 
     var body: some View {
         List(selection: $selection) {
@@ -31,6 +36,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .font(chromeFont)
         .navigationTitle("DagoMail")
     }
 }
