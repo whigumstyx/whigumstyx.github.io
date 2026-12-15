@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-14-dagomail-v16-hover-reply
+DagoMail build stamp: 2026-12-14-dagomail-v17-swipe-actions

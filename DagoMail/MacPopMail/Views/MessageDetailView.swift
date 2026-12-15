@@ -20,11 +20,13 @@ struct MessageDetailView: View {
                             Text(message.displaySubject)
                                 .font(.title2.weight(.semibold))
                                 .textSelection(.enabled)
-                            Spacer(minLength: 8)
                             if let flag = message.flagColor {
                                 Image(systemName: "flag.fill")
                                     .foregroundStyle(flag.color)
+                                    .imageScale(.medium)
+                                    .accessibilityLabel("\(flag.title) flag")
                             }
+                            Spacer(minLength: 0)
                         }
 
                         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
