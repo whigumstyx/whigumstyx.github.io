@@ -24,80 +24,84 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            SidebarView(
-                selection: $store.selectedFolder,
-                counts: folderCounts,
-                onDropMessage: { id, destination in
-                    moveMessage(id, to: destination)
+        HStack(spacing: 0) {
+            NavigationSplitView {
+                SidebarView(
+                    selection: $store.selectedFolder,
+                    counts: folderCounts,
+                    onDropMessage: { id, destination in
+                        moveMessage(id, to: destination)
+                    }
+                )
+                .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
+            } content: {
+                MessageListView(
+                    folder: folder,
+                    messages: store.messages(in: folder),
+                    selectedID: $store.selectedMessageID,
+                    onMove: { id, destination in
+                        _ = moveMessage(id, to: destination)
+                    },
+                    onMoveToTrash: { id in
+                        trashMessage(id)
+                    },
+                    onMarkSpam: { id in
+                        markSpam(id)
+                    },
+                    onDeleteForever: { id in
+                        deleteForever(id)
+                    },
+                    onToggleRead: { id, isRead in
+                        try? store.markRead(id, isRead: isRead)
+                    },
+                    onSetFlag: { id, color in
+                        try? mailService.setFlag(id, color: color)
+                    },
+                    onToggleFlag: { id in
+                        try? mailService.toggleFlag(id)
+                    },
+                    onReply: { message in
+                        composeMode = .reply(message)
+                        showCompose = true
+                    },
+                    onReplyAll: { message in
+                        composeMode = .replyAll(message)
+                        showCompose = true
+                    },
+                    onForward: { message in
+                        composeMode = .forward(message)
+                        showCompose = true
+                    }
+                )
+                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
+                .onChange(of: store.selectedFolder) { _, _ in
+                    store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
                 }
-            )
-            .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
-        } content: {
-            MessageListView(
-                folder: folder,
-                messages: store.messages(in: folder),
-                selectedID: $store.selectedMessageID,
-                onMove: { id, destination in
-                    _ = moveMessage(id, to: destination)
-                },
-                onMoveToTrash: { id in
-                    trashMessage(id)
-                },
-                onMarkSpam: { id in
-                    markSpam(id)
-                },
-                onDeleteForever: { id in
-                    deleteForever(id)
-                },
-                onToggleRead: { id, isRead in
-                    try? store.markRead(id, isRead: isRead)
-                },
-                onSetFlag: { id, color in
-                    try? mailService.setFlag(id, color: color)
-                },
-                onToggleFlag: { id in
-                    try? mailService.toggleFlag(id)
-                },
-                onReply: { message in
-                    composeMode = .reply(message)
-                    showCompose = true
-                },
-                onReplyAll: { message in
-                    composeMode = .replyAll(message)
-                    showCompose = true
-                },
-                onForward: { message in
-                    composeMode = .forward(message)
-                    showCompose = true
-                }
-            )
-            .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
-            .onChange(of: store.selectedFolder) { _, _ in
-                store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
+            } detail: {
+                MessageDetailView(
+                    message: selectedMessage,
+                    onReply: { _ in startReply() },
+                    onReplyAll: { _ in startReplyAll() },
+                    onForward: { _ in startForward() },
+                    onSetFlag: { message, color in
+                        try? mailService.setFlag(message.id, color: color)
+                    },
+                    onToggleFlag: { message in
+                        try? mailService.toggleFlag(message.id)
+                    },
+                    onMarkSpam: { message in
+                        markSpam(message.id)
+                    },
+                    onTrash: { message in
+                        trashMessage(message.id)
+                    },
+                    onDeleteForever: { message in
+                        deleteForever(message.id)
+                    }
+                )
             }
-        } detail: {
-            MessageDetailView(
-                message: selectedMessage,
-                onReply: { _ in startReply() },
-                onReplyAll: { _ in startReplyAll() },
-                onForward: { _ in startForward() },
-                onSetFlag: { message, color in
-                    try? mailService.setFlag(message.id, color: color)
-                },
-                onToggleFlag: { message in
-                    try? mailService.toggleFlag(message.id)
-                },
-                onMarkSpam: { message in
-                    markSpam(message.id)
-                },
-                onTrash: { message in
-                    trashMessage(message.id)
-                },
-                onDeleteForever: { message in
-                    deleteForever(message.id)
-                }
-            )
+
+            GameWeaverGamesRail()
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {

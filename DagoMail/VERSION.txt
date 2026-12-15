@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-14-dagomail-v21-swipe-stack
+DagoMail build stamp: 2026-12-15-dagomail-v22-gameweaver-rail
