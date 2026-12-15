@@ -153,30 +153,32 @@ struct ContentView: View {
             }
             .defaultCustomization(.hidden, options: .alwaysAvailable)
 
-            ToolbarItemGroup(id: "reply-group") {
-                Button {
-                    startReply()
-                } label: {
-                    Label("Reply", systemImage: "arrowshape.turn.up.left")
-                }
-                .disabled(!canReply)
-                .help("Reply")
+            ToolbarItem(id: "reply-group") {
+                ControlGroup {
+                    Button {
+                        startReply()
+                    } label: {
+                        Label("Reply", systemImage: "arrowshape.turn.up.left")
+                    }
+                    .disabled(!canReply)
+                    .help("Reply")
 
-                Button {
-                    startReplyAll()
-                } label: {
-                    Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
-                }
-                .disabled(!canReply)
-                .help("Reply All")
+                    Button {
+                        startReplyAll()
+                    } label: {
+                        Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
+                    }
+                    .disabled(!canReply)
+                    .help("Reply All")
 
-                Button {
-                    startForward()
-                } label: {
-                    Label("Forward", systemImage: "arrowshape.turn.up.right")
+                    Button {
+                        startForward()
+                    } label: {
+                        Label("Forward", systemImage: "arrowshape.turn.up.right")
+                    }
+                    .disabled(!canReply)
+                    .help("Forward")
                 }
-                .disabled(!canReply)
-                .help("Forward")
             }
 
             ToolbarItem(id: "reply") {
@@ -209,22 +211,24 @@ struct ContentView: View {
             }
             .defaultCustomization(.hidden, options: .alwaysAvailable)
 
-            ToolbarItemGroup(id: "delete-junk-group") {
-                Button {
-                    if let id = store.selectedMessageID { trashMessage(id) }
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
-                .disabled(!hasSelection)
-                .help("Move to Trash")
+            ToolbarItem(id: "delete-junk-group") {
+                ControlGroup {
+                    Button {
+                        if let id = store.selectedMessageID { trashMessage(id) }
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                    .disabled(!hasSelection)
+                    .help("Move to Trash")
 
-                Button {
-                    if let id = store.selectedMessageID { markSpam(id) }
-                } label: {
-                    Label("Junk", systemImage: "xmark.bin")
+                    Button {
+                        if let id = store.selectedMessageID { markSpam(id) }
+                    } label: {
+                        Label("Junk", systemImage: "xmark.bin")
+                    }
+                    .disabled(!hasSelection || selectedMessage?.folder == .spam)
+                    .help("Mark as Spam")
                 }
-                .disabled(!hasSelection || selectedMessage?.folder == .spam)
-                .help("Mark as Spam")
             }
 
             ToolbarItem(id: "delete") {
@@ -247,26 +251,28 @@ struct ContentView: View {
             }
             .defaultCustomization(.hidden, options: .alwaysAvailable)
 
-            ToolbarItemGroup(id: "read-unread-group") {
-                Button {
-                    if let id = store.selectedMessageID {
-                        try? store.markRead(id, isRead: false)
+            ToolbarItem(id: "read-unread-group") {
+                ControlGroup {
+                    Button {
+                        if let id = store.selectedMessageID {
+                            try? store.markRead(id, isRead: false)
+                        }
+                    } label: {
+                        Label("Unread", systemImage: "envelope.badge")
                     }
-                } label: {
-                    Label("Unread", systemImage: "envelope.badge")
-                }
-                .disabled(!hasSelection || selectedMessage?.isRead == false)
-                .help("Mark as Unread")
+                    .disabled(!hasSelection || selectedMessage?.isRead == false)
+                    .help("Mark as Unread")
 
-                Button {
-                    if let id = store.selectedMessageID {
-                        try? store.markRead(id, isRead: true)
+                    Button {
+                        if let id = store.selectedMessageID {
+                            try? store.markRead(id, isRead: true)
+                        }
+                    } label: {
+                        Label("Read", systemImage: "envelope.open")
                     }
-                } label: {
-                    Label("Read", systemImage: "envelope.open")
+                    .disabled(!hasSelection || selectedMessage?.isRead == true)
+                    .help("Mark as Read")
                 }
-                .disabled(!hasSelection || selectedMessage?.isRead == true)
-                .help("Mark as Read")
             }
             .defaultCustomization(.hidden, options: .alwaysAvailable)
 
@@ -382,20 +388,22 @@ struct ContentView: View {
                 .help("Font for menus, folders, and message list")
             }
 
-            ToolbarItemGroup(id: "font-sizes") {
-                Button {
-                    appearance.bumpBodySize(-1)
-                } label: {
-                    Label("Smaller", systemImage: "textformat.size.smaller")
-                }
-                .help("Smaller body text")
+            ToolbarItem(id: "font-sizes") {
+                ControlGroup {
+                    Button {
+                        appearance.bumpBodySize(-1)
+                    } label: {
+                        Label("Smaller", systemImage: "textformat.size.smaller")
+                    }
+                    .help("Smaller body text")
 
-                Button {
-                    appearance.bumpBodySize(1)
-                } label: {
-                    Label("Bigger", systemImage: "textformat.size.larger")
+                    Button {
+                        appearance.bumpBodySize(1)
+                    } label: {
+                        Label("Bigger", systemImage: "textformat.size.larger")
+                    }
+                    .help("Bigger body text")
                 }
-                .help("Bigger body text")
             }
 
             ToolbarItem(id: "move") {
