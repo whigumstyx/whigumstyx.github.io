@@ -195,12 +195,12 @@ struct MailComposeView: View {
     }
 
     private static func replyAllRecipients(for message: MailMessage, accountEmail: String) -> String {
-        let selfAddress = extractAddress(accountEmail).lowercased()
+        let selfAddress = MailAddressParsing.extract(accountEmail).lowercased()
         var addresses: [String] = []
-        let from = extractAddress(message.from)
+        let from = MailAddressParsing.extract(message.from)
         if !from.isEmpty { addresses.append(from) }
-        for part in splitAddresses(message.to) {
-            let address = extractAddress(part)
+        for part in MailAddressParsing.split(message.to) + MailAddressParsing.split(message.cc) {
+            let address = MailAddressParsing.extract(part)
             guard !address.isEmpty else { continue }
             if address.lowercased() == selfAddress { continue }
             if addresses.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame }) { continue }
@@ -209,18 +209,7 @@ struct MailComposeView: View {
         return addresses.joined(separator: ", ")
     }
 
-    private static func splitAddresses(_ value: String) -> [String] {
-        value.split(whereSeparator: { $0 == "," || $0 == ";" }).map(String.init)
-    }
-
     private static func extractAddress(_ value: String) -> String {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let start = trimmed.firstIndex(of: "<"),
-           let end = trimmed.firstIndex(of: ">"),
-           start < end {
-            return String(trimmed[trimmed.index(after: start)..<end])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return trimmed
+        MailAddressParsing.extract(value)
     }
 }

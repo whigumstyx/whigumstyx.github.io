@@ -112,7 +112,10 @@ final class MailService: ObservableObject {
             // Upgrade older Graph downloads (HTML body / attachments).
             statusMessage = "Updating Microsoft messages…"
             let staleGraph = store.messages.filter {
-                ($0.popUIDL?.hasPrefix("graph:") == true) && (!$0.hasHTML || $0.attachments.isEmpty)
+                guard $0.popUIDL?.hasPrefix("graph:") == true else { return false }
+                return !$0.hasHTML
+                    || $0.attachments.isEmpty
+                    || $0.to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
             let refreshed = try await GraphMailClient.refreshPlainGraphMessages(
                 accessToken: token,

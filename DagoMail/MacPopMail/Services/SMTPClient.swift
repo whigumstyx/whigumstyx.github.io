@@ -139,16 +139,12 @@ enum SMTPClient {
     }
 
     private static func extractAddress(_ value: String) -> String {
-        if let start = value.firstIndex(of: "<"), let end = value.firstIndex(of: ">"), start < end {
-            return String(value[value.index(after: start)..<end])
-        }
-        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+        MailAddressParsing.extract(value)
     }
 
     private static func splitAddresses(_ value: String) -> [String] {
-        value
-            .split(whereSeparator: { $0 == "," || $0 == ";" })
-            .map { extractAddress(String($0).trimmingCharacters(in: .whitespacesAndNewlines)) }
+        MailAddressParsing.split(value)
+            .map { MailAddressParsing.extract($0) }
             .filter { !$0.isEmpty }
     }
 }

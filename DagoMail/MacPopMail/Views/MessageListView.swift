@@ -27,6 +27,7 @@ struct MessageListView: View {
         return messages.filter { message in
             message.from.lowercased().contains(needle)
                 || message.to.lowercased().contains(needle)
+                || message.cc.lowercased().contains(needle)
                 || message.displaySubject.lowercased().contains(needle)
                 || message.preview.lowercased().contains(needle)
         }
@@ -49,6 +50,9 @@ struct MessageListView: View {
                         isOpen: openSwipeID == message.id,
                         onOpenChange: { open in
                             openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
+                        },
+                        onSelect: {
+                            selectedID = message.id
                         },
                         onDelete: {
                             if folder == .trash {
@@ -177,6 +181,7 @@ private struct SwipeableMessageRow: View {
     let showComposeActions: Bool
     let isOpen: Bool
     var onOpenChange: (Bool) -> Void
+    var onSelect: () -> Void
     var onDelete: () -> Void
     var onReply: () -> Void
     var onReplyAll: () -> Void
@@ -198,7 +203,8 @@ private struct SwipeableMessageRow: View {
     var body: some View {
         MessageRowContent(message: message, showUnreadDot: showUnreadDot)
             .padding(.vertical, 2)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
             .offset(x: offset)
             .background(alignment: .trailing) {
                 swipeActionPanel
@@ -208,10 +214,13 @@ private struct SwipeableMessageRow: View {
             }
             .clipped()
             .contentShape(Rectangle())
-            .gesture(swipeGesture)
+            // simultaneousGesture keeps List / tap selection working across the full row.
+            .simultaneousGesture(swipeGesture)
             .onTapGesture {
                 if isOpen {
                     close()
+                } else {
+                    onSelect()
                 }
             }
             .background(
@@ -353,13 +362,17 @@ private struct MessageRowContent: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private var primaryParty: String {
         switch message.folder {
         case .sent, .drafts:
-            return message.to.isEmpty ? "(No recipient)" : message.to
+            let to = message.displayTo
+            return to.isEmpty ? "(No recipient)" : to
         case .inbox, .spam, .trash:
             return message.from.isEmpty ? "(Unknown sender)" : message.from
         }

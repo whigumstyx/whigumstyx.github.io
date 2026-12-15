@@ -60,7 +60,8 @@ enum GraphMailClient {
         for message in messages.prefix(limit) {
             let needsHTML = !message.hasHTML
             let needsAttachments = message.attachments.isEmpty
-            guard needsHTML || needsAttachments,
+            let needsRecipients = message.to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard needsHTML || needsAttachments || needsRecipients,
                   let remote = message.popUIDL,
                   remote.hasPrefix("graph:") else { continue }
             let graphID = String(remote.dropFirst("graph:".count))
@@ -87,13 +88,15 @@ enum GraphMailClient {
         to: String,
         saveToSentItems: Bool = true
     ) async throws {
-        let recipients = to
-            .split(whereSeparator: { $0 == "," || $0 == ";" })
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .map { address -> [String: Any] in
-                ["emailAddress": ["address": address]]
+        let recipients: [[String: Any]] = MailAddressParsing.split(to).compactMap { part in
+            let address = MailAddressParsing.extract(part)
+            guard !address.isEmpty else { return nil }
+            var emailAddress: [String: Any] = ["address": address]
+            if let name = MailAddressParsing.displayName(from: part) {
+                emailAddress["name"] = name
             }
+            return ["emailAddress": emailAddress]
+        }
 
         let payload: [String: Any] = [
             "message": [
@@ -174,7 +177,8 @@ enum GraphMailClient {
         let subject = item["subject"] as? String ?? ""
         let isRead = item["isRead"] as? Bool ?? false
         let from = formatRecipient(item["from"] as? [String: Any])
-        let toList = (item["toRecipients"] as? [[String: Any]] ?? []).map(formatRecipient)
+        let toList = recipientList(item["toRecipients"])
+        let ccList = recipientList(item["ccRecipients"])
         let bodyObj = item["body"] as? [String: Any]
         var bodyContent = bodyObj?["content"] as? String ?? ""
         let contentType = (bodyObj?["contentType"] as? String)?.lowercased() ?? "text"
@@ -198,6 +202,7 @@ enum GraphMailClient {
         }
 
         let hasAttachments = item["hasAttachments"] as? Bool ?? false
+        // Always probe attachments when Graph says there are any (inline-only still needs a pass).
         let attachments = hasAttachments
             ? try await fetchFileAttachments(messageID: id, accessToken: accessToken)
             : []
@@ -205,7 +210,8 @@ enum GraphMailClient {
         return MailMessage(
             folder: .inbox,
             from: from,
-            to: toList.joined(separator: ", "),
+            to: MailAddressParsing.joined(toList),
+            cc: MailAddressParsing.joined(ccList),
             subject: subject,
             body: plainBody,
             htmlBody: htmlBody,
@@ -214,6 +220,11 @@ enum GraphMailClient {
             popUIDL: remote,
             attachments: attachments
         )
+    }
+
+    private static func recipientList(_ raw: Any?) -> [String] {
+        guard let values = raw as? [[String: Any]] else { return [] }
+        return values.map { formatRecipient($0) }.filter { !$0.isEmpty }
     }
 
     private static func fetchFileAttachments(messageID: String, accessToken: String) async throws -> [MailAttachment] {
@@ -233,11 +244,31 @@ enum GraphMailClient {
         var result: [MailAttachment] = []
         for attachment in values {
             let isInline = attachment["isInline"] as? Bool ?? false
+            let contentId = (attachment["contentId"] as? String ?? "")
+                .trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
             let odataType = (attachment["@odata.type"] as? String) ?? ""
             // Skip reference / item attachments without bytes.
-            guard odataType.contains("fileAttachment") || attachment["contentBytes"] != nil else { continue }
-            guard let bytes = attachment["contentBytes"] as? String, !bytes.isEmpty else { continue }
-            if isInline { continue }
+            guard odataType.contains("fileAttachment") || attachment["contentBytes"] != nil || attachment["id"] != nil else {
+                continue
+            }
+
+            // Pure CID inline images belong in the HTML body, not the attachments list.
+            let hideAsInlineImage = isInline && !contentId.isEmpty
+                && ((attachment["contentType"] as? String) ?? "").lowercased().hasPrefix("image/")
+
+            var bytes = attachment["contentBytes"] as? String
+            if bytes == nil || bytes?.isEmpty == true,
+               let attachmentID = attachment["id"] as? String,
+               !hideAsInlineImage {
+                bytes = try await downloadAttachmentValue(
+                    messageID: messageID,
+                    attachmentID: attachmentID,
+                    accessToken: accessToken
+                )
+            }
+            guard let bytes, !bytes.isEmpty else { continue }
+            if hideAsInlineImage { continue }
+
             let name = attachment["name"] as? String ?? "attachment"
             let mime = attachment["contentType"] as? String ?? "application/octet-stream"
             let size = attachment["size"] as? Int
@@ -246,12 +277,29 @@ enum GraphMailClient {
                     filename: name,
                     mimeType: mime,
                     byteCount: size,
-                    isInline: false,
+                    isInline: isInline && !contentId.isEmpty,
                     contentBase64: bytes
                 )
             )
         }
         return result
+    }
+
+    private static func downloadAttachmentValue(
+        messageID: String,
+        attachmentID: String,
+        accessToken: String
+    ) async throws -> String? {
+        let encodedMessage = percentEncodePath(messageID)
+        let encodedAttachment = percentEncodePath(attachmentID)
+        var request = URLRequest(
+            url: URL(string: "https://graph.microsoft.com/v1.0/me/messages/\(encodedMessage)/attachments/\(encodedAttachment)/$value")!
+        )
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+        guard !data.isEmpty else { return nil }
+        return data.base64EncodedString()
     }
 
     private static func embedInlineAttachments(

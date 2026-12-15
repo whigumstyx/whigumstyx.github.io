@@ -46,7 +46,17 @@ struct MessageDetailView: View {
                             }
                             GridRow {
                                 Text("To").foregroundStyle(.secondary)
-                                Text(message.to.isEmpty ? "—" : message.to).textSelection(.enabled)
+                                Text(message.displayTo.isEmpty ? "—" : message.displayTo)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if !message.cc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                GridRow {
+                                    Text("Cc").foregroundStyle(.secondary)
+                                    Text(message.cc)
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                             GridRow {
                                 Text("Date").foregroundStyle(.secondary)

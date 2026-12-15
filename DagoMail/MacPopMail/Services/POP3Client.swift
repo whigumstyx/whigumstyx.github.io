@@ -94,8 +94,9 @@ enum RFC822Parser {
         let body = parts.count > 1 ? String(parts[1]) : ""
 
         let headers = parseHeaders(headerText)
-        let from = headers["from"] ?? ""
-        let to = headers["to"] ?? ""
+        let from = decodeMIMEWords(headers["from"] ?? "")
+        let to = decodeMIMEWords(headers["to"] ?? "")
+        let cc = decodeMIMEWords(headers["cc"] ?? "")
         let subject = decodeMIMEWords(headers["subject"] ?? "")
         let date = parseDate(headers["date"]) ?? Date()
         let contentType = headers["content-type"] ?? ""
@@ -105,6 +106,7 @@ enum RFC822Parser {
             folder: folder,
             from: from,
             to: to,
+            cc: cc,
             subject: subject,
             body: parsed.plain.isEmpty ? unwrapBody(body) : parsed.plain,
             htmlBody: parsed.html,
@@ -160,16 +162,23 @@ enum RFC822Parser {
                 continue
             }
 
+            let looksLikeFile = filename != nil
+                && (disposition.contains("attachment")
+                    || !partType.hasPrefix("text/")
+                    || disposition.contains("filename=")
+                    || partType.contains("name="))
             let isAttachment = disposition.contains("attachment")
+                || looksLikeFile
                 || (filename != nil && !partType.hasPrefix("text/"))
             if isAttachment, let name = filename ?? optionalAttachmentName(partType) {
-                if let data = decodePartBody(partBody, encoding: encoding) {
+                if let data = decodePartBody(partBody, encoding: encoding), !data.isEmpty {
+                    let isInlineOnly = disposition.contains("inline") && !disposition.contains("attachment")
                     result.attachments.append(
                         MailAttachment(
                             filename: name,
                             mimeType: partType.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? "application/octet-stream",
                             byteCount: data.count,
-                            isInline: disposition.contains("inline"),
+                            isInline: isInlineOnly,
                             contentBase64: data.base64EncodedString()
                         )
                     )
@@ -253,7 +262,14 @@ enum RFC822Parser {
 
         func flush() {
             guard let key = currentKey else { return }
-            result[key] = currentValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = currentValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            // Address headers can repeat; concatenate so multi-recipient To/Cc survive.
+            if ["to", "cc", "bcc", "from"].contains(key), let existing = result[key], !existing.isEmpty {
+                result[key] = existing + ", " + trimmed
+            } else {
+                result[key] = trimmed
+            }
         }
 
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {

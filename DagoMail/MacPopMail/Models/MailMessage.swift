@@ -5,6 +5,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var folder: MailFolder
     var from: String
     var to: String
+    /// Carbon-copy recipients when known (Graph / RFC822 Cc).
+    var cc: String
     var subject: String
     /// Plain-text body (list preview + compose quote).
     var body: String
@@ -24,6 +26,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         folder: MailFolder,
         from: String,
         to: String,
+        cc: String = "",
         subject: String,
         body: String,
         htmlBody: String? = nil,
@@ -37,6 +40,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.folder = folder
         self.from = from
         self.to = to
+        self.cc = cc
         self.subject = subject
         self.body = body
         self.htmlBody = htmlBody
@@ -48,7 +52,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, folder, from, to, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments
+        case id, folder, from, to, cc, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments
     }
 
     init(from decoder: Decoder) throws {
@@ -57,6 +61,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         folder = try c.decode(MailFolder.self, forKey: .folder)
         from = try c.decode(String.self, forKey: .from)
         to = try c.decode(String.self, forKey: .to)
+        cc = try c.decodeIfPresent(String.self, forKey: .cc) ?? ""
         subject = try c.decode(String.self, forKey: .subject)
         body = try c.decode(String.self, forKey: .body)
         htmlBody = try c.decodeIfPresent(String.self, forKey: .htmlBody)
@@ -79,6 +84,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encode(folder, forKey: .folder)
         try c.encode(from, forKey: .from)
         try c.encode(to, forKey: .to)
+        try c.encode(cc, forKey: .cc)
         try c.encode(subject, forKey: .subject)
         try c.encode(body, forKey: .body)
         try c.encodeIfPresent(htmlBody, forKey: .htmlBody)
@@ -98,11 +104,26 @@ struct MailMessage: Identifiable, Codable, Hashable {
     }
 
     var viewableAttachments: [MailAttachment] {
-        attachments.filter { !$0.isInline && !$0.contentBase64.isEmpty }
+        attachments.filter { attachment in
+            guard !attachment.contentBase64.isEmpty else { return false }
+            // Keep real files; hide pure CID inline images from the attachments list.
+            if attachment.isInline, attachment.mimeType.lowercased().hasPrefix("image/") {
+                return false
+            }
+            return true
+        }
     }
 
     var hasViewableAttachments: Bool {
         !viewableAttachments.isEmpty
+    }
+
+    /// To line for the detail header (falls back to Cc when To was empty).
+    var displayTo: String {
+        let trimmedTo = to.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTo.isEmpty { return trimmedTo }
+        let trimmedCc = cc.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedCc
     }
 
     var preview: String {

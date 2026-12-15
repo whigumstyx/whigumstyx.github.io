@@ -38,6 +38,7 @@
 		2C2A683A04E04111AF31E683 /* AppearanceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC09 /* AppearanceSettings.swift */; };
 		2C2A683A04E04111AF31E684 /* AttachmentsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0A /* AttachmentsPanel.swift */; };
 		2C2A683A04E04111AF31E685 /* MailMainToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0B /* MailMainToolbar.swift */; };
+		2C2A683A04E04111AF31E686 /* MailAddressParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0C /* MailAddressParsing.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -75,6 +76,7 @@
 		A2B3C4D5E6F74899AABBCC09 /* AppearanceSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSettings.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0A /* AttachmentsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentsPanel.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0B /* MailMainToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailMainToolbar.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC0C /* MailAddressParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailAddressParsing.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -126,6 +128,7 @@
 			children = (
 				E47564F7A22E4E4697D5EA30 /* MailFolder.swift */,
 				0616C2997D8D4012862443D1 /* MailMessage.swift */,
+				A2B3C4D5E6F74899AABBCC0C /* MailAddressParsing.swift */,
 				33E96097CC374AA895F2DE21 /* AccountSettings.swift */,
 				A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */,
 				A2B3C4D5E6F74899AABBCC02 /* MessageFlagColor.swift */,
@@ -244,6 +247,7 @@
 				2C2A683A04E04111AF31E667 /* ContentView.swift in Sources */,
 				2C2A683A04E04111AF31E668 /* MailFolder.swift in Sources */,
 				2C2A683A04E04111AF31E669 /* MailMessage.swift in Sources */,
+				2C2A683A04E04111AF31E686 /* MailAddressParsing.swift in Sources */,
 				2C2A683A04E04111AF31E66A /* AccountSettings.swift in Sources */,
 				2C2A683A04E04111AF31E67A /* MailDragPayload.swift in Sources */,
 				2C2A683A04E04111AF31E67B /* MessageFlagColor.swift in Sources */,
