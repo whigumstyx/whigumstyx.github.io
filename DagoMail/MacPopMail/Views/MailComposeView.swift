@@ -55,8 +55,33 @@ struct MailComposeView: View {
         }
     }
 
+    private var canSend: Bool {
+        !toAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            HStack {
+                Text(mode.navigationTitle)
+                    .font(.headline)
+                Spacer()
+                Button("Save Draft") {
+                    saveDraft()
+                }
+                Button {
+                    Task { await send() }
+                } label: {
+                    Label("Send", systemImage: "paperplane.fill")
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .disabled(!canSend)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
             Form {
                 TextField("To", text: $toAddress)
                 TextField("Subject", text: $subjectText)
@@ -75,10 +100,7 @@ struct MailComposeView: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
             }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("Save Draft") {
-                    saveDraft()
-                }
+            ToolbarItem(placement: .confirmationAction) {
                 Button {
                     Task { await send() }
                 } label: {
@@ -86,7 +108,7 @@ struct MailComposeView: View {
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
-                .disabled(toAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!canSend)
             }
         }
     }
