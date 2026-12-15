@@ -1,15 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// Customizable window toolbar (`toolbar(id:)` requires CustomizableToolbarContent).
-struct MailMainToolbar: CustomizableToolbarContent {
-    @ObservedObject var store: MailStore
-    @ObservedObject var mailService: MailService
-    @ObservedObject var appearance: AppearanceSettings
-
-    let canReply: Bool
-    let hasSelection: Bool
-    let selectedMessage: MailMessage?
+/// Shared inputs for the customizable toolbar parts (max 10 items per builder).
+struct MailToolbarModel {
+    var store: MailStore
+    var mailService: MailService
+    var appearance: AppearanceSettings
+    var canReply: Bool
+    var hasSelection: Bool
+    var selectedMessage: MailMessage?
 
     var onToggleSidebar: () -> Void
     var onCompose: () -> Void
@@ -23,10 +22,15 @@ struct MailMainToolbar: CustomizableToolbarContent {
     var onShowSettings: () -> Void
     var onPrint: () -> Void
     var onMove: (MailFolder) -> Void
+}
+
+/// First half of the customizable toolbar (≤10 items).
+struct MailToolbarPrimary: CustomizableToolbarContent {
+    let model: MailToolbarModel
 
     var body: some CustomizableToolbarContent {
         ToolbarItem(id: "sidebar", placement: .navigation) {
-            Button(action: onToggleSidebar) {
+            Button(action: model.onToggleSidebar) {
                 Label("Sidebar", systemImage: "sidebar.left")
             }
             .help("Show or hide the mailbox sidebar")
@@ -34,23 +38,23 @@ struct MailMainToolbar: CustomizableToolbarContent {
 
         ToolbarItem(id: "get-mail") {
             Button {
-                Task { await mailService.checkMail() }
+                Task { await model.mailService.checkMail() }
             } label: {
                 Label("Get Mail", systemImage: "envelope")
             }
-            .disabled(mailService.isBusy)
+            .disabled(model.mailService.isBusy)
             .help("Get New Mail")
         }
 
         ToolbarItem(id: "new-message") {
-            Button(action: onCompose) {
+            Button(action: model.onCompose) {
                 Label("New Message", systemImage: "square.and.pencil")
             }
             .help("Compose a new message")
         }
 
         ToolbarItem(id: "send") {
-            Button(action: onSend) {
+            Button(action: model.onSend) {
                 Label("Send", systemImage: "paperplane.fill")
             }
             .help("Write and send a message")
@@ -59,49 +63,49 @@ struct MailMainToolbar: CustomizableToolbarContent {
 
         ToolbarItem(id: "reply-group") {
             ControlGroup {
-                Button(action: onReply) {
+                Button(action: model.onReply) {
                     Label("Reply", systemImage: "arrowshape.turn.up.left")
                 }
-                .disabled(!canReply)
-                Button(action: onReplyAll) {
+                .disabled(!model.canReply)
+                Button(action: model.onReplyAll) {
                     Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
                 }
-                .disabled(!canReply)
-                Button(action: onForward) {
+                .disabled(!model.canReply)
+                Button(action: model.onForward) {
                     Label("Forward", systemImage: "arrowshape.turn.up.right")
                 }
-                .disabled(!canReply)
+                .disabled(!model.canReply)
             }
         }
 
         ToolbarItem(id: "delete-junk-group") {
             ControlGroup {
-                Button(action: onTrash) {
+                Button(action: model.onTrash) {
                     Label("Delete", systemImage: "trash")
                 }
-                .disabled(!hasSelection)
-                Button(action: onJunk) {
+                .disabled(!model.hasSelection)
+                Button(action: model.onJunk) {
                     Label("Junk", systemImage: "xmark.bin")
                 }
-                .disabled(!hasSelection || selectedMessage?.folder == .spam)
+                .disabled(!model.hasSelection || model.selectedMessage?.folder == .spam)
             }
         }
 
         ToolbarItem(id: "flag") {
             Menu {
                 FlagMenuContent(
-                    current: selectedMessage?.flagColor,
+                    current: model.selectedMessage?.flagColor,
                     onSet: { color in
-                        guard let id = store.selectedMessageID else { return }
-                        try? mailService.setFlag(id, color: color)
+                        guard let id = model.store.selectedMessageID else { return }
+                        try? model.mailService.setFlag(id, color: color)
                     },
                     onToggle: {
-                        guard let id = store.selectedMessageID else { return }
-                        try? mailService.toggleFlag(id)
+                        guard let id = model.store.selectedMessageID else { return }
+                        try? model.mailService.toggleFlag(id)
                     }
                 )
             } label: {
-                if let flag = selectedMessage?.flagColor {
+                if let flag = model.selectedMessage?.flagColor {
                     Label {
                         Text("Flag")
                     } icon: {
@@ -111,31 +115,38 @@ struct MailMainToolbar: CustomizableToolbarContent {
                     Label("Flag", systemImage: "flag")
                 }
             }
-            .disabled(!hasSelection)
+            .disabled(!model.hasSelection)
         }
 
         ToolbarItem(id: "attachments") {
-            Button(action: onShowAttachments) {
+            Button(action: model.onShowAttachments) {
                 Label("Attachments", systemImage: "paperclip")
             }
-            .disabled(!(selectedMessage?.hasViewableAttachments ?? false))
+            .disabled(!(model.selectedMessage?.hasViewableAttachments ?? false))
             .help("View attachments")
         }
+    }
+}
 
+/// Second half of the customizable toolbar (≤10 items).
+struct MailToolbarSecondary: CustomizableToolbarContent {
+    let model: MailToolbarModel
+
+    var body: some CustomizableToolbarContent {
         ToolbarItem(id: "move") {
             Menu {
                 ForEach(MailFolder.allCases) { destination in
                     Button {
-                        onMove(destination)
+                        model.onMove(destination)
                     } label: {
                         Label(destination.rawValue, systemImage: destination.systemImage)
                     }
-                    .disabled(!hasSelection || selectedMessage?.folder == destination)
+                    .disabled(!model.hasSelection || model.selectedMessage?.folder == destination)
                 }
             } label: {
                 Label("Move", systemImage: "folder")
             }
-            .disabled(!hasSelection)
+            .disabled(!model.hasSelection)
         }
 
         ToolbarItem(id: "body-font") {
@@ -143,9 +154,9 @@ struct MailMainToolbar: CustomizableToolbarContent {
                 Section("Message body font") {
                     ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                         Button {
-                            appearance.bodyFontName = name
+                            model.appearance.bodyFontName = name
                         } label: {
-                            checkLabel(name, selected: appearance.bodyFontName == name)
+                            checkLabel(name, selected: model.appearance.bodyFontName == name)
                         }
                     }
                 }
@@ -153,9 +164,12 @@ struct MailMainToolbar: CustomizableToolbarContent {
                 Section("Body size") {
                     ForEach(AppearanceSettings.bodySizes, id: \.self) { size in
                         Button {
-                            appearance.bodyFontSize = size
+                            model.appearance.bodyFontSize = size
                         } label: {
-                            checkLabel("\(Int(size)) pt", selected: abs(appearance.bodyFontSize - size) < 0.1)
+                            checkLabel(
+                                "\(Int(size)) pt",
+                                selected: abs(model.appearance.bodyFontSize - size) < 0.1
+                            )
                         }
                     }
                 }
@@ -170,9 +184,9 @@ struct MailMainToolbar: CustomizableToolbarContent {
                 Section("Menu & folder font") {
                     ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                         Button {
-                            appearance.uiFontName = name
+                            model.appearance.uiFontName = name
                         } label: {
-                            checkLabel(name, selected: appearance.uiFontName == name)
+                            checkLabel(name, selected: model.appearance.uiFontName == name)
                         }
                     }
                 }
@@ -180,9 +194,12 @@ struct MailMainToolbar: CustomizableToolbarContent {
                 Section("UI size") {
                     ForEach(AppearanceSettings.uiSizes, id: \.self) { size in
                         Button {
-                            appearance.uiFontSize = size
+                            model.appearance.uiFontSize = size
                         } label: {
-                            checkLabel("\(Int(size)) pt", selected: abs(appearance.uiFontSize - size) < 0.1)
+                            checkLabel(
+                                "\(Int(size)) pt",
+                                selected: abs(model.appearance.uiFontSize - size) < 0.1
+                            )
                         }
                     }
                 }
@@ -195,12 +212,12 @@ struct MailMainToolbar: CustomizableToolbarContent {
         ToolbarItem(id: "font-sizes") {
             ControlGroup {
                 Button {
-                    appearance.bumpBodySize(-1)
+                    model.appearance.bumpBodySize(-1)
                 } label: {
                     Label("Smaller", systemImage: "textformat.size.smaller")
                 }
                 Button {
-                    appearance.bumpBodySize(1)
+                    model.appearance.bumpBodySize(1)
                 } label: {
                     Label("Bigger", systemImage: "textformat.size.larger")
                 }
@@ -210,36 +227,36 @@ struct MailMainToolbar: CustomizableToolbarContent {
         ToolbarItem(id: "read-unread-group") {
             ControlGroup {
                 Button {
-                    if let id = store.selectedMessageID {
-                        try? store.markRead(id, isRead: false)
+                    if let id = model.store.selectedMessageID {
+                        try? model.store.markRead(id, isRead: false)
                     }
                 } label: {
                     Label("Unread", systemImage: "envelope.badge")
                 }
-                .disabled(!hasSelection || selectedMessage?.isRead == false)
+                .disabled(!model.hasSelection || model.selectedMessage?.isRead == false)
 
                 Button {
-                    if let id = store.selectedMessageID {
-                        try? store.markRead(id, isRead: true)
+                    if let id = model.store.selectedMessageID {
+                        try? model.store.markRead(id, isRead: true)
                     }
                 } label: {
                     Label("Read", systemImage: "envelope.open")
                 }
-                .disabled(!hasSelection || selectedMessage?.isRead == true)
+                .disabled(!model.hasSelection || model.selectedMessage?.isRead == true)
             }
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
 
         ToolbarItem(id: "print") {
-            Button(action: onPrint) {
+            Button(action: model.onPrint) {
                 Label("Print", systemImage: "printer")
             }
-            .disabled(!hasSelection)
+            .disabled(!model.hasSelection)
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
 
         ToolbarItem(id: "settings") {
-            Button(action: onShowSettings) {
+            Button(action: model.onShowSettings) {
                 Label("Settings", systemImage: "gearshape")
             }
         }

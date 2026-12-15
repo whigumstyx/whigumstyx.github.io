@@ -42,6 +42,37 @@ struct ContentView: View {
         })
     }
 
+    private var toolbarModel: MailToolbarModel {
+        MailToolbarModel(
+            store: store,
+            mailService: mailService,
+            appearance: appearance,
+            canReply: canReply,
+            hasSelection: hasSelection,
+            selectedMessage: selectedMessage,
+            onToggleSidebar: toggleSidebar,
+            onCompose: startCompose,
+            onSend: startSend,
+            onReply: startReply,
+            onReplyAll: startReplyAll,
+            onForward: startForward,
+            onTrash: {
+                if let id = store.selectedMessageID { trashMessage(id) }
+            },
+            onJunk: {
+                if let id = store.selectedMessageID { markSpam(id) }
+            },
+            onShowAttachments: { showAttachments = true },
+            onShowSettings: { showSettings = true },
+            onPrint: printSelectedMessage,
+            onMove: { destination in
+                if let id = store.selectedMessageID {
+                    _ = moveMessage(id, to: destination)
+                }
+            }
+        )
+    }
+
     var body: some View {
         mainSplit
             .safeAreaInset(edge: .trailing, spacing: 0) {
@@ -49,34 +80,8 @@ struct ContentView: View {
             }
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
             .toolbar(id: "dagomail.main") {
-                MailMainToolbar(
-                    store: store,
-                    mailService: mailService,
-                    appearance: appearance,
-                    canReply: canReply,
-                    hasSelection: hasSelection,
-                    selectedMessage: selectedMessage,
-                    onToggleSidebar: toggleSidebar,
-                    onCompose: startCompose,
-                    onSend: startSend,
-                    onReply: startReply,
-                    onReplyAll: startReplyAll,
-                    onForward: startForward,
-                    onTrash: {
-                        if let id = store.selectedMessageID { trashMessage(id) }
-                    },
-                    onJunk: {
-                        if let id = store.selectedMessageID { markSpam(id) }
-                    },
-                    onShowAttachments: { showAttachments = true },
-                    onShowSettings: { showSettings = true },
-                    onPrint: printSelectedMessage,
-                    onMove: { destination in
-                        if let id = store.selectedMessageID {
-                            _ = moveMessage(id, to: destination)
-                        }
-                    }
-                )
+                MailToolbarPrimary(model: toolbarModel)
+                MailToolbarSecondary(model: toolbarModel)
             }
             .toolbarRole(.editor)
             .safeAreaInset(edge: .bottom) {
