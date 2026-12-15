@@ -79,10 +79,13 @@ struct MailComposeView: View {
                 Button("Save Draft") {
                     saveDraft()
                 }
-                Button("Send") {
+                Button {
                     Task { await send() }
+                } label: {
+                    Label("Send", systemImage: "paperplane.fill")
                 }
                 .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
                 .disabled(toAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }

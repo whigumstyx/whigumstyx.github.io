@@ -22,10 +22,20 @@ struct MacPopMailApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Mailbox") {
-                Button("Check Mail") {
+                Button("Get New Mail") {
                     Task { await mailService.checkMail() }
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Send…") {
+                    NotificationCenter.default.post(name: .dagoMailSend, object: nil)
+                }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+            }
+            CommandMenu("Message") {
+                Button("Send…") {
+                    NotificationCenter.default.post(name: .dagoMailSend, object: nil)
+                }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
             }
             CommandMenu("Folder") {
                 ForEach(MailFolder.allCases) { folder in

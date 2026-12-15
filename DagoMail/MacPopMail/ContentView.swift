@@ -100,15 +100,22 @@ struct ContentView: View {
             )
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     Task { await mailService.checkMail() }
                 } label: {
                     Label("Get New Mail", systemImage: "envelope.badge")
                 }
-                .buttonStyle(.borderedProminent)
                 .disabled(mailService.isBusy)
                 .help("Get New Mail")
+
+                Button {
+                    startSend()
+                } label: {
+                    Label("Send", systemImage: "paperplane.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Write and send a message")
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
@@ -117,6 +124,9 @@ struct ContentView: View {
                         Task { await mailService.checkMail() }
                     }
                     .disabled(mailService.isBusy)
+                    Button("Send…") {
+                        startSend()
+                    }
                     Button("Compose") {
                         startCompose()
                     }
@@ -142,6 +152,8 @@ struct ContentView: View {
                 }
 
                 Menu("Message") {
+                    Button("Send…") { startSend() }
+                    Divider()
                     Button("Reply") { startReply() }
                         .disabled(!canReply)
                     Button("Reply All") { startReplyAll() }
@@ -222,6 +234,9 @@ struct ContentView: View {
                 store.selectedMessageID = store.messages(in: folder).first?.id
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
+            startSend()
+        }
         .onChange(of: store.selectedMessageID) { _, newValue in
             guard let newValue else { return }
             try? store.markRead(newValue, isRead: true)
@@ -230,6 +245,16 @@ struct ContentView: View {
 
     private func startCompose() {
         if folder == .drafts, let selectedMessage {
+            composeMode = .draft(selectedMessage)
+        } else {
+            composeMode = .new
+        }
+        showCompose = true
+    }
+
+    /// Top Send button: open the composer (draft if one is selected, otherwise new).
+    private func startSend() {
+        if let selectedMessage, selectedMessage.folder == .drafts {
             composeMode = .draft(selectedMessage)
         } else {
             composeMode = .new

@@ -14,6 +14,7 @@
 		2C2A683A04E04111AF31E66A /* AccountSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33E96097CC374AA895F2DE21 /* AccountSettings.swift */; };
 		2C2A683A04E04111AF31E67A /* MailDragPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */; };
 		2C2A683A04E04111AF31E67D /* ComposeMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC04 /* ComposeMode.swift */; };
+		2C2A683A04E04111AF31E67E /* DagoMailNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC05 /* DagoMailNotifications.swift */; };
 		2C2A683A04E04111AF31E67B /* MessageFlagColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC02 /* MessageFlagColor.swift */; };
 		2C2A683A04E04111AF31E67C /* FlagMenuContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC03 /* FlagMenuContent.swift */; };
 		2C2A683A04E04111AF31E66B /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B398F37BD07C4F0EB2C0CBDA /* KeychainStore.swift */; };
@@ -43,6 +44,7 @@
 		33E96097CC374AA895F2DE21 /* AccountSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSettings.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailDragPayload.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC04 /* ComposeMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeMode.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC05 /* DagoMailNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DagoMailNotifications.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC02 /* MessageFlagColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageFlagColor.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC03 /* FlagMenuContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlagMenuContent.swift; sourceTree = "<group>"; };
 		B398F37BD07C4F0EB2C0CBDA /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
@@ -116,6 +118,7 @@
 				A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */,
 				A2B3C4D5E6F74899AABBCC02 /* MessageFlagColor.swift */,
 				A2B3C4D5E6F74899AABBCC04 /* ComposeMode.swift */,
+				A2B3C4D5E6F74899AABBCC05 /* DagoMailNotifications.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -227,6 +230,7 @@
 				2C2A683A04E04111AF31E67A /* MailDragPayload.swift in Sources */,
 				2C2A683A04E04111AF31E67B /* MessageFlagColor.swift in Sources */,
 				2C2A683A04E04111AF31E67D /* ComposeMode.swift in Sources */,
+				2C2A683A04E04111AF31E67E /* DagoMailNotifications.swift in Sources */,
 				2C2A683A04E04111AF31E66B /* KeychainStore.swift in Sources */,
 				2C2A683A04E04111AF31E66C /* MailStore.swift in Sources */,
 				2C2A683A04E04111AF31E66D /* TCPClient.swift in Sources */,
@@ -290,7 +294,7 @@
 				CODE_SIGN_ENTITLEMENTS = MacPopMail/MacPopMail.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacPopMail/Info.plist;
@@ -316,7 +320,7 @@
 				CODE_SIGN_ENTITLEMENTS = MacPopMail/MacPopMail.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacPopMail/Info.plist;
