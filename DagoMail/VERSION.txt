@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v36-dock-icon
+DagoMail build stamp: 2026-12-15-dagomail-v37-compose-quote-attach

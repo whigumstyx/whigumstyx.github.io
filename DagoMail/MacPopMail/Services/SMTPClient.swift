@@ -25,7 +25,8 @@ enum SMTPClient {
         to: String,
         subject: String,
         body: String,
-        displayName: String
+        displayName: String,
+        attachments: [MailAttachment] = []
     ) async throws {
         let client = TCPClient()
         do {
@@ -60,7 +61,8 @@ enum SMTPClient {
                 displayName: displayName,
                 to: to,
                 subject: subject,
-                body: body
+                body: body,
+                attachments: attachments
             )
             try await client.send(message)
             try await client.sendLine(".")
@@ -80,7 +82,8 @@ enum SMTPClient {
         displayName: String,
         to: String,
         subject: String,
-        body: String
+        body: String,
+        attachments: [MailAttachment]
     ) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -92,7 +95,80 @@ enum SMTPClient {
         } else {
             fromHeader = "\"\(displayName)\" <\(extractAddress(from))>"
         }
-        let stuffedBody = body
+
+        let headers = [
+            "From: \(fromHeader)",
+            "To: \(to)",
+            "Subject: \(subject)",
+            "Date: \(date)",
+            "MIME-Version: 1.0"
+        ]
+
+        let fileAttachments = attachments.filter { !$0.contentBase64.isEmpty }
+        if fileAttachments.isEmpty {
+            let stuffedBody = dotStuff(body)
+            return (headers + [
+                "Content-Type: text/plain; charset=utf-8",
+                "Content-Transfer-Encoding: 8bit",
+                "",
+                stuffedBody,
+                ""
+            ]).joined(separator: "\r\n")
+        }
+
+        let boundary = "DagoMail_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        var parts: [String] = headers + [
+            "Content-Type: multipart/mixed; boundary=\"\(boundary)\"",
+            "",
+            "--\(boundary)",
+            "Content-Type: text/plain; charset=utf-8",
+            "Content-Transfer-Encoding: 8bit",
+            "",
+            body.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n"),
+            ""
+        ]
+
+        for attachment in fileAttachments {
+            let filename = sanitizeFilename(attachment.filename)
+            let mime = attachment.mimeType.isEmpty ? "application/octet-stream" : attachment.mimeType
+            let wrapped = wrapBase64(attachment.contentBase64)
+            parts += [
+                "--\(boundary)",
+                "Content-Type: \(mime); name=\"\(filename)\"",
+                "Content-Transfer-Encoding: base64",
+                "Content-Disposition: attachment; filename=\"\(filename)\"",
+                "",
+                wrapped,
+                ""
+            ]
+        }
+        parts.append("--\(boundary)--")
+        parts.append("")
+        return dotStuff(parts.joined(separator: "\r\n"))
+    }
+
+    private static func sanitizeFilename(_ name: String) -> String {
+        name
+            .replacingOccurrences(of: "\"", with: "'")
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+    }
+
+    private static func wrapBase64(_ value: String, width: Int = 76) -> String {
+        let cleaned = value.filter { !$0.isWhitespace }
+        guard !cleaned.isEmpty else { return "" }
+        var lines: [String] = []
+        var index = cleaned.startIndex
+        while index < cleaned.endIndex {
+            let end = cleaned.index(index, offsetBy: width, limitedBy: cleaned.endIndex) ?? cleaned.endIndex
+            lines.append(String(cleaned[index..<end]))
+            index = end
+        }
+        return lines.joined(separator: "\r\n")
+    }
+
+    private static func dotStuff(_ value: String) -> String {
+        value
             .replacingOccurrences(of: "\r\n", with: "\n")
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { line -> String in
@@ -100,19 +176,6 @@ enum SMTPClient {
                 return s.hasPrefix(".") ? "." + s : s
             }
             .joined(separator: "\r\n")
-
-        return [
-            "From: \(fromHeader)",
-            "To: \(to)",
-            "Subject: \(subject)",
-            "Date: \(date)",
-            "MIME-Version: 1.0",
-            "Content-Type: text/plain; charset=utf-8",
-            "Content-Transfer-Encoding: 8bit",
-            "",
-            stuffedBody,
-            ""
-        ].joined(separator: "\r\n")
     }
 
     private static func readEhlo(_ client: TCPClient) async throws {

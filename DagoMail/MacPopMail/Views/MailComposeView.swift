@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Compose / reply / forward sheet. Uses `messageText` (not `body`) so it cannot
 /// clash with SwiftUI's `var body`.
@@ -9,6 +11,8 @@ struct MailComposeView: View {
     @State private var subjectText: String
     @State private var messageText: String
     @State private var draftID: UUID
+    @State private var pendingAttachments: [MailAttachment]
+    @State private var quotedSource: MailMessage?
 
     let mode: ComposeMode
     let accountEmail: String
@@ -32,31 +36,49 @@ struct MailComposeView: View {
             _toAddress = State(initialValue: "")
             _subjectText = State(initialValue: "")
             _messageText = State(initialValue: "")
+            _pendingAttachments = State(initialValue: [])
+            _quotedSource = State(initialValue: nil)
         case .draft(let existing):
             _draftID = State(initialValue: existing.id)
             _toAddress = State(initialValue: existing.to)
             _subjectText = State(initialValue: existing.subject)
             _messageText = State(initialValue: existing.body)
+            _pendingAttachments = State(initialValue: existing.viewableAttachments)
+            _quotedSource = State(initialValue: nil)
         case .reply(let message):
             _draftID = State(initialValue: UUID())
             _toAddress = State(initialValue: Self.extractAddress(message.from))
             _subjectText = State(initialValue: Self.replySubject(message.subject))
-            _messageText = State(initialValue: Self.quotedBody(for: message))
+            _messageText = State(initialValue: "")
+            _pendingAttachments = State(initialValue: [])
+            _quotedSource = State(initialValue: message)
         case .replyAll(let message):
             _draftID = State(initialValue: UUID())
             _toAddress = State(initialValue: Self.replyAllRecipients(for: message, accountEmail: accountEmail))
             _subjectText = State(initialValue: Self.replySubject(message.subject))
-            _messageText = State(initialValue: Self.quotedBody(for: message))
+            _messageText = State(initialValue: "")
+            _pendingAttachments = State(initialValue: [])
+            _quotedSource = State(initialValue: message)
         case .forward(let message):
             _draftID = State(initialValue: UUID())
             _toAddress = State(initialValue: "")
             _subjectText = State(initialValue: Self.forwardSubject(message.subject))
-            _messageText = State(initialValue: Self.forwardedBody(for: message))
+            _messageText = State(initialValue: "")
+            _pendingAttachments = State(initialValue: message.viewableAttachments)
+            _quotedSource = State(initialValue: message)
         }
     }
 
     private var canSend: Bool {
         !toAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var quoteTitle: String {
+        switch mode {
+        case .forward: return "Forwarded message"
+        case .reply, .replyAll: return "Original message"
+        default: return "Original message"
+        }
     }
 
     var body: some View {
@@ -65,6 +87,11 @@ struct MailComposeView: View {
                 Text(mode.navigationTitle)
                     .font(.headline)
                 Spacer()
+                Button {
+                    addAttachments()
+                } label: {
+                    Label("Attach", systemImage: "paperclip")
+                }
                 Button("Save Draft") {
                     saveDraft()
                 }
@@ -91,18 +118,34 @@ struct MailComposeView: View {
 
             Divider()
 
+            if !pendingAttachments.isEmpty {
+                composeAttachmentsBar
+                Divider()
+            }
+
             TextEditor(text: $messageText)
                 .font(.body)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 8)
+
+            if let quotedSource {
+                originalMessagePane(quotedSource)
+            }
         }
-        .frame(minWidth: 560, minHeight: 420, alignment: .topLeading)
+        .frame(minWidth: 620, minHeight: 520, alignment: .topLeading)
         .navigationTitle(mode.navigationTitle)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    addAttachments()
+                } label: {
+                    Label("Attach", systemImage: "paperclip")
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
@@ -114,6 +157,85 @@ struct MailComposeView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!canSend)
             }
+        }
+    }
+
+    private var composeAttachmentsBar: some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            HStack(spacing: 8) {
+                ForEach(pendingAttachments) { attachment in
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc")
+                            .foregroundStyle(.secondary)
+                        Text(attachment.filename)
+                            .lineLimit(1)
+                            .frame(maxWidth: 140)
+                        Text(attachment.displaySize)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            pendingAttachments.removeAll { $0.id == attachment.id }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove attachment")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color(nsColor: .controlBackgroundColor))
+                    )
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func originalMessagePane(_ message: MailMessage) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            HStack {
+                Label(quoteTitle, systemImage: "envelope.open")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Group {
+                        Text("From: \(message.from.isEmpty ? "—" : message.from)")
+                        Text("To: \(message.displayTo.isEmpty ? "—" : message.displayTo)")
+                        if !message.cc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("Cc: \(message.cc)")
+                        }
+                        Text("Date: \(message.date.formatted(date: .long, time: .shortened))")
+                        Text("Subject: \(message.displaySubject)")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+
+                    Divider()
+
+                    Text(message.body.isEmpty ? "(No content)" : message.body)
+                        .font(.callout)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
+            .frame(minHeight: 140, idealHeight: 180, maxHeight: 240)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
         }
     }
 
@@ -133,16 +255,74 @@ struct MailComposeView: View {
     }
 
     private func makeMessage(folder: MailFolder) -> MailMessage {
-        MailMessage(
+        let composedBody: String
+        if let quotedSource {
+            let prefix = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let quote: String
+            switch mode {
+            case .forward:
+                quote = Self.forwardedBody(for: quotedSource)
+            default:
+                quote = Self.quotedBody(for: quotedSource)
+            }
+            if prefix.isEmpty {
+                composedBody = quote.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                composedBody = prefix + "\n\n" + quote.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        } else {
+            composedBody = messageText
+        }
+
+        return MailMessage(
             id: draftID,
             folder: folder,
             from: accountEmail,
             to: toAddress.trimmingCharacters(in: .whitespacesAndNewlines),
             subject: subjectText,
-            body: messageText,
+            body: composedBody,
             date: Date(),
-            isRead: true
+            isRead: true,
+            attachments: pendingAttachments,
+            remoteHasAttachments: !pendingAttachments.isEmpty,
+            attachmentsProbed: true
         )
+    }
+
+    private func addAttachments() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Attach"
+        panel.message = "Choose files to attach"
+        guard panel.runModal() == .OK else { return }
+
+        for url in panel.urls {
+            guard let data = try? Data(contentsOf: url), !data.isEmpty else { continue }
+            let filename = url.lastPathComponent
+            let mime = mimeType(for: url) ?? "application/octet-stream"
+            let attachment = MailAttachment(
+                filename: filename,
+                mimeType: mime,
+                byteCount: data.count,
+                isInline: false,
+                contentBase64: data.base64EncodedString()
+            )
+            if !pendingAttachments.contains(where: {
+                $0.filename == attachment.filename && $0.byteCount == attachment.byteCount
+            }) {
+                pendingAttachments.append(attachment)
+            }
+        }
+    }
+
+    private func mimeType(for url: URL) -> String? {
+        if let type = UTType(filenameExtension: url.pathExtension),
+           let mime = type.preferredMIMEType {
+            return mime
+        }
+        return nil
     }
 
     private func saveDraft() {
@@ -176,17 +356,15 @@ struct MailComposeView: View {
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { "> \($0)" }
             .joined(separator: "\n")
-        return "\n\nOn \(message.date.formatted()), \(message.from) wrote:\n\(quoted)"
+        return "On \(message.date.formatted()), \(message.from) wrote:\n\(quoted)"
     }
 
     private static func forwardedBody(for message: MailMessage) -> String {
         """
-
-
         Begin forwarded message:
 
         From: \(message.from)
-        To: \(message.to)
+        To: \(message.displayTo)
         Date: \(message.date.formatted())
         Subject: \(message.subject)
 

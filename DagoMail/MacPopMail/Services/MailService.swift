@@ -172,7 +172,8 @@ final class MailService: ObservableObject {
                 to: draft.to,
                 subject: draft.subject,
                 body: draft.body,
-                displayName: account.displayName
+                displayName: account.displayName,
+                attachments: draft.viewableAttachments
             )
 
             var sent = draft
@@ -210,7 +211,8 @@ final class MailService: ObservableObject {
                 accessToken: token,
                 subject: draft.subject,
                 body: draft.body,
-                to: draft.to
+                to: draft.to,
+                attachments: draft.viewableAttachments
             )
 
             var sent = draft

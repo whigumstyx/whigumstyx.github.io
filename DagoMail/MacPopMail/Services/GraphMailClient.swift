@@ -108,6 +108,7 @@ enum GraphMailClient {
         subject: String,
         body: String,
         to: String,
+        attachments: [MailAttachment] = [],
         saveToSentItems: Bool = true
     ) async throws {
         let recipients: [[String: Any]] = MailAddressParsing.split(to).compactMap { part in
@@ -120,15 +121,30 @@ enum GraphMailClient {
             return ["emailAddress": emailAddress]
         }
 
-        let payload: [String: Any] = [
-            "message": [
-                "subject": subject,
-                "body": [
-                    "contentType": "Text",
-                    "content": body
-                ],
-                "toRecipients": recipients
+        var message: [String: Any] = [
+            "subject": subject,
+            "body": [
+                "contentType": "Text",
+                "content": body
             ],
+            "toRecipients": recipients
+        ]
+
+        let graphAttachments: [[String: Any]] = attachments.compactMap { attachment in
+            guard !attachment.contentBase64.isEmpty else { return nil }
+            return [
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "name": attachment.filename,
+                "contentType": attachment.mimeType.isEmpty ? "application/octet-stream" : attachment.mimeType,
+                "contentBytes": attachment.contentBase64
+            ]
+        }
+        if !graphAttachments.isEmpty {
+            message["attachments"] = graphAttachments
+        }
+
+        let payload: [String: Any] = [
+            "message": message,
             "saveToSentItems": saveToSentItems
         ]
 
