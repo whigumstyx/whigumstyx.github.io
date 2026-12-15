@@ -113,7 +113,9 @@ enum RFC822Parser {
             date: date,
             isRead: false,
             popUIDL: uidl,
-            attachments: parsed.attachments
+            attachments: parsed.attachments,
+            remoteHasAttachments: !parsed.attachments.isEmpty,
+            attachmentsProbed: true
         )
     }
 
@@ -245,6 +247,13 @@ enum RFC822Parser {
     private static func decodePartBody(_ body: String, encoding: String) -> Data? {
         if encoding.contains("base64") {
             return Data(base64Encoded: body.filter { !$0.isWhitespace }, options: [.ignoreUnknownCharacters])
+        }
+        if encoding.contains("quoted-printable") {
+            let decoded = decodeQuotedPrintable(
+                body.replacingOccurrences(of: "=\n", with: "").replacingOccurrences(of: "=\r\n", with: ""),
+                charset: "UTF-8"
+            )
+            return decoded?.data(using: .utf8) ?? body.data(using: .utf8)
         }
         return body.data(using: .utf8)
     }

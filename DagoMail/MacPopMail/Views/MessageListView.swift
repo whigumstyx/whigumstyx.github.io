@@ -172,9 +172,7 @@ struct MessageListView: View {
     }
 }
 
-/// Custom swipe reveal: panel is ≤1/3 of the row so ≥2/3 of the message stays visible.
-/// Delete on top; smaller Reply / Reply All / Forward stacked underneath.
-/// Actions stay hidden until the row is dragged open so they never cover list text.
+/// Custom swipe reveal: compact side-by-side actions; keep ≥ half the row visible.
 private struct SwipeableMessageRow: View {
     let message: MailMessage
     let showUnreadDot: Bool
@@ -191,9 +189,17 @@ private struct SwipeableMessageRow: View {
     @State private var rowWidth: CGFloat = 320
     @State private var isDragging = false
 
-    /// Keep at least 2/3 of the message visible.
+    private let actionButtonSize: CGFloat = 34
+    private let actionSpacing: CGFloat = 4
+    private let actionPadding: CGFloat = 8
+
+    /// Cap reveal at half the row so message content stays readable.
     private var revealWidth: CGFloat {
-        min(100, max(72, rowWidth / 3))
+        let buttonCount: CGFloat = showComposeActions ? 4 : 1
+        let needed = actionPadding * 2
+            + buttonCount * actionButtonSize
+            + max(0, buttonCount - 1) * actionSpacing
+        return min(rowWidth * 0.5, max(actionButtonSize + actionPadding * 2, needed))
     }
 
     private var panelVisible: Bool {
@@ -237,37 +243,25 @@ private struct SwipeableMessageRow: View {
     }
 
     private var swipeActionPanel: some View {
-        VStack(spacing: 4) {
-            Button(action: onDelete) {
-                Image(systemName: "trash.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(Color.red))
-            }
-            .buttonStyle(.plain)
-            .help("Delete")
-
+        HStack(spacing: actionSpacing) {
             if showComposeActions {
-                smallAction("arrowshape.turn.up.left", color: .blue, help: "Reply", action: onReply)
-                smallAction("arrowshape.turn.up.left.2", color: Color(red: 0.62, green: 0.55, blue: 0.95), help: "Reply All", action: onReplyAll)
-                smallAction("arrowshape.turn.up.right", color: .cyan, help: "Forward", action: onForward)
+                compactAction("arrowshape.turn.up.left", color: .blue, help: "Reply", action: onReply)
+                compactAction("arrowshape.turn.up.left.2", color: Color(red: 0.62, green: 0.55, blue: 0.95), help: "Reply All", action: onReplyAll)
+                compactAction("arrowshape.turn.up.right", color: .cyan, help: "Forward", action: onForward)
             }
+            compactAction("trash.fill", color: .red, help: "Delete", action: onDelete)
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 6)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, actionPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
-    private func smallAction(_ systemImage: String, color: Color, help: String, action: @escaping () -> Void) -> some View {
+    private func compactAction(_ systemImage: String, color: Color, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(color))
+                .frame(width: actionButtonSize, height: actionButtonSize)
+                .background(Circle().fill(color))
         }
         .buttonStyle(.plain)
         .help(help)

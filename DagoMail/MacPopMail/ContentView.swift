@@ -125,6 +125,7 @@ struct ContentView: View {
             .onChange(of: store.selectedMessageID) { _, newValue in
                 guard let newValue else { return }
                 try? store.markRead(newValue, isRead: true)
+                Task { await mailService.ensureAttachments(for: newValue) }
             }
     }
 

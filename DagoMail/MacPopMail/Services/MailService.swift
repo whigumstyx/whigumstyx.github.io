@@ -114,7 +114,7 @@ final class MailService: ObservableObject {
             let staleGraph = store.messages.filter {
                 guard $0.popUIDL?.hasPrefix("graph:") == true else { return false }
                 return !$0.hasHTML
-                    || $0.attachments.isEmpty
+                    || $0.needsAttachmentRefresh
                     || $0.to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
             let refreshed = try await GraphMailClient.refreshPlainGraphMessages(
@@ -270,6 +270,35 @@ final class MailService: ObservableObject {
     func deleteForever(_ id: UUID) throws {
         try store.deletePermanently(id)
         statusMessage = "Deleted forever."
+    }
+
+    /// Re-fetch Graph attachments for one message when opening it.
+    func ensureAttachments(for id: UUID) async {
+        guard let message = store.messages.first(where: { $0.id == id }),
+              message.needsAttachmentRefresh,
+              let remote = message.popUIDL,
+              remote.hasPrefix("graph:") else { return }
+        let account = store.account
+        guard account.authMethod == .microsoft,
+              KeychainStore.hasMicrosoftRefreshToken() else { return }
+
+        do {
+            let token = try await MicrosoftOAuthClient.shared.validAccessToken(
+                clientId: account.microsoftClientId,
+                tenant: account.microsoftTenant
+            )
+            let refreshed = try await GraphMailClient.refreshPlainGraphMessages(
+                accessToken: token,
+                messages: [message],
+                limit: 1
+            )
+            if !refreshed.isEmpty {
+                try store.upsertMany(refreshed)
+            }
+        } catch {
+            // Keep the message readable even if attachment download fails.
+            lastError = error.localizedDescription
+        }
     }
 
     private func looksLikeMicrosoftHost(_ account: AccountSettings) -> Bool {

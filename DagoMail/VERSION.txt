@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v30-to-click-attachments
+DagoMail build stamp: 2026-12-15-dagomail-v31-swipe-attachments

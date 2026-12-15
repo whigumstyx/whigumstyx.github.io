@@ -20,6 +20,10 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var popUIDL: String?
     /// File attachments available to open / save.
     var attachments: [MailAttachment]
+    /// Graph/server reported that this message has attachments.
+    var remoteHasAttachments: Bool
+    /// True after we have listed/downloaded attachments for this message at least once.
+    var attachmentsProbed: Bool
 
     init(
         id: UUID = UUID(),
@@ -34,7 +38,9 @@ struct MailMessage: Identifiable, Codable, Hashable {
         isRead: Bool = false,
         flagColor: MessageFlagColor? = nil,
         popUIDL: String? = nil,
-        attachments: [MailAttachment] = []
+        attachments: [MailAttachment] = [],
+        remoteHasAttachments: Bool = false,
+        attachmentsProbed: Bool = false
     ) {
         self.id = id
         self.folder = folder
@@ -49,10 +55,12 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.flagColor = flagColor
         self.popUIDL = popUIDL
         self.attachments = attachments
+        self.remoteHasAttachments = remoteHasAttachments || !attachments.isEmpty
+        self.attachmentsProbed = attachmentsProbed || !attachments.isEmpty
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, folder, from, to, cc, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments
+        case id, folder, from, to, cc, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
     }
 
     init(from decoder: Decoder) throws {
@@ -76,6 +84,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
         }
         popUIDL = try c.decodeIfPresent(String.self, forKey: .popUIDL)
         attachments = try c.decodeIfPresent([MailAttachment].self, forKey: .attachments) ?? []
+        remoteHasAttachments = try c.decodeIfPresent(Bool.self, forKey: .remoteHasAttachments) ?? !attachments.isEmpty
+        attachmentsProbed = try c.decodeIfPresent(Bool.self, forKey: .attachmentsProbed) ?? !attachments.isEmpty
     }
 
     func encode(to encoder: Encoder) throws {
@@ -94,6 +104,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encodeIfPresent(flagColor, forKey: .flagColor)
         try c.encodeIfPresent(popUIDL, forKey: .popUIDL)
         try c.encode(attachments, forKey: .attachments)
+        try c.encode(remoteHasAttachments, forKey: .remoteHasAttachments)
+        try c.encode(attachmentsProbed, forKey: .attachmentsProbed)
     }
 
     var isFlagged: Bool { flagColor != nil }
@@ -106,9 +118,12 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var viewableAttachments: [MailAttachment] {
         attachments.filter { attachment in
             guard !attachment.contentBase64.isEmpty else { return false }
-            // Keep real files; hide pure CID inline images from the attachments list.
-            if attachment.isInline, attachment.mimeType.lowercased().hasPrefix("image/") {
-                return false
+            let mime = attachment.mimeType.lowercased()
+            let name = attachment.filename.lowercased()
+            // Hide unnamed CID inline images; keep named files (pdf/docx/etc) even if marked inline.
+            if attachment.isInline, mime.hasPrefix("image/") {
+                let looksNamed = name.contains(".") && !name.hasPrefix("image00") && name != "image.png" && name != "image.jpg"
+                return looksNamed
             }
             return true
         }
@@ -116,6 +131,11 @@ struct MailMessage: Identifiable, Codable, Hashable {
 
     var hasViewableAttachments: Bool {
         !viewableAttachments.isEmpty
+    }
+
+    /// True when the server claims attachments but we do not have downloadable files yet.
+    var needsAttachmentRefresh: Bool {
+        !attachmentsProbed || (remoteHasAttachments && viewableAttachments.isEmpty)
     }
 
     /// To line for the detail header (falls back to Cc when To was empty).

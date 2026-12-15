@@ -59,7 +59,7 @@ enum GraphMailClient {
         var updated: [MailMessage] = []
         for message in messages.prefix(limit) {
             let needsHTML = !message.hasHTML
-            let needsAttachments = message.attachments.isEmpty
+            let needsAttachments = message.needsAttachmentRefresh
             let needsRecipients = message.to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             guard needsHTML || needsAttachments || needsRecipients,
                   let remote = message.popUIDL,
@@ -74,7 +74,9 @@ enum GraphMailClient {
                 // Keep prior attachments if a re-fetch returned none.
                 if merged.attachments.isEmpty, !message.attachments.isEmpty {
                     merged.attachments = message.attachments
+                    merged.remoteHasAttachments = true
                 }
+                merged.attachmentsProbed = true
                 updated.append(merged)
             }
         }
@@ -201,11 +203,9 @@ enum GraphMailClient {
             htmlBody = nil
         }
 
-        let hasAttachments = item["hasAttachments"] as? Bool ?? false
-        // Always probe attachments when Graph says there are any (inline-only still needs a pass).
-        let attachments = hasAttachments
-            ? try await fetchFileAttachments(messageID: id, accessToken: accessToken)
-            : []
+        let graphSaysAttachments = item["hasAttachments"] as? Bool ?? false
+        // Always list attachments — Graph's hasAttachments flag is often wrong for real files.
+        let attachments = try await fetchFileAttachments(messageID: id, accessToken: accessToken)
 
         return MailMessage(
             folder: .inbox,
@@ -218,7 +218,9 @@ enum GraphMailClient {
             date: date,
             isRead: isRead,
             popUIDL: remote,
-            attachments: attachments
+            attachments: attachments,
+            remoteHasAttachments: graphSaysAttachments || !attachments.isEmpty,
+            attachmentsProbed: true
         )
     }
 
@@ -247,30 +249,35 @@ enum GraphMailClient {
             let contentId = (attachment["contentId"] as? String ?? "")
                 .trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
             let odataType = (attachment["@odata.type"] as? String) ?? ""
-            // Skip reference / item attachments without bytes.
-            guard odataType.contains("fileAttachment") || attachment["contentBytes"] != nil || attachment["id"] != nil else {
+            let mime = (attachment["contentType"] as? String) ?? "application/octet-stream"
+            let name = attachment["name"] as? String ?? "attachment"
+
+            // Skip reference / item attachments that cannot be downloaded as files.
+            if odataType.contains("referenceAttachment") || odataType.contains("itemAttachment") {
+                continue
+            }
+            if !odataType.isEmpty,
+               !odataType.contains("fileAttachment"),
+               attachment["contentBytes"] == nil,
+               attachment["id"] == nil {
                 continue
             }
 
             // Pure CID inline images belong in the HTML body, not the attachments list.
-            let hideAsInlineImage = isInline && !contentId.isEmpty
-                && ((attachment["contentType"] as? String) ?? "").lowercased().hasPrefix("image/")
+            let hideAsInlineImage = isInline && !contentId.isEmpty && mime.lowercased().hasPrefix("image/")
+            if hideAsInlineImage { continue }
 
             var bytes = attachment["contentBytes"] as? String
             if bytes == nil || bytes?.isEmpty == true,
-               let attachmentID = attachment["id"] as? String,
-               !hideAsInlineImage {
-                bytes = try await downloadAttachmentValue(
+               let attachmentID = attachment["id"] as? String {
+                bytes = try? await downloadAttachmentValue(
                     messageID: messageID,
                     attachmentID: attachmentID,
                     accessToken: accessToken
                 )
             }
             guard let bytes, !bytes.isEmpty else { continue }
-            if hideAsInlineImage { continue }
 
-            let name = attachment["name"] as? String ?? "attachment"
-            let mime = attachment["contentType"] as? String ?? "application/octet-stream"
             let size = attachment["size"] as? Int
             result.append(
                 MailAttachment(

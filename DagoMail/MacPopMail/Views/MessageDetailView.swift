@@ -67,6 +67,10 @@ struct MessageDetailView: View {
 
                         if message.hasViewableAttachments {
                             AttachmentsPanel(attachments: message.viewableAttachments)
+                        } else if message.remoteHasAttachments || message.needsAttachmentRefresh {
+                            Label("Loading attachments…", systemImage: "paperclip")
+                                .font(appearance.uiFontCaption)
+                                .foregroundStyle(.secondary)
                         }
 
                         Divider()
