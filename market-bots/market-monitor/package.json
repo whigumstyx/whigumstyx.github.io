@@ -1,0 +1,18 @@
+{
+  "name": "market-monitor",
+  "private": true,
+  "type": "module",
+  "description": "MarketMonitor: Table 1 stock tape and price series",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "dev": "agent-sdk dev"
+  },
+  "dependencies": {
+    "@grok/agent-sdk": "^0.7.7",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "typescript": "6.0.3"
+  }
+}

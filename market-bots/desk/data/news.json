@@ -1,0 +1,30 @@
+{
+  "updatedAt": "2026-12-06T17:00:00-08:00",
+  "headline": "Biotech catalysts and infra software headlines dominate",
+  "items": [
+    {
+      "sector": "Healthcare",
+      "industry": "Biotechnology",
+      "title": "Mid-cap biotech readout window draws pre-market attention",
+      "urgency": "breaking"
+    },
+    {
+      "sector": "Technology",
+      "industry": "Software - Infrastructure",
+      "title": "Infra software vendors flag stronger security spend commentary",
+      "urgency": "watch"
+    },
+    {
+      "sector": "Industrials",
+      "industry": "Aerospace & Defense",
+      "title": "Defense contractors cited in refreshed procurement chatter",
+      "urgency": "context"
+    },
+    {
+      "sector": "Financials",
+      "industry": "Insurance – Reinsurance",
+      "title": "Reinsurance pricing commentary mixed into year-end renewals",
+      "urgency": "context"
+    }
+  ]
+}

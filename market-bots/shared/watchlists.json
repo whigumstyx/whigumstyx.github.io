@@ -1,0 +1,40 @@
+{
+  "assets": [
+    { "name": "Borr Drilling Limited", "symbol": "BORR", "own": false },
+    { "name": "United Rentals", "symbol": "URI", "own": true },
+    { "name": "International Paper Company", "symbol": "IP", "own": true }
+  ],
+  "sectors": [
+    {
+      "sector": "Healthcare",
+      "industries": [
+        "Health Information Services",
+        "Drug Manufacturers (General)",
+        "Biotechnology",
+        "Drug Manufacturers - Specialty & Generic"
+      ]
+    },
+    {
+      "sector": "Financials",
+      "industries": ["Credit Services", "Insurance – Reinsurance"]
+    },
+    {
+      "sector": "Technology",
+      "industries": [
+        "Computer Hardware",
+        "Communication Equipment",
+        "Semiconductors",
+        "Software - Infrastructure",
+        "Solar"
+      ]
+    },
+    {
+      "sector": "Industrials",
+      "industries": [
+        "Aerospace & Defense",
+        "Rental & Leasing Services",
+        "Staffing & Employment Services"
+      ]
+    }
+  ]
+}

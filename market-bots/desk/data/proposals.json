@@ -1,0 +1,23 @@
+{
+  "updatedAt": "2026-12-06T17:00:00-08:00",
+  "proposals": [
+    {
+      "id": "scout-uri-volume",
+      "source": "MarketScout",
+      "title": "Investigate URI unusual volume as a potential add",
+      "detail": "URI volume running hot versus rental peers."
+    },
+    {
+      "id": "monitor-uri-momentum",
+      "source": "MarketMonitor",
+      "title": "URI +2.4% with heavy volume supports momentum",
+      "detail": "Intraday grind higher on 1.7× average volume."
+    },
+    {
+      "id": "news-biotech-heat",
+      "source": "MarketNews",
+      "title": "Biotech sector heat may spill into Healthcare watchlist",
+      "detail": "Mid-cap biotech readout window drawing attention."
+    }
+  ]
+}
