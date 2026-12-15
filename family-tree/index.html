@@ -99,7 +99,8 @@ footer{padding:8px 18px 18px;color:#5c5348;font-size:12px}
 .menubar{display:flex;align-items:center;gap:10px;padding:10px 18px;background:#0a0f1c;border-bottom:2px solid #d8b25a}
 .menubar .mt{color:#d8b25a;font-size:14px;letter-spacing:.08em}
 @media (max-width:600px){.menubar{padding:8px 12px}}
-a.desc-btn{display:inline-block;margin:0 0 10px;padding:6px 14px;border:1.5px solid #a34a32;border-radius:999px;background:#fffdf8;color:#8a3b28;text-decoration:none;font-weight:600}a.desc-btn:hover{background:#f8e7d4}
+p.dlg-kicker{margin:0 0 4px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:13px;color:#8a3b28;clear:both}
+p.bio{margin:0 0 12px}
 img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-radius:8px;border:1px solid #d6cab6;margin:0 0 10px;background:#fff}
 </style>
 </head>
@@ -195,7 +196,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </details>
 </section>
 <footer>Built from Document 1 (Descendants report, 9 Jan 2025), Document 2 (14 Feb 2021), and the Outline Seven Generation Ancestor Report for Domenico Genova (Family Tree Maker, 9 Jan 2025). None of the reports gives street addresses. The ancestor report gives a few death-place notes, and it contains no photographs.</footer>
-<div id="person" class="popup" hidden role="dialog" aria-modal="true" aria-label="Person"><div class="popupcard person"><button id="personclose" class="quiet" type="button">Close</button><div id="details"></div></div></div>
+<div id="person" class="popup" hidden role="dialog" aria-modal="true" aria-label="Description"><div class="popupcard person"><button id="personclose" class="quiet" type="button">Close</button><p class="dlg-kicker">Description</p><div id="details"></div></div></div>
 <div id="logdlg" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="logtitle"><div class="popupcard person"><h2 id="logtitle">Edit log</h2><div id="logbody"></div><button id="logclose" class="quiet" type="button">Close</button></div></div>
 <div id="editdlg" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="edittitle"><form id="editform" class="popupcard person editform"><h2 id="edittitle">Edit</h2><label for="edit-name">Name</label><input id="edit-name" name="name" autocomplete="off"><label for="edit-born">Born</label><input id="edit-born" name="born" autocomplete="off"><label for="edit-born-place">Birthplace</label><input id="edit-born-place" name="bornplace" autocomplete="off"><label for="edit-died">Died</label><input id="edit-died" name="died" autocomplete="off"><label for="edit-died-place">Death place</label><input id="edit-died-place" name="diedplace" autocomplete="off"><label for="edit-editor">Your name <span style="font-weight:400;color:#5c5348">(optional)</span></label><input id="edit-editor" name="editor" autocomplete="name" placeholder="Leave blank if you prefer"><div class="row"><button type="submit">Save</button><button id="editcancel" type="button" class="quiet">Cancel</button></div></form></div>
 <div id="popup" class="popup" hidden role="dialog" aria-modal="true"><div class="popupcard"><div id="popupbody"></div><button id="popupclose" class="quiet">Close</button></div></div>
@@ -1272,6 +1273,31 @@ function table(cols, rows, cls) {
   t.appendChild(h("tbody", {}, rows.map(r => h("tr", {}, r.map(c => h("td", { text: c }))))));
   return h("div", { class: "tablewrap" }, [t]);
 }
+let descTexts = null;
+let descLoad = null;
+function loadDescriptions() {
+  if (descTexts) return Promise.resolve(descTexts);
+  if (!descLoad) {
+    descLoad = fetch("descriptions/index.html").then(r => r.text()).then(html => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const map = {};
+      doc.querySelectorAll("article[id]").forEach(art => {
+        const para = art.querySelector("p:not(.back)");
+        map[art.id] = para ? para.textContent : "";
+      });
+      descTexts = map;
+      return map;
+    }).catch(() => { descTexts = {}; return descTexts; });
+  }
+  return descLoad;
+}
+function descriptionText(id, map) {
+  try {
+    const edits = JSON.parse(localStorage.getItem("genova-desc-edits") || "{}");
+    if (edits[id] && edits[id].text != null) return edits[id].text;
+  } catch (e) {}
+  return (map && map[id]) || "";
+}
 function renderDetail() {
   const sel = PIDX[state.selected];
   const selFams = famsOf(sel.i);
@@ -1279,7 +1305,15 @@ function renderDetail() {
   const box = $("details"); box.textContent = "";
   box.appendChild(h("h2", { text: sel.n + (sel.r ? " (#" + sel.r + ")" : "") }));
   if (sel.img) box.appendChild(h("img", { class: "portrait", src: sel.img, alt: "Photograph of " + sel.n }));
-  if (DESC[sel.i]) box.appendChild(h("a", { class: "desc-btn", href: "descriptions/#" + sel.i, text: "Description" }));
+  if (DESC[sel.i]) {
+    const bio = h("p", { class: "bio", text: "Loading the description…" });
+    box.appendChild(bio);
+    const id = sel.i;
+    loadDescriptions().then(map => {
+      if (state.selected !== id || !bio.isConnected) return;
+      bio.textContent = descriptionText(id, map) || "No description is recorded for this person.";
+    });
+  }
   const props = [{ label: "Role", value: roleOf(sel) }];
   if (sel.n2) props.push({ label: "Name in Document 2", value: sel.n2 });
   if (sel.b) props.push({ label: "Born", value: evText(sel.b) });
