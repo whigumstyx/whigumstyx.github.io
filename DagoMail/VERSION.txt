@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-14-dagomail-v20-compose-left
+DagoMail build stamp: 2026-12-14-dagomail-v21-swipe-stack

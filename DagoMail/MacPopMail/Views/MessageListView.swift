@@ -15,6 +15,8 @@ struct MessageListView: View {
     var onReplyAll: (MailMessage) -> Void
     var onForward: (MailMessage) -> Void
 
+    @State private var openSwipeID: UUID?
+
     var body: some View {
         List(selection: $selectedID) {
             if messages.isEmpty {
@@ -25,11 +27,37 @@ struct MessageListView: View {
                 )
             } else {
                 ForEach(messages) { message in
-                    MessageRow(
+                    SwipeableMessageRow(
                         message: message,
-                        showUnreadDot: folder == .inbox
+                        showUnreadDot: folder == .inbox,
+                        showComposeActions: folder != .drafts,
+                        isOpen: openSwipeID == message.id,
+                        onOpenChange: { open in
+                            openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
+                        },
+                        onDelete: {
+                            if folder == .trash {
+                                onDeleteForever(message.id)
+                            } else {
+                                onMoveToTrash(message.id)
+                            }
+                            openSwipeID = nil
+                        },
+                        onReply: {
+                            onReply(message)
+                            openSwipeID = nil
+                        },
+                        onReplyAll: {
+                            onReplyAll(message)
+                            openSwipeID = nil
+                        },
+                        onForward: {
+                            onForward(message)
+                            openSwipeID = nil
+                        }
                     )
                     .tag(message.id)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
                     .draggable(MailDragPayload(messageID: message.id)) {
                         Label(message.displaySubject, systemImage: "envelope")
                             .padding(8)
@@ -37,51 +65,16 @@ struct MessageListView: View {
                     .contextMenu {
                         messageContextMenu(for: message)
                     }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: folder != .drafts) {
-                        // Outermost / primary swipe control
-                        if folder == .trash {
-                            Button(role: .destructive) {
-                                onDeleteForever(message.id)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                            .tint(.red)
-                        } else {
-                            Button(role: .destructive) {
-                                onMoveToTrash(message.id)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                            .tint(.red)
-                        }
-
-                        if folder != .drafts {
-                            Button {
-                                onForward(message)
-                            } label: {
-                                Label("Forward", systemImage: "arrowshape.turn.up.right")
-                            }
-                            .tint(.teal)
-
-                            Button {
-                                onReplyAll(message)
-                            } label: {
-                                Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
-                            }
-                            .tint(.indigo)
-
-                            Button {
-                                onReply(message)
-                            } label: {
-                                Label("Reply", systemImage: "arrowshape.turn.up.left")
-                            }
-                            .tint(.blue)
-                        }
-                    }
                 }
             }
         }
         .navigationTitle(folder.rawValue)
+        .onChange(of: selectedID) { _, _ in
+            openSwipeID = nil
+        }
+        .onChange(of: folder) { _, _ in
+            openSwipeID = nil
+        }
     }
 
     @ViewBuilder
@@ -160,7 +153,134 @@ struct MessageListView: View {
     }
 }
 
-private struct MessageRow: View {
+/// Custom swipe reveal: panel is ≤1/3 of the row so ≥2/3 of the message stays visible.
+/// Delete on top; smaller Reply / Reply All / Forward stacked underneath.
+private struct SwipeableMessageRow: View {
+    let message: MailMessage
+    let showUnreadDot: Bool
+    let showComposeActions: Bool
+    let isOpen: Bool
+    var onOpenChange: (Bool) -> Void
+    var onDelete: () -> Void
+    var onReply: () -> Void
+    var onReplyAll: () -> Void
+    var onForward: () -> Void
+
+    @State private var offset: CGFloat = 0
+    @State private var rowWidth: CGFloat = 320
+
+    /// Keep at least 2/3 of the message visible.
+    private var revealWidth: CGFloat {
+        min(108, max(84, rowWidth / 3))
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            swipeActionPanel
+                .frame(width: revealWidth)
+                .frame(maxHeight: .infinity)
+
+            MessageRowContent(message: message, showUnreadDot: showUnreadDot)
+                .padding(.vertical, 2)
+                .padding(.trailing, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.background)
+                .offset(x: offset)
+                .gesture(swipeGesture)
+                .onTapGesture {
+                    if isOpen {
+                        close()
+                    }
+                }
+        }
+        .clipped()
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
+            }
+        )
+        .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
+        .onChange(of: isOpen) { _, open in
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                offset = open ? -revealWidth : 0
+            }
+        }
+    }
+
+    private var swipeActionPanel: some View {
+        VStack(spacing: 6) {
+            Button(action: onDelete) {
+                Image(systemName: "trash.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.red))
+            }
+            .buttonStyle(.plain)
+            .help("Delete")
+
+            if showComposeActions {
+                smallAction("arrowshape.turn.up.left", color: .blue, help: "Reply", action: onReply)
+                smallAction("arrowshape.turn.up.left.2", color: Color(red: 0.62, green: 0.55, blue: 0.95), help: "Reply All", action: onReplyAll)
+                smallAction("arrowshape.turn.up.right", color: .cyan, help: "Forward", action: onForward)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.35))
+    }
+
+    private func smallAction(_ systemImage: String, color: Color, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(color))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                let translation = value.translation.width
+                if translation < 0 {
+                    offset = max(-revealWidth, translation)
+                } else if isOpen {
+                    offset = min(0, -revealWidth + translation)
+                }
+            }
+            .onEnded { value in
+                let shouldOpen = value.translation.width < -(revealWidth * 0.35)
+                    || value.predictedEndTranslation.width < -(revealWidth * 0.5)
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    if shouldOpen {
+                        offset = -revealWidth
+                        onOpenChange(true)
+                    } else {
+                        offset = 0
+                        onOpenChange(false)
+                    }
+                }
+            }
+    }
+
+    private func close() {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            offset = 0
+            onOpenChange(false)
+        }
+    }
+}
+
+private struct MessageRowContent: View {
     let message: MailMessage
     let showUnreadDot: Bool
 
@@ -208,7 +328,6 @@ private struct MessageRow: View {
                     .lineLimit(2)
             }
         }
-        .padding(.vertical, 2)
     }
 
     private var primaryParty: String {
@@ -218,5 +337,12 @@ private struct MessageRow: View {
         case .inbox, .spam, .trash:
             return message.from.isEmpty ? "(Unknown sender)" : message.from
         }
+    }
+}
+
+private struct RowWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 320
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
