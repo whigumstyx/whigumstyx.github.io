@@ -1,48 +1,69 @@
 import AppKit
 import SwiftUI
 
-/// Lists message attachments and opens them with the system default app.
+/// Horizontal attachment strip for the bottom of the message reader.
 struct AttachmentsPanel: View {
     let attachments: [MailAttachment]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Attachments", systemImage: "paperclip")
-                .font(.headline)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
 
-            ForEach(attachments) { attachment in
-                HStack(spacing: 10) {
-                    Image(systemName: iconName(for: attachment.mimeType))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(attachment.filename)
-                            .lineLimit(1)
-                        Text(attachment.displaySize)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: true) {
+                HStack(alignment: .center, spacing: 10) {
+                    ForEach(attachments) { attachment in
+                        attachmentChip(attachment)
                     }
-
-                    Spacer(minLength: 8)
-
-                    Button("Open") {
-                        open(attachment)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button("Save…") {
-                        save(attachment)
-                    }
-                    .buttonStyle(.bordered)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 2)
             }
         }
-        .padding(12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.72))
+        .overlay(alignment: .top) {
+            Divider()
+        }
+    }
+
+    private func attachmentChip(_ attachment: MailAttachment) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: iconName(for: attachment.mimeType))
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(attachment.filename)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .help(attachment.filename)
+                Text(attachment.displaySize)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: 160, alignment: .leading)
+
+            Button("Open") { open(attachment) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+            Button("Save…") { save(attachment) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.85))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
     }
 
     private func iconName(for mime: String) -> String {
@@ -110,12 +131,10 @@ struct AttachmentsSheet: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    AttachmentsPanel(attachments: attachments)
-                        .padding()
-                }
+                AttachmentsPanel(attachments: attachments)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .frame(minWidth: 420, minHeight: 280)
+        .frame(minWidth: 520, minHeight: 180)
     }
 }

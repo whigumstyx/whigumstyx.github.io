@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v34-graph404-icon
+DagoMail build stamp: 2026-12-15-dagomail-v35-attachments-bottom

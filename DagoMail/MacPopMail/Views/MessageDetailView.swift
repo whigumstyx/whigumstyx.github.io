@@ -65,14 +65,6 @@ struct MessageDetailView: View {
                         }
                         .font(appearance.uiFontCaption)
 
-                        if message.hasViewableAttachments {
-                            AttachmentsPanel(attachments: message.viewableAttachments)
-                        } else if message.remoteHasAttachments || message.needsAttachmentRefresh {
-                            Label("Loading attachments…", systemImage: "paperclip")
-                                .font(appearance.uiFontCaption)
-                                .foregroundStyle(.secondary)
-                        }
-
                         Divider()
                     }
                     .padding(.horizontal, 24)
@@ -89,7 +81,6 @@ struct MessageDetailView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.horizontal, 16)
-                        .padding(.bottom, 16)
                     } else {
                         ScrollView {
                             Text(message.body.isEmpty ? "(No content)" : message.body)
@@ -97,10 +88,28 @@ struct MessageDetailView: View {
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 24)
-                                .padding(.bottom, 24)
+                                .padding(.bottom, 16)
                                 .frame(maxWidth: 900, alignment: .leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                    }
+
+                    if message.hasViewableAttachments {
+                        AttachmentsPanel(attachments: message.viewableAttachments)
+                    } else if message.remoteHasAttachments || message.needsAttachmentRefresh {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Label("Loading attachments…", systemImage: "paperclip")
+                                .font(appearance.uiFontCaption)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(nsColor: .controlBackgroundColor).opacity(0.72))
+                        .overlay(alignment: .top) { Divider() }
                     }
                 }
                 .toolbar {
