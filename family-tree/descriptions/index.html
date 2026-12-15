@@ -22,6 +22,18 @@ h1{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:28px;margin:
 .index a:hover{background:#f8e7d4}
 article{background:#fffdf8;border:1px solid #e4c48a;border-radius:12px;padding:14px 16px;margin:0 0 14px}
 article h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:22px;margin:0 0 8px;color:#8a3b28}
+button.edit-card{float:right;margin:0 0 8px 12px;font:inherit;font-size:14px;padding:6px 12px;border:1.5px solid #a34a32;border-radius:999px;background:#fffdf8;color:#8a3b28;cursor:pointer}
+button.edit-card:hover{background:#f8e7d4}
+.popup{position:fixed;inset:0;background:rgba(60,36,24,.4);display:flex;align-items:center;justify-content:center;z-index:50}
+.popup[hidden]{display:none}
+.popupcard{background:#fffdf8;border:2px solid #c45c3e;border-radius:14px;padding:16px 20px;max-width:720px;width:88%;max-height:86vh;overflow-y:auto;box-shadow:0 0 0 4px #e4c48a, 0 10px 30px rgba(60,36,24,.25)}
+.popupcard h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;margin:0 0 8px;color:#8a3b28}
+.popupcard label{display:block;margin:10px 0 4px;color:#8a3b28;font-weight:600;font-size:13px}
+.popupcard input,.popupcard textarea{font:inherit;width:100%;padding:8px 10px;border:1.5px solid #c4a574;border-radius:10px;background:#fff}
+.popupcard textarea{min-height:160px;resize:vertical}
+.popupcard .row{display:flex;gap:8px;margin-top:16px}
+.popupcard button{font:inherit;font-size:14px;padding:6px 12px;border:1.5px solid #a34a32;border-radius:999px;background:#8a3b28;color:#fffdf8;cursor:pointer}
+.popupcard button.quiet{background:#fffdf8;color:#8a3b28}
 article h3{font-size:15px;margin:12px 0 4px;color:#6a3a28}
 article p{margin:0 0 8px}
 article ul{margin:0;padding-left:18px}
@@ -722,5 +734,105 @@ a.backlink,p.back a{color:#8a3b28;font-weight:600}
 <article id="P88"><h2>Christina Elizabeth Mendoza</h2><p>Christina Elizabeth Mendoza was born on 27 Jul 2021 in Torrance, Los Angeles County, California.</p><p class="back"><a href="../">Back to the family tree</a></p></article>
 <article id="P68"><h2>Heath Alister Vierra</h2><p>Heath Alister Vierra was born on 13 Apr 2023 in Oakdale, Stanislaus County, California.</p><p class="back"><a href="../">Back to the family tree</a></p></article>
 </main>
+<div id="descedit" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="desctitle"><form id="descform" class="popupcard"><h2 id="desctitle">Edit description</h2><label for="desc-name">Name</label><input id="desc-name" autocomplete="off"><label for="desc-text">Description</label><textarea id="desc-text"></textarea><label for="desc-editor">Your name <span style="font-weight:400;color:#5c5348">(optional)</span></label><input id="desc-editor" autocomplete="name" placeholder="Leave blank if you prefer"><div class="row"><button type="submit">Save</button><button id="desccancel" class="quiet" type="button">Cancel</button></div></form></div>
+<script>
+"use strict";
+const DESC_KEY = "genova-desc-edits";
+const LOG_KEY = "genova-tree-edit-log";
+const EDITOR_KEY = "genova-tree-editor-name";
+let editingId = null;
+function readJson(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback)); } catch (e) { return fallback; }
+}
+function applyDescEdits() {
+  const all = readJson(DESC_KEY, {});
+  for (const id in all) {
+    const art = document.getElementById(id);
+    const saved = all[id];
+    if (!art || !saved) continue;
+    const heading = art.querySelector("h2");
+    const para = art.querySelector("p:not(.back)");
+    if (heading && saved.title) heading.textContent = saved.title;
+    if (para && saved.text != null) para.textContent = saved.text;
+    const link = document.querySelector('.index a[href="#' + id + '"]');
+    if (link && saved.title) link.textContent = saved.title;
+  }
+}
+async function clientPlace() {
+  const blank = { ip: "unavailable", city: "", state: "", country: "" };
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const res = await fetch("https://ipwho.is/", { signal: ctrl.signal });
+    clearTimeout(timer);
+    const data = await res.json();
+    if (!data || data.success === false) return blank;
+    return { ip: data.ip || "unavailable", city: data.city || "", state: data.region || "", country: data.country || "" };
+  } catch (e) {
+    return blank;
+  }
+}
+function appendLog(entry) {
+  const rows = readJson(LOG_KEY, []);
+  const list = Array.isArray(rows) ? rows : [];
+  list.unshift(entry);
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(list.slice(0, 200))); } catch (e) {}
+}
+function openDescEdit(art) {
+  editingId = art.id;
+  const heading = art.querySelector("h2");
+  const para = art.querySelector("p:not(.back)");
+  $("desctitle").textContent = "Edit " + (heading ? heading.textContent : "description");
+  $("desc-name").value = heading ? heading.textContent : "";
+  $("desc-text").value = para ? para.textContent : "";
+  try { $("desc-editor").value = localStorage.getItem(EDITOR_KEY) || ""; } catch (e) { $("desc-editor").value = ""; }
+  $("descedit").hidden = false;
+  $("desc-name").focus({ preventScroll: true });
+}
+function closeDescEdit() { $("descedit").hidden = true; editingId = null; }
+function $(id) { return document.getElementById(id); }
+async function saveDesc(ev) {
+  ev.preventDefault();
+  const art = document.getElementById(editingId);
+  if (!art) { closeDescEdit(); return; }
+  const heading = art.querySelector("h2");
+  const para = art.querySelector("p:not(.back)");
+  const title = $("desc-name").value.trim() || (heading ? heading.textContent : "");
+  const text = $("desc-text").value;
+  const beforeTitle = heading ? heading.textContent : "";
+  const beforeText = para ? para.textContent : "";
+  if (heading) heading.textContent = title;
+  if (para) para.textContent = text;
+  const link = document.querySelector('.index a[href="#' + art.id + '"]');
+  if (link) link.textContent = title;
+  const all = readJson(DESC_KEY, {});
+  all[art.id] = { title: title, text: text };
+  try { localStorage.setItem(DESC_KEY, JSON.stringify(all)); } catch (e) {}
+  const editor = $("desc-editor").value.trim();
+  const submit = ev.submitter;
+  if (submit) submit.disabled = true;
+  const place = await clientPlace();
+  if (submit) submit.disabled = false;
+  try { if (editor) localStorage.setItem(EDITOR_KEY, editor); else localStorage.removeItem(EDITOR_KEY); } catch (e) {}
+  const bits = [];
+  if (beforeTitle !== title) bits.push("name");
+  if (beforeText !== text) bits.push("description");
+  appendLog({ at: new Date().toISOString(), personId: art.id, person: title, editor: editor, ip: place.ip, city: place.city, state: place.state, country: place.country, summary: bits.length ? "updated " + bits.join(", ") : "saved with no changes" });
+  closeDescEdit();
+}
+applyDescEdits();
+for (const art of document.querySelectorAll("article[id]")) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "edit-card";
+  btn.textContent = "Edit";
+  art.insertBefore(btn, art.firstChild);
+  btn.addEventListener("click", () => openDescEdit(art));
+}
+$("descform").addEventListener("submit", saveDesc);
+$("desccancel").addEventListener("click", closeDescEdit);
+$("descedit").addEventListener("click", e => { if (e.target === $("descedit")) closeDescEdit(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("descedit").hidden) closeDescEdit(); });
+</script>
 </body>
 </html>
