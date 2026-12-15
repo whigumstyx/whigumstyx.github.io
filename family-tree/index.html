@@ -8,10 +8,13 @@
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45}
-header{padding:16px 18px 8px}
-header h1{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:28px;margin:0 0 6px;color:#8a3b28;font-weight:700;letter-spacing:.01em}
+header{padding:10px 18px 4px}
+header.compact h1{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:clamp(1.35rem,3.4vw,1.8rem);margin:0;color:#8a3b28;font-weight:700;letter-spacing:.01em}
+.viewbar{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin:0;padding:6px 2px}
+.viewbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;font-weight:600;color:#8a3b28}
+.viewbar select{font:inherit;padding:5px 10px;border:1.5px solid #a34a32;border-radius:999px;background:#fffdf8;color:#8a3b28}
 .summary{margin:0;color:#4e463c;max-width:1000px}
-section{padding:6px 18px 14px}
+section{padding:4px 18px 14px}
 #details{padding:0 0 8px}
 .popupcard.person{max-width:760px}
 .editform label{display:block;margin:10px 0 4px;color:#8a3b28;font-weight:600;font-size:13px}
@@ -103,18 +106,23 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <body>
 <div class="menubar"><span class="mt">Games &amp; Things</span></div>
 <div class="frieze" aria-hidden="true"></div>
-<header>
+<header class="compact">
 <h1>Genova family tree</h1>
-<p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
 </header>
 <section>
-<h2>Family tree</h2>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch. The card you open or close stays where it is. Next line opens one more generation under that person, and All below opens every descendant. Edit changes that person's name, birth, and death. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 <div id="stage">
 <div class="stage-bar">
-<div class="toolbar">
-<button id="zin" class="quiet">Zoom in</button><button id="zout" class="quiet">Zoom out</button><button id="fit" class="quiet">Fit all</button><button id="expand" class="quiet">Expand all</button><button id="three" class="quiet">Show 3 generations</button><button id="full" class="quiet" type="button" aria-pressed="false">Full screen</button><button id="editlog" class="quiet" type="button">Edit log</button>
+<div class="viewbar" role="group" aria-label="Zoom, expand, and generations">
+<button id="zin" class="quiet" type="button">Zoom in</button><button id="zout" class="quiet" type="button">Zoom out</button><button id="fit" class="quiet" type="button">Fit all</button><button id="expand" class="quiet" type="button">Expand all</button><label for="gens">Generations <select id="gens" aria-label="How many generations to show"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option></select></label><button id="full" class="quiet" type="button" aria-pressed="false">Full screen</button><button id="editlog" class="quiet" type="button">Edit log</button>
 </div>
+</div>
+<div class="treewrap">
+<div id="viewport" class="viewport">
+<canvas id="stars" class="stars" aria-hidden="true"></canvas>
+<svg id="svg" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="card-gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.38" stop-color="#ffffff" stop-opacity=".34"/><stop offset="0.5" stop-color="#ffffff" stop-opacity=".06"/><stop offset="0.62" stop-color="#fff6d2" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs><g id="scene"></g></svg>
+</div>
+</div>
+<p class="legend">Stripe colour marks the generation, in the colours of these pictures: terracotta roofs, warm tile, farmland green, sea, sky, then cathedral stone. Below Domenico that runs from his own generation to the sixth. Above him it marks the ancestor generation in the seven-generation report. The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Michael.</p>
 <div class="flight" id="flight">
 <p class="flight-title">Fly</p>
 <div class="flight-row" id="branch-buttons" role="group" aria-label="Family branches"></div>
@@ -134,14 +142,9 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </div>
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
-</div>
-<div class="treewrap">
-<div id="viewport" class="viewport">
-<canvas id="stars" class="stars" aria-hidden="true"></canvas>
-<svg id="svg" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="card-gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.38" stop-color="#ffffff" stop-opacity=".34"/><stop offset="0.5" stop-color="#ffffff" stop-opacity=".06"/><stop offset="0.62" stop-color="#fff6d2" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs><g id="scene"></g></svg>
-</div>
-</div>
-<p class="legend">Stripe colour marks the generation, in the colours of these pictures: terracotta roofs, warm tile, farmland green, sea, sky, then cathedral stone. Below Domenico that runs from his own generation to the sixth. Above him it marks the ancestor generation in the seven-generation report. The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Michael.</p>
+<p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch. The card you open or close stays where it is. Next line opens one more generation under that person, and All below opens every descendant. Edit changes that person's name, birth, and death. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+
 </div>
 </section>
 <section>
@@ -1676,16 +1679,30 @@ function initFlight() {
 $("zin").addEventListener("click", () => zoomBy(1.1));
 $("zout").addEventListener("click", () => zoomBy(1 / 1.1));
 $("fit").addEventListener("click", () => { pending = "fit"; renderTree(); });
+function showGenerations(n) {
+  n = Math.max(1, Math.min(7, n | 0));
+  const c = {};
+  for (const p of PPL) if (p.g && p.g >= n && hasKids(p.i)) c[p.i] = true;
+  state.collapsed = c;
+  state.sib = {};
+  state.ancGen = n;
+  const sel = $("gens");
+  if (sel && sel.value !== String(n)) sel.value = String(n);
+  pending = "root";
+  renderTree();
+}
 $("expand").addEventListener("click", () => {
   state.collapsed = {};
   state.ancGen = 8;
   const sib = {};
   for (const f of FAM) if (f.src === "anc" && f.c && f.c.length > 1) sib[f.i] = true;
   state.sib = sib;
+  const sel = $("gens");
+  if (sel) sel.value = "7";
   pending = "fit";
   renderTree();
 });
-$("three").addEventListener("click", () => { state.collapsed = Object.assign({}, DEFAULT_COLLAPSED); state.sib = {}; state.ancGen = 3; pending = "root"; renderTree(); });
+$("gens").addEventListener("change", () => showGenerations(+$("gens").value));
 $("search").addEventListener("input", e => { state.q = e.target.value; renderResults(); renderTree(); });
 $("popupclose").addEventListener("click", closePopup);
 $("popup").addEventListener("click", e => { if (e.target === $("popup")) closePopup(); });
