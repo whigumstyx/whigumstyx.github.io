@@ -27,7 +27,8 @@ section{padding:4px 18px 14px}
 .editform .row{display:flex;gap:8px;margin-top:16px}
 .editform fieldset{margin:14px 0 0;padding:8px 12px 12px;border:1px solid #e4c48a;border-radius:10px}
 .editform legend{padding:0 6px;color:#8a3b28;font-weight:700}
-#personclose{float:right;position:sticky;top:0;z-index:2;margin:0 0 8px 12px;background:#fffdf8}
+#person .dlg-actions{float:right;position:sticky;top:0;z-index:2;display:flex;gap:8px;margin:0 0 8px 12px}
+#person .dlg-actions button{background:#fffdf8}
 h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:22px;margin:12px 0 6px;color:#8a3b28;font-weight:700}
 h2::after{content:"";display:block;width:88px;height:3px;margin-top:4px;background:linear-gradient(90deg,#c45c3e 0 28px,#e4c48a 28px 48px,#5d8f3a 48px 68px,#2f8f9a 68px)}
 p.help{margin:4px 0 8px;color:#3f382f}
@@ -152,7 +153,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The card you open or close stays where it is. Next line opens one more generation under that person. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The ⌖ beside the years brings that card to the top center of the view. The card you open or close stays where it is. Next line opens one more generation under that person. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -204,7 +205,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </details>
 </section>
 <footer>Built from Document 1 (Descendants report, 9 Jan 2025), Document 2 (14 Feb 2021), and the Outline Seven Generation Ancestor Report for Domenico Genova (Family Tree Maker, 9 Jan 2025). None of the reports gives street addresses. The ancestor report gives a few death-place notes, and it contains no photographs.</footer>
-<div id="person" class="popup" hidden role="dialog" aria-modal="true" aria-label="Description"><div class="popupcard person"><button id="personclose" class="quiet" type="button">Close</button><p class="dlg-kicker">Description</p><div id="details"></div></div></div>
+<div id="person" class="popup" hidden role="dialog" aria-modal="true" aria-label="Description"><div class="popupcard person"><div class="dlg-actions"><button id="personedit" type="button">Edit</button><button id="personclose" class="quiet" type="button">Close</button></div><p class="dlg-kicker">Description</p><div id="details"></div></div></div>
 <div id="logdlg" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="logtitle"><div class="popupcard person"><h2 id="logtitle">Edit log</h2><div id="logbody"></div><button id="logclose" class="quiet" type="button">Close</button></div></div>
 <div id="editdlg" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="edittitle"><form id="editform" class="popupcard person editform"><div class="dlg-bar"><h2 id="edittitle">Edit</h2><div class="row"><button type="submit">Save</button><button id="editcancel" type="button" class="quiet">Cancel</button></div></div><div class="dlg-body"><label for="edit-name">Name</label><input id="edit-name" name="name" autocomplete="off"><label for="edit-born">Born</label><input id="edit-born" name="born" autocomplete="off"><label for="edit-born-place">Birthplace</label><input id="edit-born-place" name="bornplace" autocomplete="off"><label for="edit-died">Died</label><input id="edit-died" name="died" autocomplete="off"><label for="edit-died-place">Death place</label><input id="edit-died-place" name="diedplace" autocomplete="off"><label for="edit-job">Occupation</label><input id="edit-job" name="job" autocomplete="off"><fieldset class="mil"><legend>Military service</legend><label for="edit-mil-branch">Branch</label><input id="edit-mil-branch" name="branch" autocomplete="off" placeholder="For example, U.S. Army"><label for="edit-mil-rank">Rank</label><input id="edit-mil-rank" name="rank" autocomplete="off"><label for="edit-mil-from">From</label><input id="edit-mil-from" name="from" autocomplete="off"><label for="edit-mil-to">To</label><input id="edit-mil-to" name="to" autocomplete="off"><label for="edit-mil-note">Notes</label><input id="edit-mil-note" name="milnote" autocomplete="off"></fieldset><label for="edit-editor">Your name <span style="font-weight:400;color:#5c5348">(optional)</span></label><input id="edit-editor" name="editor" autocomplete="name" placeholder="Leave blank if you prefer"></div></form></div>
 <div id="popup" class="popup" hidden role="dialog" aria-modal="true"><div class="popupcard"><div id="popupbody"></div><button id="popupclose" class="quiet">Close</button></div></div>
@@ -266,7 +267,7 @@ function unionLines(f, pid, label) {
   const my = year(f.m); if (my) bits.push("m. " + my);
   if (f.v) { const dv = year(f.v); bits.push(dv ? "divorced " + dv : "divorced"); }
   if (bits.length) out.push({ t: bits.join(" · "), k: 3 });
-  const l = life(s); if (l) out.push({ t: l, k: 3 });
+  const l = life(s); if (l) out.push({ t: l, k: 3, aim: 1 });
   return out;
 }
 function hasKids(pid) { return (UNIONS[pid] || []).some(f => f.c.length > 0); }
@@ -275,7 +276,7 @@ function linesH(lines) { let h = 0; for (const l of lines) h += LH[l.k]; return 
 function personLines(p) {
   const out = [];
   for (const t of wrap(p.n, 14)) out.push({ t, k: 1 });
-  const l = life(p); if (l) out.push({ t: l, k: 2 });
+  const l = life(p); if (l) out.push({ t: l, k: 2, aim: 1 });
   if (p.sc) out.push({ t: "step", k: 3 });
   for (const line of serviceLines(p)) out.push(line);
   return out;
@@ -654,7 +655,7 @@ function hits() {
 function ancBox(p, extra) {
   const lines = [];
   for (const t of wrap(p.n, 14)) lines.push({ t: t, k: 1 });
-  const l = life(p); if (l) lines.push({ t: l, k: 2 });
+  const l = life(p); if (l) lines.push({ t: l, k: 2, aim: 1 });
   if (p.ag) lines.push({ t: "ancestor gen " + p.ag, k: 3 });
   if (extra) lines.push({ t: extra, k: 3 });
   const h = 8 + linesH(lines) + 8;
@@ -838,14 +839,20 @@ function renderNode(n, hitset) {
     rc.addEventListener("click", () => { if (moved < 6 && PIDX[r.id]) select(r.id); });
     g.appendChild(rc);
   }
-  let y = 8, personEnd = 0, seenSep = false;
+  let y = 8, personEnd = 0, seenSep = false, aimY = -1;
   n.lines.forEach(l => {
     if (l.k === 0) { seenSep = true; const yy = y + 4; y += LH[0]; g.appendChild(el("line", { x1: 14, x2: n.w - 10, y1: yy, y2: yy, stroke: "#d7c39a", "stroke-width": 1 })); return; }
     const base = y + LH[l.k] - 4; y += LH[l.k];
     if (!seenSep && !chip) personEnd = base;
+    if (l.aim && (chip || !seenSep)) aimY = base;
     g.appendChild(el("text", { x: chip ? 12 : 16, y: base, "font-size": l.k === 1 ? 14 : l.k === 2 ? 12.5 : 11.5, "font-weight": l.k === 1 ? 700 : 400, fill: l.k === 3 ? "#5c5147" : "#2b241d", "pointer-events": "none" }, l.t));
   });
-  if (!chip && PIDX[n.id] && PIDX[n.id].r) g.appendChild(el("text", { x: n.w - 8, y: personEnd + LH[2], "font-size": 10, "text-anchor": "end", fill: "#8a7d70", "pointer-events": "none" }, "#" + PIDX[n.id].r));
+  if (!chip && PIDX[n.id] && PIDX[n.id].r) {
+    const yNum = personEnd + LH[2];
+    const xNum = aimY >= 0 && Math.abs(aimY - yNum) < 3 ? n.w - 32 : n.w - 8;
+    g.appendChild(el("text", { x: xNum, y: yNum, "font-size": 10, "text-anchor": "end", fill: "#8a7d70", "pointer-events": "none" }, "#" + PIDX[n.id].r));
+  }
+  if (aimY >= 0) aimMark(g, n.w - 18, aimY - 12, n.key || n.id);
   if (wns.length > 0) {
     const bg = el("g", { transform: "translate(12," + (n.toggle && n.kind !== "chip" ? n.h - 42 : n.h - 20) + ")", style: "cursor:pointer" });
     bg.setAttribute("data-note", wns.join(","));
@@ -888,6 +895,24 @@ function wrapScreen(g, n) {
   face.appendChild(rock);
   g.appendChild(face);
   return g;
+}
+function aimMark(parent, x, y, key) {
+  const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
+  tg.setAttribute("data-aim", key);
+  tg.appendChild(el("title", {}, "Bring this card to the top center"));
+  tg.appendChild(el("text", { x: 8, y: 12, "font-size": 15, "text-anchor": "middle", "font-family": "\"Segoe UI Symbol\",\"Apple Symbols\",\"Noto Sans Symbols 2\",sans-serif", fill: "#8a3b28", "pointer-events": "none" }, "⌖"));
+  tg.addEventListener("pointerdown", e => e.stopPropagation());
+  tg.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) bringCardToTop(key); });
+  parent.appendChild(tg);
+}
+function bringCardToTop(key) {
+  if (!layout) return;
+  const n = layout.nodes.find(nn => (nn.key || nn.id) === key);
+  if (!n) return;
+  const r = vpSize();
+  const pad = 28;
+  const k = state.view.k;
+  animateView({ k: k, x: r.width / 2 - (n.x + n.w / 2) * k, y: pad - n.y * k }, 700);
 }
 function cardButton(parent, x, y, w, label, tip, fn) {
   const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
@@ -1461,7 +1486,7 @@ function ptPos(e) { const r = vp.getBoundingClientRect(); return { x: e.clientX 
 function onPersonCard(node) {
   let n = node;
   while (n && n !== vp) {
-    if (n.getAttribute && (n.hasAttribute("data-person") || n.hasAttribute("data-toggle") || n.hasAttribute("data-note") || n.hasAttribute("data-expand"))) return true;
+    if (n.getAttribute && (n.hasAttribute("data-person") || n.hasAttribute("data-toggle") || n.hasAttribute("data-note") || n.hasAttribute("data-expand") || n.hasAttribute("data-aim"))) return true;
     n = n.parentNode;
   }
   return false;
@@ -1830,6 +1855,7 @@ $("gens").addEventListener("change", () => showGenerations(+$("gens").value));
 $("search").addEventListener("input", e => { state.q = e.target.value; renderResults(); renderTree(); });
 $("popupclose").addEventListener("click", closePopup);
 $("popup").addEventListener("click", e => { if (e.target === $("popup")) closePopup(); });
+$("personedit").addEventListener("click", () => { if (state.selected && PIDX[state.selected]) openEdit(state.selected); });
 $("personclose").addEventListener("click", closePerson);
 $("person").addEventListener("click", e => { if (e.target === $("person")) closePerson(); });
 $("editform").addEventListener("submit", saveEdit);
