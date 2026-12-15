@@ -37,7 +37,7 @@ struct ContentView: View {
     }
 
     private var folderCounts: [MailFolder: Int] {
-        Dictionary(uniqueKeysWithValues: MailFolder.allCases.map { folder in
+        Dictionary(uniqueKeysWithValues: store.allFolders.map { folder in
             (folder, store.messages(in: folder).count)
         })
     }
@@ -75,6 +75,8 @@ struct ContentView: View {
 
     var body: some View {
         mainSplit
+            .tint(appearance.accentColor)
+            .background(appearance.windowBackground)
             .safeAreaInset(edge: .trailing, spacing: 0) {
                 GameWeaverGamesRail()
             }
@@ -110,6 +112,7 @@ struct ContentView: View {
                         try KeychainStore.savePassword(password)
                     }
                 }
+                .environmentObject(appearance)
             }
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])

@@ -239,7 +239,7 @@ final class MailService: ObservableObject {
 
     func move(_ id: UUID, to folder: MailFolder) throws {
         try store.move(id, to: folder)
-        statusMessage = "Moved to \(folder.rawValue)."
+        statusMessage = "Moved to \(store.displayName(for: folder))."
     }
 
     /// Soft-delete: messages always go to Trash.

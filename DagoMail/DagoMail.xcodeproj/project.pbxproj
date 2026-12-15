@@ -36,6 +36,7 @@
 		2C2A683A04E04111AF31E681 /* GameWeaverGamesRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC07 /* GameWeaverGamesRail.swift */; };
 		2C2A683A04E04111AF31E682 /* MailAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC08 /* MailAttachment.swift */; };
 		2C2A683A04E04111AF31E683 /* AppearanceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC09 /* AppearanceSettings.swift */; };
+		2C2A683A04E04111AF31E687 /* AppThemeTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0E /* AppThemeTemplate.swift */; };
 		2C2A683A04E04111AF31E684 /* AttachmentsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0A /* AttachmentsPanel.swift */; };
 		2C2A683A04E04111AF31E685 /* MailMainToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0B /* MailMainToolbar.swift */; };
 		2C2A683A04E04111AF31E686 /* MailAddressParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0C /* MailAddressParsing.swift */; };
@@ -75,6 +76,7 @@
 		F3B4C5D6E7F84900BBCCDDEE /* HTMLMailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLMailView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC08 /* MailAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailAttachment.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC09 /* AppearanceSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSettings.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC0E /* AppThemeTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppThemeTemplate.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0A /* AttachmentsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentsPanel.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0B /* MailMainToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailMainToolbar.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0C /* MailAddressParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailAddressParsing.swift; sourceTree = "<group>"; };
@@ -140,6 +142,7 @@
 				A2B3C4D5E6F74899AABBCC06 /* GameWeaverGame.swift */,
 				A2B3C4D5E6F74899AABBCC08 /* MailAttachment.swift */,
 				A2B3C4D5E6F74899AABBCC09 /* AppearanceSettings.swift */,
+				A2B3C4D5E6F74899AABBCC0E /* AppThemeTemplate.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -283,6 +286,7 @@
 				2C2A683A04E04111AF31E681 /* GameWeaverGamesRail.swift in Sources */,
 				2C2A683A04E04111AF31E682 /* MailAttachment.swift in Sources */,
 				2C2A683A04E04111AF31E683 /* AppearanceSettings.swift in Sources */,
+				2C2A683A04E04111AF31E687 /* AppThemeTemplate.swift in Sources */,
 				2C2A683A04E04111AF31E684 /* AttachmentsPanel.swift in Sources */,
 				2C2A683A04E04111AF31E685 /* MailMainToolbar.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,

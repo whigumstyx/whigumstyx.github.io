@@ -23,6 +23,10 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(uiFontSize, forKey: Keys.uiFontSize) }
     }
 
+    @Published var themeTemplate: AppThemeTemplate {
+        didSet { UserDefaults.standard.set(themeTemplate.rawValue, forKey: Keys.themeTemplate) }
+    }
+
     static let fontChoices: [String] = [
         "System",
         "Helvetica Neue",
@@ -47,6 +51,7 @@ final class AppearanceSettings: ObservableObject {
         static let bodyFontSize = "dagomail.bodyFontSize"
         static let uiFontName = "dagomail.uiFontName"
         static let uiFontSize = "dagomail.uiFontSize"
+        static let themeTemplate = "dagomail.themeTemplate"
     }
 
     private init() {
@@ -57,7 +62,18 @@ final class AppearanceSettings: ObservableObject {
         uiFontName = defaults.string(forKey: Keys.uiFontName) ?? "System"
         let uiSize = defaults.double(forKey: Keys.uiFontSize)
         uiFontSize = uiSize > 0 ? uiSize : 13
+        if let raw = defaults.string(forKey: Keys.themeTemplate),
+           let theme = AppThemeTemplate(rawValue: raw) {
+            themeTemplate = theme
+        } else {
+            themeTemplate = .default
+        }
     }
+
+    var accentColor: Color { themeTemplate.accentColor }
+    var secondaryAccent: Color { themeTemplate.secondaryAccent }
+    var windowBackground: Color { themeTemplate.windowBackground }
+    var sidebarBackground: Color { themeTemplate.sidebarBackground }
 
     var bodyFont: Font {
         font(named: bodyFontName, size: bodyFontSize)

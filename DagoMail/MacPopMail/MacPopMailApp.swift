@@ -32,6 +32,7 @@ struct MacPopMailApp: App {
                 .environmentObject(store)
                 .environmentObject(mailService)
                 .environmentObject(AppearanceSettings.shared)
+                .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 900, minHeight: 560)
         }
         .commands {
@@ -53,13 +54,28 @@ struct MacPopMailApp: App {
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             }
             CommandMenu("Folder") {
-                ForEach(MailFolder.allCases) { folder in
+                ForEach(store.allFolders) { folder in
                     Button {
                         store.selectedFolder = folder
                     } label: {
                         HStack {
-                            Text(folder.rawValue)
+                            Text(store.displayName(for: folder))
                             if store.selectedFolder == folder {
+                                Spacer(minLength: 12)
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
+            CommandMenu("View") {
+                ForEach(AppThemeTemplate.allCases) { theme in
+                    Button {
+                        AppearanceSettings.shared.themeTemplate = theme
+                    } label: {
+                        HStack {
+                            Text(theme.rawValue)
+                            if AppearanceSettings.shared.themeTemplate == theme {
                                 Spacer(minLength: 12)
                                 Image(systemName: "checkmark")
                             }
@@ -110,6 +126,7 @@ struct MacPopMailApp: App {
                     try KeychainStore.savePassword(password)
                 }
             }
+            .environmentObject(AppearanceSettings.shared)
             .frame(width: 580, height: 720)
         }
     }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MessageListView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var store: MailStore
 
     let folder: MailFolder
     let messages: [MailMessage]
@@ -87,7 +88,7 @@ struct MessageListView: View {
                 }
             }
         }
-        .navigationTitle(folder.rawValue)
+        .navigationTitle(store.displayName(for: folder))
         .onChange(of: selectedID) { _, _ in
             openSwipeID = nil
         }
@@ -125,11 +126,11 @@ struct MessageListView: View {
         Divider()
 
         Menu("Move to") {
-            ForEach(MailFolder.allCases) { destination in
+            ForEach(store.allFolders) { destination in
                 Button {
                     onMove(message.id, destination)
                 } label: {
-                    Label(destination.rawValue, systemImage: destination.systemImage)
+                    Label(store.displayName(for: destination), systemImage: destination.systemImage)
                 }
                 .disabled(destination == message.folder)
             }
@@ -168,6 +169,7 @@ struct MessageListView: View {
         case .drafts: return "Saved drafts will appear here."
         case .spam: return "No spam messages."
         case .trash: return "Trash is empty."
+        case .custom: return "Drop messages here or move them from another folder."
         }
     }
 }

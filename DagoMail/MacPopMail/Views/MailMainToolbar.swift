@@ -135,11 +135,14 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
     var body: some CustomizableToolbarContent {
         ToolbarItem(id: "move") {
             Menu {
-                ForEach(MailFolder.allCases) { destination in
+                ForEach(model.store.allFolders) { destination in
                     Button {
                         model.onMove(destination)
                     } label: {
-                        Label(destination.rawValue, systemImage: destination.systemImage)
+                        Label(
+                            model.store.displayName(for: destination),
+                            systemImage: destination.systemImage
+                        )
                     }
                     .disabled(!model.hasSelection || model.selectedMessage?.folder == destination)
                 }
@@ -181,6 +184,16 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
 
         ToolbarItem(id: "ui-font") {
             Menu {
+                Section("Theme") {
+                    ForEach(AppThemeTemplate.allCases) { theme in
+                        Button {
+                            model.appearance.themeTemplate = theme
+                        } label: {
+                            checkLabel(theme.rawValue, selected: model.appearance.themeTemplate == theme)
+                        }
+                    }
+                }
+                Divider()
                 Section("Menu & folder font") {
                     ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                         Button {
@@ -206,7 +219,7 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             } label: {
                 Label("UI Font", systemImage: "textformat.size")
             }
-            .help("Font for menus, folders, and message list")
+            .help("Theme, fonts for menus, folders, and message list")
         }
 
         ToolbarItem(id: "font-sizes") {

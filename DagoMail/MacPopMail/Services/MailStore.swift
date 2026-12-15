@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 final class MailStore: ObservableObject {
     @Published private(set) var messages: [MailMessage] = []
+    @Published private(set) var customFolders: [CustomMailFolder] = []
     @Published var account: AccountSettings = .empty
     /// Shared with the Folder menu and sidebar.
     @Published var selectedFolder: MailFolder = .inbox
@@ -35,6 +36,15 @@ final class MailStore: ObservableObject {
         rootURL.appendingPathComponent("account.json")
     }
 
+    private var customFoldersURL: URL {
+        rootURL.appendingPathComponent("custom-folders.json")
+    }
+
+    /// System mailboxes plus every user folder — for Move menus and counts.
+    var allFolders: [MailFolder] {
+        MailFolder.systemCases + customFolders.map(\.asFolder)
+    }
+
     func load() {
         try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: messagesURL),
@@ -45,6 +55,11 @@ final class MailStore: ObservableObject {
            let decoded = try? decoder.decode(AccountSettings.self, from: data) {
             account = decoded
         }
+        if let data = try? Data(contentsOf: customFoldersURL),
+           let decoded = try? decoder.decode([CustomMailFolder].self, from: data) {
+            customFolders = decoded.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        pruneOrphanCustomFolderSelection()
     }
 
     func saveAccount(_ settings: AccountSettings) throws {
@@ -54,6 +69,70 @@ final class MailStore: ObservableObject {
 
     func messages(in folder: MailFolder) -> [MailMessage] {
         messages.filter { $0.folder == folder }.sorted { $0.date > $1.date }
+    }
+
+    func displayName(for folder: MailFolder) -> String {
+        folder.displayName(customFolders: customFolders)
+    }
+
+    func childFolders(of parentID: UUID?) -> [CustomMailFolder] {
+        customFolders
+            .filter { $0.parentID == parentID }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    @discardableResult
+    func createFolder(named name: String, parentID: UUID? = nil) throws -> CustomMailFolder {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw MailStoreError.emptyFolderName
+        }
+        if let parentID {
+            guard customFolders.contains(where: { $0.id == parentID }) else {
+                throw MailStoreError.missingParentFolder
+            }
+        }
+        let folder = CustomMailFolder(name: trimmed, parentID: parentID)
+        customFolders.append(folder)
+        customFolders.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        try persistCustomFolders()
+        return folder
+    }
+
+    func renameFolder(_ id: UUID, to name: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw MailStoreError.emptyFolderName }
+        guard let index = customFolders.firstIndex(where: { $0.id == id }) else { return }
+        customFolders[index].name = trimmed
+        customFolders.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        try persistCustomFolders()
+    }
+
+    /// Deletes a custom folder and its descendants. Messages move to Inbox.
+    func deleteFolder(_ id: UUID) throws {
+        var doomed = Set<UUID>()
+        func collect(_ folderID: UUID) {
+            doomed.insert(folderID)
+            for child in customFolders where child.parentID == folderID {
+                collect(child.id)
+            }
+        }
+        collect(id)
+        guard !doomed.isEmpty else { return }
+
+        for index in messages.indices {
+            if case .custom(let folderID) = messages[index].folder, doomed.contains(folderID) {
+                messages[index].folder = .inbox
+            }
+        }
+
+        customFolders.removeAll { doomed.contains($0.id) }
+        try persistCustomFolders()
+        try persistMessages()
+
+        if case .custom(let selectedID) = selectedFolder, doomed.contains(selectedID) {
+            selectedFolder = .inbox
+        }
     }
 
     func knownPOPUIDLs() -> Set<String> {
@@ -143,5 +222,32 @@ final class MailStore: ObservableObject {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let data = try encoder.encode(account)
         try data.write(to: accountURL, options: .atomic)
+    }
+
+    private func persistCustomFolders() throws {
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let data = try encoder.encode(customFolders)
+        try data.write(to: customFoldersURL, options: .atomic)
+    }
+
+    private func pruneOrphanCustomFolderSelection() {
+        if case .custom(let id) = selectedFolder,
+           !customFolders.contains(where: { $0.id == id }) {
+            selectedFolder = .inbox
+        }
+    }
+}
+
+enum MailStoreError: LocalizedError {
+    case emptyFolderName
+    case missingParentFolder
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyFolderName:
+            return "Folder name can’t be empty."
+        case .missingParentFolder:
+            return "Parent folder wasn’t found."
+        }
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 /// Account settings editor (flat @State fields for reliable macOS text input).
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var appearance: AppearanceSettings
     @FocusState private var focusedField: Field?
 
     @State private var displayName: String
@@ -62,6 +63,28 @@ struct SettingsView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    fieldGroup("Appearance") {
+                        Picker("Theme template", selection: $appearance.themeTemplate) {
+                            ForEach(AppThemeTemplate.allCases) { theme in
+                                Text(theme.rawValue).tag(theme)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Text(appearance.themeTemplate == .italian
+                             ? "Italian uses green, white, and red accents inspired by the Italian flag."
+                             : "Default keeps the standard macOS look and system accent color.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if appearance.themeTemplate.showsItalianStripe {
+                            appearance.themeTemplate.stripeGradient
+                                .frame(height: 8)
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                        }
+                    }
+
                     fieldGroup("Sign-in method") {
                         Picker("Auth", selection: $authMethod) {
                             ForEach(MailAuthMethod.allCases) { method in
