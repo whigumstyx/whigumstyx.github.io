@@ -146,7 +146,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch. The card you open or close stays where it is. Next line opens one more generation under that person, and All below opens every descendant. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The card you open or close stays where it is. Next line opens one more generation under that person. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -313,7 +313,7 @@ function boxFor(p, withUnions, y, x, expanded) {
       regions.push({ y: start, h: h - start, id: sid });
     });
   }
-  h += hasKids(p.i) ? 46 : 12;
+  h += hasKids(p.i) ? 32 : 12;
   if (regions.some(r => !!(PIDX[r.id].wn && PIDX[r.id].wn.length))) h += 18;
   return { key: p.i, id: p.i, kind: "person", x, y, w: W, h, lines, regions, gen: p.g || 0, toggle: hasKids(p.i) ? (expanded ? "-" : "+") : "" };
 }
@@ -841,7 +841,7 @@ function renderNode(n, hitset) {
   });
   if (!chip && PIDX[n.id] && PIDX[n.id].r) g.appendChild(el("text", { x: n.w - 8, y: personEnd + LH[2], "font-size": 10, "text-anchor": "end", fill: "#8a7d70", "pointer-events": "none" }, "#" + PIDX[n.id].r));
   if (wns.length > 0) {
-    const bg = el("g", { transform: "translate(12," + (n.h - 20) + ")", style: "cursor:pointer" });
+    const bg = el("g", { transform: "translate(12," + (n.toggle && n.kind !== "chip" ? n.h - 42 : n.h - 20) + ")", style: "cursor:pointer" });
     bg.setAttribute("data-note", wns.join(","));
     bg.appendChild(el("rect", { width: bw, height: 16, rx: 8, fill: "#fdfbf6", stroke: "#9C3B1E" }));
     bg.appendChild(el("text", { x: bw / 2, y: 12, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#9C3B1E", "pointer-events": "none" }, "⚠ note " + wns.join(", ")));
@@ -852,20 +852,14 @@ function renderNode(n, hitset) {
   const editW = 40;
   const editX = n.w - editW - 6;
   if (n.toggle && n.kind !== "chip") {
+    const count = descCount(n.id);
+    const allOpen = descendantsOpen(n.id);
+    const label = (allOpen ? "Collapse all " : "Expand all ") + count;
+    const nextW = 70;
     const gap = 6;
-    const bw2 = Math.floor((n.w - 16 - gap) / 2);
-    cardButton(g, 8, n.h - 38, bw2, "Next line", "Open one more generation", () => expandNextLine(n.id));
-    cardButton(g, 8 + bw2 + gap, n.h - 38, bw2, "All below", "Open every descendant", () => expandAllDesc(n.id));
-  }
-  if (n.toggle) {
-    const tw = Math.max(26, n.toggle.length * 7 + 14);
-    const tg = el("g", { transform: "translate(" + (n.w - tw - 6) + "," + (n.h - 20) + ")", style: "cursor:pointer" });
-    tg.setAttribute("data-toggle", n.id);
-    tg.appendChild(el("rect", { width: tw, height: 16, rx: 8, fill: "#fffdf8", stroke: "#7f97b8" }));
-    tg.appendChild(el("text", { x: tw / 2, y: 12, "font-size": 11, "text-anchor": "middle", fill: "#2b241d", "pointer-events": "none" }, n.toggle === "-" ? "−" : n.toggle));
-    tg.addEventListener("pointerdown", e => e.stopPropagation());
-    tg.addEventListener("click", () => { if (moved < 6) toggle(n.id); });
-    g.appendChild(tg);
+    const yb = n.h - 22;
+    cardButton(g, 8, yb, nextW, "Next line", "Open one more generation", () => expandNextLine(n.id));
+    cardButton(g, 8 + nextW + gap, yb, n.w - 16 - gap - nextW, label, allOpen ? "Close every descendant" : "Open every descendant", () => toggleAllDesc(n.id));
   }
   if (!chip) g.appendChild(el("rect", { x: 10, y: 7, width: Math.max(12, editX - 16), height: 7, rx: 3, fill: "#fff", opacity: "0.35", "pointer-events": "none" }));
   if (n.kind !== "sib") cardButton(g, editX, 6, editW, "Edit", "Change this person's information", () => openEdit(n.id));
@@ -894,7 +888,8 @@ function cardButton(parent, x, y, w, label, tip, fn) {
   tg.setAttribute("data-expand", label);
   tg.appendChild(el("title", {}, tip));
   tg.appendChild(el("rect", { width: w, height: 16, rx: 8, fill: "#f4f7ee", stroke: "#5d8f3a" }));
-  tg.appendChild(el("text", { x: w / 2, y: 12, "font-size": 10, "font-weight": 700, "text-anchor": "middle", fill: "#2f5a24", "pointer-events": "none" }, label));
+  const size = label.length > 16 ? 8.5 : 10;
+  tg.appendChild(el("text", { x: w / 2, y: 12, "font-size": size, "font-weight": 700, "text-anchor": "middle", fill: "#2f5a24", "pointer-events": "none" }, label));
   tg.addEventListener("pointerdown", e => e.stopPropagation());
   tg.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) fn(); });
   parent.appendChild(tg);
@@ -1040,6 +1035,26 @@ function expandNextLine(pid) {
     }
     state.collapsed = c;
   });
+}
+function descendantsOpen(pid) {
+  if (state.collapsed[pid]) return false;
+  const kids = childIds(pid);
+  for (let i = 0; i < kids.length; i++) if (hasKids(kids[i]) && !descendantsOpen(kids[i])) return false;
+  return true;
+}
+function toggleAllDesc(pid) {
+  if (!descendantsOpen(pid)) { expandAllDesc(pid); return; }
+  const go = () => revealFrom(pid, () => {
+    const c = Object.assign({}, state.collapsed);
+    const walk = id => {
+      if (hasKids(id)) c[id] = true;
+      for (const ch of childIds(id)) walk(ch);
+    };
+    walk(pid);
+    state.collapsed = c;
+  });
+  if (!reduceMotion) shrinkAway(pid, go);
+  else go();
 }
 function expandAllDesc(pid) {
   revealFrom(pid, () => {
