@@ -3,6 +3,7 @@ import SwiftUI
 struct MessageListView: View {
     let folder: MailFolder
     let messages: [MailMessage]
+    var searchText: String = ""
     @Binding var selectedID: UUID?
     var onMove: (UUID, MailFolder) -> Void
     var onMoveToTrash: (UUID) -> Void
@@ -17,16 +18,28 @@ struct MessageListView: View {
 
     @State private var openSwipeID: UUID?
 
+    private var visibleMessages: [MailMessage] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return messages }
+        let needle = query.lowercased()
+        return messages.filter { message in
+            message.from.lowercased().contains(needle)
+                || message.to.lowercased().contains(needle)
+                || message.displaySubject.lowercased().contains(needle)
+                || message.preview.lowercased().contains(needle)
+        }
+    }
+
     var body: some View {
         List(selection: $selectedID) {
-            if messages.isEmpty {
+            if visibleMessages.isEmpty {
                 ContentUnavailableView(
-                    "No Messages",
+                    messages.isEmpty ? "No Messages" : "No Results",
                     systemImage: folder.systemImage,
-                    description: Text(emptyCopy)
+                    description: Text(messages.isEmpty ? emptyCopy : "Try a different search.")
                 )
             } else {
-                ForEach(messages) { message in
+                ForEach(visibleMessages) { message in
                     SwipeableMessageRow(
                         message: message,
                         showUnreadDot: folder == .inbox,
@@ -57,7 +70,7 @@ struct MessageListView: View {
                         }
                     )
                     .tag(message.id)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+                    .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
                     .draggable(MailDragPayload(messageID: message.id)) {
                         Label(message.displaySubject, systemImage: "envelope")
                             .padding(8)
@@ -155,6 +168,7 @@ struct MessageListView: View {
 
 /// Custom swipe reveal: panel is ≤1/3 of the row so ≥2/3 of the message stays visible.
 /// Delete on top; smaller Reply / Reply All / Forward stacked underneath.
+/// Actions stay hidden until the row is dragged open so they never cover list text.
 private struct SwipeableMessageRow: View {
     let message: MailMessage
     let showUnreadDot: Bool
@@ -168,53 +182,57 @@ private struct SwipeableMessageRow: View {
 
     @State private var offset: CGFloat = 0
     @State private var rowWidth: CGFloat = 320
+    @State private var isDragging = false
 
     /// Keep at least 2/3 of the message visible.
     private var revealWidth: CGFloat {
-        min(108, max(84, rowWidth / 3))
+        min(100, max(72, rowWidth / 3))
+    }
+
+    private var panelVisible: Bool {
+        isOpen || isDragging || offset < -0.5
     }
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            swipeActionPanel
-                .frame(width: revealWidth)
-                .frame(maxHeight: .infinity)
-
-            MessageRowContent(message: message, showUnreadDot: showUnreadDot)
-                .padding(.vertical, 2)
-                .padding(.trailing, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.background)
-                .offset(x: offset)
-                .gesture(swipeGesture)
-                .onTapGesture {
-                    if isOpen {
-                        close()
-                    }
+        MessageRowContent(message: message, showUnreadDot: showUnreadDot)
+            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .offset(x: offset)
+            .background(alignment: .trailing) {
+                swipeActionPanel
+                    .frame(width: revealWidth)
+                    .opacity(panelVisible ? 1 : 0)
+                    .allowsHitTesting(panelVisible)
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(swipeGesture)
+            .onTapGesture {
+                if isOpen {
+                    close()
                 }
-        }
-        .clipped()
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
             }
-        )
-        .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
-        .onChange(of: isOpen) { _, open in
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                offset = open ? -revealWidth : 0
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
+                }
+            )
+            .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
+            .onChange(of: isOpen) { _, open in
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    offset = open ? -revealWidth : 0
+                }
             }
-        }
     }
 
     private var swipeActionPanel: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             Button(action: onDelete) {
                 Image(systemName: "trash.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 6)
                     .background(Capsule().fill(Color.red))
             }
             .buttonStyle(.plain)
@@ -225,22 +243,19 @@ private struct SwipeableMessageRow: View {
                 smallAction("arrowshape.turn.up.left.2", color: Color(red: 0.62, green: 0.55, blue: 0.95), help: "Reply All", action: onReplyAll)
                 smallAction("arrowshape.turn.up.right", color: .cyan, help: "Forward", action: onForward)
             }
-
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.35))
     }
 
     private func smallAction(_ systemImage: String, color: Color, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 5)
+                .padding(.vertical, 4)
                 .background(Capsule().fill(color))
         }
         .buttonStyle(.plain)
@@ -250,6 +265,7 @@ private struct SwipeableMessageRow: View {
     private var swipeGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
+                isDragging = true
                 let translation = value.translation.width
                 if translation < 0 {
                     offset = max(-revealWidth, translation)
@@ -258,6 +274,7 @@ private struct SwipeableMessageRow: View {
                 }
             }
             .onEnded { value in
+                isDragging = false
                 let shouldOpen = value.translation.width < -(revealWidth * 0.35)
                     || value.predictedEndTranslation.width < -(revealWidth * 0.5)
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
@@ -297,16 +314,17 @@ private struct MessageRowContent: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(primaryParty)
                         .font(.headline)
                         .fontWeight(message.isRead ? .regular : .semibold)
                         .lineLimit(1)
-                    Spacer()
+                    Spacer(minLength: 8)
                     Text(message.date.formatted(date: .numeric, time: .shortened))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .layoutPriority(1)
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

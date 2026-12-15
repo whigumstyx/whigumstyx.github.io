@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct MessageDetailView: View {
@@ -101,9 +102,16 @@ struct MessageDetailView: View {
                                 onToggle: { onToggleFlag(message) }
                             )
                         } label: {
-                            Label("Flag", systemImage: message.isFlagged ? "flag.fill" : "flag")
+                            if let flag = message.flagColor {
+                                Label {
+                                    Text("Flag")
+                                } icon: {
+                                    Image(nsImage: flag.menuFlagImage)
+                                }
+                            } else {
+                                Label("Flag", systemImage: "flag")
+                            }
                         }
-                        .tint(message.flagColor?.color)
 
                         if message.folder == .trash {
                             Button(role: .destructive) {

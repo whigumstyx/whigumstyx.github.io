@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @main
@@ -54,16 +55,19 @@ struct MacPopMailApp: App {
             }
             CommandMenu("Flag") {
                 let hasSelection = store.selectedMessageID != nil
+                let current = store.selectedMessage?.flagColor
                 ForEach(MessageFlagColor.allCases) { color in
                     Button {
                         guard let id = store.selectedMessageID else { return }
                         try? mailService.setFlag(id, color: color)
                     } label: {
-                        Label {
+                        HStack {
+                            Image(nsImage: color.menuFlagImage)
                             Text(color.title)
-                        } icon: {
-                            Image(systemName: "flag.fill")
-                                .foregroundStyle(color.color)
+                            if current == color {
+                                Spacer(minLength: 12)
+                                Image(systemName: "checkmark")
+                            }
                         }
                     }
                     .disabled(!hasSelection)

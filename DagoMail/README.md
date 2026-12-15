@@ -17,10 +17,12 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v22-gameweaver-rail`
+3. Confirm `VERSION.txt` says `dagomail-v23-toolbar-flags`
 4. Scheme **DagoMail** → **My Mac** → Clean Build Folder → **⌘R**
 
 Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
+
+**Customize the window toolbar:** Control-click the toolbar (or use **View → Customize Toolbar…**) and drag items such as Get Mail, New Message, Reply/Reply All/Forward, Delete/Junk, Flag, Move, Print, Sidebar, Search, and spacers.
 
 ## Microsoft 365 / Outlook setup
 

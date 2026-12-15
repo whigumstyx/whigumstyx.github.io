@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct ContentView: View {
@@ -7,6 +8,8 @@ struct ContentView: View {
     @State private var showCompose = false
     @State private var showSettings = false
     @State private var composeMode: ComposeMode = .new
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var searchText = ""
 
     private var folder: MailFolder {
         get { store.selectedFolder }
@@ -23,123 +26,350 @@ struct ContentView: View {
         return message.folder != .drafts
     }
 
-    var body: some View {
-        HStack(spacing: 0) {
-            NavigationSplitView {
-                SidebarView(
-                    selection: $store.selectedFolder,
-                    counts: folderCounts,
-                    onDropMessage: { id, destination in
-                        moveMessage(id, to: destination)
-                    }
-                )
-                .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
-            } content: {
-                MessageListView(
-                    folder: folder,
-                    messages: store.messages(in: folder),
-                    selectedID: $store.selectedMessageID,
-                    onMove: { id, destination in
-                        _ = moveMessage(id, to: destination)
-                    },
-                    onMoveToTrash: { id in
-                        trashMessage(id)
-                    },
-                    onMarkSpam: { id in
-                        markSpam(id)
-                    },
-                    onDeleteForever: { id in
-                        deleteForever(id)
-                    },
-                    onToggleRead: { id, isRead in
-                        try? store.markRead(id, isRead: isRead)
-                    },
-                    onSetFlag: { id, color in
-                        try? mailService.setFlag(id, color: color)
-                    },
-                    onToggleFlag: { id in
-                        try? mailService.toggleFlag(id)
-                    },
-                    onReply: { message in
-                        composeMode = .reply(message)
-                        showCompose = true
-                    },
-                    onReplyAll: { message in
-                        composeMode = .replyAll(message)
-                        showCompose = true
-                    },
-                    onForward: { message in
-                        composeMode = .forward(message)
-                        showCompose = true
-                    }
-                )
-                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
-                .onChange(of: store.selectedFolder) { _, _ in
-                    store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
-                }
-            } detail: {
-                MessageDetailView(
-                    message: selectedMessage,
-                    onReply: { _ in startReply() },
-                    onReplyAll: { _ in startReplyAll() },
-                    onForward: { _ in startForward() },
-                    onSetFlag: { message, color in
-                        try? mailService.setFlag(message.id, color: color)
-                    },
-                    onToggleFlag: { message in
-                        try? mailService.toggleFlag(message.id)
-                    },
-                    onMarkSpam: { message in
-                        markSpam(message.id)
-                    },
-                    onTrash: { message in
-                        trashMessage(message.id)
-                    },
-                    onDeleteForever: { message in
-                        deleteForever(message.id)
-                    }
-                )
-            }
+    private var hasSelection: Bool {
+        store.selectedMessageID != nil
+    }
 
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            SidebarView(
+                selection: $store.selectedFolder,
+                counts: folderCounts,
+                onDropMessage: { id, destination in
+                    moveMessage(id, to: destination)
+                }
+            )
+            .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
+        } content: {
+            MessageListView(
+                folder: folder,
+                messages: store.messages(in: folder),
+                searchText: searchText,
+                selectedID: $store.selectedMessageID,
+                onMove: { id, destination in
+                    _ = moveMessage(id, to: destination)
+                },
+                onMoveToTrash: { id in
+                    trashMessage(id)
+                },
+                onMarkSpam: { id in
+                    markSpam(id)
+                },
+                onDeleteForever: { id in
+                    deleteForever(id)
+                },
+                onToggleRead: { id, isRead in
+                    try? store.markRead(id, isRead: isRead)
+                },
+                onSetFlag: { id, color in
+                    try? mailService.setFlag(id, color: color)
+                },
+                onToggleFlag: { id in
+                    try? mailService.toggleFlag(id)
+                },
+                onReply: { message in
+                    composeMode = .reply(message)
+                    showCompose = true
+                },
+                onReplyAll: { message in
+                    composeMode = .replyAll(message)
+                    showCompose = true
+                },
+                onForward: { message in
+                    composeMode = .forward(message)
+                    showCompose = true
+                }
+            )
+            .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
+            .onChange(of: store.selectedFolder) { _, _ in
+                store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
+            }
+        } detail: {
+            MessageDetailView(
+                message: selectedMessage,
+                onReply: { _ in startReply() },
+                onReplyAll: { _ in startReplyAll() },
+                onForward: { _ in startForward() },
+                onSetFlag: { message, color in
+                    try? mailService.setFlag(message.id, color: color)
+                },
+                onToggleFlag: { message in
+                    try? mailService.toggleFlag(message.id)
+                },
+                onMarkSpam: { message in
+                    markSpam(message.id)
+                },
+                onTrash: { message in
+                    trashMessage(message.id)
+                },
+                onDeleteForever: { message in
+                    deleteForever(message.id)
+                }
+            )
+        }
+        .safeAreaInset(edge: .trailing, spacing: 0) {
             GameWeaverGamesRail()
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+        .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
+        .toolbar(id: "dagomail.main") {
+            // Default set first — macOS Customize Toolbar uses these ids.
+            ToolbarItem(id: "sidebar", placement: .navigation) {
+                Button {
+                    toggleSidebar()
+                } label: {
+                    Label("Sidebar", systemImage: "sidebar.left")
+                }
+                .help("Show or hide the mailbox sidebar")
+            }
+
+            ToolbarItem(id: "get-mail") {
                 Button {
                     Task { await mailService.checkMail() }
                 } label: {
-                    Label("Get New Mail", systemImage: "envelope.badge")
+                    Label("Get Mail", systemImage: "envelope")
                 }
                 .disabled(mailService.isBusy)
                 .help("Get New Mail")
+            }
 
+            ToolbarItem(id: "new-message") {
+                Button {
+                    startCompose()
+                } label: {
+                    Label("New Message", systemImage: "square.and.pencil")
+                }
+                .help("Compose a new message")
+            }
+
+            ToolbarItem(id: "send") {
                 Button {
                     startSend()
                 } label: {
                     Label("Send", systemImage: "paperplane.fill")
                 }
-                .buttonStyle(.borderedProminent)
                 .help("Write and send a message")
             }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
 
-            ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarItemGroup(id: "reply-group") {
+                Button {
+                    startReply()
+                } label: {
+                    Label("Reply", systemImage: "arrowshape.turn.up.left")
+                }
+                .disabled(!canReply)
+                .help("Reply")
+
+                Button {
+                    startReplyAll()
+                } label: {
+                    Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
+                }
+                .disabled(!canReply)
+                .help("Reply All")
+
+                Button {
+                    startForward()
+                } label: {
+                    Label("Forward", systemImage: "arrowshape.turn.up.right")
+                }
+                .disabled(!canReply)
+                .help("Forward")
+            }
+
+            ToolbarItem(id: "reply") {
+                Button {
+                    startReply()
+                } label: {
+                    Label("Reply", systemImage: "arrowshape.turn.up.left")
+                }
+                .disabled(!canReply)
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "reply-all") {
+                Button {
+                    startReplyAll()
+                } label: {
+                    Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
+                }
+                .disabled(!canReply)
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "forward") {
+                Button {
+                    startForward()
+                } label: {
+                    Label("Forward", systemImage: "arrowshape.turn.up.right")
+                }
+                .disabled(!canReply)
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItemGroup(id: "delete-junk-group") {
+                Button {
+                    if let id = store.selectedMessageID { trashMessage(id) }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .disabled(!hasSelection)
+                .help("Move to Trash")
+
+                Button {
+                    if let id = store.selectedMessageID { markSpam(id) }
+                } label: {
+                    Label("Junk", systemImage: "xmark.bin")
+                }
+                .disabled(!hasSelection || selectedMessage?.folder == .spam)
+                .help("Mark as Spam")
+            }
+
+            ToolbarItem(id: "delete") {
+                Button {
+                    if let id = store.selectedMessageID { trashMessage(id) }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .disabled(!hasSelection)
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "junk") {
+                Button {
+                    if let id = store.selectedMessageID { markSpam(id) }
+                } label: {
+                    Label("Junk", systemImage: "xmark.bin")
+                }
+                .disabled(!hasSelection || selectedMessage?.folder == .spam)
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItemGroup(id: "read-unread-group") {
+                Button {
+                    if let id = store.selectedMessageID {
+                        try? store.markRead(id, isRead: false)
+                    }
+                } label: {
+                    Label("Unread", systemImage: "envelope.badge")
+                }
+                .disabled(!hasSelection || selectedMessage?.isRead == false)
+                .help("Mark as Unread")
+
+                Button {
+                    if let id = store.selectedMessageID {
+                        try? store.markRead(id, isRead: true)
+                    }
+                } label: {
+                    Label("Read", systemImage: "envelope.open")
+                }
+                .disabled(!hasSelection || selectedMessage?.isRead == true)
+                .help("Mark as Read")
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "flag") {
+                Menu {
+                    FlagMenuContent(
+                        current: selectedMessage?.flagColor,
+                        onSet: { color in
+                            guard let id = store.selectedMessageID else { return }
+                            try? mailService.setFlag(id, color: color)
+                        },
+                        onToggle: {
+                            guard let id = store.selectedMessageID else { return }
+                            try? mailService.toggleFlag(id)
+                        }
+                    )
+                } label: {
+                    if let flag = selectedMessage?.flagColor {
+                        Label {
+                            Text("Flag")
+                        } icon: {
+                            Image(nsImage: flag.menuFlagImage)
+                        }
+                    } else {
+                        Label("Flag", systemImage: "flag")
+                    }
+                }
+                .disabled(!hasSelection)
+                .help("Flag")
+            }
+
+            ToolbarItem(id: "move") {
+                Menu {
+                    ForEach(MailFolder.allCases) { destination in
+                        Button {
+                            if let id = store.selectedMessageID {
+                                _ = moveMessage(id, to: destination)
+                            }
+                        } label: {
+                            Label(destination.rawValue, systemImage: destination.systemImage)
+                        }
+                        .disabled(!hasSelection || selectedMessage?.folder == destination)
+                    }
+                } label: {
+                    Label("Move", systemImage: "folder")
+                }
+                .disabled(!hasSelection)
+                .help("Move to folder")
+            }
+
+            ToolbarItem(id: "move-to") {
+                Menu {
+                    ForEach(MailFolder.allCases) { destination in
+                        Button {
+                            if let id = store.selectedMessageID {
+                                _ = moveMessage(id, to: destination)
+                            }
+                        } label: {
+                            Label(destination.rawValue, systemImage: destination.systemImage)
+                        }
+                        .disabled(!hasSelection || selectedMessage?.folder == destination)
+                    }
+                } label: {
+                    Label("Move to…", systemImage: "folder")
+                }
+                .disabled(!hasSelection)
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "print") {
+                Button {
+                    printSelectedMessage()
+                } label: {
+                    Label("Print", systemImage: "printer")
+                }
+                .disabled(!hasSelection)
+                .help("Print")
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "settings") {
+                Button {
+                    showSettings = true
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .help("Settings")
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "mailbox-menu") {
                 Menu("Mailbox") {
                     Button("Get New Mail") {
                         Task { await mailService.checkMail() }
                     }
                     .disabled(mailService.isBusy)
-                    Button("Send…") {
-                        startSend()
-                    }
-                    Button("Compose") {
-                        startCompose()
-                    }
+                    Button("Send…") { startSend() }
+                    Button("Compose") { startCompose() }
                     Divider()
-                    Button("Settings…") {
-                        showSettings = true
-                    }
+                    Button("Settings…") { showSettings = true }
                 }
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
 
+            ToolbarItem(id: "folder-menu") {
                 Menu("Folder") {
                     ForEach(MailFolder.allCases) { item in
                         Button {
@@ -154,7 +384,10 @@ struct ContentView: View {
                         }
                     }
                 }
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
 
+            ToolbarItem(id: "message-menu") {
                 Menu("Message") {
                     Button("Send…") { startSend() }
                     Divider()
@@ -168,44 +401,26 @@ struct ContentView: View {
                     Button("Move to Trash", role: .destructive) {
                         if let id = store.selectedMessageID { trashMessage(id) }
                     }
-                    .disabled(store.selectedMessageID == nil)
+                    .disabled(!hasSelection)
                     Button("Mark as Spam") {
                         if let id = store.selectedMessageID { markSpam(id) }
                     }
-                    .disabled(store.selectedMessageID == nil || selectedMessage?.folder == .spam)
-                }
-
-                Menu {
-                    FlagMenuContent(
-                        current: selectedMessage?.flagColor,
-                        onSet: { color in
-                            guard let id = store.selectedMessageID else { return }
-                            try? mailService.setFlag(id, color: color)
-                        },
-                        onToggle: {
-                            guard let id = store.selectedMessageID else { return }
-                            try? mailService.toggleFlag(id)
-                        }
-                    )
-                } label: {
-                    Label("Flag", systemImage: selectedMessage?.isFlagged == true ? "flag.fill" : "flag")
-                }
-                .disabled(store.selectedMessageID == nil)
-                .tint(selectedMessage?.flagColor?.color)
-
-                Button {
-                    startCompose()
-                } label: {
-                    Label("Compose", systemImage: "square.and.pencil")
-                }
-
-                Button {
-                    showSettings = true
-                } label: {
-                    Label("Settings", systemImage: "gearshape")
+                    .disabled(!hasSelection || selectedMessage?.folder == .spam)
                 }
             }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "spacer") {
+                Spacer()
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+            ToolbarItem(id: "flexible-space") {
+                Spacer()
+            }
+            .defaultCustomization(.hidden, options: .alwaysAvailable)
         }
+        .toolbarRole(.editor)
         .safeAreaInset(edge: .bottom) {
             statusBar
         }
@@ -245,6 +460,37 @@ struct ContentView: View {
             guard let newValue else { return }
             try? store.markRead(newValue, isRead: true)
         }
+    }
+
+    private func toggleSidebar() {
+        withAnimation {
+            if columnVisibility == .detailOnly {
+                columnVisibility = .all
+            } else {
+                columnVisibility = .detailOnly
+            }
+        }
+    }
+
+    private func printSelectedMessage() {
+        guard let message = selectedMessage else { return }
+        let text = """
+        From: \(message.from)
+        To: \(message.to)
+        Date: \(message.date.formatted())
+        Subject: \(message.displaySubject)
+
+        \(message.body.isEmpty ? message.preview : message.body)
+        """
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
+        view.string = text
+        let printInfo = NSPrintInfo.shared
+        printInfo.horizontalPagination = .fit
+        printInfo.verticalPagination = .automatic
+        let op = NSPrintOperation(view: view, printInfo: printInfo)
+        op.showsPrintPanel = true
+        op.showsProgressPanel = true
+        op.run()
     }
 
     private func startCompose() {

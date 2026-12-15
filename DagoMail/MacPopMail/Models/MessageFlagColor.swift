@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Apple Mail–style message flags.
@@ -34,5 +35,9 @@ enum MessageFlagColor: String, CaseIterable, Codable, Identifiable, Hashable {
         case .green: return .green
         case .gray: return .gray
         }
+    }
+
+    var nsColor: NSColor {
+        NSColor(color)
     }
 }
