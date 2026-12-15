@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v37-compose-quote-attach
+DagoMail build stamp: 2026-12-15-dagomail-v38-launch-fix

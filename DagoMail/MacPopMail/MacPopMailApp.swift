@@ -1,29 +1,29 @@
 import AppKit
 import SwiftUI
 
+final class DagoMailAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Safe here — NSApp is ready. Setting the icon in App.init() can crash launch.
+        if let named = NSImage(named: "DagoMailLogo"), named.isValid {
+            NSApp.applicationIconImage = named
+        } else if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+                  let icns = NSImage(contentsOf: url), icns.isValid {
+            NSApp.applicationIconImage = icns
+        }
+    }
+}
+
 @main
 struct MacPopMailApp: App {
+    @NSApplicationDelegateAdaptor(DagoMailAppDelegate.self) private var appDelegate
     @StateObject private var store: MailStore
     @StateObject private var mailService: MailService
 
     init() {
-        Self.applyAppIcon()
         let store = MailStore()
         store.load()
         _store = StateObject(wrappedValue: store)
         _mailService = StateObject(wrappedValue: MailService(store: store))
-    }
-
-    /// Ensure Dock / Cmd-Tab show the logo even when asset-catalog AppIcon is blank.
-    private static func applyAppIcon() {
-        if let named = NSImage(named: "DagoMailLogo"), named.isValid {
-            NSApp.applicationIconImage = named
-            return
-        }
-        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-           let icns = NSImage(contentsOf: url), icns.isValid {
-            NSApp.applicationIconImage = icns
-        }
     }
 
     var body: some Scene {
