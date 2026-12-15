@@ -146,7 +146,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch. The card you open or close stays where it is. Next line opens one more generation under that person, and All below opens every descendant. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Use the +/− tags to open or close a branch. The card you open or close stays where it is. Next line opens one more generation under that person, and All below opens every descendant. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. The top of the chart stays inside the viewer. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -527,7 +527,20 @@ function expandPath(id, c) {
 function lifeShort(p) { const b = year(p.b), d = year(p.d); return b || d ? " (" + (b ? b : "") + (d ? " – " + d : "") + ")" : ""; }
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function treeTopY() {
+  if (!layout || !layout.nodes.length) return 0;
+  let minY = Infinity;
+  for (const n of layout.nodes) if (n.y < minY) minY = n.y;
+  return minY;
+}
+function clampView(v) {
+  const pad = 36;
+  const limit = pad - treeTopY() * v.k;
+  if (v.y >= limit) return v;
+  return { k: v.k, x: v.x, y: limit };
+}
 function applyView() {
+  state.view = clampView(state.view);
   scene.setAttribute("transform", "translate(" + state.view.x + "," + state.view.y + ") scale(" + state.view.k + ")");
   const stars = $("stars");
   if (stars) stars.style.transform = "translate(" + (state.view.x * 0.15) + "px," + (state.view.y * 0.15) + "px)";
@@ -567,10 +580,7 @@ function setViewTo(mode) {
   } else if (mode.indexOf("go:") === 0) {
     const id = mode.slice(3);
     const n = b.nodes.find(nn => nn.kind === "person" && nn.id === id);
-    if (n) {
-      const k = r.width < 600 ? 0.7 : 0.9;
-      state.view = { k, x: r.width / 2 - (n.x + n.w / 2) * k, y: r.height / 2 - (n.y + n.h / 2) * k };
-    }
+    if (n) state.view = viewFor(n);
   }
   applyView();
 }
@@ -592,11 +602,12 @@ function zoomAt(f, mx, my) {
     applyView();
     return;
   }
-  zoomGoal = next;
+  zoomGoal = clampView(next);
   if (!zoomFrame) zoomFrame = requestAnimationFrame(glideZoom);
 }
 function glideZoom() {
   if (!zoomGoal) { zoomFrame = 0; return; }
+  zoomGoal = clampView(zoomGoal);
   const v = state.view, t = zoomGoal;
   const e = 0.08;
   const k = v.k + (t.k - v.k) * e;
@@ -624,11 +635,12 @@ function panBy(dx, dy) {
     applyView();
     return;
   }
-  panGoal = next;
+  panGoal = clampView({ k: state.view.k, x: next.x, y: next.y });
   if (!panFrame) panFrame = requestAnimationFrame(glidePan);
 }
 function glidePan() {
   if (!panGoal) { panFrame = 0; return; }
+  panGoal = clampView({ k: state.view.k, x: panGoal.x, y: panGoal.y });
   const x = state.view.x + (panGoal.x - state.view.x) * 0.08;
   const y = state.view.y + (panGoal.y - state.view.y) * 0.08;
   state.view = { k: state.view.k, x: x, y: y };
@@ -1613,8 +1625,23 @@ function findNode(id) {
 }
 function viewFor(node) {
   const r = vpSize();
-  const k = r.width < 600 ? 0.72 : 0.95;
-  return { k: k, x: r.width / 2 - (node.x + node.w / 2) * k, y: r.height / 2 - (node.y + node.h / 2) * k };
+  const pad = 36;
+  const minY = treeTopY();
+  const cy = node.y + node.h / 2;
+  const span = Math.max(1, cy - minY);
+  let k = r.width < 600 ? 0.72 : 0.95;
+  const limitAt = kk => pad - minY * kk;
+  if (limitAt(k) > r.height / 2 - cy * k) {
+    const room = Math.max(80, r.height - pad - 24);
+    k = Math.min(k, Math.max(0.04, (room * 0.55) / span));
+  }
+  let y = r.height / 2 - cy * k;
+  if (y < limitAt(k)) y = limitAt(k);
+  if (y + (node.y + node.h) * k > r.height - 16) {
+    k = Math.max(0.04, (r.height - pad - 16) / Math.max(1, node.y + node.h - minY));
+    y = limitAt(k);
+  }
+  return clampView({ k: k, x: r.width / 2 - (node.x + node.w / 2) * k, y: y });
 }
 function stopMotion() {
   if (flyFrame) cancelAnimationFrame(flyFrame);
@@ -1635,6 +1662,7 @@ function stopTour() {
 function animateView(to, ms, done) {
   stopZoom();
   stopPan();
+  to = clampView(to);
   if (reduceMotion) {
     state.view = to; state.yaw = 0; state.gliding = false; applyView();
     if (done) done();
