@@ -7,6 +7,8 @@ struct ContentView: View {
     @State private var showCompose = false
     @State private var showSettings = false
     @State private var composeMode: ComposeMode = .new
+    @AppStorage(MailFontKind.emailKey) private var emailFontRaw = MailTypeface.system.rawValue
+    @AppStorage(MailFontKind.chromeKey) private var chromeFontRaw = MailTypeface.system.rawValue
 
     private var folder: MailFolder {
         get { store.selectedFolder }
@@ -123,6 +125,9 @@ struct ContentView: View {
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
+                MailFontPicker(title: "Email Font", selection: $emailFontRaw)
+                MailFontPicker(title: "Menu & Folders", selection: $chromeFontRaw)
+
                 Menu("Mailbox") {
                     Button("Get New Mail") {
                         Task { await mailService.checkMail() }
@@ -139,6 +144,7 @@ struct ContentView: View {
                         showSettings = true
                     }
                 }
+                .font(MailTypeface.stored(chromeFontRaw).font(size: 13))
 
                 Menu("Folder") {
                     ForEach(MailFolder.allCases) { item in
@@ -154,6 +160,7 @@ struct ContentView: View {
                         }
                     }
                 }
+                .font(MailTypeface.stored(chromeFontRaw).font(size: 13))
 
                 Menu("Message") {
                     Button("Send…") { startSend() }
@@ -174,6 +181,7 @@ struct ContentView: View {
                     }
                     .disabled(store.selectedMessageID == nil || selectedMessage?.folder == .spam)
                 }
+                .font(MailTypeface.stored(chromeFontRaw).font(size: 13))
 
                 Menu {
                     FlagMenuContent(

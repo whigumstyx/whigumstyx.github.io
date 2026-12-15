@@ -16,6 +16,7 @@ struct MessageListView: View {
     var onForward: (MailMessage) -> Void
 
     @State private var openSwipeID: UUID?
+    @AppStorage(MailFontKind.chromeKey) private var chromeFontRaw = MailTypeface.system.rawValue
 
     var body: some View {
         List(selection: $selectedID) {
@@ -68,6 +69,7 @@ struct MessageListView: View {
                 }
             }
         }
+        .font(MailTypeface.stored(chromeFontRaw).font(size: 13))
         .navigationTitle(folder.rawValue)
         .onChange(of: selectedID) { _, _ in
             openSwipeID = nil
@@ -283,6 +285,9 @@ private struct SwipeableMessageRow: View {
 private struct MessageRowContent: View {
     let message: MailMessage
     let showUnreadDot: Bool
+    @AppStorage(MailFontKind.chromeKey) private var chromeFontRaw = MailTypeface.system.rawValue
+
+    private var chrome: MailTypeface { .stored(chromeFontRaw) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -299,19 +304,18 @@ private struct MessageRowContent: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(primaryParty)
-                        .font(.headline)
-                        .fontWeight(message.isRead ? .regular : .semibold)
+                        .font(chrome.font(size: 14, weight: message.isRead ? .regular : .semibold))
                         .lineLimit(1)
                     Spacer()
                     Text(message.date.formatted(date: .numeric, time: .shortened))
-                        .font(.caption)
+                        .font(chrome.font(size: 11))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(message.displaySubject)
-                        .font(.subheadline)
+                        .font(chrome.font(size: 13))
                         .foregroundStyle(message.isRead ? .secondary : .primary)
                         .lineLimit(1)
                     if let flag = message.flagColor {
@@ -323,7 +327,7 @@ private struct MessageRowContent: View {
                 }
 
                 Text(message.preview)
-                    .font(.caption)
+                    .font(chrome.font(size: 12))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }

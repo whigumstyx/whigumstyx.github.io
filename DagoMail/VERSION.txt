@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v22-gameweaver-rail
+DagoMail build stamp: 2026-12-15-dagomail-v23-font-pickers
