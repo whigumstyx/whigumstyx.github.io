@@ -146,9 +146,10 @@ private struct MessageRow: View {
                             .foregroundStyle(flag.color)
                             .font(.caption)
                     }
-                    Text(message.date, style: .date)
+                    Text(message.date.formatted(date: .numeric, time: .shortened))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
                 Text(message.displaySubject)
                     .font(.subheadline)
