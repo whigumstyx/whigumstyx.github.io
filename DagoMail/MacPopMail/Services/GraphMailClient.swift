@@ -4,15 +4,24 @@ import Foundation
 enum GraphMailClient {
     enum GraphError: LocalizedError {
         case http(Int, String)
+        case notFound(String)
         case decoding
 
         var errorDescription: String? {
             switch self {
             case .http(let code, let body):
                 return "Microsoft Graph \(code): \(body)"
+            case .notFound:
+                return "That message is no longer on the server."
             case .decoding:
                 return "Could not decode Microsoft Graph response."
             }
+        }
+
+        var isNotFound: Bool {
+            if case .notFound = self { return true }
+            if case .http(404, _) = self { return true }
+            return false
         }
     }
 
@@ -65,19 +74,30 @@ enum GraphMailClient {
                   let remote = message.popUIDL,
                   remote.hasPrefix("graph:") else { continue }
             let graphID = String(remote.dropFirst("graph:".count))
-            if let refreshed = try await fetchSingleMessage(id: graphID, accessToken: accessToken) {
-                var merged = refreshed
-                merged.id = message.id
-                merged.folder = message.folder
-                merged.isRead = message.isRead
-                merged.flagColor = message.flagColor
-                // Keep prior attachments if a re-fetch returned none.
-                if merged.attachments.isEmpty, !message.attachments.isEmpty {
-                    merged.attachments = message.attachments
-                    merged.remoteHasAttachments = true
+            do {
+                if let refreshed = try await fetchSingleMessage(id: graphID, accessToken: accessToken) {
+                    var merged = refreshed
+                    merged.id = message.id
+                    merged.folder = message.folder
+                    merged.isRead = message.isRead
+                    merged.flagColor = message.flagColor
+                    // Keep prior attachments if a re-fetch returned none.
+                    if merged.attachments.isEmpty, !message.attachments.isEmpty {
+                        merged.attachments = message.attachments
+                        merged.remoteHasAttachments = true
+                    }
+                    merged.attachmentsProbed = true
+                    updated.append(merged)
                 }
-                merged.attachmentsProbed = true
-                updated.append(merged)
+            } catch let error as GraphError where error.isNotFound {
+                // Deleted/moved on the server — stop retrying this message.
+                var marked = message
+                marked.attachmentsProbed = true
+                marked.remoteHasAttachments = !marked.viewableAttachments.isEmpty
+                updated.append(marked)
+            } catch {
+                // Skip other per-message refresh failures; keep Check Mail useful.
+                continue
             }
         }
         return updated
@@ -360,8 +380,9 @@ enum GraphMailClient {
     }
 
     private static func percentEncodePath(_ value: String) -> String {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/+")
+        // Graph ids often include `=`, `/`, `+` — encode everything except unreserved chars.
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
@@ -369,6 +390,9 @@ enum GraphMailClient {
         guard let http = response as? HTTPURLResponse else { return }
         guard !(200..<300).contains(http.statusCode) else { return }
         let text = String(data: data, encoding: .utf8) ?? ""
+        if http.statusCode == 404 || text.localizedCaseInsensitiveContains("ErrorItemNotFound") {
+            throw GraphError.notFound(text)
+        }
         throw GraphError.http(http.statusCode, text)
     }
 

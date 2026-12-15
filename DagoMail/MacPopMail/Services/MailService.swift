@@ -294,10 +294,19 @@ final class MailService: ObservableObject {
             )
             if !refreshed.isEmpty {
                 try store.upsertMany(refreshed)
+            } else if var marked = store.messages.first(where: { $0.id == id }) {
+                // Nothing returned — avoid retrying forever on open.
+                marked.attachmentsProbed = true
+                try store.upsert(marked)
+            }
+        } catch let error as GraphMailClient.GraphError where error.isNotFound {
+            if var marked = store.messages.first(where: { $0.id == id }) {
+                marked.attachmentsProbed = true
+                marked.remoteHasAttachments = !marked.viewableAttachments.isEmpty
+                try? store.upsert(marked)
             }
         } catch {
-            // Keep the message readable even if attachment download fails.
-            lastError = error.localizedDescription
+            // Keep the message readable; don't sticky-banner attachment misses.
         }
     }
 
