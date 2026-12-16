@@ -78,7 +78,7 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        Text("Email body font is at the bottom of the mailbox sidebar.")
+                        Text("Mailbox and reading fonts are at the bottom of the mailbox sidebar.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

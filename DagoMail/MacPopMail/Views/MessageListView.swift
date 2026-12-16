@@ -349,17 +349,13 @@ private struct MessageRowContent: View {
                             .foregroundStyle(message.isRead ? .secondary : .primary)
                             .lineLimit(1)
                         if let flag = message.flagColor {
-                            Image(systemName: "flag.fill")
-                                .foregroundStyle(flag.color)
-                                .font(appearance.uiFontCaption)
+                            FlagGlyph(color: flag, pointSize: max(10, appearance.uiFontSize - 2))
                         }
                         Spacer(minLength: 0)
                     }
                 } else if let flag = message.flagColor {
                     HStack(spacing: 6) {
-                        Image(systemName: "flag.fill")
-                            .foregroundStyle(flag.color)
-                            .font(appearance.uiFontCaption)
+                        FlagGlyph(color: flag, pointSize: max(10, appearance.uiFontSize - 2))
                         Spacer(minLength: 0)
                     }
                 }

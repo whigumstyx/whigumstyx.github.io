@@ -26,10 +26,7 @@ struct MessageDetailView: View {
                                 .font(appearance.uiFontHeadline)
                                 .textSelection(.enabled)
                             if let flag = message.flagColor {
-                                Image(systemName: "flag.fill")
-                                    .foregroundStyle(flag.color)
-                                    .imageScale(.medium)
-                                    .accessibilityLabel("\(flag.title) flag")
+                                FlagGlyph(color: flag, pointSize: max(12, appearance.uiFontSize))
                             }
                             if message.hasViewableAttachments {
                                 Image(systemName: "paperclip")
@@ -148,23 +145,7 @@ struct MessageDetailView: View {
                               ? "\(message.viewableAttachments.count) attachment(s)"
                               : "No attachments")
 
-                        Menu {
-                            FlagMenuContent(
-                                current: message.flagColor,
-                                onSet: { onSetFlag(message, $0) },
-                                onToggle: { onToggleFlag(message) }
-                            )
-                        } label: {
-                            if let flag = message.flagColor {
-                                Label {
-                                    Text("Flag")
-                                } icon: {
-                                    Image(nsImage: flag.menuFlagImage)
-                                }
-                            } else {
-                                Label("Flag", systemImage: "flag")
-                            }
-                        }
+                        // Flag lives only on the main customizable toolbar (avoid a second Flag control).
 
                         if message.folder == .trash {
                             Button(role: .destructive) {

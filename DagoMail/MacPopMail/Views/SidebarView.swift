@@ -51,7 +51,7 @@ struct SidebarView: View {
             .scrollContentBackground(.hidden)
             .background(appearance.sidebarBackground)
 
-            bodyFontControls
+            fontControls
         }
         .navigationTitle("DagoMail")
         .sheet(isPresented: $showNewFolderSheet) {
@@ -87,13 +87,40 @@ struct SidebarView: View {
         }
     }
 
-    private var bodyFontControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Body font")
+    private var fontControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            fontPickerBlock(
+                title: "Mailbox font",
+                family: $appearance.uiFontName,
+                size: $appearance.uiFontSize,
+                sizes: AppearanceSettings.uiSizes
+            )
+            fontPickerBlock(
+                title: "Reading font",
+                family: $appearance.bodyFontName,
+                size: $appearance.bodyFontSize,
+                sizes: AppearanceSettings.bodySizes
+            )
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(appearance.sidebarBackground)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func fontPickerBlock(
+        title: String,
+        family: Binding<String>,
+        size: Binding<Double>,
+        sizes: [Double]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            Picker("Font", selection: $appearance.bodyFontName) {
+            Picker(title + " family", selection: family) {
                 ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                     Text(name).tag(name)
                 }
@@ -101,19 +128,14 @@ struct SidebarView: View {
             .labelsHidden()
             .pickerStyle(.menu)
 
-            Picker("Size", selection: $appearance.bodyFontSize) {
-                ForEach(AppearanceSettings.bodySizes, id: \.self) { size in
-                    Text("\(Int(size)) pt").tag(size)
+            Picker(title + " size", selection: size) {
+                ForEach(sizes, id: \.self) { value in
+                    Text("\(Int(value)) pt").tag(value)
                 }
             }
             .labelsHidden()
             .pickerStyle(.menu)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(appearance.sidebarBackground)
-        .overlay(alignment: .top) { Divider() }
     }
 
     /// Flattened visible custom folders — avoids recursive `some View` opaque types.
