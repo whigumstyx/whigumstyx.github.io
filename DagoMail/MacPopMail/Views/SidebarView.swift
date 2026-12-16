@@ -35,8 +35,8 @@ struct SidebarView: View {
 
                 outlineHeader("Folders", isExpanded: $foldersExpanded)
                 if foldersExpanded {
-                    ForEach(store.childFolders(of: nil)) { custom in
-                        customFolderTree(custom, depth: 1)
+                    ForEach(visibleCustomRows) { row in
+                        customFolderRow(row)
                     }
 
                     Button {
@@ -91,6 +91,32 @@ struct SidebarView: View {
         }
     }
 
+    /// Flattened visible custom folders — avoids recursive `some View` opaque types.
+    private var visibleCustomRows: [CustomFolderRow] {
+        var rows: [CustomFolderRow] = []
+        func walk(_ folder: CustomMailFolder, depth: Int) {
+            let children = store.childFolders(of: folder.id)
+            let isExpanded = expandedCustomIDs.contains(folder.id)
+            rows.append(
+                CustomFolderRow(
+                    folder: folder,
+                    depth: depth,
+                    hasChildren: !children.isEmpty,
+                    isExpanded: isExpanded
+                )
+            )
+            if isExpanded {
+                for child in children {
+                    walk(child, depth: depth + 1)
+                }
+            }
+        }
+        for root in store.childFolders(of: nil) {
+            walk(root, depth: 1)
+        }
+        return rows
+    }
+
     @ViewBuilder
     private func outlineHeader(_ title: String, isExpanded: Binding<Bool>) -> some View {
         Button {
@@ -116,47 +142,38 @@ struct SidebarView: View {
     }
 
     @ViewBuilder
-    private func customFolderTree(_ folder: CustomMailFolder, depth: Int) -> some View {
-        let children = store.childFolders(of: folder.id)
-        let isExpanded = expandedCustomIDs.contains(folder.id)
-
+    private func customFolderRow(_ row: CustomFolderRow) -> some View {
         HStack(spacing: 4) {
-            if children.isEmpty {
-                Color.clear.frame(width: 12)
-            } else {
+            if row.hasChildren {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) {
-                        if isExpanded {
-                            expandedCustomIDs.remove(folder.id)
+                        if row.isExpanded {
+                            expandedCustomIDs.remove(row.folder.id)
                         } else {
-                            expandedCustomIDs.insert(folder.id)
+                            expandedCustomIDs.insert(row.folder.id)
                         }
                     }
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                         .foregroundStyle(.secondary)
                         .frame(width: 12)
                 }
                 .buttonStyle(.plain)
+            } else {
+                Color.clear.frame(width: 12)
             }
 
-            folderLabel(folder.asFolder)
+            folderLabel(row.folder.asFolder)
         }
-        .padding(.leading, CGFloat(depth) * 10)
-        .tag(folder.asFolder)
+        .padding(.leading, CGFloat(row.depth) * 10)
+        .tag(row.folder.asFolder)
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
             guard let id = payloads.first?.messageID else { return false }
-            return onDropMessage(id, folder.asFolder)
+            return onDropMessage(id, row.folder.asFolder)
         } isTargeted: { _ in }
-        .contextMenu { customFolderMenu(folder) }
-
-        if isExpanded {
-            ForEach(children) { child in
-                customFolderTree(child, depth: depth + 1)
-            }
-        }
+        .contextMenu { customFolderMenu(row.folder) }
     }
 
     @ViewBuilder
@@ -251,4 +268,12 @@ struct SidebarView: View {
         .padding(20)
         .frame(width: 320)
     }
+}
+
+private struct CustomFolderRow: Identifiable, Hashable {
+    var id: UUID { folder.id }
+    let folder: CustomMailFolder
+    let depth: Int
+    let hasChildren: Bool
+    let isExpanded: Bool
 }

@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v41-font-menus
+DagoMail build stamp: 2026-12-15-dagomail-v42-sidebar-build-fix
