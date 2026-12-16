@@ -222,6 +222,16 @@ const PPL = DATA.people, FAM = DATA.fams, DISC = DATA.disc, STEPNOTE = DATA.step
 const STEP_PARENT = "P79";
 const GENC = ["#9C3B2E", "#C46A3A", "#5E8F32", "#2A8F86", "#2F6FA8", "#8A6A3E"];
 const W = 196, GX = 16, INDENT = 18, SGAP = 8, LH = [8, 18, 16, 15];
+const PHOTO_W = 46, PHOTO_H = 54, EDIT_W = 40;
+function rightCol(hasPhoto) {
+  const colW = hasPhoto ? PHOTO_W : EDIT_W;
+  const colX = W - colW - 6;
+  return { colX: colX, colW: colW, editX: colX + Math.round((colW - EDIT_W) / 2), editY: hasPhoto ? 6 + PHOTO_H + 4 : 6 };
+}
+function faceMin(hasPhoto) {
+  const col = rightCol(hasPhoto);
+  return col.editY + 16 + 8;
+}
 const PIDX = {}, FIDX = {}, UNIONS = {};
 for (const p of PPL) PIDX[p.i] = p;
 applyStoredEdits();
@@ -323,6 +333,7 @@ function boxFor(p, withUnions, y, x, expanded) {
       regions.push({ y: start, h: h - start, id: sid });
     });
   }
+  if (p.img && h < faceMin(true)) h = faceMin(true);
   h += hasKids(p.i) ? 32 : 12;
   if (regions.some(r => !!(PIDX[r.id].wn && PIDX[r.id].wn.length))) h += 18;
   return { key: p.i, id: p.i, kind: "person", x, y, w: W, h, lines, regions, gen: p.g || 0, toggle: hasKids(p.i) ? (expanded ? "-" : "+") : "" };
@@ -350,7 +361,9 @@ function layoutPerson(pid, collapsed) {
   us.forEach((f, idx) => {
     const sid = spouseOf(f, pid);
     const ul = unionLines(f, pid, ordinal(idx + 1) + " marriage").concat(serviceLines(PIDX[sid]));
-    const chip = { key: f.i + ":" + pid, id: sid, kind: "chip", x: 0, y: 0, w: W, h: 8 + linesH(ul) + 10 + (PIDX[sid].wn ? 18 : 0), lines: ul, regions: [{ y: 0, h: 8 + linesH(ul) + 8, id: sid }], gen: p.g || 0, toggle: "" };
+    const chipPhoto = !!(PIDX[sid] && PIDX[sid].img);
+    const chipH = Math.max(8 + linesH(ul) + 10 + (PIDX[sid].wn ? 18 : 0), chipPhoto ? faceMin(true) : 0);
+    const chip = { key: f.i + ":" + pid, id: sid, kind: "chip", x: 0, y: 0, w: W, h: chipH, lines: ul, regions: [{ y: 0, h: 8 + linesH(ul) + 8, id: sid }], gen: p.g || 0, toggle: "" };
     items.push({ chip, grp: f.c.length ? layoutChildren(f.c, collapsed) : null });
   });
   return compose(nd, items);
@@ -480,7 +493,7 @@ function dishFill(n) {
     href: DISH_URLS[dishIndex(n.key || n.id)],
     x: 0, y: 0, width: n.w, height: n.h,
     preserveAspectRatio: "xMidYMid slice",
-    opacity: "0.42",
+    opacity: "0.21",
     "pointer-events": "none"
   });
   img.setAttribute("style", "clip-path: inset(0 round 8px)");
@@ -679,7 +692,7 @@ function ancBox(p, extra) {
   const l = life(p); if (l) lines.push({ t: l, k: 2, aim: 1 });
   if (p.ag) lines.push({ t: "ancestor gen " + p.ag, k: 3 });
   if (extra) lines.push({ t: extra, k: 3 });
-  const h = 8 + linesH(lines) + 8;
+  const h = Math.max(8 + linesH(lines) + 8, p.img ? faceMin(true) : 0);
   return { key: p.i + ":" + (extra || ""), id: p.i, kind: "person", x: 0, y: 0, w: W, h: h, lines: lines, regions: [{ y: 0, h: h, id: p.i }], gen: p.ag || p.g || 1, toggle: "" };
 }
 function sibPill(fid, label) {
@@ -861,9 +874,14 @@ function renderNode(n, hitset) {
   }
   g.appendChild(dishFill(n));
   if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6], "pointer-events": "none" }));
+  const photo = PIDX[n.id] && PIDX[n.id].img;
+  const col = rightCol(!!photo);
+  const editW = EDIT_W;
+  const editX = col.editX;
+  const textRight = photo ? col.colX - 8 : n.w - 10;
   let y = 8, personEnd = 0, seenSep = false, aimY = -1;
   n.lines.forEach(l => {
-    if (l.k === 0) { seenSep = true; const yy = y + 4; y += LH[0]; g.appendChild(el("line", { x1: 14, x2: n.w - 10, y1: yy, y2: yy, stroke: "#d7c39a", "stroke-width": 1 })); return; }
+    if (l.k === 0) { seenSep = true; const yy = y + 4; y += LH[0]; g.appendChild(el("line", { x1: 14, x2: textRight, y1: yy, y2: yy, stroke: "#d7c39a", "stroke-width": 1 })); return; }
     const base = y + LH[l.k] - 4; y += LH[l.k];
     if (!seenSep && !chip) personEnd = base;
     if (l.aim && (chip || !seenSep)) aimY = base;
@@ -871,10 +889,10 @@ function renderNode(n, hitset) {
   });
   if (!chip && PIDX[n.id] && PIDX[n.id].r) {
     const yNum = personEnd + LH[2];
-    const xNum = aimY >= 0 && Math.abs(aimY - yNum) < 3 ? n.w - 32 : n.w - 8;
+    const xNum = photo ? col.colX - 28 : (aimY >= 0 && Math.abs(aimY - yNum) < 3 ? n.w - 32 : n.w - 8);
     g.appendChild(el("text", { x: xNum, y: yNum, "font-size": 10, "text-anchor": "end", fill: "#8a7d70", "pointer-events": "none" }, "#" + PIDX[n.id].r));
   }
-  if (aimY >= 0) aimMark(g, n.w - 18, aimY - 12, n.key || n.id);
+  if (aimY >= 0) aimMark(g, photo ? col.colX - 16 : n.w - 18, aimY - 12, n.key || n.id);
   if (wns.length > 0) {
     const bg = el("g", { transform: "translate(12," + (n.toggle && n.kind !== "chip" ? n.h - 42 : n.h - 20) + ")", style: "cursor:pointer" });
     bg.setAttribute("data-note", wns.join(","));
@@ -884,8 +902,6 @@ function renderNode(n, hitset) {
     bg.addEventListener("click", e => { e.stopPropagation(); openPopup(wns); });
     g.appendChild(bg);
   }
-  const editW = 40;
-  const editX = n.w - editW - 6;
   if (n.toggle && n.kind !== "chip") {
     const count = descCount(n.id);
     const allOpen = descendantsOpen(n.id);
@@ -896,8 +912,14 @@ function renderNode(n, hitset) {
     cardButton(g, 8, yb, nextW, "Next line", "Open one more generation", () => expandNextLine(n.id));
     cardButton(g, 8 + nextW + gap, yb, n.w - 16 - gap - nextW, label, allOpen ? "Close every descendant" : "Open every descendant", () => toggleAllDesc(n.id));
   }
-  if (!chip) g.appendChild(el("rect", { x: 10, y: 7, width: Math.max(12, editX - 16), height: 7, rx: 3, fill: "#fff", opacity: "0.35", "pointer-events": "none" }));
-  if (n.kind !== "sib") cardButton(g, editX, 6, editW, "Edit", "Change this person's information", () => openEdit(n.id));
+  if (!chip) g.appendChild(el("rect", { x: 10, y: 7, width: Math.max(12, col.colX - 16), height: 7, rx: 3, fill: "#fff", opacity: "0.35", "pointer-events": "none" }));
+  if (photo) {
+    const pic = el("image", { href: photo, x: col.colX, y: 6, width: PHOTO_W, height: PHOTO_H, preserveAspectRatio: "xMidYMid slice", "pointer-events": "none" });
+    pic.setAttribute("style", "clip-path: inset(0 round 6px)");
+    g.appendChild(pic);
+    g.appendChild(el("rect", { x: col.colX, y: 6, width: PHOTO_W, height: PHOTO_H, rx: 6, fill: "none", stroke: "#c5b48a", "stroke-width": 1, "pointer-events": "none" }));
+  }
+  if (n.kind !== "sib") cardButton(g, editX, col.editY, editW, "Edit", "Change this person's information", () => openEdit(n.id));
   return wrapScreen(g, n);
 }
 function wrapScreen(g, n) {
