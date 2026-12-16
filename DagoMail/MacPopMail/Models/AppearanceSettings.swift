@@ -97,7 +97,11 @@ final class AppearanceSettings: ObservableObject {
         if bodyFontName == "System" || bodyFontName.isEmpty {
             return #"-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif"#
         }
-        return #""\#(bodyFontName)", -apple-system, sans-serif"#
+        if bodyFontName == "SF Mono" || bodyFontName == "Menlo" || bodyFontName == "Courier New" {
+            return #"Menlo, "Courier New", ui-monospace, monospace"#
+        }
+        let cssName = Self.cssFamilyName(for: bodyFontName)
+        return #""\#(cssName)", -apple-system, "Helvetica Neue", sans-serif"#
     }
 
     func bumpBodySize(_ delta: Double) {
@@ -114,7 +118,43 @@ final class AppearanceSettings: ObservableObject {
         if name == "System" || name.isEmpty {
             return .system(size: size, weight: weight)
         }
-        // Custom fonts don't always honor weight; size is the primary control.
-        return .custom(name, size: size)
+        // Prefer a resolved macOS face so .custom() actually switches family.
+        if let face = NSFont(name: Self.postScriptName(for: name), size: size)
+            ?? NSFont(name: name, size: size) {
+            return Font(face)
+        }
+        return .custom(name, size: size).weight(weight)
+    }
+
+    /// Display name → CSS family used inside HTML mail.
+    private static func cssFamilyName(for displayName: String) -> String {
+        switch displayName {
+        case "SF Mono": return "ui-monospace, Menlo, monospace"
+        case "Helvetica Neue": return "Helvetica Neue"
+        case "Times New Roman": return "Times New Roman"
+        case "Courier New": return "Courier New"
+        case "Avenir Next": return "Avenir Next"
+        case "Gill Sans": return "Gill Sans"
+        default: return displayName
+        }
+    }
+
+    /// Display name → AppKit PostScript name for SwiftUI Text.
+    private static func postScriptName(for displayName: String) -> String {
+        switch displayName {
+        case "Helvetica Neue": return "HelveticaNeue"
+        case "Helvetica": return "Helvetica"
+        case "Arial": return "ArialMT"
+        case "Times New Roman": return "TimesNewRomanPSMT"
+        case "Georgia": return "Georgia"
+        case "Palatino": return "Palatino-Roman"
+        case "Avenir Next": return "AvenirNext-Regular"
+        case "Futura": return "Futura-Medium"
+        case "Gill Sans": return "GillSans"
+        case "Courier New": return "CourierNewPSMT"
+        case "Menlo": return "Menlo-Regular"
+        case "SF Mono": return "Menlo-Regular"
+        default: return displayName
+        }
     }
 }

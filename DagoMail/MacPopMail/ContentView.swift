@@ -209,6 +209,22 @@ struct ContentView: View {
                 enabled: appearance.showsLayoutOutlines
             )
         }
+        .navigationSplitViewStyle(.balanced)
+        // Selecting messages must not collapse the mailbox column.
+        .onChange(of: store.selectedMessageID) { _, _ in
+            restoreMailboxColumnIfNeeded()
+        }
+        .onChange(of: columnVisibility) { _, newValue in
+            if newValue == .detailOnly {
+                columnVisibility = .all
+            }
+        }
+    }
+
+    private func restoreMailboxColumnIfNeeded() {
+        if columnVisibility != .all {
+            columnVisibility = .all
+        }
     }
 
     private func printSelectedMessage() {

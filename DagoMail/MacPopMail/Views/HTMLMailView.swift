@@ -39,6 +39,7 @@ struct HTMLMailView: NSViewRepresentable {
     }
 
     static func wrappedDocument(_ html: String, fontFamilyCSS: String, fontSize: Double) -> String {
+        // Override inline font-family on message markup (`*` + !important beats style="").
         """
         <!DOCTYPE html>
         <html>
@@ -50,11 +51,13 @@ struct HTMLMailView: NSViewRepresentable {
           html, body {
             margin: 0;
             padding: 0;
-            font-family: \(fontFamilyCSS) !important;
             font-size: \(fontSize)px !important;
             line-height: 1.45;
             word-wrap: break-word;
             overflow-wrap: anywhere;
+          }
+          html, body, body *:not(code):not(pre):not(tt):not(kbd):not(samp) {
+            font-family: \(fontFamilyCSS) !important;
           }
           img, video { max-width: 100%; height: auto; }
           table { max-width: 100%; }

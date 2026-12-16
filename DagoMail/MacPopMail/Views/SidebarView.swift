@@ -186,6 +186,8 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 4, trailing: 8))
+        // Section headers are not mailbox destinations — keep List selection on folders only.
+        .selectionDisabled()
     }
 
     @ViewBuilder
