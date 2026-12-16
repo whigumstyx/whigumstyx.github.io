@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v45-italian-outlines
+DagoMail build stamp: 2026-12-16-dagomail-v46-links-frame-fix

@@ -44,7 +44,8 @@ struct GameWeaverGamesRail: View {
 
                 Spacer(minLength: 0)
             }
-            .frame(width: collapsedWidth, maxHeight: .infinity)
+            .frame(width: collapsedWidth)
+            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
