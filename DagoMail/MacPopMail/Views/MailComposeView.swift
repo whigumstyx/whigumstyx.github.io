@@ -125,16 +125,19 @@ struct MailComposeView: View {
 
             TextEditor(text: $messageText)
                 .font(.body)
+                .scrollContentBackground(.hidden)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 8)
-
-            if let quotedSource {
-                originalMessagePane(quotedSource)
-            }
+                // Keep the original / forwarded message pinned under the reply editor.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if let quotedSource {
+                        originalMessagePane(quotedSource)
+                    }
+                }
         }
-        .frame(minWidth: 620, minHeight: 520, alignment: .topLeading)
+        .frame(minWidth: 640, minHeight: 560, alignment: .topLeading)
         .navigationTitle(mode.navigationTitle)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -206,37 +209,56 @@ struct MailComposeView: View {
                 Spacer()
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Group {
-                        Text("From: \(message.from.isEmpty ? "—" : message.from)")
-                        Text("To: \(message.displayTo.isEmpty ? "—" : message.displayTo)")
-                        if !message.cc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text("Cc: \(message.cc)")
-                        }
-                        Text("Date: \(message.date.formatted(date: .long, time: .shortened))")
-                        Text("Subject: \(message.displaySubject)")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-
-                    Divider()
-
-                    Text(message.body.isEmpty ? "(No content)" : message.body)
-                        .font(.callout)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("From: \(message.from.isEmpty ? "—" : message.from)")
+                Text("To: \(message.displayTo.isEmpty ? "—" : message.displayTo)")
+                if !message.cc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Cc: \(message.cc)")
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+                Text("Date: \(message.date.formatted(date: .long, time: .shortened))")
+                Text("Subject: \(message.displaySubject)")
             }
-            .frame(minHeight: 140, idealHeight: 180, maxHeight: 240)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+
+            Divider()
+
+            Group {
+                if message.hasHTML, let html = message.htmlBody {
+                    HTMLMailView(
+                        html: html,
+                        fontFamilyCSS: AppearanceSettings.shared.bodyCSSFamily,
+                        fontSize: AppearanceSettings.shared.bodyFontSize
+                    )
+                } else {
+                    ScrollView {
+                        Text(quotePlainBody(for: message))
+                            .font(.callout)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                    }
+                }
+            }
+            .frame(minHeight: 160, idealHeight: 220, maxHeight: 280)
         }
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.92))
+    }
+
+    private func quotePlainBody(for message: MailMessage) -> String {
+        let plain = message.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !plain.isEmpty { return plain }
+        let preview = message.preview.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !preview.isEmpty, preview != "(No content)" { return preview }
+        return "(No content)"
     }
 
     private func composeField(label: String, text: Binding<String>) -> some View {
@@ -351,8 +373,21 @@ struct MailComposeView: View {
         return "Fwd: \(subject)"
     }
 
+    private static func quoteSourceText(for message: MailMessage) -> String {
+        let plain = message.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !plain.isEmpty { return plain }
+        if message.hasHTML, let html = message.htmlBody {
+            // Lightweight fallback when only HTML was stored.
+            return html
+                .replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: .regularExpression)
+                .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return ""
+    }
+
     private static func quotedBody(for message: MailMessage) -> String {
-        let quoted = message.body
+        let quoted = quoteSourceText(for: message)
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { "> \($0)" }
             .joined(separator: "\n")
@@ -368,7 +403,7 @@ struct MailComposeView: View {
         Date: \(message.date.formatted())
         Subject: \(message.subject)
 
-        \(message.body)
+        \(quoteSourceText(for: message))
         """
     }
 
