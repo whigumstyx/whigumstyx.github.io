@@ -1429,6 +1429,7 @@ function renderDetail() {
   const par = sel.f ? FIDX[sel.f] : undefined;
   const box = $("details"); box.textContent = "";
   box.appendChild(h("h2", { text: sel.n + (sel.r ? " (#" + sel.r + ")" : "") }));
+  if (sel.img) box.appendChild(h("img", { class: "portrait", src: sel.img, alt: "Photograph of " + sel.n }));
   if (DESC[sel.i]) {
     const bio = h("p", { class: "bio", text: "Loading the description…" });
     box.appendChild(bio);
