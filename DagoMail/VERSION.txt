@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v51-compose-window
+DagoMail build stamp: 2026-12-16-dagomail-v52-compose-binding-fix

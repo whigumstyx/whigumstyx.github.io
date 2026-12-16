@@ -3,31 +3,25 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Compose / reply / forward window root (opened via WindowGroup, not a modal sheet).
+/// With `defaultValue:`, WindowGroup provides `Binding<UUID>` (non-optional).
 struct ComposeWindowRoot: View {
-    @Binding var sessionID: UUID?
+    @Binding var sessionID: UUID
     @EnvironmentObject private var store: MailStore
     @EnvironmentObject private var mailService: MailService
 
     var body: some View {
-        Group {
-            if let sessionID {
-                MailComposeView(
-                    mode: ComposeSessionStore.shared.resolve(sessionID),
-                    accountEmail: store.account.emailAddress,
-                    onSend: { draft in
-                        await mailService.send(draft)
-                    },
-                    onSaveDraft: { draft in
-                        try mailService.saveDraft(draft)
-                    }
-                )
-                .onDisappear {
-                    ComposeSessionStore.shared.remove(sessionID)
-                }
-            } else {
-                ProgressView("Opening…")
-                    .frame(minWidth: 560, minHeight: 420)
+        MailComposeView(
+            mode: ComposeSessionStore.shared.resolve(sessionID),
+            accountEmail: store.account.emailAddress,
+            onSend: { draft in
+                await mailService.send(draft)
+            },
+            onSaveDraft: { draft in
+                try mailService.saveDraft(draft)
             }
+        )
+        .onDisappear {
+            ComposeSessionStore.shared.remove(sessionID)
         }
     }
 }
