@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v47-frame-overload-fix
+DagoMail build stamp: 2026-12-16-dagomail-v48-remove-inbox-arrow

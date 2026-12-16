@@ -48,7 +48,6 @@ struct MessageListView: View {
                         message: message,
                         showUnreadDot: folder == .inbox,
                         showComposeActions: folder != .drafts,
-                        showOpenHandle: folder == .inbox,
                         isOpen: openSwipeID == message.id,
                         onOpenChange: { open in
                             openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
@@ -180,8 +179,6 @@ private struct SwipeableMessageRow: View {
     let message: MailMessage
     let showUnreadDot: Bool
     let showComposeActions: Bool
-    /// Inbox-only left grip that opens the reply action strip.
-    let showOpenHandle: Bool
     let isOpen: Bool
     var onOpenChange: (Bool) -> Void
     var onSelect: () -> Void
@@ -194,7 +191,6 @@ private struct SwipeableMessageRow: View {
     @State private var rowWidth: CGFloat = 320
     @State private var isDragging = false
 
-    private let openHandleWidth: CGFloat = 40
     private let actionButtonSize: CGFloat = 34
     private let actionSpacing: CGFloat = 4
     private let actionPadding: CGFloat = 8
@@ -205,7 +201,7 @@ private struct SwipeableMessageRow: View {
         let needed = actionPadding * 2
             + buttonCount * actionButtonSize
             + max(0, buttonCount - 1) * actionSpacing
-        let contentWidth = max(1, rowWidth - (showOpenHandle ? openHandleWidth : 0))
+        let contentWidth = max(1, rowWidth)
         return min(contentWidth * 0.5, max(actionButtonSize + actionPadding * 2, needed))
     }
 
@@ -214,80 +210,40 @@ private struct SwipeableMessageRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            if showOpenHandle {
-                openHandle
-            }
-
-            MessageRowContent(message: message, showUnreadDot: showUnreadDot)
-                .padding(.vertical, 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .offset(x: offset)
-                .background(alignment: .trailing) {
-                    swipeActionPanel
-                        .frame(width: revealWidth)
-                        .opacity(panelVisible ? 1 : 0)
-                        .allowsHitTesting(panelVisible)
-                }
-                .clipped()
-                .contentShape(Rectangle())
-                // simultaneousGesture keeps List / tap selection working across the full row.
-                .simultaneousGesture(swipeGesture)
-                .onTapGesture {
-                    if isOpen {
-                        close()
-                    } else {
-                        onSelect()
-                    }
-                }
-        }
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
-            }
-        )
-        .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
-        .onChange(of: isOpen) { _, open in
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                offset = open ? -revealWidth : 0
-            }
-        }
-    }
-
-    private var openHandle: some View {
-        Button {
-            onSelect()
-            if isOpen {
-                close()
-            } else {
-                open()
-            }
-        } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.primary.opacity(isOpen ? 0.14 : 0.07))
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                Image(systemName: isOpen ? "chevron.right" : "chevron.left")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: openHandleWidth - 8, height: 36)
-            .frame(width: openHandleWidth)
+        MessageRowContent(message: message, showUnreadDot: showUnreadDot)
+            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(isOpen ? "Hide Reply actions" : "Show Reply, Reply All, Forward")
-    }
-
-    private func open() {
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-            offset = -revealWidth
-            onOpenChange(true)
-        }
+            .offset(x: offset)
+            .background(alignment: .trailing) {
+                swipeActionPanel
+                    .frame(width: revealWidth)
+                    .opacity(panelVisible ? 1 : 0)
+                    .allowsHitTesting(panelVisible)
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            // simultaneousGesture keeps List / tap selection working across the full row.
+            .simultaneousGesture(swipeGesture)
+            .onTapGesture {
+                if isOpen {
+                    close()
+                } else {
+                    onSelect()
+                }
+            }
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
+                }
+            )
+            .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
+            .onChange(of: isOpen) { _, open in
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    offset = open ? -revealWidth : 0
+                }
+            }
     }
 
     private var swipeActionPanel: some View {
