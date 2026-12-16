@@ -152,74 +152,26 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             .disabled(!model.hasSelection)
         }
 
-        ToolbarItem(id: "body-font") {
+        ToolbarItem(id: "body-font", placement: .primaryAction) {
             Menu {
-                Section("Message body font") {
-                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                        Button {
-                            model.appearance.bodyFontName = name
-                        } label: {
-                            checkLabel(name, selected: model.appearance.bodyFontName == name)
-                        }
-                    }
-                }
-                Divider()
-                Section("Body size") {
-                    ForEach(AppearanceSettings.bodySizes, id: \.self) { size in
-                        Button {
-                            model.appearance.bodyFontSize = size
-                        } label: {
-                            checkLabel(
-                                "\(Int(size)) pt",
-                                selected: abs(model.appearance.bodyFontSize - size) < 0.1
-                            )
-                        }
-                    }
-                }
+                AppearanceFontMenus.bodyFontMenu(appearance: model.appearance)
             } label: {
                 Label("Body Font", systemImage: "textformat")
             }
-            .help("Font for the email body")
+            .help("Font for the email body — also under View → Body Font")
         }
 
-        ToolbarItem(id: "ui-font") {
+        ToolbarItem(id: "ui-font", placement: .primaryAction) {
             Menu {
                 Section("Theme") {
-                    ForEach(AppThemeTemplate.allCases) { theme in
-                        Button {
-                            model.appearance.themeTemplate = theme
-                        } label: {
-                            checkLabel(theme.rawValue, selected: model.appearance.themeTemplate == theme)
-                        }
-                    }
+                    AppearanceFontMenus.themeMenu(appearance: model.appearance)
                 }
                 Divider()
-                Section("Menu & folder font") {
-                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                        Button {
-                            model.appearance.uiFontName = name
-                        } label: {
-                            checkLabel(name, selected: model.appearance.uiFontName == name)
-                        }
-                    }
-                }
-                Divider()
-                Section("UI size") {
-                    ForEach(AppearanceSettings.uiSizes, id: \.self) { size in
-                        Button {
-                            model.appearance.uiFontSize = size
-                        } label: {
-                            checkLabel(
-                                "\(Int(size)) pt",
-                                selected: abs(model.appearance.uiFontSize - size) < 0.1
-                            )
-                        }
-                    }
-                }
+                AppearanceFontMenus.uiFontMenu(appearance: model.appearance)
             } label: {
                 Label("UI Font", systemImage: "textformat.size")
             }
-            .help("Theme, fonts for menus, folders, and message list")
+            .help("Menu/mailbox font — also under View → Menu & Mailbox Font")
         }
 
         ToolbarItem(id: "font-sizes") {
@@ -279,15 +231,5 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             Spacer()
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
-    }
-
-    @ViewBuilder
-    private func checkLabel(_ title: String, selected: Bool) -> some View {
-        HStack {
-            Text(title)
-            if selected {
-                Image(systemName: "checkmark")
-            }
-        }
     }
 }

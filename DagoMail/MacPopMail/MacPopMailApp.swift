@@ -69,18 +69,15 @@ struct MacPopMailApp: App {
                 }
             }
             CommandMenu("View") {
-                ForEach(AppThemeTemplate.allCases) { theme in
-                    Button {
-                        AppearanceSettings.shared.themeTemplate = theme
-                    } label: {
-                        HStack {
-                            Text(theme.rawValue)
-                            if AppearanceSettings.shared.themeTemplate == theme {
-                                Spacer(minLength: 12)
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
+                Menu("Theme") {
+                    AppearanceFontMenus.themeMenu(appearance: AppearanceSettings.shared)
+                }
+                Divider()
+                Menu("Body Font") {
+                    AppearanceFontMenus.bodyFontMenu(appearance: AppearanceSettings.shared)
+                }
+                Menu("Menu & Mailbox Font") {
+                    AppearanceFontMenus.uiFontMenu(appearance: AppearanceSettings.shared)
                 }
             }
             CommandMenu("Flag") {
