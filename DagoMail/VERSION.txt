@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v57-brand-header
+DagoMail build stamp: 2026-12-16-dagomail-v58-toolbar-role-fix

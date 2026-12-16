@@ -90,8 +90,8 @@ struct ContentView: View {
                 MailToolbarPrimary(model: toolbarModel)
                 MailToolbarSecondary(model: toolbarModel)
             }
-            // `.editor` makes NavigationSplitView auto-hide the mailbox column on selection.
-            .toolbarRole(.browser)
+            // Do not use `.toolbarRole(.editor)` — it auto-hides the mailbox column.
+            // `.browser` is iOS-only; leave the default role on macOS.
             .onAppear {
                 columnVisibility = .all
                 if let toolbar = NSApp.keyWindow?.toolbar {
