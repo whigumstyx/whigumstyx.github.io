@@ -51,7 +51,6 @@ struct ContentView: View {
             canReply: canReply,
             hasSelection: hasSelection,
             selectedMessage: selectedMessage,
-            onToggleSidebar: toggleSidebar,
             onCompose: startCompose,
             onSend: startSend,
             onReply: startReply,
@@ -87,8 +86,8 @@ struct ContentView: View {
                     )
             }
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
-            // New id resets any prior saved layout after items were un-grouped / spacers added.
-            .toolbar(id: "dagomail.main.v2") {
+            // New id resets prior saved layout after removing the duplicate sidebar item.
+            .toolbar(id: "dagomail.main.v3") {
                 MailToolbarPrimary(model: toolbarModel)
                 MailToolbarSecondary(model: toolbarModel)
             }
@@ -227,16 +226,6 @@ struct ContentView: View {
                 appearance.themeTemplate.contentOutline,
                 enabled: appearance.showsLayoutOutlines
             )
-        }
-    }
-
-    private func toggleSidebar() {
-        withAnimation {
-            if columnVisibility == .detailOnly {
-                columnVisibility = .all
-            } else {
-                columnVisibility = .detailOnly
-            }
         }
     }
 

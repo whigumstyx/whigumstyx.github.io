@@ -10,7 +10,6 @@ struct MailToolbarModel {
     var hasSelection: Bool
     var selectedMessage: MailMessage?
 
-    var onToggleSidebar: () -> Void
     var onCompose: () -> Void
     var onSend: () -> Void
     var onReply: () -> Void
@@ -30,13 +29,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
     let model: MailToolbarModel
 
     var body: some CustomizableToolbarContent {
-        ToolbarItem(id: "sidebar", placement: .navigation) {
-            Button(action: model.onToggleSidebar) {
-                Label("Sidebar", systemImage: "sidebar.left")
-            }
-            .help("Show or hide the mailbox sidebar")
-        }
-
+        // Sidebar toggle comes from NavigationSplitView — do not add a second one.
         ToolbarItem(id: "get-mail") {
             Button {
                 Task { await model.mailService.checkMail() }

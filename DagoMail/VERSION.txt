@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v49-editable-toolbar
+DagoMail build stamp: 2026-12-16-dagomail-v50-one-sidebar-toggle
