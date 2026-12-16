@@ -56,6 +56,8 @@ struct SidebarView: View {
             .font(appearance.uiFont)
             .scrollContentBackground(.hidden)
             .background(appearance.sidebarBackground)
+
+            bodyFontControls
         }
         .navigationTitle("DagoMail")
         .sheet(isPresented: $showNewFolderSheet) {
@@ -89,6 +91,35 @@ struct SidebarView: View {
         } message: {
             Text(folderError ?? "")
         }
+    }
+
+    private var bodyFontControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Body font")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Picker("Font", selection: $appearance.bodyFontName) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+
+            Picker("Size", selection: $appearance.bodyFontSize) {
+                ForEach(AppearanceSettings.bodySizes, id: \.self) { size in
+                    Text("\(Int(size)) pt").tag(size)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(appearance.sidebarBackground)
+        .overlay(alignment: .top) { Divider() }
     }
 
     /// Flattened visible custom folders — avoids recursive `some View` opaque types.

@@ -84,47 +84,7 @@ struct SettingsView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 4))
                         }
 
-                        Divider().padding(.vertical, 4)
-
-                        Text("Email body font")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        HStack(spacing: 12) {
-                            Picker("Body font", selection: $appearance.bodyFontName) {
-                                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                                    Text(name).tag(name)
-                                }
-                            }
-                            .labelsHidden()
-                            Picker("Body size", selection: $appearance.bodyFontSize) {
-                                ForEach(AppearanceSettings.bodySizes, id: \.self) { size in
-                                    Text("\(Int(size)) pt").tag(size)
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(width: 90)
-                        }
-
-                        Text("Menu & mailbox font")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        HStack(spacing: 12) {
-                            Picker("UI font", selection: $appearance.uiFontName) {
-                                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                                    Text(name).tag(name)
-                                }
-                            }
-                            .labelsHidden()
-                            Picker("UI size", selection: $appearance.uiFontSize) {
-                                ForEach(AppearanceSettings.uiSizes, id: \.self) { size in
-                                    Text("\(Int(size)) pt").tag(size)
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(width: 90)
-                        }
-
-                        Text("Also available from the menu bar: View → Body Font / Menu & Mailbox Font, and the Body Font / UI Font toolbar buttons.")
+                        Text("Email body font is at the bottom of the mailbox sidebar.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -152,43 +152,6 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             .disabled(!model.hasSelection)
         }
 
-        ToolbarItem(id: "body-font", placement: .primaryAction) {
-            Menu {
-                AppearanceFontMenus.bodyFontMenu(appearance: model.appearance)
-            } label: {
-                Label("Body Font", systemImage: "textformat")
-            }
-            .help("Font for the email body — also under View → Body Font")
-        }
-
-        ToolbarItem(id: "ui-font", placement: .primaryAction) {
-            Menu {
-                Section("Theme") {
-                    AppearanceFontMenus.themeMenu(appearance: model.appearance)
-                }
-                Divider()
-                AppearanceFontMenus.uiFontMenu(appearance: model.appearance)
-            } label: {
-                Label("UI Font", systemImage: "textformat.size")
-            }
-            .help("Menu/mailbox font — also under View → Menu & Mailbox Font")
-        }
-
-        ToolbarItem(id: "font-sizes") {
-            ControlGroup {
-                Button {
-                    model.appearance.bumpBodySize(-1)
-                } label: {
-                    Label("Smaller", systemImage: "textformat.size.smaller")
-                }
-                Button {
-                    model.appearance.bumpBodySize(1)
-                } label: {
-                    Label("Bigger", systemImage: "textformat.size.larger")
-                }
-            }
-        }
-
         ToolbarItem(id: "read-unread-group") {
             ControlGroup {
                 Button {
