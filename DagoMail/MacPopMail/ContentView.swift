@@ -86,12 +86,14 @@ struct ContentView: View {
             }
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
             // New id resets prior saved layout after removing the duplicate sidebar item.
-            .toolbar(id: "dagomail.main.v3") {
+            .toolbar(id: "dagomail.main.v4") {
                 MailToolbarPrimary(model: toolbarModel)
                 MailToolbarSecondary(model: toolbarModel)
             }
-            .toolbarRole(.editor)
+            // `.editor` makes NavigationSplitView auto-hide the mailbox column on selection.
+            .toolbarRole(.browser)
             .onAppear {
+                columnVisibility = .all
                 if let toolbar = NSApp.keyWindow?.toolbar {
                     toolbar.allowsUserCustomization = true
                     toolbar.autosavesConfiguration = true
@@ -210,19 +212,22 @@ struct ContentView: View {
             )
         }
         .navigationSplitViewStyle(.balanced)
-        // Selecting messages must not collapse the mailbox column.
+        // Selecting a message often flips visibility to `.doubleColumn` (sidebar gone).
+        // Keep mailboxes + folders visible while browsing mail.
         .onChange(of: store.selectedMessageID) { _, _ in
-            restoreMailboxColumnIfNeeded()
+            pinMailboxColumnVisible()
         }
         .onChange(of: columnVisibility) { _, newValue in
-            if newValue == .detailOnly {
-                columnVisibility = .all
+            if newValue != .all {
+                pinMailboxColumnVisible()
             }
         }
     }
 
-    private func restoreMailboxColumnIfNeeded() {
-        if columnVisibility != .all {
+    private func pinMailboxColumnVisible() {
+        guard columnVisibility != .all else { return }
+        // Defer so we don't fight a split-view update mid-render.
+        DispatchQueue.main.async {
             columnVisibility = .all
         }
     }
