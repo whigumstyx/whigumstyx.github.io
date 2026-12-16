@@ -9,8 +9,10 @@ struct ContentView: View {
 
     @State private var showSettings = false
     @State private var showAttachments = false
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText = ""
+    /// Fixed mailbox column — NavigationSplitView was auto-hiding it when selecting messages.
+    @State private var mailboxColumnWidth: CGFloat = 220
+    @State private var mailboxResizeOrigin: CGFloat?
 
     private var folder: MailFolder {
         get { store.selectedFolder }
@@ -73,66 +75,66 @@ struct ContentView: View {
     }
 
     var body: some View {
-        mainSplit
-            .tint(appearance.accentColor)
-            .background(appearance.windowBackground)
-            .preferredColorScheme(appearance.preferredColorScheme)
-            .safeAreaInset(edge: .trailing, spacing: 0) {
-                GameWeaverGamesRail()
-                    .dagoLayoutOutline(
-                        appearance.themeTemplate.linksOutline,
-                        enabled: appearance.showsLayoutOutlines
-                    )
-            }
-            .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
-            // New id resets prior saved layout after removing the duplicate sidebar item.
-            .toolbar(id: "dagomail.main.v4") {
-                MailToolbarPrimary(model: toolbarModel)
-                MailToolbarSecondary(model: toolbarModel)
-            }
-            // Do not use `.toolbarRole(.editor)` — it auto-hides the mailbox column.
-            // `.browser` is iOS-only; leave the default role on macOS.
-            .onAppear {
-                columnVisibility = .all
-                if let toolbar = NSApp.keyWindow?.toolbar {
-                    toolbar.allowsUserCustomization = true
-                    toolbar.autosavesConfiguration = true
+        NavigationStack {
+            mainSplit
+                .tint(appearance.accentColor)
+                .background(appearance.windowBackground)
+                .preferredColorScheme(appearance.preferredColorScheme)
+                .navigationTitle(store.displayName(for: folder))
+                .safeAreaInset(edge: .trailing, spacing: 0) {
+                    GameWeaverGamesRail()
+                        .dagoLayoutOutline(
+                            appearance.themeTemplate.linksOutline,
+                            enabled: appearance.showsLayoutOutlines
+                        )
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                statusBar
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView(settings: store.account) { settings, password in
-                    try store.saveAccount(settings)
-                    if password.isEmpty {
-                        try KeychainStore.deletePassword()
-                    } else {
-                        try KeychainStore.savePassword(password)
+                .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
+                // New id resets prior saved layout after removing the duplicate sidebar item.
+                .toolbar(id: "dagomail.main.v5") {
+                    MailToolbarPrimary(model: toolbarModel)
+                    MailToolbarSecondary(model: toolbarModel)
+                }
+                .onAppear {
+                    if let toolbar = NSApp.keyWindow?.toolbar {
+                        toolbar.allowsUserCustomization = true
+                        toolbar.autosavesConfiguration = true
                     }
                 }
-                .environmentObject(appearance)
-            }
-            .sheet(isPresented: $showAttachments) {
-                AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
-            }
-            .onAppear {
-                if store.selectedMessageID == nil {
-                    store.selectedMessageID = store.messages(in: folder).first?.id
+                .safeAreaInset(edge: .bottom) {
+                    statusBar
                 }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
-                startSend()
-            }
-            .onChange(of: store.selectedMessageID) { _, newValue in
-                guard let newValue else { return }
-                try? store.markRead(newValue, isRead: true)
-                Task { await mailService.ensureAttachments(for: newValue) }
-            }
+                .sheet(isPresented: $showSettings) {
+                    SettingsView(settings: store.account) { settings, password in
+                        try store.saveAccount(settings)
+                        if password.isEmpty {
+                            try KeychainStore.deletePassword()
+                        } else {
+                            try KeychainStore.savePassword(password)
+                        }
+                    }
+                    .environmentObject(appearance)
+                }
+                .sheet(isPresented: $showAttachments) {
+                    AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
+                }
+                .onAppear {
+                    if store.selectedMessageID == nil {
+                        store.selectedMessageID = store.messages(in: folder).first?.id
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
+                    startSend()
+                }
+                .onChange(of: store.selectedMessageID) { _, newValue in
+                    guard let newValue else { return }
+                    try? store.markRead(newValue, isRead: true)
+                    Task { await mailService.ensureAttachments(for: newValue) }
+                }
+        }
     }
 
     private var mainSplit: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        HStack(spacing: 0) {
             SidebarView(
                 selection: $store.selectedFolder,
                 counts: folderCounts,
@@ -140,12 +142,16 @@ struct ContentView: View {
                     moveMessage(id, to: destination)
                 }
             )
+            .frame(width: mailboxColumnWidth)
+            .frame(maxHeight: .infinity)
+            .background(appearance.sidebarBackground)
             .dagoLayoutOutline(
                 appearance.themeTemplate.mailboxOutline,
                 enabled: appearance.showsLayoutOutlines
             )
-            .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
-        } content: {
+
+            mailboxResizeHandle
+
             MessageListView(
                 folder: folder,
                 messages: store.messages(in: folder),
@@ -176,15 +182,23 @@ struct ContentView: View {
                     presentCompose(.forward(message))
                 }
             )
+            .frame(minWidth: 280, idealWidth: 360, maxWidth: 480)
+            .frame(maxHeight: .infinity)
+            .background(Color(nsColor: .controlBackgroundColor))
             .dagoLayoutOutline(
                 appearance.themeTemplate.contentOutline,
                 enabled: appearance.showsLayoutOutlines
             )
-            .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
             .onChange(of: store.selectedFolder) { _, _ in
                 store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
             }
-        } detail: {
+
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+                .frame(maxHeight: .infinity)
+                .allowsHitTesting(false)
+
             MessageDetailView(
                 message: selectedMessage,
                 onReply: { _ in startReply() },
@@ -206,30 +220,40 @@ struct ContentView: View {
                     deleteForever(message.id)
                 }
             )
-            .dagoLayoutOutline(
-                appearance.themeTemplate.contentOutline,
-                enabled: appearance.showsLayoutOutlines
-            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .textBackgroundColor))
+            // No full-box outline on detail — that drew the dark bar across list + reading pane.
         }
-        .navigationSplitViewStyle(.balanced)
-        // Selecting a message often flips visibility to `.doubleColumn` (sidebar gone).
-        // Keep mailboxes + folders visible while browsing mail.
-        .onChange(of: store.selectedMessageID) { _, _ in
-            pinMailboxColumnVisible()
-        }
-        .onChange(of: columnVisibility) { _, newValue in
-            if newValue != .all {
-                pinMailboxColumnVisible()
-            }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func pinMailboxColumnVisible() {
-        guard columnVisibility != .all else { return }
-        // Defer so we don't fight a split-view update mid-render.
-        DispatchQueue.main.async {
-            columnVisibility = .all
-        }
+    private var mailboxResizeHandle: some View {
+        Rectangle()
+            .fill(Color(nsColor: .separatorColor))
+            .frame(width: 1)
+            .frame(maxHeight: .infinity)
+            .padding(.horizontal, 2)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        if mailboxResizeOrigin == nil {
+                            mailboxResizeOrigin = mailboxColumnWidth
+                        }
+                        let origin = mailboxResizeOrigin ?? mailboxColumnWidth
+                        mailboxColumnWidth = min(320, max(180, origin + value.translation.width))
+                    }
+                    .onEnded { _ in
+                        mailboxResizeOrigin = nil
+                    }
+            )
+            .onHover { hovering in
+                if hovering {
+                    NSCursor.resizeLeftRight.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
     }
 
     private func printSelectedMessage() {

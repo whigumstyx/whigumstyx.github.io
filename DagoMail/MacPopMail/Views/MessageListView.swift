@@ -88,7 +88,9 @@ struct MessageListView: View {
                 }
             }
         }
-        .navigationTitle(store.displayName(for: folder))
+        // Title comes from ContentView’s NavigationStack (avoids a second title area).
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .onChange(of: selectedID) { _, _ in
             openSwipeID = nil
         }
