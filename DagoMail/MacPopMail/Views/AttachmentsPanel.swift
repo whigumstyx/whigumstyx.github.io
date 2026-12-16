@@ -25,7 +25,8 @@ struct AttachmentsPanel: View {
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minHeight: 118)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.92))
         .overlay(alignment: .top) {
             Divider()

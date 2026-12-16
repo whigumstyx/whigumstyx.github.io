@@ -109,7 +109,8 @@ struct MessageDetailView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
                         .padding(.bottom, 16)
-                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minHeight: 56)
                         .background(Color(nsColor: .controlBackgroundColor).opacity(0.92))
                         .overlay(alignment: .top) { Divider() }
                     }

@@ -221,7 +221,8 @@ private struct SwipeableMessageRow: View {
 
             MessageRowContent(message: message, showUnreadDot: showUnreadDot)
                 .padding(.vertical, 2)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
                 .offset(x: offset)
                 .background(alignment: .trailing) {
@@ -274,7 +275,8 @@ private struct SwipeableMessageRow: View {
                     .foregroundStyle(.secondary)
             }
             .frame(width: openHandleWidth - 8, height: 36)
-            .frame(width: openHandleWidth, minHeight: 44)
+            .frame(width: openHandleWidth)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
