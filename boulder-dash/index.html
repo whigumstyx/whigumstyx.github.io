@@ -1166,24 +1166,25 @@
     sprites.manL = flipH(sprites.manR);
     sprites.manL2 = flipH(sprites.manR2);
 
-    var rockPal = { ".": null, "5": [22, 26, 30], "2": [93, 103, 112], "1": [168, 178, 187], "3": [232, 238, 244] };
+    /* Boulder redrawn pixel for pixel from Gideon's reference (8 double-width x 16 native pixels). */
+    var rockPal = { ".": null, "K": [0, 0, 0], "g": [74, 74, 74], "W": [255, 255, 255], "b": [141, 80, 41] };
     sprites.rock = paint([
-      "................",
-      "......5555......",
-      "....55223355....",
-      "...52111331125..",
-      "..5211113311125.",
-      ".521111133111125",
-      ".521111111111125",
-      ".521111111111125",
-      ".521111111112255",
-      ".55211111122255.",
-      "..521111112255..",
-      "..55222222255...",
-      "...552222255....",
-      ".....555555.....",
-      "................",
-      "................"
+      "KKKKWWWWWWKKKKKK",
+      "KKWWggWWbbWWKKKK",
+      "WWbbWWggWWWWWWKK",
+      "ggWWbbggbbWWWWWW",
+      "ggggggbbggWWWWWW",
+      "ggbbggggggbbggWW",
+      "ggggbbbbggggWWWW",
+      "ggggggggggbbggWW",
+      "ggKKggggggggggbb",
+      "ggggKKggggbbggbb",
+      "ggKKgggggggggggg",
+      "ggggKKgggggggggg",
+      "ggggggKKggggggKK",
+      "KKggggggggggggKK",
+      "KKKKggKKbbggKKKK",
+      "KKKKKKggggKKKKKK"
     ], rockPal);
 
     /* Classic C64 diamond: 8-frame sparkle cycle, drawn from the BDCFF diamond reference. */
@@ -1375,43 +1376,161 @@
       "................"
     ], flyPal);
 
-    var butPal = { ".": null, "5": [40, 32, 8], "1": [255, 220, 60], "2": [186, 230, 70], "3": [40, 30, 16], "4": [255, 255, 220] };
-    sprites.but = paint([
-      "................",
-      "...11......11...",
-      "..1221....1221..",
-      "..12221..12221..",
-      "...1222112221...",
-      "....12255221....",
-      ".....125521.....",
-      "....122333221...",
-      "...12223333221..",
-      "..1221.333.1221.",
-      "..121...3...121.",
-      "...1....3....1..",
-      "................",
-      "................",
-      "................",
-      "................"
-    ], butPal);
-    sprites.but2 = paint([
-      "..11........11..",
-      ".1221......1221.",
-      ".12221....12221.",
-      "..1221....1221..",
-      "...1222112221...",
-      "....12255221....",
-      ".....123321.....",
-      "......2333......",
-      ".....123321.....",
-      "....12.3.21.....",
-      "....1...3..1....",
-      "................",
-      "................",
-      "................",
-      "................",
-      "................"
-    ], butPal);
+    /* Butterfly copied pixel for pixel from Gideon's screenshot of the original C64
+       butterflies (butterfly-ref.png): native 8x16 double-width grid, drawn 2 wide.
+       Exact screenshot colours: black (1,4,0), salmon (212,157,143), brown (123,65,46),
+       dark blue (30,44,135). Frame 0 (= frame 7) is the screenshot frame. The other
+       frames are derived: each half is squeezed toward the centre line by
+       1, 0.8, 0.6, 0.45, 0.45, 0.6, 0.8, 1 to make the flap. */
+    var butPal = { "K": [1, 4, 0], "S": [212, 157, 143], "B": [123, 65, 46], "N": [30, 44, 135] };
+    sprites.butFrames = [
+      [
+        "KKKKKKBBSSKKKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKBBSSSSSSKKKK",
+        "KKKKNNSSSSBBKKKK",
+        "KKBBBBBBBBBBSSKK",
+        "KKNNNNNNNNNNBBKK",
+        "BBKKKKKKKKKKKKSS",
+        "NNKKKKKKKKKKKKBB",
+        "BBNNNNNNNNNNNNSS",
+        "NNBBBBBBBBBBBBBB",
+        "KKBBSSSSSSSSSSKK",
+        "KKNNSSSSSSSSBBKK",
+        "KKKKBBBBBBSSKKKK",
+        "KKKKNNNNNNBBKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKKKNNNNKKKKKK"
+      ],
+      [
+        "KKKKKKBBSSKKKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKBBSSSSSSKKKK",
+        "KKKKNNSSSSBBKKKK",
+        "KKKKBBBBBBBBKKKK",
+        "KKKKNNNNNNNNKKKK",
+        "BBBBKKKKKKKKSSSS",
+        "NNNNKKKKKKKKBBBB",
+        "BBBBNNNNNNNNSSSS",
+        "NNNNBBBBBBBBBBBB",
+        "KKKKSSSSSSSSKKKK",
+        "KKKKSSSSSSSSKKKK",
+        "KKKKBBBBBBSSKKKK",
+        "KKKKNNNNNNBBKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKKKNNNNKKKKKK"
+      ],
+      [
+        "KKKKKKBBSSKKKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKKKSSSSKKKKKK",
+        "KKKKKKSSSSKKKKKK",
+        "KKKKBBBBBBSSKKKK",
+        "KKKKNNNNNNBBKKKK",
+        "KKBBKKKKKKKKSSKK",
+        "KKNNKKKKKKKKBBKK",
+        "KKBBNNNNNNNNSSKK",
+        "KKNNBBBBBBBBBBKK",
+        "KKKKBBSSSSSSKKKK",
+        "KKKKNNSSSSBBKKKK",
+        "KKKKKKBBBBKKKKKK",
+        "KKKKKKNNNNKKKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKKKNNNNKKKKKK"
+      ],
+      [
+        "KKKKKKKKSSKKKKKK",
+        "KKKKKKKKBBKKKKKK",
+        "KKKKKKBBSSKKKKKK",
+        "KKKKKKNNSSKKKKKK",
+        "KKKKKKBBBBKKKKKK",
+        "KKKKKKNNNNKKKKKK",
+        "KKKKBBKKKKSSKKKK",
+        "KKKKNNKKKKBBKKKK",
+        "KKKKBBNNNNSSKKKK",
+        "KKKKNNBBBBBBKKKK",
+        "KKKKKKSSSSKKKKKK",
+        "KKKKKKSSSSKKKKKK",
+        "KKKKKKBBBBKKKKKK",
+        "KKKKKKNNNNKKKKKK",
+        "KKKKKKKKBBKKKKKK",
+        "KKKKKKKKNNKKKKKK"
+      ],
+      [
+        "KKKKKKKKSSKKKKKK",
+        "KKKKKKKKBBKKKKKK",
+        "KKKKKKBBSSKKKKKK",
+        "KKKKKKNNSSKKKKKK",
+        "KKKKKKBBBBKKKKKK",
+        "KKKKKKNNNNKKKKKK",
+        "KKKKBBKKKKSSKKKK",
+        "KKKKNNKKKKBBKKKK",
+        "KKKKBBNNNNSSKKKK",
+        "KKKKNNBBBBBBKKKK",
+        "KKKKKKSSSSKKKKKK",
+        "KKKKKKSSSSKKKKKK",
+        "KKKKKKBBBBKKKKKK",
+        "KKKKKKNNNNKKKKKK",
+        "KKKKKKKKBBKKKKKK",
+        "KKKKKKKKNNKKKKKK"
+      ],
+      [
+        "KKKKKKBBSSKKKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKKKSSSSKKKKKK",
+        "KKKKKKSSSSKKKKKK",
+        "KKKKBBBBBBSSKKKK",
+        "KKKKNNNNNNBBKKKK",
+        "KKBBKKKKKKKKSSKK",
+        "KKNNKKKKKKKKBBKK",
+        "KKBBNNNNNNNNSSKK",
+        "KKNNBBBBBBBBBBKK",
+        "KKKKBBSSSSSSKKKK",
+        "KKKKNNSSSSBBKKKK",
+        "KKKKKKBBBBKKKKKK",
+        "KKKKKKNNNNKKKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKKKNNNNKKKKKK"
+      ],
+      [
+        "KKKKKKBBSSKKKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKBBSSSSSSKKKK",
+        "KKKKNNSSSSBBKKKK",
+        "KKKKBBBBBBBBKKKK",
+        "KKKKNNNNNNNNKKKK",
+        "BBBBKKKKKKKKSSSS",
+        "NNNNKKKKKKKKBBBB",
+        "BBBBNNNNNNNNSSSS",
+        "NNNNBBBBBBBBBBBB",
+        "KKKKSSSSSSSSKKKK",
+        "KKKKSSSSSSSSKKKK",
+        "KKKKBBBBBBSSKKKK",
+        "KKKKNNNNNNBBKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKKKNNNNKKKKKK"
+      ],
+      [
+        "KKKKKKBBSSKKKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKBBSSSSSSKKKK",
+        "KKKKNNSSSSBBKKKK",
+        "KKBBBBBBBBBBSSKK",
+        "KKNNNNNNNNNNBBKK",
+        "BBKKKKKKKKKKKKSS",
+        "NNKKKKKKKKKKKKBB",
+        "BBNNNNNNNNNNNNSS",
+        "NNBBBBBBBBBBBBBB",
+        "KKBBSSSSSSSSSSKK",
+        "KKNNSSSSSSSSBBKK",
+        "KKKKBBBBBBSSKKKK",
+        "KKKKNNNNNNBBKKKK",
+        "KKKKKKNNBBKKKKKK",
+        "KKKKKKNNNNKKKKKK"
+      ]
+    ].map(function (rows) { return paint(rows, butPal); });
+    sprites.but = sprites.butFrames[0];
+    sprites.but2 = sprites.butFrames[3];
 
     var rfPal = { ".": null, "K": [0, 0, 0], "g": [63, 63, 63], "w": [255, 255, 255], "r": [165, 42, 0] };
     sprites.rfStand = paint([
@@ -2185,66 +2304,113 @@
     sprites.boom = [makeBoom("#fff6d0", 7), makeBoom("#ffd24a", 6), makeBoom("#ff7a32", 5), makeBoom("#ff3a2a", 3)];
   }
 
+  /* Dirt redrawn pixel for pixel from the BDCFF C64 dirt graphic, coloured with
+     the boulder's brown and grey so the cave palette stays consistent. */
   function makeDirt(seed) {
+    return paint([
+      "KKKKbbKKKKbbKKbb",
+      "bbbbKKKKbbKKKKbb",
+      "KKbbggbbKKbbggKK",
+      "bbbbKKbbbbbbKKbb",
+      "bbKKbbbbbbKKbbbb",
+      "KKggbbKKbbggbbKK",
+      "ggbbbbggggKKbbbb",
+      "bbKKbbbbbbbbggKK",
+      "KKbbbbbbggbbbbbb",
+      "bbggKKbbbbbbggKK",
+      "bbggbbKKggbbKKbb",
+      "KKggbbbbKKbbggbb",
+      "bbKKbbKKbbKKbbKK",
+      "bbbbKKKKbbbbKKbb",
+      "bbKKbbggKKbbKKKK",
+      "KKbbKKKKbbKKbbKK"
+    ], { "K": [0, 0, 0], "b": [141, 80, 41], "g": [74, 74, 74] });
+  }
+
+  /* Steel border redrawn pixel for pixel from Gideon's steel-ref.png (native
+     8x16 double-width C64 grid, each pixel drawn 2 wide), exact colours. */
+  function makeSteel() {
+    return paint([
+      "gggggggggggggggg",
+      "gggggggggggggggg",
+      "ggKKKKggggKKKKgg",
+      "ggggKKggggggKKgg",
+      "ggWWKKggggWWKKgg",
+      "gggggggggggggggg",
+      "gggggggggggggggg",
+      "gggggggggggggggg",
+      "gggggggggggggggg",
+      "gggggggggggggggg",
+      "ggKKKKggggKKKKgg",
+      "ggggKKggggggKKgg",
+      "ggWWKKggggWWKKgg",
+      "gggggggggggggggg",
+      "gggggggggggggggg",
+      "gggggggggggggggg"
+    ], { "g": [74, 74, 74], "K": [0, 0, 0], "W": [255, 255, 255] });
+  }
+
+  /* Brick wall redrawn pixel for pixel from Gideon's reference (8x16 double-width grid). */
+  var BRICK_ROWS = [
+    "KKWWWWWWKKWWWWWW",
+    "KKggWWWWKKggWWWW",
+    "KKggggggKKgggggg",
+    "KKKKKKKKKKKKKKKK",
+    "WWWWKKWWWWWWKKWW",
+    "WWWWKKggWWWWKKgg",
+    "ggggKKggggggKKgg",
+    "KKKKKKKKKKKKKKKK",
+    "KKWWWWWWKKWWWWWW",
+    "KKggWWWWKKggWWWW",
+    "KKggggggKKgggggg",
+    "KKKKKKKKKKKKKKKK",
+    "WWWWKKWWWWWWKKWW",
+    "WWWWKKggWWWWKKgg",
+    "ggggKKggggggKKgg",
+    "KKKKKKKKKKKKKKKK"
+  ];
+  var BRICK_PAL = { "K": [0, 0, 0], "W": [255, 255, 255], "g": [74, 74, 74] };
+
+  function makeBrick() {
+    return paint(BRICK_ROWS, BRICK_PAL);
+  }
+
+  function recolorBrick(map) {
+    var pal = {};
+    for (var k in BRICK_PAL) pal[k] = map[k] || BRICK_PAL[k];
+    return paint(BRICK_ROWS, pal);
+  }
+
+  function makeMagic(on, frame) {
     var c = offscreen();
     var g = c.getContext("2d");
-    g.fillStyle = "#6a3b1d";
-    g.fillRect(0, 0, 16, 16);
-    var i, x, y;
-    for (i = 0; i < 14; i++) {
-      x = (seed * 17 + i * 13) % 16;
-      y = (seed * 9 + i * 7) % 16;
-      g.fillStyle = i % 3 === 0 ? "#c4a36a" : (i % 3 === 1 ? "#4a2814" : "#8d542c");
-      g.fillRect(x, y, i % 5 === 0 ? 2 : 1, 1);
+    if (!on) {
+      /* dormant: the same bricks with a faint cool tint */
+      g.drawImage(recolorBrick({ "W": [214, 226, 240], "g": [70, 78, 92] }), 0, 0);
+      return c;
+    }
+    /* active: brick colours cycle through bright tints, plus a moving highlight band */
+    var cycle = [
+      { "W": [255, 255, 255], "g": [120, 220, 255] },
+      { "W": [255, 244, 150], "g": [255, 170, 230] },
+      { "W": [170, 255, 200], "g": [120, 160, 255] },
+      { "W": [255, 190, 240], "g": [255, 230, 120] }
+    ][frame & 3];
+    g.drawImage(recolorBrick(cycle), 0, 0);
+    var band = (frame & 3) * 4;
+    g.fillStyle = "rgba(255,255,255,0.55)";
+    for (var y = 0; y < 16; y++) {
+      var x = (band + (15 - y)) % 16;
+      if (BRICK_ROWS[y].charAt(x) !== "K") g.fillRect(x, y, 1, 1);
+      var x2 = (x + 1) % 16;
+      if (BRICK_ROWS[y].charAt(x2) !== "K") g.fillRect(x2, y, 1, 1);
     }
     return c;
   }
 
-  function makeSteel() {
-    var c = offscreen();
-    var g = c.getContext("2d");
-    g.fillStyle = "#31465f";
-    g.fillRect(0, 0, 16, 16);
-    g.fillStyle = "#24344a";
-    g.fillRect(1, 1, 6, 6);
-    g.fillRect(9, 9, 6, 6);
-    g.fillStyle = "#4e6988";
-    g.fillRect(9, 1, 6, 6);
-    g.fillRect(1, 9, 6, 6);
-    g.fillStyle = "#152033";
-    g.fillRect(0, 0, 16, 1);
-    g.fillRect(0, 8, 16, 1);
-    g.fillRect(0, 0, 1, 16);
-    g.fillRect(8, 0, 1, 16);
-    g.fillStyle = "#d5e2f0";
-    g.fillRect(3, 3, 2, 2);
-    g.fillRect(11, 3, 2, 2);
-    g.fillRect(3, 11, 2, 2);
-    g.fillRect(11, 11, 2, 2);
-    g.fillStyle = "#8ea6c4";
-    g.fillRect(3, 3, 1, 1);
-    g.fillRect(11, 3, 1, 1);
-    g.fillRect(3, 11, 1, 1);
-    g.fillRect(11, 11, 1, 1);
-    return c;
-  }
-
-  function makeBrick() {
-    var c = offscreen();
-    var g = c.getContext("2d");
-    g.fillStyle = "#a24a30";
-    g.fillRect(0, 0, 16, 16);
-    g.fillStyle = "#d07a58";
-    g.fillRect(1, 1, 6, 6);
-    g.fillRect(9, 1, 6, 6);
-    g.fillRect(1, 9, 14, 6);
-    g.fillStyle = "#3a221c";
-    g.fillRect(0, 0, 16, 1);
-    g.fillRect(0, 8, 16, 1);
-    g.fillRect(0, 0, 1, 8);
-    g.fillRect(8, 0, 1, 8);
-    g.fillRect(0, 8, 1, 8);
-    return c;
+  function makeMagicDone() {
+    /* expired: same brick layout, dull dark greys */
+    return recolorBrick({ "W": [92, 92, 92], "g": [48, 48, 48] });
   }
 
   function makeExit(open, frame) {
@@ -2312,49 +2478,6 @@
       g.fillRect(bx, by, 2, 2);
       if ((frame + b) % 2 === 0) { g.fillStyle = "#ffffff"; g.fillRect(bx, by, 1, 1); }
     }
-    return c;
-  }
-
-  function makeMagic(on, frame) {
-    var c = offscreen();
-    var g = c.getContext("2d");
-    g.drawImage(sprites.brick, 0, 0);
-    /* faint diagonal shimmer lines across the bricks */
-    var k, x, y;
-    g.fillStyle = on ? "rgba(255,255,255,0.85)" : "rgba(255,236,200,0.35)";
-    for (k = 0; k < 3; k++) {
-      var off = ((on ? frame * 2 : 0) + k * 6) % 18;
-      for (y = 1; y < 15; y++) {
-        x = (off + (15 - y)) % 18 - 1;
-        if (x < 0 || x > 15) continue;
-        if (y === 8 || x === 0) continue;
-        if (y < 8 && x === 8) continue;
-        g.fillRect(x, y, 1, 1);
-      }
-    }
-    if (on) {
-      g.fillStyle = frame & 1 ? "#fff4a8" : "#a8f4ff";
-      g.fillRect(0, 0, 16, 1);
-      g.fillRect(0, 15, 16, 1);
-      g.fillStyle = frame & 1 ? "#a8f4ff" : "#fff4a8";
-      g.fillRect(3 + frame * 3, 4, 2, 1);
-      g.fillRect(12 - frame * 2, 12, 2, 1);
-    }
-    return c;
-  }
-
-  function makeMagicDone() {
-    var c = offscreen();
-    var g = c.getContext("2d");
-    g.drawImage(sprites.brick, 0, 0);
-    /* spent wall: duller, cracked */
-    g.fillStyle = "rgba(20,10,8,0.35)";
-    g.fillRect(0, 0, 16, 16);
-    g.fillStyle = "#2a1410";
-    g.fillRect(4, 2, 1, 3);
-    g.fillRect(5, 4, 2, 1);
-    g.fillRect(11, 10, 1, 4);
-    g.fillRect(9, 12, 2, 1);
     return c;
   }
 
@@ -2454,7 +2577,7 @@
         else if (t === BOULDER) blit(sprites.rock, sx, sy);
         else if (t === DIAMOND) blit(sprites.gemFrames[gemFrame + x * 3 + y * 5 & 7], sx, sy);
         else if (t === FIREFLY) blit(tw & 1 ? sprites.fly2 : sprites.fly, sx, sy);
-        else if (t === BUTTERFLY) blit(tw & 1 ? sprites.but2 : sprites.but, sx, sy);
+        else if (t === BUTTERFLY) blit(sprites.butFrames[((Date.now() / 100) | 0) & 7], sx, sy);
         else if (t === EXIT) blit(exitOpen ? (tw & 1 ? sprites.exitO2 : sprites.exitO) : sprites.exitC, sx, sy);
         else if (t === BOOM) {
           st = (flags[idx(x, y)] >> 3) & 3;
@@ -2496,7 +2619,7 @@
     g.fillRect(0, 0, size, size);
     var i;
     for (i = 0; i < 14; i++) g.drawImage(sprites.dirt[i & 3], i * 32 - 8, 348, 32, 32);
-    g.drawImage(((Date.now() / 180) | 0) & 1 ? sprites.but2 : sprites.but, 28, 36, 108, 108);
+    g.drawImage(sprites.butFrames[((Date.now() / 100) | 0) & 7], 28, 36, 108, 108);
     g.drawImage(sprites.manR, 36, 168, 176, 176);
     g.drawImage(sprites.rock, 228, 36, 132, 132);
     g.drawImage(((Date.now() / 140) | 0) & 1 ? sprites.fly2 : sprites.fly, 300, 16, 68, 68);
