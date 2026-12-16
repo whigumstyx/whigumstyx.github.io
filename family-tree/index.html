@@ -468,6 +468,24 @@ let layout = null;
 const $ = id => document.getElementById(id);
 const vp = $("viewport"), svg = $("svg"), scene = $("scene");
 const SVGNS = "http://www.w3.org/2000/svg";
+const DISH_URLS = ["dishes/crouton-pasta.jpg", "dishes/pistachio-pasta.jpg", "dishes/breadcrumb-spaghetti.jpg"];
+function dishIndex(key) {
+  let h = 2166136261;
+  const s = String(key || "");
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) % DISH_URLS.length;
+}
+function dishFill(n) {
+  const img = el("image", {
+    href: DISH_URLS[dishIndex(n.key || n.id)],
+    x: 0, y: 0, width: n.w, height: n.h,
+    preserveAspectRatio: "xMidYMid slice",
+    opacity: "0.42",
+    "pointer-events": "none"
+  });
+  img.setAttribute("style", "clip-path: inset(0 round 8px)");
+  return img;
+}
 function el(tag, attrs, text) {
   const e = document.createElementNS(SVGNS, tag);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -834,7 +852,6 @@ function renderNode(n, hitset) {
   shell.setAttribute("data-person", n.id);
   shell.addEventListener("click", () => { if (moved < 6 && PIDX[n.id]) select(n.id); });
   g.appendChild(shell);
-  if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6], "pointer-events": "none" }));
   for (const r of n.regions) {
     const hot = hitset.has(r.id) || r.id === state.selected;
     const rc = el("rect", { x: 3, y: r.y + 1, width: n.w - 6, height: Math.max(4, r.h - 2), rx: 5, fill: hitset.has(r.id) ? "#fff1a8" : r.id === state.selected ? "#e4eef8" : "#fffdf8", "fill-opacity": hot ? "1" : "0", "pointer-events": "all", style: "cursor:pointer" });
@@ -842,6 +859,8 @@ function renderNode(n, hitset) {
     rc.addEventListener("click", () => { if (moved < 6 && PIDX[r.id]) select(r.id); });
     g.appendChild(rc);
   }
+  g.appendChild(dishFill(n));
+  if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6], "pointer-events": "none" }));
   let y = 8, personEnd = 0, seenSep = false, aimY = -1;
   n.lines.forEach(l => {
     if (l.k === 0) { seenSep = true; const yy = y + 4; y += LH[0]; g.appendChild(el("line", { x1: 14, x2: n.w - 10, y1: yy, y2: yy, stroke: "#d7c39a", "stroke-width": 1 })); return; }
