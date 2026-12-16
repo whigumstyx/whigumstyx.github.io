@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-15-dagomail-v42-sidebar-build-fix
+DagoMail build stamp: 2026-12-15-dagomail-v43-unread-counts

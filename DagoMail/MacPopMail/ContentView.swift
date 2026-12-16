@@ -36,9 +36,10 @@ struct ContentView: View {
         store.selectedMessage
     }
 
+    /// Sidebar badges show unread only (hidden when zero).
     private var folderCounts: [MailFolder: Int] {
         Dictionary(uniqueKeysWithValues: store.allFolders.map { folder in
-            (folder, store.messages(in: folder).count)
+            (folder, store.messages(in: folder).filter { !$0.isRead }.count)
         })
     }
 
