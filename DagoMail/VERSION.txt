@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v56-header-font
+DagoMail build stamp: 2026-12-16-dagomail-v57-brand-header

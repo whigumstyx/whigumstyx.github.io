@@ -19,6 +19,8 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            brandHeader
+
             List(selection: $selection) {
                 outlineHeader("Mailboxes", isExpanded: $mailboxesExpanded)
                 if mailboxesExpanded {
@@ -53,7 +55,7 @@ struct SidebarView: View {
 
             fontControls
         }
-        .navigationTitle("DagoMail")
+        .navigationTitle("")
         .sheet(isPresented: $showNewFolderSheet) {
             folderNameSheet(
                 title: newFolderParentID == nil ? "New Folder" : "New Subfolder",
@@ -85,6 +87,51 @@ struct SidebarView: View {
         } message: {
             Text(folderError ?? "")
         }
+    }
+
+    /// Mouse mascot + ring logo + Italian-striped title, above the mailbox list.
+    private var brandHeader: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image("DagoMailMascot")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 44, height: 52)
+                .accessibilityLabel("DagoMail mascot")
+
+            Image("DagoMailRing")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 40, height: 40)
+                .accessibilityLabel("DagoMail mark")
+
+            Text("DagoMail")
+                .font(.system(size: 17, weight: .semibold, design: .default))
+                .foregroundStyle(italianStripeGradient)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(appearance.sidebarBackground)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var italianStripeGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                AppThemeTemplate.italianGreen,
+                Color.white,
+                AppThemeTemplate.italianRed,
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
     }
 
     private var fontControls: some View {
