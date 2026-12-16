@@ -23,10 +23,10 @@ struct MessageDetailView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(message.displaySubject)
-                                .font(appearance.uiFontHeadline)
+                                .font(appearance.headerFontSubject)
                                 .textSelection(.enabled)
                             if let flag = message.flagColor {
-                                FlagGlyph(color: flag, pointSize: max(12, appearance.uiFontSize))
+                                FlagGlyph(color: flag, pointSize: max(12, appearance.headerFontSize))
                             }
                             if message.hasViewableAttachments {
                                 Image(systemName: "paperclip")
@@ -60,7 +60,7 @@ struct MessageDetailView: View {
                                 Text(message.date.formatted(date: .long, time: .shortened))
                             }
                         }
-                        .font(appearance.uiFontCaption)
+                        .font(appearance.headerFontMeta)
 
                         Divider()
                     }
@@ -112,61 +112,13 @@ struct MessageDetailView: View {
                         .overlay(alignment: .top) { Divider() }
                     }
                 }
-                .toolbar {
-                    ToolbarItemGroup {
-                        Button {
-                            onReply(message)
-                        } label: {
-                            Label("Reply", systemImage: "arrowshape.turn.up.left")
-                        }
-                        .disabled(message.folder == .drafts)
-
-                        Button {
-                            onReplyAll(message)
-                        } label: {
-                            Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
-                        }
-                        .disabled(message.folder == .drafts)
-
-                        Button {
-                            onForward(message)
-                        } label: {
-                            Label("Forward", systemImage: "arrowshape.turn.up.right")
-                        }
-                        .disabled(message.folder == .drafts)
-
-                        Button {
-                            showAttachmentsSheet = true
-                        } label: {
-                            Label("Attachments", systemImage: "paperclip")
-                        }
-                        .disabled(!message.hasViewableAttachments)
-                        .help(message.hasViewableAttachments
-                              ? "\(message.viewableAttachments.count) attachment(s)"
-                              : "No attachments")
-
-                        // Flag lives only on the main customizable toolbar (avoid a second Flag control).
-
-                        if message.folder == .trash {
-                            Button(role: .destructive) {
-                                onDeleteForever(message)
-                            } label: {
-                                Label("Delete Forever", systemImage: "trash.slash")
-                            }
-                        } else {
-                            if message.folder != .spam {
-                                Button {
-                                    onMarkSpam(message)
-                                } label: {
-                                    Label("Spam", systemImage: "xmark.bin")
-                                }
-                            }
-                            Button {
-                                onTrash(message)
-                            } label: {
-                                Label("Move to Trash", systemImage: "trash")
-                            }
-                        }
+                // Reply / Flag / Trash live on the main customizable toolbar only (no duplicates).
+                .contextMenu {
+                    if message.hasViewableAttachments {
+                        Button("Attachments…") { showAttachmentsSheet = true }
+                    }
+                    if message.folder == .trash {
+                        Button("Delete Forever", role: .destructive) { onDeleteForever(message) }
                     }
                 }
                 .sheet(isPresented: $showAttachmentsSheet) {

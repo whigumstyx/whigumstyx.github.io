@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Persisted font choices for message body vs sidebar / list / menus.
+/// Persisted font choices for mailbox UI, message headers, and reading body.
 @MainActor
 final class AppearanceSettings: ObservableObject {
     static let shared = AppearanceSettings()
@@ -21,6 +21,15 @@ final class AppearanceSettings: ObservableObject {
 
     @Published var uiFontSize: Double {
         didSet { UserDefaults.standard.set(uiFontSize, forKey: Keys.uiFontSize) }
+    }
+
+    /// Subject / From / To / Date above the message body.
+    @Published var headerFontName: String {
+        didSet { UserDefaults.standard.set(headerFontName, forKey: Keys.headerFontName) }
+    }
+
+    @Published var headerFontSize: Double {
+        didSet { UserDefaults.standard.set(headerFontSize, forKey: Keys.headerFontSize) }
     }
 
     @Published var themeTemplate: AppThemeTemplate {
@@ -45,12 +54,15 @@ final class AppearanceSettings: ObservableObject {
 
     static let bodySizes: [Double] = [12, 13, 14, 15, 16, 18, 20, 22, 24]
     static let uiSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18]
+    static let headerSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18, 20]
 
     private enum Keys {
         static let bodyFontName = "dagomail.bodyFontName"
         static let bodyFontSize = "dagomail.bodyFontSize"
         static let uiFontName = "dagomail.uiFontName"
         static let uiFontSize = "dagomail.uiFontSize"
+        static let headerFontName = "dagomail.headerFontName"
+        static let headerFontSize = "dagomail.headerFontSize"
         static let themeTemplate = "dagomail.themeTemplate"
     }
 
@@ -62,6 +74,11 @@ final class AppearanceSettings: ObservableObject {
         uiFontName = defaults.string(forKey: Keys.uiFontName) ?? "System"
         let uiSize = defaults.double(forKey: Keys.uiFontSize)
         uiFontSize = uiSize > 0 ? uiSize : 13
+        headerFontName = defaults.string(forKey: Keys.headerFontName)
+            ?? defaults.string(forKey: Keys.uiFontName)
+            ?? "System"
+        let headerSize = defaults.double(forKey: Keys.headerFontSize)
+        headerFontSize = headerSize > 0 ? headerSize : (uiSize > 0 ? uiSize : 13)
         if let raw = defaults.string(forKey: Keys.themeTemplate),
            let theme = AppThemeTemplate(rawValue: raw) {
             themeTemplate = theme
@@ -91,6 +108,18 @@ final class AppearanceSettings: ObservableObject {
 
     var uiFontCaption: Font {
         font(named: uiFontName, size: max(10, uiFontSize - 2))
+    }
+
+    var headerFont: Font {
+        font(named: headerFontName, size: headerFontSize)
+    }
+
+    var headerFontSubject: Font {
+        font(named: headerFontName, size: headerFontSize + 2, weight: .semibold)
+    }
+
+    var headerFontMeta: Font {
+        font(named: headerFontName, size: max(10, headerFontSize - 1))
     }
 
     var bodyCSSFamily: String {

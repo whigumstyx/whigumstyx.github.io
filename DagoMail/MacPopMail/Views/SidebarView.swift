@@ -88,23 +88,32 @@ struct SidebarView: View {
     }
 
     private var fontControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            fontPickerBlock(
-                title: "Mailbox font",
-                family: $appearance.uiFontName,
-                size: $appearance.uiFontSize,
-                sizes: AppearanceSettings.uiSizes
-            )
-            fontPickerBlock(
-                title: "Reading font",
-                family: $appearance.bodyFontName,
-                size: $appearance.bodyFontSize,
-                sizes: AppearanceSettings.bodySizes
-            )
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                fontPickerBlock(
+                    title: "Mailbox font",
+                    family: $appearance.uiFontName,
+                    size: $appearance.uiFontSize,
+                    sizes: AppearanceSettings.uiSizes
+                )
+                fontPickerBlock(
+                    title: "Header font",
+                    family: $appearance.headerFontName,
+                    size: $appearance.headerFontSize,
+                    sizes: AppearanceSettings.headerSizes
+                )
+                fontPickerBlock(
+                    title: "Reading font",
+                    family: $appearance.bodyFontName,
+                    size: $appearance.bodyFontSize,
+                    sizes: AppearanceSettings.bodySizes
+                )
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxHeight: 280)
         .background(appearance.sidebarBackground)
         .overlay(alignment: .top) { Divider() }
     }
