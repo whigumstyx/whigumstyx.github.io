@@ -6,62 +6,66 @@ struct AttachmentsPanel: View {
     let attachments: [MailAttachment]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Label("Attachments", systemImage: "paperclip")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
             ScrollView(.horizontal, showsIndicators: true) {
-                HStack(alignment: .center, spacing: 10) {
+                HStack(alignment: .center, spacing: 12) {
                     ForEach(attachments) { attachment in
                         attachmentChip(attachment)
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 4)
+                .frame(minHeight: 64, alignment: .center)
             }
+            .frame(minHeight: 72)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.72))
+        .padding(.top, 12)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.92))
         .overlay(alignment: .top) {
             Divider()
         }
     }
 
     private func attachmentChip(_ attachment: MailAttachment) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: iconName(for: attachment.mimeType))
+                .font(.title3)
                 .foregroundStyle(.secondary)
-                .frame(width: 16)
+                .frame(width: 22)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(attachment.filename)
-                    .font(.caption)
+                    .font(.callout)
                     .lineLimit(1)
                     .help(attachment.filename)
                 Text(attachment.displaySize)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .frame(maxWidth: 160, alignment: .leading)
+            .frame(maxWidth: 200, alignment: .leading)
 
             Button("Open") { open(attachment) }
                 .buttonStyle(.bordered)
-                .controlSize(.small)
+                .controlSize(.regular)
 
             Button("Save…") { save(attachment) }
                 .buttonStyle(.bordered)
-                .controlSize(.small)
+                .controlSize(.regular)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.85))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.95))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
     }
@@ -135,6 +139,6 @@ struct AttachmentsSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .frame(minWidth: 520, minHeight: 180)
+        .frame(minWidth: 560, minHeight: 260)
     }
 }

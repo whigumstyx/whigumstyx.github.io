@@ -93,7 +93,8 @@ struct MessageDetailView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if message.hasViewableAttachments {
                         AttachmentsPanel(attachments: message.viewableAttachments)
                     } else if message.remoteHasAttachments || message.needsAttachmentRefresh {
@@ -106,9 +107,10 @@ struct MessageDetailView: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(nsColor: .controlBackgroundColor).opacity(0.72))
+                        .padding(.top, 12)
+                        .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .background(Color(nsColor: .controlBackgroundColor).opacity(0.92))
                         .overlay(alignment: .top) { Divider() }
                     }
                 }

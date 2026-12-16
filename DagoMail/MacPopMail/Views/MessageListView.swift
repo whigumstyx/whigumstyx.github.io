@@ -323,7 +323,7 @@ private struct MessageRowContent: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(primaryParty)
+                    Text(headline)
                         .font(appearance.uiFontHeadline)
                         .fontWeight(message.isRead ? .regular : .semibold)
                         .lineLimit(1)
@@ -340,17 +340,26 @@ private struct MessageRowContent: View {
                         .layoutPriority(1)
                 }
 
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(message.displaySubject)
-                        .font(appearance.uiFont)
-                        .foregroundStyle(message.isRead ? .secondary : .primary)
-                        .lineLimit(1)
-                    if let flag = message.flagColor {
+                if showsSubjectSubtitle {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(message.displaySubject)
+                            .font(appearance.uiFont)
+                            .foregroundStyle(message.isRead ? .secondary : .primary)
+                            .lineLimit(1)
+                        if let flag = message.flagColor {
+                            Image(systemName: "flag.fill")
+                                .foregroundStyle(flag.color)
+                                .font(appearance.uiFontCaption)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                } else if let flag = message.flagColor {
+                    HStack(spacing: 6) {
                         Image(systemName: "flag.fill")
                             .foregroundStyle(flag.color)
                             .font(appearance.uiFontCaption)
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
                 }
 
                 Text(message.preview)
@@ -364,12 +373,22 @@ private struct MessageRowContent: View {
         .contentShape(Rectangle())
     }
 
-    private var primaryParty: String {
+    /// Inbox hides the From address; subject is the headline.
+    private var showsSubjectSubtitle: Bool {
         switch message.folder {
+        case .inbox: return false
+        case .sent, .drafts, .spam, .trash, .custom: return true
+        }
+    }
+
+    private var headline: String {
+        switch message.folder {
+        case .inbox:
+            return message.displaySubject
         case .sent, .drafts:
             let to = message.displayTo
             return to.isEmpty ? "(No recipient)" : to
-        case .inbox, .spam, .trash:
+        case .spam, .trash, .custom:
             return message.from.isEmpty ? "(Unknown sender)" : message.from
         }
     }
