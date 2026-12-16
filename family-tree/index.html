@@ -469,11 +469,11 @@ const $ = id => document.getElementById(id);
 const vp = $("viewport"), svg = $("svg"), scene = $("scene");
 const SVGNS = "http://www.w3.org/2000/svg";
 const DISH_URLS = ["dishes/crouton-pasta.jpg", "dishes/pistachio-pasta.jpg", "dishes/breadcrumb-spaghetti.jpg"];
+const dishPick = {};
 function dishIndex(key) {
-  let h = 2166136261;
   const s = String(key || "");
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return (h >>> 0) % DISH_URLS.length;
+  if (dishPick[s] == null) dishPick[s] = Math.floor(Math.random() * DISH_URLS.length);
+  return dishPick[s];
 }
 function dishFill(n) {
   const img = el("image", {
