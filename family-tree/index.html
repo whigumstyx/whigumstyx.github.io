@@ -82,6 +82,11 @@ html:has(#stage.is-full:not(:fullscreen):not(:-webkit-full-screen)){overflow:hid
 .popup{position:fixed;inset:0;background:rgba(60,36,24,.4);display:flex;align-items:center;justify-content:center;z-index:50}
 .popup[hidden]{display:none}
 .popupcard{background:#fffdf8;border:2px solid #c45c3e;border-radius:14px;padding:16px 20px;max-width:520px;width:88%;max-height:86vh;overflow-y:auto;box-shadow:0 0 0 4px #e4c48a, 0 10px 30px rgba(60,36,24,.25)}
+#person .popupcard{background-color:#fffdf8;background-image:linear-gradient(rgba(255,253,248,.68),rgba(255,253,248,.68)),url("sicilian-dishes.jpg");background-size:cover;background-position:center}
+#editdlg .popupcard{position:relative;overflow:hidden}
+#editdlg .popupcard::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;border-radius:inherit;background:url("sicilian-dishes.jpg") center/cover no-repeat;opacity:.32}
+#editdlg .popupcard>*{position:relative;z-index:1}
+#editdlg .dlg-bar{background:rgba(255,253,248,.88)}
 .popupcard.editform{display:flex;flex-direction:column;padding:0;overflow:hidden}
 .popupcard h3{margin:0 0 4px;font-size:16px;color:#8d2e22}
 .popupcard p{margin:0 0 12px}

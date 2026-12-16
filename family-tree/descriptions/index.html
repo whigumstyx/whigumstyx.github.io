@@ -8,6 +8,9 @@
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5}
+body{position:relative}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:url("../sicilian-dishes.jpg") center/cover no-repeat;opacity:.32}
+body>*{position:relative;z-index:1}
 .menubar{display:flex;align-items:center;gap:10px;padding:10px 18px;background:#0a0f1c;border-bottom:2px solid #d8b25a}
 a.menu-link{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border:1px solid #d8b25a;border-radius:6px;color:#f7e6b0;background:#111a2e;text-decoration:none;font-weight:600;font-size:15px;letter-spacing:.04em}
 a.menu-link svg{width:17px;height:17px;display:block;fill:currentColor}
@@ -27,6 +30,10 @@ button.edit-card:hover{background:#f8e7d4}
 .popup{position:fixed;inset:0;background:rgba(60,36,24,.4);display:flex;align-items:center;justify-content:center;z-index:50}
 .popup[hidden]{display:none}
 .popupcard{background:#fffdf8;border:2px solid #c45c3e;border-radius:14px;padding:16px 20px;max-width:720px;width:88%;max-height:86vh;overflow-y:auto;box-shadow:0 0 0 4px #e4c48a, 0 10px 30px rgba(60,36,24,.25)}
+#descedit .popupcard{position:relative}
+#descedit .popupcard::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;border-radius:inherit;background:url("../sicilian-dishes.jpg") center/cover no-repeat;opacity:.32}
+#descedit .popupcard>*{position:relative;z-index:1}
+#descedit .dlg-bar{background:rgba(255,253,248,.88)}
 .popupcard.editform{display:flex;flex-direction:column;padding:0;overflow:hidden}
 .popupcard h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;margin:0 0 8px;color:#8a3b28}
 .popupcard label{display:block;margin:10px 0 4px;color:#8a3b28;font-weight:600;font-size:13px}
