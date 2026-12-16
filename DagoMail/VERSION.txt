@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v48-remove-inbox-arrow
+DagoMail build stamp: 2026-12-16-dagomail-v49-editable-toolbar

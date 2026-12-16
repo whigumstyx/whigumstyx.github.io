@@ -87,11 +87,18 @@ struct ContentView: View {
                     )
             }
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
-            .toolbar(id: "dagomail.main") {
+            // New id resets any prior saved layout after items were un-grouped / spacers added.
+            .toolbar(id: "dagomail.main.v2") {
                 MailToolbarPrimary(model: toolbarModel)
                 MailToolbarSecondary(model: toolbarModel)
             }
             .toolbarRole(.editor)
+            .onAppear {
+                if let toolbar = NSApp.keyWindow?.toolbar {
+                    toolbar.allowsUserCustomization = true
+                    toolbar.autosavesConfiguration = true
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 statusBar
             }

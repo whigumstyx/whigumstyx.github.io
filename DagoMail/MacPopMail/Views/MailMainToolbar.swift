@@ -25,6 +25,7 @@ struct MailToolbarModel {
 }
 
 /// First half of the customizable toolbar (≤10 items).
+/// Individual items (not ControlGroups) so the user can rearrange freely.
 struct MailToolbarPrimary: CustomizableToolbarContent {
     let model: MailToolbarModel
 
@@ -61,34 +62,44 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
 
-        ToolbarItem(id: "reply-group") {
-            ControlGroup {
-                Button(action: model.onReply) {
-                    Label("Reply", systemImage: "arrowshape.turn.up.left")
-                }
-                .disabled(!model.canReply)
-                Button(action: model.onReplyAll) {
-                    Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
-                }
-                .disabled(!model.canReply)
-                Button(action: model.onForward) {
-                    Label("Forward", systemImage: "arrowshape.turn.up.right")
-                }
-                .disabled(!model.canReply)
+        ToolbarItem(id: "reply") {
+            Button(action: model.onReply) {
+                Label("Reply", systemImage: "arrowshape.turn.up.left")
             }
+            .disabled(!model.canReply)
+            .help("Reply")
         }
 
-        ToolbarItem(id: "delete-junk-group") {
-            ControlGroup {
-                Button(action: model.onTrash) {
-                    Label("Delete", systemImage: "trash")
-                }
-                .disabled(!model.hasSelection)
-                Button(action: model.onJunk) {
-                    Label("Junk", systemImage: "xmark.bin")
-                }
-                .disabled(!model.hasSelection || model.selectedMessage?.folder == .spam)
+        ToolbarItem(id: "reply-all") {
+            Button(action: model.onReplyAll) {
+                Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
             }
+            .disabled(!model.canReply)
+            .help("Reply All")
+        }
+
+        ToolbarItem(id: "forward") {
+            Button(action: model.onForward) {
+                Label("Forward", systemImage: "arrowshape.turn.up.right")
+            }
+            .disabled(!model.canReply)
+            .help("Forward")
+        }
+
+        ToolbarItem(id: "delete") {
+            Button(action: model.onTrash) {
+                Label("Delete", systemImage: "trash")
+            }
+            .disabled(!model.hasSelection)
+            .help("Move to Trash")
+        }
+
+        ToolbarItem(id: "junk") {
+            Button(action: model.onJunk) {
+                Label("Junk", systemImage: "xmark.bin")
+            }
+            .disabled(!model.hasSelection || model.selectedMessage?.folder == .spam)
+            .help("Mark as Junk")
         }
 
         ToolbarItem(id: "flag") {
@@ -116,8 +127,16 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
                 }
             }
             .disabled(!model.hasSelection)
+            .help("Flag")
         }
+    }
+}
 
+/// Second half: remaining actions plus flexible / fixed spacers for the customize palette.
+struct MailToolbarSecondary: CustomizableToolbarContent {
+    let model: MailToolbarModel
+
+    var body: some CustomizableToolbarContent {
         ToolbarItem(id: "attachments") {
             Button(action: model.onShowAttachments) {
                 Label("Attachments", systemImage: "paperclip")
@@ -125,14 +144,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
             .disabled(!(model.selectedMessage?.hasViewableAttachments ?? false))
             .help("View attachments")
         }
-    }
-}
 
-/// Second half of the customizable toolbar (≤10 items).
-struct MailToolbarSecondary: CustomizableToolbarContent {
-    let model: MailToolbarModel
-
-    var body: some CustomizableToolbarContent {
         ToolbarItem(id: "move") {
             Menu {
                 ForEach(model.store.allFolders) { destination in
@@ -150,28 +162,32 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
                 Label("Move", systemImage: "folder")
             }
             .disabled(!model.hasSelection)
+            .help("Move to folder")
         }
 
-        ToolbarItem(id: "read-unread-group") {
-            ControlGroup {
-                Button {
-                    if let id = model.store.selectedMessageID {
-                        try? model.store.markRead(id, isRead: false)
-                    }
-                } label: {
-                    Label("Unread", systemImage: "envelope.badge")
+        ToolbarItem(id: "unread") {
+            Button {
+                if let id = model.store.selectedMessageID {
+                    try? model.store.markRead(id, isRead: false)
                 }
-                .disabled(!model.hasSelection || model.selectedMessage?.isRead == false)
-
-                Button {
-                    if let id = model.store.selectedMessageID {
-                        try? model.store.markRead(id, isRead: true)
-                    }
-                } label: {
-                    Label("Read", systemImage: "envelope.open")
-                }
-                .disabled(!model.hasSelection || model.selectedMessage?.isRead == true)
+            } label: {
+                Label("Unread", systemImage: "envelope.badge")
             }
+            .disabled(!model.hasSelection || model.selectedMessage?.isRead == false)
+            .help("Mark as Unread")
+        }
+        .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+        ToolbarItem(id: "read") {
+            Button {
+                if let id = model.store.selectedMessageID {
+                    try? model.store.markRead(id, isRead: true)
+                }
+            } label: {
+                Label("Read", systemImage: "envelope.open")
+            }
+            .disabled(!model.hasSelection || model.selectedMessage?.isRead == true)
+            .help("Mark as Read")
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
 
@@ -180,6 +196,7 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
                 Label("Print", systemImage: "printer")
             }
             .disabled(!model.hasSelection)
+            .help("Print")
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
 
@@ -187,12 +204,42 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             Button(action: model.onShowSettings) {
                 Label("Settings", systemImage: "gearshape")
             }
+            .help("Settings")
         }
-        .defaultCustomization(.hidden, options: .alwaysAvailable)
 
-        ToolbarItem(id: "flexible-space") {
+        /// Default flexible spacer so trailing items can sit on the right; also in the palette.
+        ToolbarItem(id: "flexible-space-1") {
+            Spacer()
+        }
+
+        ToolbarItem(id: "flexible-space-2") {
             Spacer()
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+        ToolbarItem(id: "fixed-space-1") {
+            Color.clear
+                .frame(width: 16)
+                .accessibilityLabel("Space")
+        }
+        .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+        ToolbarItem(id: "fixed-space-2") {
+            Color.clear
+                .frame(width: 16)
+                .accessibilityLabel("Space")
+        }
+        .defaultCustomization(.hidden, options: .alwaysAvailable)
+    }
+}
+
+enum MailToolbarActions {
+    /// Opens the system Customize Toolbar sheet for the key window.
+    static func customize() {
+        guard let toolbar = NSApp.keyWindow?.toolbar ?? NSApp.mainWindow?.toolbar else { return }
+        toolbar.allowsUserCustomization = true
+        toolbar.autosavesConfiguration = true
+        toolbar.displayMode = .iconOnly
+        toolbar.runCustomizationPalette(nil)
     }
 }

@@ -68,7 +68,16 @@ struct MacPopMailApp: App {
                     }
                 }
             }
+            CommandGroup(after: .toolbar) {
+                Button("Customize Toolbar…") {
+                    MailToolbarActions.customize()
+                }
+            }
             CommandMenu("View") {
+                Button("Customize Toolbar…") {
+                    MailToolbarActions.customize()
+                }
+                Divider()
                 ForEach(AppThemeTemplate.allCases) { theme in
                     Button {
                         AppearanceSettings.shared.themeTemplate = theme
