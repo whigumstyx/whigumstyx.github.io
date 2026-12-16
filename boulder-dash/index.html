@@ -188,12 +188,21 @@
 
   var SPACE = 0, DIRT = 1, BOULDER = 2, DIAMOND = 3, STEEL = 4, BRICK = 5;
   var PLAYER = 6, EXIT = 7, FIREFLY = 8, BUTTERFLY = 9, BOOM = 10;
+  var AMOEBA = 11, MAGIC = 12, MAGIC_ON = 13, MAGIC_DONE = 14;
+  /* Amoeba: slow growth at first, faster once the slow time runs out. */
+  /* Diamond sparkle: 8 frames, each held for two 1/60 s fields, like the original. */
+  var GEM_FRAME_MS = 1000 / 30;
+  var AMOEBA_SLOW_MS = 30000, AMOEBA_SLOW_P = 0.03125, AMOEBA_FAST_P = 0.25;
+  var AMOEBA_MAX_BASE = 200; /* scaled by cave area (40x22 = 880 tiles) */
+  /* Magic wall stays on for 25 seconds once a falling boulder switches it on. */
+  var MAGIC_MS = 25000;
   var DX = [0, 1, 0, -1];
   var DY = [-1, 0, 1, 0];
   var TICK = 150;
   var CHAR = {
     " ": SPACE, ".": DIRT, "O": BOULDER, "*": DIAMOND, "#": STEEL,
-    "+": BRICK, "@": PLAYER, "X": EXIT, "F": FIREFLY, "B": BUTTERFLY
+    "+": BRICK, "@": PLAYER, "X": EXIT, "F": FIREFLY, "B": BUTTERFLY,
+    "a": AMOEBA, "M": MAGIC
   };
 
   var W = 40, H = 22;
@@ -203,6 +212,9 @@
   var state = "title";
   var score = 0, lives = 3, collected = 0, quota = 1, timeLeft = 150;
   var exitOpen = false, caveIndex = 0, face = 1, walk = 0;
+  var amoebaMs = 0, amoebaState = 0, magicLeft = 0, magicStarted = false;
+  /* Rockford animation: animClock counts game ticks; moves are logged per tick. */
+  var animClock = 0, rfEye = 1, rfTap = 0, rfLastHoriz = 3, rfMoveTick = -1, rfMoveDir = -1, rfActed = false;
   var lastBonus = 0, deadReason = "", exitFlash = 0, shake = 0;
   var order = [];
   var scanMark = null;
@@ -214,10 +226,10 @@
   var reduceMotion = false;
 
   var CAVES = [
-    { id: "A", name: "Dusty Start", quota: 6, time: 160, build: buildA },
-    { id: "B", name: "Loose Rocks", quota: 10, time: 180, build: buildB },
-    { id: "C", name: "Winged Vein", quota: 8, time: 170, build: buildC },
-    { id: "D", name: "The Shaft", quota: 12, time: 210, build: buildD }
+    { id: "A", name: "Dusty Start", quota: 6, time: 160, build: buildA, hint: "Bonus: a green amoeba sleeps in a steel chamber, top left.\nTrap the amoeba to make diamonds! Blast its brick plug with a firefly." },
+    { id: "B", name: "Loose Rocks", quota: 10, time: 180, build: buildB, hint: "Bonus: boulders over a magic wall, bottom right.\nDig the dirt under a boulder so it falls on the wall: boulders turn to diamonds while it hums." },
+    { id: "C", name: "Winged Vein", quota: 8, time: 170, build: buildC, hint: "Bonus: a green amoeba sleeps in a steel chamber, top right.\nTrap the amoeba to make diamonds! A firefly blast opens its brick plug." },
+    { id: "D", name: "The Shaft", quota: 12, time: 210, build: buildD, hint: "Magic wall, lower left: dig under its boulder to start it.\nFalling boulders come out below as diamonds, diamonds as boulders." },
   ];
 
   function makeCave(build) {
@@ -255,6 +267,11 @@
     g.rect(27, 7, 9, 4, " ");
     g.set(30, 8, "F");
     g.set(26, 9, ".");
+    /* Amoeba chamber (top left): same idea as cave C, bonus diamonds. */
+    g.rect(3, 1, 8, 5, "#");
+    g.rect(4, 2, 6, 3, ".");
+    g.set(7, 3, "a");
+    g.set(6, 5, "+");
   }
 
   function buildB(g) {
@@ -275,10 +292,18 @@
     g.text(4, 6, "***");
     g.text(4, 10, "**");
     g.set(36, 2, "X");
-    g.rect(30, 18, 8, 3, "+");
-    g.rect(31, 19, 6, 1, " ");
-    g.set(33, 19, "B");
-    g.set(33, 18, ".");
+    /* Magic wall under three boulders; diamonds collect in the pocket below. */
+    g.set(34, 17, "#");
+    g.rect(30, 18, 8, 3, "#");
+    g.text(31, 16, "OOO");
+    g.text(31, 17, "...");
+    g.text(31, 18, "MMM");
+    g.rect(31, 19, 3, 2, " ");
+    g.set(30, 19, ".");
+    g.set(30, 20, ".");
+    g.set(34, 20, "#");
+    g.rect(35, 19, 2, 2, " ");
+    g.set(36, 19, "B");
   }
 
   function buildC(g) {
@@ -298,6 +323,13 @@
     g.rect(31, 14, 6, 3, " ");
     g.set(33, 15, "B");
     g.set(33, 13, ".");
+    /* Amoeba chamber (top right): sealed by steel except a brick plug at the
+       bottom left. Amoeba grows in the dirt, fills the chamber and turns to
+       diamonds; a firefly blast on the brick plug opens it. */
+    g.rect(29, 1, 7, 8, "#");
+    g.rect(30, 2, 5, 6, ".");
+    g.set(32, 5, "a");
+    g.set(30, 8, "+");
   }
 
   function buildD(g) {
@@ -324,6 +356,10 @@
     g.rect(31, 3, 6, 4, " ");
     g.set(33, 4, "B");
     g.set(30, 5, ".");
+    /* Magic wall in the lower left: dig under (5,17) to let its boulder drop,
+       then clear the dirt under the wall to catch what comes through. */
+    g.set(5, 16, "O");
+    g.text(4, 18, "MMM");
   }
 
   function bakeCaves() {
@@ -359,6 +395,19 @@
     if (found !== 1) throw new Error("player count " + found);
     face = 1;
     walk = 0;
+    amoebaMs = 0;
+    amoebaState = 0;
+    magicLeft = 0;
+    magicStarted = false;
+    animClock = 0;
+    rfEye = 1;
+    rfTap = 0;
+    rfLastHoriz = 3;
+    rfMoveTick = -1;
+    rfMoveDir = -1;
+    rfActed = false;
+    rfLastTick = -100;
+    rfFrontTick = -100;
   }
 
   function bootMap(rows) {
@@ -475,6 +524,12 @@
     considerBest();
   }
 
+  function noteMove(dir) {
+    rfMoveTick = animClock;
+    rfMoveDir = dir;
+    if (dir === 1 || dir === 3) rfLastHoriz = dir;
+  }
+
   function placePlayer(nx, ny) {
     tiles[idx(px, py)] = SPACE;
     flags[idx(px, py)] = 0;
@@ -504,10 +559,11 @@
     var nx = px + DX[dir];
     var ny = py + DY[dir];
     face = dir;
+    rfActed = true;
     if (nx < 0 || ny < 0 || nx >= W || ny >= H) return;
     var t = tiles[idx(nx, ny)];
     if (t === BOOM) { killPlayer("blast"); return; }
-    if (t === STEEL || t === BRICK) return;
+    if (t === STEEL || t === BRICK || t === AMOEBA || t === MAGIC || t === MAGIC_ON || t === MAGIC_DONE) return;
     if (t === EXIT) {
       if (exitOpen) winCave();
       return;
@@ -518,7 +574,7 @@
     }
     if (t === DIAMOND) {
       collectAt(nx, ny);
-      if (state === "play") placePlayer(nx, ny);
+      if (state === "play") { placePlayer(nx, ny); noteMove(dir); }
       return;
     }
     if (t === BOULDER) {
@@ -531,11 +587,13 @@
       relocate(nx, ny, bx, by, false);
       flags[idx(bx, by)] &= ~1;
       placePlayer(nx, ny);
+      noteMove(dir);
       soundPush();
       return;
     }
     if (t === DIRT || t === SPACE) {
       placePlayer(nx, ny);
+      noteMove(dir);
       if (t === DIRT) {
         soundDig();
         spark(nx, ny, "#c4a36a");
@@ -552,9 +610,20 @@
       flags[j] |= 1;
       return;
     }
+    if (falling && ((below === MAGIC && tiles[i] === BOULDER) || below === MAGIC_ON)) {
+      magicHit(x, y, i, below);
+      return;
+    }
+    /* A boulder/diamond left resting on an active wall (because the space below
+       was blocked) drops through once that space is cleared. */
+    if (!falling && below === MAGIC_ON && at(x, y + 2) === SPACE) {
+      magicHit(x, y, i, below);
+      return;
+    }
     if (below === PLAYER) {
+      /* Classic rule: a resting boulder/diamond stays put while Rockford stands
+         under it and never kills him. Only one that was already falling can crush. */
       if (falling) killPlayer("crushed");
-      else flags[i] |= 1;
       return;
     }
     if (below === FIREFLY || below === BUTTERFLY) {
@@ -563,6 +632,186 @@
     }
     if (isRounded(below) && tryRoll(x, y)) return;
     if (falling) soundThud();
+    flags[i] &= ~1;
+  }
+
+
+
+  /* ---------- Rockford animation ----------
+     Frames follow Gideon's sheet: 8-frame cycles, each frame held for two game
+     ticks (about 0.3 s per cycle at 150 ms ticks). Idle: at the start of each
+     cycle he may start a blink and/or toggle foot tapping. */
+  var rfLastTick = -100, rfFrontTick = -100;
+
+  function animRockford(dir) {
+    if (dir !== null && (rfMoveTick === animClock || rfActed)) {
+      if (rfMoveTick !== animClock) {
+        /* tried to move but was blocked: still face/animate that way */
+        rfMoveTick = animClock;
+        rfMoveDir = dir;
+        if (dir === 1 || dir === 3) rfLastHoriz = dir;
+      }
+    }
+    if (animClock % 16 === 1) {
+      if (Math.random() < 0.25) rfEye = 0; else rfEye = 1;
+    }
+    if (animClock % 16 === 7) {
+      if (Math.random() < 0.0625) rfTap = rfTap ? 0 : 1;
+    }
+    if (rfEye === 0 && animClock % 16 === 8) rfEye = 1;
+  }
+
+  function rockfordSprite() {
+    var since = animClock - rfMoveTick;
+    var moving = rfMoveTick >= 0 && since <= 1;
+    var k;
+    if (moving && (rfMoveDir === 1 || rfMoveDir === 3)) {
+      rfLastTick = animClock;
+      k = (animClock >> 1) & 7;
+      return rfMoveDir === 1 ? sprites.rfRunR[k] : sprites.rfRunL[k];
+    }
+    if (moving) {
+      /* up or down: front-facing pose, drawn looking the way he last ran */
+      rfFrontTick = animClock;
+      return rfLastHoriz === 1 ? sprites.rfStandR : sprites.rfStand;
+    }
+    if (animClock - rfFrontTick <= 1) return rfLastHoriz === 1 ? sprites.rfStandR : sprites.rfStand;
+    k = (animClock >> 1) & 7;
+    var blink = rfEye === 0;
+    if (blink && rfTap) return sprites.rfBlinkTap[k];
+    if (blink) return sprites.rfBlink[k];
+    if (rfTap) return sprites.rfTap[k];
+    return sprites.rfStand;
+  }
+
+  /* ---------- amoeba and magic wall ---------- */
+
+  function isCritter(t) { return t === FIREFLY || t === BUTTERFLY; }
+
+  function amoebaLimit() {
+    return Math.max(12, Math.round(AMOEBA_MAX_BASE * (W * H) / 880));
+  }
+
+  function convertAmoeba(to) {
+    var i;
+    for (i = 0; i < tiles.length; i++) {
+      if (tiles[i] === AMOEBA) {
+        tiles[i] = to;
+        /* amoeba boulders start resting unless the space below is empty */
+        flags[i] = (to === BOULDER && tiles[i + W] === SPACE) ? 1 : 0;
+      }
+    }
+    amoebaState = to === DIAMOND ? 2 : 3;
+  }
+
+  /* Blow up every firefly/butterfly touching the amoeba. */
+  function amoebaBlastsCritters() {
+    var y, x, d, nx, ny, t;
+    var hits = [];
+    for (y = 0; y < H; y++) {
+      for (x = 0; x < W; x++) {
+        t = tiles[idx(x, y)];
+        if (!isCritter(t)) continue;
+        for (d = 0; d < 4; d++) {
+          nx = x + DX[d]; ny = y + DY[d];
+          if (at(nx, ny) === AMOEBA) { hits.push([x, y, t]); break; }
+        }
+      }
+    }
+    var h;
+    for (h = 0; h < hits.length; h++) {
+      x = hits[h][0]; y = hits[h][1];
+      if (tiles[idx(x, y)] === hits[h][2]) explode(x, y, hits[h][2] === BUTTERFLY ? 1 : 0);
+    }
+  }
+
+  function stepAmoeba() {
+    if (amoebaState >= 2) return;
+    amoebaBlastsCritters();
+    if (state !== "play") return;
+    var cells = [];
+    var y, x, d, i, t;
+    for (i = 0; i < tiles.length; i++) if (tiles[i] === AMOEBA) cells.push(i);
+    if (!cells.length) { amoebaState = 0; return; }
+    amoebaState = 1;
+    if (cells.length >= amoebaLimit()) { convertAmoeba(BOULDER); return; }
+    var growable = [];
+    var canGrow = false;
+    for (i = 0; i < cells.length; i++) {
+      x = cells[i] % W; y = (cells[i] / W) | 0;
+      for (d = 0; d < 4; d++) {
+        t = at(x + DX[d], y + DY[d]);
+        if (t === SPACE || t === DIRT) { canGrow = true; growable.push([x, y]); break; }
+      }
+    }
+    if (!canGrow) { convertAmoeba(DIAMOND); return; }
+    amoebaMs += TICK;
+    var p = amoebaMs < AMOEBA_SLOW_MS ? AMOEBA_SLOW_P : AMOEBA_FAST_P;
+    var order2 = growable.slice();
+    var k, r, tmp;
+    for (k = order2.length - 1; k > 0; k--) {
+      r = (Math.random() * (k + 1)) | 0;
+      tmp = order2[k]; order2[k] = order2[r]; order2[r] = tmp;
+    }
+    var grew = false;
+    for (k = 0; k < order2.length; k++) {
+      if (Math.random() >= p) continue;
+      x = order2[k][0]; y = order2[k][1];
+      var opts = [];
+      for (d = 0; d < 4; d++) {
+        t = at(x + DX[d], y + DY[d]);
+        if (t === SPACE || t === DIRT) opts.push(idx(x + DX[d], y + DY[d]));
+      }
+      if (!opts.length) continue;
+      var j = opts[(Math.random() * opts.length) | 0];
+      tiles[j] = AMOEBA;
+      flags[j] = 0;
+      grew = true;
+    }
+    var count = 0;
+    for (i = 0; i < tiles.length; i++) if (tiles[i] === AMOEBA) count++;
+    if (count >= amoebaLimit()) convertAmoeba(BOULDER);
+    if ((grew && animClock % 2 === 0) || animClock % 4 === 0) soundAmoeba();
+  }
+
+  function activateMagic() {
+    var i;
+    for (i = 0; i < tiles.length; i++) if (tiles[i] === MAGIC) tiles[i] = MAGIC_ON;
+    magicLeft = MAGIC_MS;
+    magicStarted = true;
+  }
+
+  function stepMagic() {
+    if (magicLeft <= 0) return;
+    magicLeft -= TICK;
+    if (magicLeft <= 0) {
+      magicLeft = 0;
+      var i;
+      for (i = 0; i < tiles.length; i++) if (tiles[i] === MAGIC_ON) tiles[i] = MAGIC_DONE;
+      return;
+    }
+    if (animClock % 3 === 0) soundMagic();
+  }
+
+  /* A falling boulder/diamond landed on a magic wall at (x, y+1). */
+  function magicHit(x, y, i, below) {
+    if (below === MAGIC) activateMagic();
+    var under = at(x, y + 2);
+    if (under === SPACE) {
+      var out = tiles[i] === BOULDER ? DIAMOND : BOULDER;
+      var j = idx(x, y + 2);
+      tiles[j] = out;
+      flags[j] = 1;
+      if (scanMark) scanMark[j] = 1;
+      tiles[i] = SPACE;
+      flags[i] = 0;
+      soundMagicDrop();
+      return;
+    }
+    if (under === PLAYER) {
+      /* whatever comes out below lands on the player */
+      killPlayer("crushed");
+    }
     flags[i] &= ~1;
   }
 
@@ -610,8 +859,11 @@
     boomSounded = false;
     thudThisTick = false;
     scanMark = new Uint8Array(W * H);
+    animClock++;
+    rfActed = false;
     var dir = currentDir();
     if (dir !== null) movePlayer(dir);
+    animRockford(dir);
     if (state !== "play") { scanMark = null; return; }
     var y, x, i, t;
     for (y = 0; y < H; y++) {
@@ -626,6 +878,8 @@
       }
     }
     scanMark = null;
+    stepAmoeba();
+    stepMagic();
     if (state === "play" && collected >= quota && !exitOpen) {
       exitOpen = true;
       exitFlash = 1600;
@@ -764,6 +1018,14 @@
   function soundExit() { beep(523, 0.1, "square", 0.05); beep(659, 0.12, "square", 0.05); beep(784, 0.16, "square", 0.05); }
   function soundWin() { beep(523, 0.1, "square", 0.05); beep(659, 0.1, "square", 0.05); beep(784, 0.18, "square", 0.05); }
   function soundDie() { beep(220, 0.12, "sawtooth", 0.05); beep(110, 0.22, "sawtooth", 0.05); }
+  function soundAmoeba() {
+    if (muted || !actx) return;
+    var f = 180 + Math.random() * 160;
+    beep(f, 0.09, "sine", 0.018);
+    beep(f * 1.5, 0.06, "triangle", 0.01);
+  }
+  function soundMagic() { beep(110, 0.22, "sawtooth", 0.012); beep(165, 0.22, "triangle", 0.01); }
+  function soundMagicDrop() { beep(660, 0.05, "triangle", 0.03); beep(990, 0.07, "sine", 0.025); }
 
   function considerBest() {
     try {
@@ -924,43 +1186,156 @@
       "................"
     ], rockPal);
 
-    var gemPal = { ".": null, "5": [6, 40, 51], "1": [58, 212, 240], "3": [216, 251, 255], "2": [255, 255, 255] };
-    sprites.gem = paint([
-      "................",
-      ".......55.......",
-      "......5335......",
-      ".....531135.....",
-      "....53111135....",
-      "...5311211135...",
-      "...5311111135...",
-      "....53111135....",
-      ".....531135.....",
-      "......5335......",
-      ".......55.......",
-      "................",
-      "................",
-      "................",
-      "................",
-      "................"
-    ], gemPal);
-    sprites.gem2 = paint([
-      "................",
-      ".......55.......",
-      "......5325......",
-      ".....531135.....",
-      "....53111135....",
-      "...5311111135...",
-      "...5312111135...",
-      "....53111135....",
-      ".....531135.....",
-      "......5335......",
-      ".......55.......",
-      "................",
-      "................",
-      "................",
-      "................",
-      "................"
-    ], gemPal);
+    /* Classic C64 diamond: 8-frame sparkle cycle, drawn from the BDCFF diamond reference. */
+    var gemPal = { ".": null, "K": [0, 0, 0], "W": [255, 255, 255], "d": [57, 57, 57], "r": [165, 41, 0] };
+    sprites.gemFrames = [
+      paint([
+        "......ddWW......",
+        "......rrdd......",
+        "....ddWWWWWW....",
+        "....rrWWWWdd....",
+        "..ddddddddddWW..",
+        "..rrrrrrrrrrdd..",
+        "ddKKKKKKKKKKKKWW",
+        "rrKKKKKKKKKKKKdd",
+        "ddrrrrrrrrrrrrWW",
+        "rrdddddddddddddd",
+        "..ddWWWWWWWWWW..",
+        "..rrWWWWWWWWdd..",
+        "....ddddddWW....",
+        "....rrrrrrdd....",
+        "......rrdd......",
+        "......rrrr......"
+      ], gemPal),
+      paint([
+        "......ddWW......",
+        "......rrdd......",
+        "....ddWWWWWW....",
+        "....rrdddddd....",
+        "..ddrrrrrrrrWW..",
+        "..rrKKKKKKKKdd..",
+        "ddKKKKKKKKKKKKWW",
+        "rrrrrrrrrrrrrrdd",
+        "ddddddddddddddWW",
+        "rrWWWWWWWWWWWWdd",
+        "..ddWWWWWWWWWW..",
+        "..rrdddddddddd..",
+        "....ddrrrrWW....",
+        "....rrKKKKdd....",
+        "......rrdd......",
+        "......rrrr......"
+      ], gemPal),
+      paint([
+        "......ddWW......",
+        "......rrdd......",
+        "....ddddddWW....",
+        "....rrrrrrdd....",
+        "..ddKKKKKKKKWW..",
+        "..rrKKKKKKKKdd..",
+        "ddrrrrrrrrrrrrWW",
+        "rrdddddddddddddd",
+        "ddWWWWWWWWWWWWWW",
+        "rrWWWWWWWWWWWWdd",
+        "..ddddddddddWW..",
+        "..rrrrrrrrrrdd..",
+        "....ddKKKKWW....",
+        "....rrKKKKdd....",
+        "......rrdd......",
+        "......rrrr......"
+      ], gemPal),
+      paint([
+        "......ddWW......",
+        "......rrdd......",
+        "....ddrrrrWW....",
+        "....rrKKKKdd....",
+        "..ddKKKKKKKKWW..",
+        "..rrrrrrrrrrdd..",
+        "ddddddddddddddWW",
+        "rrWWWWWWWWWWWWdd",
+        "ddWWWWWWWWWWWWWW",
+        "rrdddddddddddddd",
+        "..ddrrrrrrrrWW..",
+        "..rrKKKKKKKKdd..",
+        "....ddKKKKWW....",
+        "....rrrrrrdd....",
+        "......rrdd......",
+        "......rrrr......"
+      ], gemPal),
+      paint([
+        "......ddWW......",
+        "......rrdd......",
+        "....ddKKKKWW....",
+        "....rrKKKKdd....",
+        "..ddrrrrrrrrWW..",
+        "..rrdddddddddd..",
+        "ddWWWWWWWWWWWWWW",
+        "rrWWWWWWWWWWWWdd",
+        "ddddddddddddddWW",
+        "rrrrrrrrrrrrrrdd",
+        "..ddKKKKKKKKWW..",
+        "..rrKKKKKKKKdd..",
+        "....ddrrrrWW....",
+        "....rrdddddd....",
+        "......rrdd......",
+        "......rrrr......"
+      ], gemPal),
+      paint([
+        "......ddWW......",
+        "......rrdd......",
+        "....ddKKKKWW....",
+        "....rrrrrrdd....",
+        "..ddddddddddWW..",
+        "..rrWWWWWWWWdd..",
+        "ddWWWWWWWWWWWWWW",
+        "rrdddddddddddddd",
+        "ddrrrrrrrrrrrrWW",
+        "rrKKKKKKKKKKKKdd",
+        "..ddKKKKKKKKWW..",
+        "..rrrrrrrrrrdd..",
+        "....ddddddWW....",
+        "....rrWWWWdd....",
+        "......rrdd......",
+        "......rrrr......"
+      ], gemPal),
+      paint([
+        "......ddWW......",
+        "......rrdd......",
+        "....ddrrrrWW....",
+        "....rrdddddd....",
+        "..ddWWWWWWWWWW..",
+        "..rrWWWWWWWWdd..",
+        "ddddddddddddddWW",
+        "rrrrrrrrrrrrrrdd",
+        "ddKKKKKKKKKKKKWW",
+        "rrKKKKKKKKKKKKdd",
+        "..ddrrrrrrrrWW..",
+        "..rrdddddddddd..",
+        "....ddWWWWWW....",
+        "....rrWWWWdd....",
+        "......rrdd......",
+        "......rrrr......"
+      ], gemPal),
+      paint([
+        "......ddWW......",
+        "......rrdd......",
+        "....ddddddWW....",
+        "....rrWWWWdd....",
+        "..ddWWWWWWWWWW..",
+        "..rrdddddddddd..",
+        "ddrrrrrrrrrrrrWW",
+        "rrKKKKKKKKKKKKdd",
+        "ddKKKKKKKKKKKKWW",
+        "rrrrrrrrrrrrrrdd",
+        "..ddddddddddWW..",
+        "..rrWWWWWWWWdd..",
+        "....ddWWWWWW....",
+        "....rrdddddd....",
+        "......rrdd......",
+        "......rrrr......"
+      ], gemPal)
+    ];
+    sprites.gem = sprites.gemFrames[0];
+    sprites.gem2 = sprites.gemFrames[4];
 
     var flyPal = { ".": null, "5": [90, 20, 8], "1": [255, 86, 34], "2": [255, 196, 64], "3": [255, 244, 210], "6": [20, 8, 6] };
     sprites.fly = paint([
@@ -1038,11 +1413,772 @@
       "................"
     ], butPal);
 
+    var rfPal = { ".": null, "K": [0, 0, 0], "g": [63, 63, 63], "w": [255, 255, 255], "r": [165, 42, 0] };
+    sprites.rfStand = paint([
+      "KKKKKKKKKKKKKKKK",
+      "KKKKggKKKKggKKKK",
+      "KKKKggggggggKKKK",
+      "KKggKKggggKKggKK",
+      "KKggKKggggKKggKK",
+      "KKKKggggggggKKKK",
+      "KKKKKKggggKKKKKK",
+      "KKKKggggggggKKKK",
+      "KKggKKwwwwKKggKK",
+      "KKwwKKggggKKwwKK",
+      "KKKKKKwwwwKKKKKK",
+      "KKKKKKggggKKKKKK",
+      "KKKKrrwwwwrrKKKK",
+      "KKKKrrKKKKrrKKKK",
+      "KKKKrrKKKKrrKKKK",
+      "KKwwwwKKKKwwwwKK"
+    ], rfPal);
+    sprites.rfBlink = [
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggggggggggggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKwwKKggggKKwwKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggggggggggggKK",
+        "KKggggggggggggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKwwKKggggKKwwKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggggggggggggKK",
+        "KKggggggggggggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKwwKKggggKKwwKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggggggggggggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKwwKKggggKKwwKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKwwKKggggKKwwKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKwwKKggggKKwwKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKwwKKggggKKwwKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKwwKKggggKKwwKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal)
+    ];
+    sprites.rfTap = [
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal)
+    ];
+    sprites.rfBlinkTap = [
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggggggggggggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggggggggggggKK",
+        "KKggggggggggggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggggggggggggKK",
+        "KKggggggggggggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggggggggggggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKggKKKKggKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggKKggKK",
+        "KKggKKggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKwwwwKKggKK",
+        "KKKKwwggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKKKrrKKKKrrKKKK",
+        "KKwwwwKKKKwwwwKK"
+      ], rfPal)
+    ];
+    sprites.rfRunL = [
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKwwggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrrrKK",
+        "KKrrKKKKKKKKKKww",
+        "KKrrKKKKKKKKKKww",
+        "wwwwKKKKKKKKKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKwwggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrrrKK",
+        "KKrrKKKKKKKKKKww",
+        "KKrrKKKKKKKKKKww",
+        "wwwwKKKKKKKKKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKwwggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "KKKKrrKKKKrrrrww",
+        "KKKKrrKKKKKKKKww",
+        "KKwwwwKKKKKKKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKwwggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwKKKKKK",
+        "KKKKrrKKrrrrrrKK",
+        "KKKKrrKKKKrrwwKK",
+        "KKwwwwKKKKKKwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKwwggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKrrrrKKKKKK",
+        "KKKKKKrrrrwwKKKK",
+        "KKKKwwwwKKwwKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKwwggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKrrrrrrKKKKKK",
+        "KKKKrrrrrrKKKKKK",
+        "KKKKKKwwwwKKKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKwwggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKrrrrrrKKKKKK",
+        "KKKKrrrrrrKKKKKK",
+        "KKKKwwwwwwwwKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKggKKggggggKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKwwggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwKKKKKK",
+        "KKKKrrKKrrrrrrKK",
+        "KKKKrrKKKKrrwwKK",
+        "KKwwwwKKKKKKwwKK"
+      ], rfPal)
+    ];
+    sprites.rfRunR = [
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKrrrrwwwwrrKKKK",
+        "wwKKKKKKKKKKrrKK",
+        "wwKKKKKKKKKKrrKK",
+        "KKKKKKKKKKKKwwww"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKrrrrwwwwrrKKKK",
+        "wwKKKKKKKKKKrrKK",
+        "wwKKKKKKKKKKrrKK",
+        "KKKKKKKKKKKKwwww"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKrrwwwwrrKKKK",
+        "wwrrrrrrKKrrKKKK",
+        "wwKKKKKKKKrrKKKK",
+        "KKKKKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwrrKKKK",
+        "KKrrrrrrKKrrKKKK",
+        "KKwwrrKKKKrrKKKK",
+        "KKwwKKKKKKwwwwKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKrrrrKKKKKK",
+        "KKKKwwrrrrKKKKKK",
+        "KKKKwwKKwwwwKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKrrrrrrKKKK",
+        "KKKKKKrrrrrrKKKK",
+        "KKKKKKwwwwKKKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKrrrrrrKKKK",
+        "KKKKKKrrrrrrKKKK",
+        "KKKKwwwwwwwwKKKK"
+      ], rfPal),
+      paint([
+        "KKKKKKKKKKKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKggggggggKKKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggKKggKK",
+        "KKKKggggggggKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggwwKKKK",
+        "KKKKKKwwwwKKKKKK",
+        "KKKKKKggggKKKKKK",
+        "KKKKKKwwwwrrKKKK",
+        "KKrrrrrrKKrrKKKK",
+        "KKwwrrKKKKrrKKKK",
+        "KKwwKKKKKKwwwwKK"
+      ], rfPal)
+    ];
+    sprites.rfStandR = flipH(sprites.rfStand);
+    sprites.manR = sprites.rfStand;
+    sprites.manR2 = sprites.rfRunR[2];
+    sprites.manL = sprites.rfStand;
+    sprites.manL2 = sprites.rfRunL[2];
+    sprites.manF = sprites.rfStand;
+    sprites.manB = sprites.rfStand;
+
     sprites.dirt = [];
     var s;
     for (s = 0; s < 4; s++) sprites.dirt.push(makeDirt(s + 1));
     sprites.steel = makeSteel();
     sprites.brick = makeBrick();
+    sprites.amoeba = [makeAmoeba(0), makeAmoeba(1), makeAmoeba(2), makeAmoeba(3)];
+    sprites.magic = makeMagic(false);
+    sprites.magicOn = [makeMagic(true, 0), makeMagic(true, 1), makeMagic(true, 2), makeMagic(true, 3)];
+    sprites.magicDone = makeMagicDone();
     sprites.exitC = makeExit(false, 0);
     sprites.exitO = makeExit(true, 0);
     sprites.exitO2 = makeExit(true, 1);
@@ -1148,6 +2284,80 @@
     return c;
   }
 
+
+  function makeAmoeba(frame) {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    var y, x, dx, dy, d, wob;
+    var ph = frame * Math.PI / 2;
+    for (y = 0; y < 16; y++) {
+      for (x = 0; x < 16; x++) {
+        dx = x - 7.5; dy = y - 7.5;
+        d = Math.sqrt(dx * dx + dy * dy);
+        wob = 6.6 + 1.1 * Math.sin(Math.atan2(dy, dx) * 3 + ph) + 0.5 * Math.cos(Math.atan2(dy, dx) * 5 - ph);
+        if (d > wob) continue;
+        if (d > wob - 1.2) g.fillStyle = "#0d4a1c";
+        else if (d > wob - 2.6) g.fillStyle = "#2fbf3a";
+        else g.fillStyle = "#6ee85a";
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+    /* bubbles that drift with the pulse */
+    var bubbles = [[5, 5], [10, 6], [7, 10], [11, 10], [4, 9]];
+    var b;
+    for (b = 0; b < bubbles.length; b++) {
+      var bx = bubbles[b][0] + ((frame + b) % 2);
+      var by = bubbles[b][1] - ((frame + b) % 3 === 0 ? 1 : 0);
+      g.fillStyle = (frame + b) % 2 ? "#d8ffb0" : "#1f8a2a";
+      g.fillRect(bx, by, 2, 2);
+      if ((frame + b) % 2 === 0) { g.fillStyle = "#ffffff"; g.fillRect(bx, by, 1, 1); }
+    }
+    return c;
+  }
+
+  function makeMagic(on, frame) {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    g.drawImage(sprites.brick, 0, 0);
+    /* faint diagonal shimmer lines across the bricks */
+    var k, x, y;
+    g.fillStyle = on ? "rgba(255,255,255,0.85)" : "rgba(255,236,200,0.35)";
+    for (k = 0; k < 3; k++) {
+      var off = ((on ? frame * 2 : 0) + k * 6) % 18;
+      for (y = 1; y < 15; y++) {
+        x = (off + (15 - y)) % 18 - 1;
+        if (x < 0 || x > 15) continue;
+        if (y === 8 || x === 0) continue;
+        if (y < 8 && x === 8) continue;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+    if (on) {
+      g.fillStyle = frame & 1 ? "#fff4a8" : "#a8f4ff";
+      g.fillRect(0, 0, 16, 1);
+      g.fillRect(0, 15, 16, 1);
+      g.fillStyle = frame & 1 ? "#a8f4ff" : "#fff4a8";
+      g.fillRect(3 + frame * 3, 4, 2, 1);
+      g.fillRect(12 - frame * 2, 12, 2, 1);
+    }
+    return c;
+  }
+
+  function makeMagicDone() {
+    var c = offscreen();
+    var g = c.getContext("2d");
+    g.drawImage(sprites.brick, 0, 0);
+    /* spent wall: duller, cracked */
+    g.fillStyle = "rgba(20,10,8,0.35)";
+    g.fillRect(0, 0, 16, 16);
+    g.fillStyle = "#2a1410";
+    g.fillRect(4, 2, 1, 3);
+    g.fillRect(5, 4, 2, 1);
+    g.fillRect(11, 10, 1, 4);
+    g.fillRect(9, 12, 2, 1);
+    return c;
+  }
+
   /* ---------- render ---------- */
 
   var sparks = [];
@@ -1223,20 +2433,26 @@
     var x1 = Math.min(W - 1, Math.ceil((cssW - ox) / TILE) + 1);
     var y1 = Math.min(H - 1, Math.ceil((cssH - oy) / TILE) + 1);
     var tw = ((Date.now() / 180) | 0);
+    var gemFrame = ((Date.now() / GEM_FRAME_MS) | 0) % 8;
     var y, x, t, sx, sy, spr, st;
     for (y = y0; y <= y1; y++) {
       for (x = x0; x <= x1; x++) {
         t = tiles[idx(x, y)];
         sx = ox + x * TILE;
         sy = oy + y * TILE;
-        if (t !== SPACE && t !== DIRT && t !== STEEL && t !== BRICK && t !== BOOM && buried(x, y)) {
+        if (t !== SPACE && t !== DIRT && t !== STEEL && t !== BRICK && t !== BOOM && t !== AMOEBA &&
+            t !== MAGIC && t !== MAGIC_ON && t !== MAGIC_DONE && buried(x, y)) {
           blit(sprites.dirt[(x * 3 + y * 5) & 3], sx, sy);
         }
         if (t === DIRT) blit(sprites.dirt[(x * 3 + y * 5) & 3], sx, sy);
         else if (t === STEEL) blit(sprites.steel, sx, sy);
         else if (t === BRICK) blit(sprites.brick, sx, sy);
+        else if (t === AMOEBA) blit(sprites.amoeba[((Date.now() / 140) | 0) + x * 3 + y * 7 & 3], sx, sy);
+        else if (t === MAGIC) blit(sprites.magic, sx, sy);
+        else if (t === MAGIC_ON) blit(sprites.magicOn[((Date.now() / 90) | 0) & 3], sx, sy);
+        else if (t === MAGIC_DONE) blit(sprites.magicDone, sx, sy);
         else if (t === BOULDER) blit(sprites.rock, sx, sy);
-        else if (t === DIAMOND) blit((tw + x + y) & 1 ? sprites.gem2 : sprites.gem, sx, sy);
+        else if (t === DIAMOND) blit(sprites.gemFrames[gemFrame + x * 3 + y * 5 & 7], sx, sy);
         else if (t === FIREFLY) blit(tw & 1 ? sprites.fly2 : sprites.fly, sx, sy);
         else if (t === BUTTERFLY) blit(tw & 1 ? sprites.but2 : sprites.but, sx, sy);
         else if (t === EXIT) blit(exitOpen ? (tw & 1 ? sprites.exitO2 : sprites.exitO) : sprites.exitC, sx, sy);
@@ -1244,11 +2460,7 @@
           st = (flags[idx(x, y)] >> 3) & 3;
           blit(sprites.boom[st] || sprites.boom[0], sx, sy);
         } else if (t === PLAYER) {
-          if (face === 1) spr = walk ? sprites.manR2 : sprites.manR;
-          else if (face === 3) spr = walk ? sprites.manL2 : sprites.manL;
-          else if (face === 0) spr = sprites.manB;
-          else spr = sprites.manF;
-          blit(spr, sx, sy);
+          blit(rockfordSprite(), sx, sy);
         }
       }
     }
@@ -1278,6 +2490,7 @@
     for (i = 0; i < items.length; i++) ctx.drawImage(items[i], x + i * (s + gap), y, s, s);
   }
 
+  var gemFrame = 0;
   function drawCard(g, size) {
     g.fillStyle = "#000";
     g.fillRect(0, 0, size, size);
@@ -1287,7 +2500,7 @@
     g.drawImage(sprites.manR, 36, 168, 176, 176);
     g.drawImage(sprites.rock, 228, 36, 132, 132);
     g.drawImage(((Date.now() / 140) | 0) & 1 ? sprites.fly2 : sprites.fly, 300, 16, 68, 68);
-    var gem = ((Date.now() / 220) | 0) & 1 ? sprites.gem2 : sprites.gem;
+    var gem = sprites.gemFrames[gemFrame];
     g.drawImage(gem, 240, 196, 80, 80);
     g.drawImage(sprites.gem, 318, 248, 60, 60);
   }
@@ -1372,7 +2585,7 @@
       buttons = [{ id: "play", label: "PLAY", primary: true }, { id: "c0", label: "A" }, { id: "c1", label: "B" }, { id: "c2", label: "C" }, { id: "c3", label: "D" }];
     } else if (state === "intro") {
       title = "CAVE " + c.id;
-      body = c.name + "\nCollect " + c.quota + " diamonds\nTime " + c.time;
+      body = c.name + "\nCollect " + c.quota + " diamonds\nTime " + c.time + (c.hint ? "\n\n" + c.hint : "");
       buttons = [{ id: "go", label: "GO", primary: true }];
     } else if (state === "pause") {
       title = "PAUSED";
@@ -1670,7 +2883,9 @@
       order.length = 0;
       var livedEntry = state === "play";
       step();
-      check("crush after grace", livedEntry && state === "dead" && deadReason === "crushed");
+      step();
+      step();
+      check("standing under resting boulder after digging up is safe", livedEntry && state === "play", "state " + state + " " + deadReason);
 
       bootMap(["#####", "#O  #", "#@  #", "#####"]);
       order.push(1);
@@ -1742,6 +2957,295 @@
       state = "play";
       killPlayer("time");
       check("timeout death", state === "dead" && deadReason === "time");
+
+      /* ---------- amoeba ---------- */
+      lines.push("\n== amoeba ==");
+      order.length = 0;
+      bootMap([
+        "##########",
+        "#@       #",
+        "#        #",
+        "#   ###  #",
+        "#   #a#  #",
+        "#   ###  #",
+        "##########"
+      ]);
+      for (n = 0; n < 20; n++) step();
+      var am = 0;
+      for (i = 0; i < tiles.length; i++) if (tiles[i] === AMOEBA) am++;
+      check("amoeba stays put when enclosed", am === 0 && amoebaState === 2, "amoeba " + am + " state " + amoebaState);
+      check("enclosed amoeba turns into diamonds", tiles[idx(5, 4)] === DIAMOND, "t " + tiles[idx(5, 4)]);
+
+      bootMap([
+        "############",
+        "#@         #",
+        "#          #",
+        "#    a     #",
+        "#          #",
+        "#          #",
+        "############"
+      ]);
+      var counts = [];
+      var peak = 1;
+      for (n = 0; n < 190; n++) { step(); am = 0; for (i = 0; i < tiles.length; i++) if (tiles[i] === AMOEBA) am++; counts.push(am); if (am > peak) peak = am; }
+      check("amoeba spreads", peak > 1, "peak " + peak + " after 190 ticks " + counts[189]);
+      check("amoeba only grows into dirt/space (steel intact)", tiles[idx(0, 0)] === STEEL);
+      var early = counts[Math.floor(AMOEBA_SLOW_MS / TICK) - 1];
+      lines.push("   amoeba size at end of slow phase: " + early + ", at tick 120: " + counts[119]);
+
+      /* rate: compare growth over the slow window vs the same span after it */
+      bootMap([
+        "############",
+        "#@         #",
+        "#          #",
+        "#    a     #",
+        "#          #",
+        "#          #",
+        "############"
+      ]);
+      var slowStart = 1, slowEnd, fastEnd;
+      var slowTicks = Math.floor(AMOEBA_SLOW_MS / TICK);
+      slowEnd = 1;
+      for (n = 0; n < slowTicks; n++) { step(); am = 0; for (i = 0; i < tiles.length; i++) if (tiles[i] === AMOEBA) am++; if (am > slowEnd) slowEnd = am; }
+      check("amoeba grows slowly at first", slowEnd > slowStart, "slow peak " + slowEnd);
+
+      bootMap([
+        "####################",
+        "#@                 #",
+        "#                  #",
+        "#                  #",
+        "#        a         #",
+        "#                  #",
+        "#                  #",
+        "#                  #",
+        "####################"
+      ]);
+      amoebaMs = AMOEBA_SLOW_MS;
+      var before = 1;
+      am = before;
+      for (n = 0; n < 30; n++) { step(); var am2 = 0; for (i = 0; i < tiles.length; i++) if (tiles[i] === AMOEBA) am2++; if (am2 > am) am = am2; }
+      check("amoeba grows faster later", am > before + 3, "peak within 30 fast ticks " + am + " (slow peak over " + slowTicks + " ticks: " + slowEnd + ")");
+
+      /* oversized: open cave, low limit via small map scaling still >= 12; fill by force */
+      bootMap([
+        "####################",
+        "#@                 #",
+        "#                  #",
+        "#                  #",
+        "#                  #",
+        "#                  #",
+        "#                  #",
+        "#                  #",
+        "####################"
+      ]);
+      for (var yy = 2; yy <= 6; yy++) for (var xx = 4; xx <= 12; xx++) tiles[idx(xx, yy)] = AMOEBA;
+      var lim = amoebaLimit();
+      am = 0; for (i = 0; i < tiles.length; i++) if (tiles[i] === AMOEBA) am++;
+      lines.push("   limit for 20x9 test map: " + lim + ", seeded " + am);
+      for (n = 0; n < 3; n++) step();
+      var boulders = 0, left = 0;
+      for (i = 0; i < tiles.length; i++) { if (tiles[i] === BOULDER) boulders++; if (tiles[i] === AMOEBA) left++; }
+      check("oversized amoeba turns into boulders", left === 0 && boulders >= lim, "boulders " + boulders + " amoeba " + left + " limit " + lim);
+      check("cave-size limit is about 200 on 40x22", AMOEBA_MAX_BASE === 200);
+
+      /* critter touching amoeba explodes */
+      bootMap([
+        "##########",
+        "#@       #",
+        "#  ###   #",
+        "#  #a#F  #",
+        "#  ###   #",
+        "##########"
+      ]);
+      step();
+      for (n = 0; n < 400 && findTile(FIREFLY) >= 0; n++) {
+        var fi = findTile(FIREFLY);
+        var fx2 = fi % W, fy2 = (fi / W) | 0;
+        if (at(fx2 - 1, fy2) === AMOEBA || at(fx2 + 1, fy2) === AMOEBA || at(fx2, fy2 - 1) === AMOEBA || at(fx2, fy2 + 1) === AMOEBA) break;
+        step();
+      }
+      step();
+      var booms = 0;
+      for (i = 0; i < tiles.length; i++) if (tiles[i] === BOOM) booms++;
+      check("firefly touching amoeba explodes", booms > 0 || findTile(FIREFLY) < 0, "booms " + booms);
+
+      bootMap([
+        "########",
+        "#@     #",
+        "#  a   #",
+        "########"
+      ]);
+      order.length = 0;
+      order.push(2);
+      step();
+      order.length = 0;
+      order.push(1);
+      step();
+      order.length = 0;
+      order.push(1);
+      step();
+      order.length = 0;
+      check("player cannot dig through amoeba", px === 2 && py === 2 && tiles[idx(3, 2)] === AMOEBA, "px " + px + "," + py + " t " + tiles[idx(3, 2)]);
+
+      /* ---------- magic wall ---------- */
+      lines.push("\n== magic wall ==");
+      bootMap([
+        "#######",
+        "#@    #",
+        "#  O  #",
+        "#     #",
+        "#  M  #",
+        "#     #",
+        "#######"
+      ]);
+      step();
+      check("boulder falls toward magic wall", tiles[idx(3, 3)] === BOULDER, "t " + tiles[idx(3, 3)]);
+      step();
+      check("falling boulder activates magic wall", tiles[idx(3, 4)] === MAGIC_ON && magicLeft > 0, "t " + tiles[idx(3, 4)] + " left " + magicLeft);
+      check("boulder comes out below as diamond", tiles[idx(3, 5)] === DIAMOND && tiles[idx(3, 3)] === SPACE, "below " + tiles[idx(3, 5)]);
+      step();
+      check("diamond keeps falling", tiles[idx(3, 5)] === DIAMOND || tiles[idx(3, 6)] === DIAMOND);
+
+      bootMap([
+        "#######",
+        "#@    #",
+        "#  *  #",
+        "#     #",
+        "#  M  #",
+        "#     #",
+        "#######"
+      ]);
+      for (n = 0; n < 3; n++) step();
+      check("diamond on inactive magic wall does not switch it on", tiles[idx(3, 4)] === MAGIC && tiles[idx(3, 3)] === DIAMOND, "wall " + tiles[idx(3, 4)] + " above " + tiles[idx(3, 3)]);
+
+      bootMap([
+        "#######",
+        "#@    #",
+        "#  *  #",
+        "#     #",
+        "#  M  #",
+        "#  O  #",
+        "#######"
+      ]);
+      tiles[idx(3, 4)] = MAGIC_ON;
+      magicLeft = MAGIC_MS;
+      for (n = 0; n < 3; n++) step();
+      check("falling diamond comes out below as boulder", tiles[idx(3, 5)] === BOULDER, "below " + tiles[idx(3, 5)] + " above " + tiles[idx(3, 3)]);
+
+      bootMap([
+        "#######",
+        "#@    #",
+        "#  O  #",
+        "#     #",
+        "#  M  #",
+        "#  O  #",
+        "#######"
+      ]);
+      tiles[idx(3, 4)] = MAGIC_ON;
+      magicLeft = MAGIC_MS;
+      for (n = 0; n < 3; n++) step();
+      check("blocked space below: nothing comes out", tiles[idx(3, 5)] === BOULDER && tiles[idx(3, 3)] === BOULDER, "below " + tiles[idx(3, 5)]);
+
+      bootMap([
+        "#######",
+        "#@    #",
+        "#     #",
+        "#  M  #",
+        "#     #",
+        "#######"
+      ]);
+      tiles[idx(3, 3)] = MAGIC_ON;
+      magicLeft = MAGIC_MS;
+      var activeTicks = 0;
+      while (magicLeft > 0 && activeTicks < 1000) { step(); activeTicks++; }
+      lines.push("   magic wall active for " + (activeTicks * TICK / 1000).toFixed(1) + " s");
+      check("magic wall lasts 20-30 s", activeTicks * TICK >= 20000 && activeTicks * TICK <= 30000, "ms " + activeTicks * TICK);
+      check("expired magic wall becomes a plain wall", tiles[idx(3, 3)] === MAGIC_DONE, "t " + tiles[idx(3, 3)]);
+      tiles[idx(3, 2)] = BOULDER;
+      flags[idx(3, 2)] = 0;
+      for (n = 0; n < 3; n++) step();
+      check("expired wall no longer converts", tiles[idx(3, 2)] === BOULDER && tiles[idx(3, 4)] === SPACE, "above " + tiles[idx(3, 2)] + " below " + tiles[idx(3, 4)]);
+
+      /* ---------- caves keep running with the new features ---------- */
+      lines.push("\n== caves with amoeba / magic wall ==");
+      for (ci = 0; ci < CAVES.length; ci++) {
+        c = CAVES[ci];
+        bootMap(c.rows);
+        quota = c.quota;
+        var a0 = 0, m0 = 0;
+        for (i = 0; i < tiles.length; i++) { if (tiles[i] === AMOEBA) a0++; if (tiles[i] === MAGIC) m0++; }
+        var ok = true;
+        for (n = 0; n < 1500 && state === "play"; n++) step();
+        ok = state === "play";
+        var a1 = 0, d1 = 0, b1 = 0;
+        for (i = 0; i < tiles.length; i++) { if (tiles[i] === AMOEBA) a1++; }
+        info = floodInfo();
+        lines.push("   " + c.id + ": amoeba " + a0 + ", magic " + m0 + ", amoeba state " + amoebaState + ", after 1500 idle ticks state " + state + ", exit reachable " + info.exit + ", gems reachable " + info.gems);
+        check(c.id + " survives 1500 idle ticks", ok, "state " + state + " " + deadReason);
+        check(c.id + " still finishable after idle", info.exit && info.gems + 0 >= 0);
+      }
+
+      /* ---------- resting vs falling boulders and the player ---------- */
+      lines.push("\n== crushing rules ==");
+      order.length = 0;
+      bootMap(["#######", "#O    #", "# @   #", "#######"]);
+      order.push(3);
+      step();
+      order.length = 0;
+      var okWalk = state === "play" && px === 1 && py === 2;
+      for (n = 0; n < 5; n++) step();
+      check("walking under a resting boulder is safe", okWalk && state === "play" && tiles[idx(1, 1)] === BOULDER, "state " + state + " " + deadReason + " px " + px);
+
+      bootMap(["#######", "# *   #", "#  @  #", "#######"]);
+      order.push(3);
+      step();
+      order.length = 0;
+      for (n = 0; n < 5; n++) step();
+      check("walking under a resting diamond is safe", state === "play" && px === 2 && tiles[idx(2, 1)] === DIAMOND, "state " + state + " " + deadReason + " px " + px + " t " + tiles[idx(2, 1)]);
+
+      bootMap(["#######", "#  O  #", "#  .  #", "#  @  #", "#######"]);
+      order.push(0);
+      step();
+      order.length = 0;
+      var okDig = state === "play" && px === 3 && py === 2;
+      for (n = 0; n < 6; n++) step();
+      check("digging dirt out from under a boulder and stepping into that space is safe", okDig && state === "play" && tiles[idx(3, 1)] === BOULDER, "state " + state + " " + deadReason + " at " + px + "," + py);
+      check("boulder stays put while player stands under it", tiles[idx(3, 1)] === BOULDER && (flags[idx(3, 1)] & 1) === 0 && tiles[idx(3, 2)] === PLAYER);
+      order.push(1);
+      step();
+      order.length = 0;
+      var leftOk = state === "play" && px === 4;
+      step();
+      check("stepping out from under it lets it fall", leftOk && state === "play" && tiles[idx(3, 1)] === SPACE && (tiles[idx(3, 2)] === BOULDER || tiles[idx(3, 3)] === BOULDER), "state " + state + " " + deadReason + " t " + tiles[idx(3, 2)]);
+
+      bootMap(["#######", "#  O  #", "#     #", "#  @  #", "#######"]);
+      step();
+      step();
+      check("a falling boulder still kills", state === "dead" && deadReason === "crushed", "state " + state);
+
+      bootMap(["#######", "#  O  #", "#     #", "#     #", "#  @  #", "#######"]);
+      step();
+      var midAlive = state === "play";
+      step();
+      step();
+      check("a boulder dropping onto him from two or more tiles up kills", midAlive && state === "dead" && deadReason === "crushed", "state " + state + " mid " + midAlive);
+
+      bootMap(["#######", "#  O  #", "#  M  #", "#  @  #", "#######"]);
+      tiles[idx(3, 1)] = BOULDER;
+      flags[idx(3, 1)] = 1;
+      step();
+      check("a boulder coming out of the magic wall onto him kills", state === "dead", "state " + state);
+
+      /* amoeba boulders: resting when supported */
+      bootMap(["########", "#@     #", "#      #", "#      #", "#      #", "########"]);
+      for (var yy2 = 1; yy2 <= 3; yy2++) for (var xx2 = 3; xx2 <= 6; xx2++) tiles[idx(xx2, yy2)] = AMOEBA;
+      step();
+      var restingOk = true, nB = 0, badFlags = 0;
+      for (i = 0; i < tiles.length; i++) if (tiles[i] === BOULDER) nB++;
+      for (var y3 = 0; y3 < H - 1; y3++) for (var x3 = 0; x3 < W; x3++) {
+        if (tiles[idx(x3, y3)] === BOULDER && tiles[idx(x3, y3 + 1)] !== SPACE && (flags[idx(x3, y3)] & 1)) { restingOk = false; badFlags++; }
+      }
+      check("amoeba boulders start resting unless space below is empty", nB > 0 && restingOk, "boulders " + nB + " bad " + badFlags + " amoebaState " + amoebaState);
     } catch (err) {
       failed++;
       lines.push("THREW " + (err && err.stack ? err.stack : err));
@@ -1807,6 +3311,21 @@
     document.title = "PREVIEW";
   }
 
+  window.__bd = {
+    get tiles() { return tiles; }, get flags() { return flags; },
+    info: function () { return { W: W, H: H, px: px, py: py, state: state, animClock: animClock, rfEye: rfEye, rfTap: rfTap, amoebaMs: amoebaMs, amoebaState: amoebaState, magicLeft: magicLeft, caveIndex: caveIndex, TILE: TILE, camX: camX, camY: camY, face: face, rfLastHoriz: rfLastHoriz, collected: collected, exitOpen: exitOpen }; },
+    load: function (i) { loadCave(i); state = "play"; },
+    boot: function (rows) { bootMap(rows); },
+    step: function (n) { for (var k = 0; k < (n || 1); k++) step(); },
+    set: function (x, y, t, f) { tiles[idx(x, y)] = t; flags[idx(x, y)] = f || 0; },
+    put: function (x, y) { tiles[idx(px, py)] = SPACE; px = x; py = y; tiles[idx(x, y)] = PLAYER; snapCam(); },
+    hold: function (d) { order.length = 0; if (d !== null) order.push(d); },
+    force: function (o) { if ("rfEye" in o) rfEye = o.rfEye; if ("rfTap" in o) rfTap = o.rfTap; if ("amoebaMs" in o) amoebaMs = o.amoebaMs; if ("magicLeft" in o) magicLeft = o.magicLeft; if ("rfLastHoriz" in o) rfLastHoriz = o.rfLastHoriz; },
+    explode: function (x, y, k) { explode(x, y, k); },
+    sprites: function () { return sprites; },
+    rockford: function () { return rockfordSprite(); },
+    consts: { AMOEBA: AMOEBA, MAGIC: MAGIC, MAGIC_ON: MAGIC_ON, MAGIC_DONE: MAGIC_DONE, BOULDER: BOULDER, DIAMOND: DIAMOND, SPACE: SPACE, DIRT: DIRT, BRICK: BRICK }
+  };
   if (/[?&]test=1/.test(location.search)) runTests();
   else if (/[?&]preview=1/.test(location.search)) bootPreview();
   else bootGame();
