@@ -126,6 +126,19 @@ struct MacPopMailApp: App {
             }
         }
 
+        // Free-floating compose windows: drag by title bar, resize from edges.
+        WindowGroup("New Message", id: "compose", for: UUID.self) { $sessionID in
+            ComposeWindowRoot(sessionID: $sessionID)
+                .environmentObject(store)
+                .environmentObject(mailService)
+                .environmentObject(AppearanceSettings.shared)
+                .tint(AppearanceSettings.shared.accentColor)
+        } defaultValue: {
+            UUID()
+        }
+        .defaultSize(width: 740, height: 640)
+        .windowResizability(.contentMinSize)
+
         Settings {
             SettingsView(settings: store.account) { settings, password in
                 try store.saveAccount(settings)

@@ -1,6 +1,6 @@
 import Foundation
 
-enum ComposeMode: Equatable {
+enum ComposeMode: Equatable, Hashable {
     case new
     case draft(MailMessage)
     case reply(MailMessage)

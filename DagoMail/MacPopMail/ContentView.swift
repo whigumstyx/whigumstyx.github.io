@@ -5,11 +5,10 @@ struct ContentView: View {
     @EnvironmentObject private var store: MailStore
     @EnvironmentObject private var mailService: MailService
     @EnvironmentObject private var appearance: AppearanceSettings
+    @Environment(\.openWindow) private var openWindow
 
-    @State private var showCompose = false
     @State private var showSettings = false
     @State private var showAttachments = false
-    @State private var composeMode: ComposeMode = .new
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText = ""
 
@@ -101,20 +100,6 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) {
                 statusBar
             }
-            .sheet(isPresented: $showCompose) {
-                NavigationStack {
-                    MailComposeView(
-                        mode: composeMode,
-                        accountEmail: store.account.emailAddress,
-                        onSend: { draft in
-                            await mailService.send(draft)
-                        },
-                        onSaveDraft: { draft in
-                            try mailService.saveDraft(draft)
-                        }
-                    )
-                }
-            }
             .sheet(isPresented: $showSettings) {
                 SettingsView(settings: store.account) { settings, password in
                     try store.saveAccount(settings)
@@ -180,16 +165,13 @@ struct ContentView: View {
                     try? mailService.toggleFlag(id)
                 },
                 onReply: { message in
-                    composeMode = .reply(message)
-                    showCompose = true
+                    presentCompose(.reply(message))
                 },
                 onReplyAll: { message in
-                    composeMode = .replyAll(message)
-                    showCompose = true
+                    presentCompose(.replyAll(message))
                 },
                 onForward: { message in
-                    composeMode = .forward(message)
-                    showCompose = true
+                    presentCompose(.forward(message))
                 }
             )
             .dagoLayoutOutline(
@@ -250,40 +232,40 @@ struct ContentView: View {
         op.run()
     }
 
+    private func presentCompose(_ mode: ComposeMode) {
+        let sessionID = ComposeSessionStore.shared.register(mode)
+        openWindow(id: "compose", value: sessionID)
+    }
+
     private func startCompose() {
         if folder == .drafts, let selectedMessage {
-            composeMode = .draft(selectedMessage)
+            presentCompose(.draft(selectedMessage))
         } else {
-            composeMode = .new
+            presentCompose(.new)
         }
-        showCompose = true
     }
 
     private func startSend() {
         if let selectedMessage, selectedMessage.folder == .drafts {
-            composeMode = .draft(selectedMessage)
+            presentCompose(.draft(selectedMessage))
         } else {
-            composeMode = .new
+            presentCompose(.new)
         }
-        showCompose = true
     }
 
     private func startReply() {
         guard let message = selectedMessage, canReply else { return }
-        composeMode = .reply(message)
-        showCompose = true
+        presentCompose(.reply(message))
     }
 
     private func startReplyAll() {
         guard let message = selectedMessage, canReply else { return }
-        composeMode = .replyAll(message)
-        showCompose = true
+        presentCompose(.replyAll(message))
     }
 
     private func startForward() {
         guard let message = selectedMessage, canReply else { return }
-        composeMode = .forward(message)
-        showCompose = true
+        presentCompose(.forward(message))
     }
 
     @discardableResult

@@ -2,7 +2,37 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Compose / reply / forward sheet. Uses `messageText` (not `body`) so it cannot
+/// Compose / reply / forward window root (opened via WindowGroup, not a modal sheet).
+struct ComposeWindowRoot: View {
+    @Binding var sessionID: UUID?
+    @EnvironmentObject private var store: MailStore
+    @EnvironmentObject private var mailService: MailService
+
+    var body: some View {
+        Group {
+            if let sessionID {
+                MailComposeView(
+                    mode: ComposeSessionStore.shared.resolve(sessionID),
+                    accountEmail: store.account.emailAddress,
+                    onSend: { draft in
+                        await mailService.send(draft)
+                    },
+                    onSaveDraft: { draft in
+                        try mailService.saveDraft(draft)
+                    }
+                )
+                .onDisappear {
+                    ComposeSessionStore.shared.remove(sessionID)
+                }
+            } else {
+                ProgressView("Opening…")
+                    .frame(minWidth: 560, minHeight: 420)
+            }
+        }
+    }
+}
+
+/// Compose / reply / forward content. Uses `messageText` (not `body`) so it cannot
 /// clash with SwiftUI's `var body`.
 struct MailComposeView: View {
     @Environment(\.dismiss) private var dismiss
@@ -137,7 +167,9 @@ struct MailComposeView: View {
                     }
                 }
         }
-        .frame(minWidth: 640, minHeight: 560, alignment: .topLeading)
+        .frame(minWidth: 560, minHeight: 420)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .windowBackgroundColor))
         .navigationTitle(mode.navigationTitle)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -352,7 +384,7 @@ struct MailComposeView: View {
             try onSaveDraft(makeMessage(folder: .drafts))
             dismiss()
         } catch {
-            // Keep sheet open; parent surfaces status separately.
+            // Keep window open; parent surfaces status separately.
         }
     }
 

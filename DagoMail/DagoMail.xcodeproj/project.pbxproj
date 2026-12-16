@@ -14,6 +14,7 @@
 		2C2A683A04E04111AF31E66A /* AccountSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33E96097CC374AA895F2DE21 /* AccountSettings.swift */; };
 		2C2A683A04E04111AF31E67A /* MailDragPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */; };
 		2C2A683A04E04111AF31E67D /* ComposeMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC04 /* ComposeMode.swift */; };
+		2C2A683A04E04111AF31E68A /* ComposeSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0F /* ComposeSessionStore.swift */; };
 		2C2A683A04E04111AF31E67E /* DagoMailNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC05 /* DagoMailNotifications.swift */; };
 		2C2A683A04E04111AF31E67B /* MessageFlagColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC02 /* MessageFlagColor.swift */; };
 		2C2A683A04E04111AF31E67C /* FlagMenuContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC03 /* FlagMenuContent.swift */; };
@@ -53,6 +54,7 @@
 		33E96097CC374AA895F2DE21 /* AccountSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSettings.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailDragPayload.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC04 /* ComposeMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeMode.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC0F /* ComposeSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeSessionStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC05 /* DagoMailNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DagoMailNotifications.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC06 /* GameWeaverGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameWeaverGame.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC07 /* GameWeaverGamesRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameWeaverGamesRail.swift; sourceTree = "<group>"; };
@@ -138,6 +140,7 @@
 				A2B3C4D5E6F74899AABBCC01 /* MailDragPayload.swift */,
 				A2B3C4D5E6F74899AABBCC02 /* MessageFlagColor.swift */,
 				A2B3C4D5E6F74899AABBCC04 /* ComposeMode.swift */,
+				A2B3C4D5E6F74899AABBCC0F /* ComposeSessionStore.swift */,
 				A2B3C4D5E6F74899AABBCC05 /* DagoMailNotifications.swift */,
 				A2B3C4D5E6F74899AABBCC06 /* GameWeaverGame.swift */,
 				A2B3C4D5E6F74899AABBCC08 /* MailAttachment.swift */,
@@ -267,6 +270,7 @@
 				2C2A683A04E04111AF31E67A /* MailDragPayload.swift in Sources */,
 				2C2A683A04E04111AF31E67B /* MessageFlagColor.swift in Sources */,
 				2C2A683A04E04111AF31E67D /* ComposeMode.swift in Sources */,
+				2C2A683A04E04111AF31E68A /* ComposeSessionStore.swift in Sources */,
 				2C2A683A04E04111AF31E67E /* DagoMailNotifications.swift in Sources */,
 				2C2A683A04E04111AF31E680 /* GameWeaverGame.swift in Sources */,
 				2C2A683A04E04111AF31E66B /* KeychainStore.swift in Sources */,
