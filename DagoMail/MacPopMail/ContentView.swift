@@ -78,8 +78,13 @@ struct ContentView: View {
         mainSplit
             .tint(appearance.accentColor)
             .background(appearance.windowBackground)
+            .preferredColorScheme(appearance.preferredColorScheme)
             .safeAreaInset(edge: .trailing, spacing: 0) {
                 GameWeaverGamesRail()
+                    .dagoLayoutOutline(
+                        appearance.themeTemplate.linksOutline,
+                        enabled: appearance.showsLayoutOutlines
+                    )
             }
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
             .toolbar(id: "dagomail.main") {
@@ -142,6 +147,10 @@ struct ContentView: View {
                     moveMessage(id, to: destination)
                 }
             )
+            .dagoLayoutOutline(
+                appearance.themeTemplate.mailboxOutline,
+                enabled: appearance.showsLayoutOutlines
+            )
             .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
         } content: {
             MessageListView(
@@ -177,6 +186,10 @@ struct ContentView: View {
                     showCompose = true
                 }
             )
+            .dagoLayoutOutline(
+                appearance.themeTemplate.contentOutline,
+                enabled: appearance.showsLayoutOutlines
+            )
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
             .onChange(of: store.selectedFolder) { _, _ in
                 store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
@@ -202,6 +215,10 @@ struct ContentView: View {
                 onDeleteForever: { message in
                     deleteForever(message.id)
                 }
+            )
+            .dagoLayoutOutline(
+                appearance.themeTemplate.contentOutline,
+                enabled: appearance.showsLayoutOutlines
             )
         }
     }

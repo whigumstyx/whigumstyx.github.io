@@ -7,13 +7,17 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
+    /// Flag green.
+    static let italianGreen = Color(red: 0.00, green: 0.57, blue: 0.27)
+    /// Flag red.
+    static let italianRed = Color(red: 0.81, green: 0.17, blue: 0.22)
+
     var accentColor: Color {
         switch self {
         case .default:
             return Color.accentColor
         case .italian:
-            // Italian flag red as interactive accent.
-            return Color(red: 0.81, green: 0.17, blue: 0.22)
+            return Self.italianRed
         }
     }
 
@@ -22,8 +26,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         case .default:
             return Color.secondary
         case .italian:
-            // Italian flag green.
-            return Color(red: 0.00, green: 0.57, blue: 0.27)
+            return Self.italianGreen
         }
     }
 
@@ -32,7 +35,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         case .default:
             return Color(nsColor: .windowBackgroundColor)
         case .italian:
-            return Color(red: 0.98, green: 0.97, blue: 0.95)
+            return .black
         }
     }
 
@@ -41,7 +44,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         case .default:
             return Color(nsColor: .controlBackgroundColor)
         case .italian:
-            return Color(red: 0.93, green: 0.96, blue: 0.94)
+            return Color(white: 0.07)
         }
     }
 
@@ -50,32 +53,42 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         case .default:
             return Color.accentColor.opacity(0.18)
         case .italian:
-            return Color(red: 0.00, green: 0.57, blue: 0.27).opacity(0.18)
+            return Self.italianGreen.opacity(0.28)
         }
     }
 
-    var stripeGradient: LinearGradient {
-        switch self {
-        case .default:
-            return LinearGradient(
-                colors: [Color.clear, Color.clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        case .italian:
-            return LinearGradient(
-                colors: [
-                    Color(red: 0.00, green: 0.57, blue: 0.27),
-                    Color.white,
-                    Color(red: 0.81, green: 0.17, blue: 0.22)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        }
-    }
-
-    var showsItalianStripe: Bool {
+    /// When true, layout columns get Italian-flag colored strokes on black chrome.
+    var showsLayoutOutlines: Bool {
         self == .italian
+    }
+
+    var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .default: return nil
+        case .italian: return .dark
+        }
+    }
+
+    /// Mailboxes column outline (flag green).
+    var mailboxOutline: Color { Self.italianGreen }
+    /// Message list / reader outline (flag white).
+    var contentOutline: Color { .white.opacity(0.85) }
+    /// Links column outline (flag red).
+    var linksOutline: Color { Self.italianRed }
+}
+
+extension View {
+    /// Thin colored layout outline used by the Italian theme.
+    @ViewBuilder
+    func dagoLayoutOutline(_ color: Color, enabled: Bool, lineWidth: CGFloat = 1.5) -> some View {
+        if enabled {
+            self.overlay {
+                Rectangle()
+                    .strokeBorder(color, lineWidth: lineWidth)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            self
+        }
     }
 }

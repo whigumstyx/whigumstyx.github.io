@@ -19,12 +19,6 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if appearance.themeTemplate.showsItalianStripe {
-                appearance.themeTemplate.stripeGradient
-                    .frame(height: 3)
-                    .accessibilityHidden(true)
-            }
-
             List(selection: $selection) {
                 outlineHeader("Mailboxes", isExpanded: $mailboxesExpanded)
                 if mailboxesExpanded {

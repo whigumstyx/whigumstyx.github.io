@@ -72,17 +72,11 @@ struct SettingsView: View {
                         .pickerStyle(.segmented)
 
                         Text(appearance.themeTemplate == .italian
-                             ? "Italian uses green, white, and red accents inspired by the Italian flag."
+                             ? "Italian keeps a black background and outlines the layout columns in green, white, and red."
                              : "Default keeps the standard macOS look and system accent color.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-
-                        if appearance.themeTemplate.showsItalianStripe {
-                            appearance.themeTemplate.stripeGradient
-                                .frame(height: 8)
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                        }
 
                         Text("Email body font is at the bottom of the mailbox sidebar.")
                             .font(.caption)

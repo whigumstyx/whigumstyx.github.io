@@ -74,6 +74,8 @@ final class AppearanceSettings: ObservableObject {
     var secondaryAccent: Color { themeTemplate.secondaryAccent }
     var windowBackground: Color { themeTemplate.windowBackground }
     var sidebarBackground: Color { themeTemplate.sidebarBackground }
+    var showsLayoutOutlines: Bool { themeTemplate.showsLayoutOutlines }
+    var preferredColorScheme: ColorScheme? { themeTemplate.preferredColorScheme }
 
     var bodyFont: Font {
         font(named: bodyFontName, size: bodyFontSize)
