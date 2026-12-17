@@ -1,66 +1,112 @@
 import AppKit
 import SwiftUI
 
-/// Vertical action toolbar on the leading edge of the main window.
+/// Action toolbar — vertical on the leading edge and/or horizontal under the title bar.
 struct MailSideToolbar: View {
+    enum Axis {
+        case vertical
+        case horizontal
+    }
+
     let model: MailToolbarModel
     @Binding var searchText: String
+    var axis: Axis = .vertical
     @State private var showSearchPopover = false
 
     private let iconSize: CGFloat = 18
     private let buttonSide: CGFloat = 36
 
     var body: some View {
-        VStack(spacing: 6) {
-            sideButton("envelope", help: "Get New Mail", disabled: model.mailService.isBusy) {
-                Task { await model.mailService.checkMail() }
+        Group {
+            switch axis {
+            case .vertical:
+                VStack(spacing: 6) {
+                    actionCluster
+                    Spacer(minLength: 8)
+                    utilityCluster
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 10)
+                .frame(width: 52)
+                .frame(maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor))
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor))
+                        .frame(width: 1)
+                }
+
+            case .horizontal:
+                // Hug content so the Reno strip beside it keeps room for all 7 days.
+                HStack(spacing: 4) {
+                    actionCluster
+                    toolbarDivider
+                    utilityCluster
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(height: 52)
+                .fixedSize(horizontal: true, vertical: false)
+                .background(Color(nsColor: .windowBackgroundColor))
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor))
+                        .frame(width: 1)
+                }
             }
-            sideButton("square.and.pencil", help: "New Message", action: model.onCompose)
-            sideButton("paperplane.fill", help: "Send", action: model.onSend)
-
-            Divider().padding(.vertical, 4)
-
-            sideButton("arrowshape.turn.up.left", help: "Reply", disabled: !model.canReply, action: model.onReply)
-            sideButton("arrowshape.turn.up.left.2", help: "Reply All", disabled: !model.canReply, action: model.onReplyAll)
-            sideButton("arrowshape.turn.up.right", help: "Forward", disabled: !model.canReply, action: model.onForward)
-
-            Divider().padding(.vertical, 4)
-
-            sideButton("trash", help: "Move to Trash", disabled: !model.hasSelection, action: model.onTrash)
-            sideButton(
-                "xmark.bin",
-                help: "Mark as Junk",
-                disabled: !model.hasSelection || model.selectedMessage?.folder == .spam,
-                action: model.onJunk
-            )
-
-            flagMenu
-
-            moveMenu
-
-            sideButton(
-                "paperclip",
-                help: "Attachments",
-                disabled: !(model.selectedMessage?.hasViewableAttachments ?? false),
-                action: model.onShowAttachments
-            )
-
-            Spacer(minLength: 8)
-
-            searchButton
-
-            sideButton("printer", help: "Print", disabled: !model.hasSelection, action: model.onPrint)
-            sideButton("gearshape", help: "Settings", action: model.onShowSettings)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
-        .frame(width: 52)
-        .frame(maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor))
-                .frame(width: 1)
+    }
+
+    @ViewBuilder
+    private var actionCluster: some View {
+        toolbarButton("envelope", help: "Get New Mail", disabled: model.mailService.isBusy) {
+            Task { await model.mailService.checkMail() }
+        }
+        toolbarButton("square.and.pencil", help: "New Message", action: model.onCompose)
+        toolbarButton("paperplane.fill", help: "Send", action: model.onSend)
+
+        toolbarDivider
+
+        toolbarButton("arrowshape.turn.up.left", help: "Reply", disabled: !model.canReply, action: model.onReply)
+        toolbarButton("arrowshape.turn.up.left.2", help: "Reply All", disabled: !model.canReply, action: model.onReplyAll)
+        toolbarButton("arrowshape.turn.up.right", help: "Forward", disabled: !model.canReply, action: model.onForward)
+
+        toolbarDivider
+
+        toolbarButton("trash", help: "Move to Trash", disabled: !model.hasSelection, action: model.onTrash)
+        toolbarButton(
+            "xmark.bin",
+            help: "Mark as Junk",
+            disabled: !model.hasSelection || model.selectedMessage?.folder == .spam,
+            action: model.onJunk
+        )
+
+        flagMenu
+        moveMenu
+        toolbarButton(
+            "paperclip",
+            help: "Attachments",
+            disabled: !(model.selectedMessage?.hasViewableAttachments ?? false),
+            action: model.onShowAttachments
+        )
+    }
+
+    @ViewBuilder
+    private var utilityCluster: some View {
+        searchButton
+        toolbarButton("printer", help: "Print", disabled: !model.hasSelection, action: model.onPrint)
+        toolbarButton("gearshape", help: "Settings", action: model.onShowSettings)
+    }
+
+    @ViewBuilder
+    private var toolbarDivider: some View {
+        switch axis {
+        case .vertical:
+            Divider().padding(.vertical, 4)
+        case .horizontal:
+            Divider()
+                .frame(height: 22)
+                .padding(.horizontal, 4)
         }
     }
 
@@ -133,7 +179,7 @@ struct MailSideToolbar: View {
         }
         .buttonStyle(.plain)
         .help("Search mail")
-        .popover(isPresented: $showSearchPopover, arrowEdge: .trailing) {
+        .popover(isPresented: $showSearchPopover, arrowEdge: axis == .vertical ? .trailing : .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Search")
                     .font(.headline)
@@ -148,7 +194,7 @@ struct MailSideToolbar: View {
         }
     }
 
-    private func sideButton(
+    private func toolbarButton(
         _ systemImage: String,
         help: String,
         disabled: Bool = false,

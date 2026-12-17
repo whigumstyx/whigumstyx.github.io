@@ -32,9 +32,9 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Body font:** font family + size pickers at the bottom of the mailbox sidebar (controls the email body only).
 
-**Left toolbar:** Get Mail, compose/send, reply actions, delete/junk, flag, move, attachments, search, print, and settings live in a vertical rail on the left.
+**Toolbars:** The same action icons (Get Mail, compose/send, reply, delete/junk, flag, move, attachments, search, print, settings) appear in a vertical rail on the left and again across the top of the window.
 
-**Reno forecast:** A compact (half-size) horizontal 7-day strip for Reno, NV sits at the top of the right rail (Open-Meteo: highs/lows, precip chance, wind/gusts). Refresh from the strip or **View → Refresh Reno Forecast**.
+**Reno forecast:** A compact 7-day strip for Reno, NV sits beside the top menu icons (Open-Meteo: highs/lows, precip chance, wind/gusts). Refresh from the strip or **View → Refresh Reno Forecast**. Links stay in the right rail.
 
 - **Attachments** — open/save files on the selected message (also listed under the header when present). Run **Get Mail** once to backfill Microsoft attachments on older messages.
 

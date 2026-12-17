@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// Compact horizontal 7-day strip styled like the Weather canvas ForecastStrip (half size).
+/// Compact horizontal 7-day strip styled like the Weather canvas ForecastStrip.
+/// Designed for the top bar beside the menu icons (full strip stays on-screen).
 struct RenoForecastView: View {
     @ObservedObject private var weather = RenoWeatherService.shared
 
-    /// Canvas cards are ~112pt; half size ≈ 56pt.
-    private let cardMinWidth: CGFloat = 56
-    private let cardGap: CGFloat = 5
+    /// Slightly tighter than the old right-rail half-size so seven days fit beside the top menu.
+    private let cardMinWidth: CGFloat = 48
+    private let cardGap: CGFloat = 4
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text("SEVEN-DAY")
                     .font(.system(size: 7, weight: .semibold, design: .monospaced))
@@ -39,21 +40,20 @@ struct RenoForecastView: View {
                 Text(error)
                     .font(.system(size: 8))
                     .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: cardGap) {
-                        ForEach(Array(weather.days.enumerated()), id: \.element.id) { index, day in
-                            dayCard(day, isToday: index == 0)
-                        }
+                // Prefer showing all seven days without clipping; scroll only if the window is narrow.
+                ViewThatFits(in: .horizontal) {
+                    dayRow(spacing: cardGap)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        dayRow(spacing: cardGap)
                     }
-                    .padding(.vertical, 1)
                 }
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(ForecastPalette.panel)
         .overlay {
             RoundedRectangle(cornerRadius: 0)
@@ -65,6 +65,15 @@ struct RenoForecastView: View {
                 await weather.refresh()
             }
         }
+    }
+
+    private func dayRow(spacing: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: spacing) {
+            ForEach(Array(weather.days.enumerated()), id: \.element.id) { index, day in
+                dayCard(day, isToday: index == 0)
+            }
+        }
+        .padding(.vertical, 1)
     }
 
     private func dayCard(_ day: ForecastDay, isToday: Bool) -> some View {
@@ -89,15 +98,15 @@ struct RenoForecastView: View {
             }
 
             Image(systemName: day.symbolName)
-                .font(.system(size: 11, weight: .regular))
+                .font(.system(size: 10, weight: .regular))
                 .foregroundStyle(isToday ? ForecastPalette.orange : ForecastPalette.cyanSoft)
                 .frame(maxWidth: .infinity)
-                .frame(height: 14)
+                .frame(height: 12)
                 .help(day.conditionLabel)
 
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text("\(Int(day.highF.rounded()))°")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(highColor)
                 Spacer(minLength: 0)
                 Text("\(Int(day.lowF.rounded()))°")
@@ -142,8 +151,8 @@ struct RenoForecastView: View {
                 .foregroundStyle(ForecastPalette.muted)
                 .help("Wind / gusts mph")
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 3)
+        .padding(.vertical, 3)
         .frame(minWidth: cardMinWidth, idealWidth: cardMinWidth)
         .background(isToday ? ForecastPalette.cyan.opacity(0.08) : ForecastPalette.panel.opacity(0.95))
         .overlay {

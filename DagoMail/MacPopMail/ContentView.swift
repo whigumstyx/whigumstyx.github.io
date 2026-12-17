@@ -77,18 +77,22 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             HStack(spacing: 0) {
-                MailSideToolbar(model: toolbarModel, searchText: $searchText)
+                MailSideToolbar(model: toolbarModel, searchText: $searchText, axis: .vertical)
 
-                mainSplit
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    topMenuBar
+                    HStack(spacing: 0) {
+                        mainSplit
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        linksRail
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
                 .tint(appearance.accentColor)
                 .background(appearance.windowBackground)
                 .preferredColorScheme(appearance.preferredColorScheme)
                 .navigationTitle(store.displayName(for: folder))
-                .safeAreaInset(edge: .trailing, spacing: 0) {
-                    rightRail
-                }
                 .safeAreaInset(edge: .bottom) {
                     statusBar
                 }
@@ -123,27 +127,40 @@ struct ContentView: View {
         }
     }
 
-    /// Compact half-size forecast strip + Links column on the trailing edge.
-    private var rightRail: some View {
-        VStack(spacing: 0) {
-            RenoForecastView()
+    /// Top menu icons + Reno forecast beside them (forecast no longer clipped in the right rail).
+    private var topMenuBar: some View {
+        HStack(alignment: .center, spacing: 0) {
+            MailSideToolbar(model: toolbarModel, searchText: $searchText, axis: .horizontal)
 
-            GameWeaverGamesRail()
-                .frame(maxHeight: .infinity)
-                .dagoLayoutOutline(
-                    appearance.themeTemplate.linksOutline,
-                    enabled: appearance.showsLayoutOutlines
-                )
+            RenoForecastView()
+                .frame(minWidth: 360)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .frame(height: 112)
         }
-        // Match Links expanded width; forecast cards scroll at half canvas size.
-        .frame(minWidth: 196, idealWidth: 200, maxWidth: 220)
-        .frame(maxHeight: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .overlay(alignment: .leading) {
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(Color(nsColor: .separatorColor))
-                .frame(width: 1)
+                .frame(height: 1)
         }
+    }
+
+    /// Links column on the trailing edge (forecast lives in the top bar).
+    private var linksRail: some View {
+        GameWeaverGamesRail()
+            .frame(minWidth: 196, idealWidth: 200, maxWidth: 220)
+            .frame(maxHeight: .infinity)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .dagoLayoutOutline(
+                appearance.themeTemplate.linksOutline,
+                enabled: appearance.showsLayoutOutlines
+            )
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor))
+                    .frame(width: 1)
+            }
     }
 
     private var mainSplit: some View {
