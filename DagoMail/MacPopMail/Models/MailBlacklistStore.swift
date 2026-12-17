@@ -124,7 +124,8 @@ final class MailBlacklistStore: ObservableObject {
         return count
     }
 
-    static func normalize(_ raw: String, kind: BlacklistEntryKind) -> String {
+    /// Pure string helper — safe to call from nonisolated contexts (e.g. `BlacklistEntry` init).
+    nonisolated static func normalize(_ raw: String, kind: BlacklistEntryKind) -> String {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if kind == .email {
             value = MailAddressParsing.extract(value)
@@ -139,7 +140,7 @@ final class MailBlacklistStore: ObservableObject {
         return value
     }
 
-    static func looksLikeDomain(_ value: String) -> Bool {
+    nonisolated static func looksLikeDomain(_ value: String) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               !trimmed.contains("@"),

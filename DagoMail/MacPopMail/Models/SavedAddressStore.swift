@@ -89,11 +89,11 @@ final class SavedAddressStore: ObservableObject {
         }
     }
 
-    static func normalize(_ value: String) -> String {
+    nonisolated static func normalize(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    static func looksLikeEmail(_ value: String) -> Bool {
+    nonisolated static func looksLikeEmail(_ value: String) -> Bool {
         let parts = value.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2,
               !parts[0].isEmpty,
@@ -101,7 +101,7 @@ final class SavedAddressStore: ObservableObject {
         return true
     }
 
-    private static func normalizedList(_ values: [String]) -> [String] {
+    nonisolated private static func normalizedList(_ values: [String]) -> [String] {
         Array(Set(values.map { normalize(MailAddressParsing.extract($0)) }.filter(looksLikeEmail))).sorted()
     }
 }
