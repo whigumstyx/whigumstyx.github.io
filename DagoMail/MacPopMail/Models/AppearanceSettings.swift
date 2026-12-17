@@ -79,11 +79,12 @@ final class AppearanceSettings: ObservableObject {
             ?? "System"
         let headerSize = defaults.double(forKey: Keys.headerFontSize)
         headerFontSize = headerSize > 0 ? headerSize : (uiSize > 0 ? uiSize : 13)
-        if let raw = defaults.string(forKey: Keys.themeTemplate),
-           let theme = AppThemeTemplate(rawValue: raw) {
-            themeTemplate = theme
-        } else {
-            themeTemplate = .default
+        // Italian is the app default; legacy "Default" migrates to MacMail.
+        let storedTheme = defaults.string(forKey: Keys.themeTemplate)
+        themeTemplate = AppThemeTemplate.fromStored(storedTheme)
+        // Persist migration / first-launch default (didSet does not run during init).
+        if storedTheme != themeTemplate.rawValue {
+            defaults.set(themeTemplate.rawValue, forKey: Keys.themeTemplate)
         }
     }
 

@@ -17,14 +17,14 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v67-reply-chrome-dnd`
+3. Confirm `VERSION.txt` says `dagomail-v68-italian-default-themes`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
 
 **Folders:** Create custom folders under **Folders → New Folder…** in the sidebar (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes** and **Folders** with the chevrons; nested folders expand the same way.
 
-**Themes:** Settings or **View** menu → **Default** (stock macOS; selected message row gets a light blue wash), **Italian** (black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), or **TRON** (weather-page neon: near-black chrome, cyan accents, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview orange).
+**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected message row gets a light blue wash), or **TRON** (weather-page neon: near-black chrome, cyan accents, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview orange).
 
 **Drag & drop:** Drag messages from the list onto a mailbox/folder in the sidebar to move them. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them.
 

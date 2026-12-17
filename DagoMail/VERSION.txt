@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v67-reply-chrome-dnd
+DagoMail build stamp: 2026-12-16-dagomail-v68-italian-default-themes

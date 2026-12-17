@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Named appearance templates. Default keeps the stock macOS look.
+/// Named appearance templates. Declaration order is alphabetical for pickers.
 enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
-    case `default` = "Default"
     case italian = "Italian"
+    case macMail = "MacMail"
     case tron = "TRON"
 
     var id: String { rawValue }
@@ -26,9 +26,24 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
     /// Ink text `#E6FBFF`.
     static let tronInk = Color(red: 0.902, green: 0.984, blue: 1)
 
+    /// Resolve a stored preference, migrating legacy `"Default"` → MacMail.
+    /// Missing / unknown values fall back to Italian (the app default).
+    static func fromStored(_ raw: String?) -> AppThemeTemplate {
+        switch raw {
+        case "Italian":
+            return .italian
+        case "MacMail", "Default":
+            return .macMail
+        case "TRON":
+            return .tron
+        default:
+            return .italian
+        }
+    }
+
     var accentColor: Color {
         switch self {
-        case .default:
+        case .macMail:
             return Color.accentColor
         case .italian:
             return Self.italianRed
@@ -39,7 +54,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
 
     var secondaryAccent: Color {
         switch self {
-        case .default:
+        case .macMail:
             return Color.secondary
         case .italian:
             return Self.italianGreen
@@ -50,7 +65,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
 
     var windowBackground: Color {
         switch self {
-        case .default:
+        case .macMail:
             return Color(nsColor: .windowBackgroundColor)
         case .italian:
             return .black
@@ -61,7 +76,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
 
     var sidebarBackground: Color {
         switch self {
-        case .default:
+        case .macMail:
             return Color(nsColor: .controlBackgroundColor)
         case .italian:
             return Color(white: 0.07)
@@ -73,7 +88,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
     /// Selected inbox / message-list row wash.
     var listRowSelection: Color {
         switch self {
-        case .default:
+        case .macMail:
             // Explicit light blue (not system accent purple/gray).
             return Color(red: 0.78, green: 0.90, blue: 1.0)
         case .italian:
@@ -95,7 +110,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
 
     var preferredColorScheme: ColorScheme? {
         switch self {
-        case .default: return nil
+        case .macMail: return nil
         case .italian, .tron: return .dark
         }
     }
@@ -103,7 +118,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
     /// Mailboxes column outline.
     var mailboxOutline: Color {
         switch self {
-        case .default, .italian: return Self.italianGreen
+        case .macMail, .italian: return Self.italianGreen
         case .tron: return Self.tronCyan
         }
     }
@@ -111,7 +126,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
     /// Message list / reader outline.
     var contentOutline: Color {
         switch self {
-        case .default, .italian: return .white.opacity(0.85)
+        case .macMail, .italian: return .white.opacity(0.85)
         case .tron: return Self.tronCyanSoft.opacity(0.85)
         }
     }
@@ -119,7 +134,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
     /// Links column outline.
     var linksOutline: Color {
         switch self {
-        case .default, .italian: return Self.italianRed
+        case .macMail, .italian: return Self.italianRed
         case .tron: return Self.tronOrange
         }
     }
@@ -129,7 +144,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .italian: return Self.italianGreen
         case .tron: return Self.tronCyan
-        case .default: return nil
+        case .macMail: return nil
         }
     }
 
@@ -138,16 +153,16 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .italian: return Self.italianRed
         case .tron: return Self.tronOrange
-        case .default: return nil
+        case .macMail: return nil
         }
     }
 
     var settingsBlurb: String {
         switch self {
-        case .default:
-            return "Default keeps the standard macOS look and system accent color."
+        case .macMail:
+            return "MacMail keeps the standard macOS look and system accent color."
         case .italian:
-            return "Italian keeps a black background and outlines the layout columns in green, white, and red."
+            return "Italian (app default) keeps a black background and outlines the layout columns in green, white, and red."
         case .tron:
             return "TRON uses the weather-page neon look: near-black chrome, cyan accents, soft cyan / orange column edges."
         }

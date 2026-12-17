@@ -308,7 +308,7 @@ struct SidebarView: View {
             }
         } icon: {
             Image(systemName: folder.systemImage)
-                // Italian / TRON: themed mailbox + folder icons; Default custom folders use secondary.
+                // Italian / TRON: themed mailbox + folder icons; MacMail custom folders use secondary.
                 .foregroundStyle(
                     appearance.themeTemplate.tintsMailboxIcons || folder.isCustom
                         ? appearance.secondaryAccent
