@@ -19,7 +19,6 @@ struct ContentView: View {
     @EnvironmentObject private var store: MailStore
     @EnvironmentObject private var mailService: MailService
     @EnvironmentObject private var appearance: AppearanceSettings
-    @EnvironmentObject private var calendarStore: CalendarStore
     @Environment(\.openWindow) private var openWindow
 
     @State private var showSettings = false
