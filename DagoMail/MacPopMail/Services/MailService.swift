@@ -72,11 +72,16 @@ final class MailService: ObservableObject {
             for item in fetched {
                 imported.append(RFC822Parser.parse(item.raw, folder: .inbox, uidl: item.uidl))
             }
+            let blocked = MailBlacklistStore.shared.apply(to: &imported)
             try store.upsertMany(imported)
             let proto = account.receiveProtocol.rawValue
-            statusMessage = imported.isEmpty
-                ? "Up to date — no new \(proto) messages."
-                : "Downloaded \(imported.count) new message\(imported.count == 1 ? "" : "s") via \(proto)."
+            if imported.isEmpty {
+                statusMessage = "Up to date — no new \(proto) messages."
+            } else if blocked > 0 {
+                statusMessage = "Downloaded \(imported.count) via \(proto) (\(blocked) blocked → Trash)."
+            } else {
+                statusMessage = "Downloaded \(imported.count) new message\(imported.count == 1 ? "" : "s") via \(proto)."
+            }
         } catch {
             lastError = error.localizedDescription
             statusMessage = nil
@@ -103,10 +108,11 @@ final class MailService: ObservableObject {
                 clientId: account.microsoftClientId,
                 tenant: account.microsoftTenant
             )
-            let imported = try await GraphMailClient.fetchNewInboxMessages(
+            var imported = try await GraphMailClient.fetchNewInboxMessages(
                 accessToken: token,
                 knownIDs: store.knownRemoteUIDs()
             )
+            let blocked = MailBlacklistStore.shared.apply(to: &imported)
             try store.upsertMany(imported)
 
             // Upgrade older Graph downloads (HTML body / attachments).
@@ -127,10 +133,14 @@ final class MailService: ObservableObject {
                 statusMessage = "Up to date — no new Microsoft messages."
             } else if imported.isEmpty {
                 statusMessage = "Updated \(refreshed.count) message\(refreshed.count == 1 ? "" : "s")."
-            } else if refreshed.isEmpty {
+            } else if refreshed.isEmpty && blocked == 0 {
                 statusMessage = "Downloaded \(imported.count) new Microsoft message\(imported.count == 1 ? "" : "s")."
-            } else {
+            } else if refreshed.isEmpty {
+                statusMessage = "Downloaded \(imported.count) Microsoft (\(blocked) blocked → Trash)."
+            } else if blocked == 0 {
                 statusMessage = "Downloaded \(imported.count) new, updated \(refreshed.count)."
+            } else {
+                statusMessage = "Downloaded \(imported.count) (\(blocked) blocked → Trash), updated \(refreshed.count)."
             }
         } catch {
             lastError = error.localizedDescription

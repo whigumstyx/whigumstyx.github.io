@@ -138,6 +138,8 @@ struct ContentView: View {
                 }
                 .environmentObject(appearance)
                 .environmentObject(SignatureStore.shared)
+                .environmentObject(SavedAddressStore.shared)
+                .environmentObject(MailBlacklistStore.shared)
             }
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])

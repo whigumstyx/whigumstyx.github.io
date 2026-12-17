@@ -5,8 +5,17 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var signatures: SignatureStore
+    @EnvironmentObject private var savedAddresses: SavedAddressStore
+    @EnvironmentObject private var blacklist: MailBlacklistStore
     @FocusState private var focusedField: Field?
     @State private var selectedSignatureID: UUID?
+    @State private var newAddressText = ""
+    @State private var editingAddress: String?
+    @State private var editingAddressText = ""
+    @State private var blacklistKind: BlacklistEntryKind = .email
+    @State private var newBlacklistText = ""
+    @State private var addressError: String?
+    @State private var blacklistError: String?
 
     @State private var displayName: String
     @State private var emailAddress: String
@@ -85,6 +94,8 @@ struct SettingsView: View {
                     }
 
                     signaturesSection
+                    savedAddressesSection
+                    blacklistSection
 
                     fieldGroup("Sign-in method") {
                         Picker("Auth", selection: $authMethod) {
@@ -129,7 +140,7 @@ struct SettingsView: View {
                 .padding(20)
             }
         }
-        .frame(minWidth: 540, idealWidth: 580, minHeight: 640)
+        .frame(minWidth: 540, idealWidth: 600, minHeight: 720)
         .onAppear {
             if !didLoadSecrets {
                 didLoadSecrets = true
@@ -203,6 +214,148 @@ struct SettingsView: View {
                     .toggleStyle(.checkbox)
             }
         }
+    }
+
+    @ViewBuilder
+    private var savedAddressesSection: some View {
+        fieldGroup("Saved email addresses") {
+            Text("Addresses you type in Compose are remembered for autofill. Edit the list here.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                TextField("name@example.com", text: $newAddressText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { addSavedAddress() }
+                Button("Add") { addSavedAddress() }
+                    .disabled(newAddressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let addressError {
+                Text(addressError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            if savedAddresses.addresses.isEmpty {
+                Text("No saved addresses yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(savedAddresses.addresses, id: \.self) { email in
+                        HStack(spacing: 8) {
+                            if editingAddress == email {
+                                TextField("Email", text: $editingAddressText)
+                                    .textFieldStyle(.roundedBorder)
+                                Button("Save") {
+                                    savedAddresses.update(from: email, to: editingAddressText)
+                                    editingAddress = nil
+                                    editingAddressText = ""
+                                }
+                                Button("Cancel") {
+                                    editingAddress = nil
+                                    editingAddressText = ""
+                                }
+                            } else {
+                                Text(email)
+                                    .textSelection(.enabled)
+                                Spacer(minLength: 0)
+                                Button("Edit") {
+                                    editingAddress = email
+                                    editingAddressText = email
+                                }
+                                Button("Remove", role: .destructive) {
+                                    savedAddresses.remove(email)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var blacklistSection: some View {
+        fieldGroup("Blocked senders") {
+            Text("Matching mail is moved to Trash when downloaded. Block a full address or an entire domain (including subdomains).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Picker("Block type", selection: $blacklistKind) {
+                ForEach(BlacklistEntryKind.allCases) { kind in
+                    Text(kind.title).tag(kind)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HStack(spacing: 8) {
+                TextField(
+                    blacklistKind == .email ? "spam@example.com" : "example.com",
+                    text: $newBlacklistText
+                )
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { addBlacklistEntry() }
+                Button("Block") { addBlacklistEntry() }
+                    .disabled(newBlacklistText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let blacklistError {
+                Text(blacklistError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            if blacklist.entries.isEmpty {
+                Text("No blocked senders yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(blacklist.entries) { entry in
+                        HStack(spacing: 8) {
+                            Image(systemName: entry.kind == .email ? "envelope.badge.shield.half.filled" : "globe")
+                                .foregroundStyle(.secondary)
+                            Text(entry.displayValue)
+                                .textSelection(.enabled)
+                            Text(entry.kind == .email ? "Email" : "Domain")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            Button("Remove", role: .destructive) {
+                                blacklist.remove(id: entry.id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func addSavedAddress() {
+        addressError = nil
+        let raw = newAddressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SavedAddressStore.looksLikeEmail(SavedAddressStore.normalize(MailAddressParsing.extract(raw))) else {
+            addressError = "Enter a valid email address."
+            return
+        }
+        savedAddresses.add(raw)
+        newAddressText = ""
+    }
+
+    private func addBlacklistEntry() {
+        blacklistError = nil
+        let raw = newBlacklistText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard blacklist.add(kind: blacklistKind, raw: raw) != nil else {
+            blacklistError = blacklistKind == .email
+                ? "Enter a valid email address."
+                : "Enter a domain like example.com"
+            return
+        }
+        newBlacklistText = ""
     }
 
     private var selectedSignatureBinding: Binding<EmailSignature>? {

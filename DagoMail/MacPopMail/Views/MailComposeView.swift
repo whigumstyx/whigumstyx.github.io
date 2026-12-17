@@ -32,6 +32,7 @@ struct MailComposeView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var signatureStore: SignatureStore
     @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var savedAddresses: SavedAddressStore
 
     @State private var toAddress: String
     @State private var subjectText: String
@@ -157,7 +158,12 @@ struct MailComposeView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 0) {
-                composeField(label: "To", text: $toAddress)
+                RecipientAddressField(
+                    label: "To",
+                    text: $toAddress,
+                    addressBook: savedAddresses,
+                    font: appearance.bodyFont
+                )
                 Divider().padding(.leading, 72)
                 composeField(label: "Subject", text: $subjectText)
             }
@@ -547,8 +553,12 @@ struct MailComposeView: View {
     }
 
     private func send() async {
-        let ok = await onSend(makeMessage(folder: .sent))
-        if ok { dismiss() }
+        let draft = makeMessage(folder: .sent)
+        let ok = await onSend(draft)
+        if ok {
+            savedAddresses.remember(from: draft.to)
+            dismiss()
+        }
     }
 
     // MARK: - Recipients / quoting

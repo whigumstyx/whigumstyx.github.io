@@ -291,7 +291,7 @@ final class ComposeEditorBridge: ObservableObject {
         let safeCols = max(1, min(columns, 10))
         let table = NSTextTable()
         table.numberOfColumns = safeCols
-        table.layoutAlgorithm = .automatic
+        // Default layout is automatic; older SDKs don't expose `.automatic` in Swift.
         table.collapsesBorders = true
         table.hidesEmptyCells = false
 
@@ -347,7 +347,7 @@ final class ComposeEditorBridge: ObservableObject {
     private func toggleList(in textView: NSTextView, ordered: Bool) {
         let range = textView.selectedRange()
         let ns = textView.string as NSString
-        var lineRange = ns.lineRange(for: range)
+        let lineRange = ns.lineRange(for: range)
         if lineRange.length == 0, textView.string.isEmpty {
             let marker = ordered ? "1. " : "• "
             textView.insertText(marker, replacementRange: range)

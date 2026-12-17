@@ -53,6 +53,9 @@
 		2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */; };
 		2C2A683A04E04111AF31E696 /* ComposeRichTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */; };
 		2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */; };
+		2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */; };
+		2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */; };
+		2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
 /* End PBXBuildFile section */
@@ -106,6 +109,9 @@
 		A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventEditorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeRichTextEditor.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedAddressStore.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailBlacklistStore.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipientAddressField.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
@@ -174,6 +180,8 @@
 				A2B3C4D5E6F74899AABBCC11 /* SignatureStore.swift */,
 				A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */,
 				A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */,
+				A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */,
+				A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -213,6 +221,7 @@
 				A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */,
 				A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */,
 				A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */,
+				A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */,
 				3A5D73032F33461C9D002AF7 /* MailComposeView.swift */,
 				34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */,
 			);
@@ -341,6 +350,9 @@
 				2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E696 /* ComposeRichTextEditor.swift in Sources */,
 				2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */,
+				2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */,
+				2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */,
+				2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,
 			);

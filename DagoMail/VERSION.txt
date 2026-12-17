@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v85-browser-tab
+DagoMail build stamp: 2026-12-17-dagomail-v86-autofill-blacklist
