@@ -414,8 +414,6 @@ private struct MessageRowContent: View {
         message.displaySubject
     }
 
-    private var isItalian: Bool { appearance.themeTemplate == .italian }
-
     private var showsSenderAsHeadline: Bool {
         switch message.folder {
         case .inbox, .spam, .trash, .custom: return true
@@ -423,18 +421,18 @@ private struct MessageRowContent: View {
         }
     }
 
-    /// Italian inbox-style rows: sender in flag green.
+    /// Themed inbox-style rows: Italian green / TRON cyan sender.
     private var senderForeground: Color {
-        if isItalian && showsSenderAsHeadline {
-            return AppThemeTemplate.italianGreen
+        if showsSenderAsHeadline, let color = appearance.themeTemplate.inboxSenderColor {
+            return color
         }
         return .primary
     }
 
-    /// Italian inbox-style rows: preview under subject in flag red.
+    /// Themed inbox-style rows: Italian red / TRON orange preview.
     private var previewForeground: Color {
-        if isItalian && showsSenderAsHeadline {
-            return AppThemeTemplate.italianRed
+        if showsSenderAsHeadline, let color = appearance.themeTemplate.inboxPreviewColor {
+            return color
         }
         return .secondary
     }

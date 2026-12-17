@@ -24,7 +24,7 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Folders:** Create custom folders under **Folders → New Folder…** in the sidebar (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes** and **Folders** with the chevrons; nested folders expand the same way.
 
-**Themes:** Settings or **View** menu → **Default** (stock macOS) or **Italian** (black background; ~4px green / white / red column accents; green mailbox icons; inbox sender green + preview red).
+**Themes:** Settings or **View** menu → **Default** (stock macOS), **Italian** (black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), or **TRON** (weather-page neon: near-black chrome, cyan accents, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview orange).
 
 **Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
 

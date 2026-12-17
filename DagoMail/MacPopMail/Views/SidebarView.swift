@@ -45,7 +45,7 @@ struct SidebarView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(
-                        appearance.themeTemplate == .italian
+                        appearance.themeTemplate.tintsMailboxIcons
                             ? appearance.secondaryAccent
                             : appearance.accentColor
                     )
@@ -285,9 +285,9 @@ struct SidebarView: View {
             }
         } icon: {
             Image(systemName: folder.systemImage)
-                // Italian: all mailbox / folder icons use flag green (matches custom folders).
+                // Italian / TRON: themed mailbox + folder icons; Default custom folders use secondary.
                 .foregroundStyle(
-                    appearance.themeTemplate == .italian || folder.isCustom
+                    appearance.themeTemplate.tintsMailboxIcons || folder.isCustom
                         ? appearance.secondaryAccent
                         : appearance.accentColor
                 )
