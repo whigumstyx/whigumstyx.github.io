@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v103-calendar-mail-fixes
+DagoMail build stamp: 2026-12-17-dagomail-v104-contact-photos

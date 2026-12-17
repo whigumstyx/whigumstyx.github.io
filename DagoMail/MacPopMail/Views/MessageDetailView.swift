@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MessageDetailView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var savedAddresses: SavedAddressStore
 
     let message: MailMessage?
     var onReply: (MailMessage) -> Void
@@ -37,17 +38,23 @@ struct MessageDetailView: View {
                         }
 
                         // Always-visible send/receive metadata (not tabbed — values were easy to miss).
-                        VStack(alignment: .leading, spacing: 6) {
-                            headerField(label: "From", value: message.from.isEmpty ? "—" : message.from)
-                            headerField(label: "To", value: message.displayTo.isEmpty ? "—" : message.displayTo)
-                            let cc = message.cc.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !cc.isEmpty {
-                                headerField(label: "Cc", value: cc)
+                        HStack(alignment: .top, spacing: 12) {
+                            ContactAvatarView(contact: nil, emailFallback: message.from, size: 44)
+                                .environmentObject(savedAddresses)
+                                .padding(.top, 2)
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                headerField(label: "From", value: fromDisplay(for: message))
+                                headerField(label: "To", value: message.displayTo.isEmpty ? "—" : message.displayTo)
+                                let cc = message.cc.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !cc.isEmpty {
+                                    headerField(label: "Cc", value: cc)
+                                }
+                                headerField(
+                                    label: "Date",
+                                    value: message.date.formatted(date: .long, time: .shortened)
+                                )
                             }
-                            headerField(
-                                label: "Date",
-                                value: message.date.formatted(date: .long, time: .shortened)
-                            )
                         }
 
                         Divider()
@@ -138,5 +145,13 @@ struct MessageDetailView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value)")
+    }
+
+    private func fromDisplay(for message: MailMessage) -> String {
+        if let contact = savedAddresses.contact(forEmail: message.from),
+           !contact.displayName.isEmpty {
+            return "\(contact.displayName) <\(contact.email)>"
+        }
+        return message.from.isEmpty ? "—" : message.from
     }
 }

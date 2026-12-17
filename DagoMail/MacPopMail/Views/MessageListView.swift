@@ -378,18 +378,24 @@ private struct SwipeableMessageRow: View {
 
 private struct MessageRowContent: View {
     @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var savedAddresses: SavedAddressStore
     let message: MailMessage
     let showUnreadDot: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             ZStack(alignment: .topLeading) {
-                Color.clear.frame(width: 14, height: 18)
+                ContactAvatarView(
+                    contact: nil,
+                    emailFallback: showsSenderAsHeadline ? message.from : message.to,
+                    size: 28
+                )
+                .environmentObject(savedAddresses)
                 if showUnreadDot && !message.isRead {
                     Circle()
                         .fill(Color.blue)
                         .frame(width: 8, height: 8)
-                        .padding(.top, 5)
+                        .offset(x: 20, y: -2)
                 }
             }
 

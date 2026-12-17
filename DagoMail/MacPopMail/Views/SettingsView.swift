@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Account settings editor (flat @State fields for reliable macOS text input).
 struct SettingsView: View {
@@ -11,8 +13,10 @@ struct SettingsView: View {
     @FocusState private var focusedField: Field?
     @State private var selectedSignatureID: UUID?
     @State private var newAddressText = ""
-    @State private var editingAddress: String?
+    @State private var newContactName = ""
+    @State private var editingContactID: UUID?
     @State private var editingAddressText = ""
+    @State private var editingDisplayName = ""
     @State private var blacklistKind: BlacklistEntryKind = .email
     @State private var newBlacklistText = ""
     @State private var addressError: String?
@@ -222,13 +226,15 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var savedAddressesSection: some View {
-        fieldGroup("Saved email addresses") {
-            Text("Addresses you type in Compose are remembered for autofill. Edit the list here.")
+        fieldGroup("Address book") {
+            Text("Contacts are remembered from Compose for autofill. Add a photo and display name here.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
+                TextField("Display name (optional)", text: $newContactName)
+                    .textFieldStyle(.roundedBorder)
                 TextField("name@example.com", text: $newAddressText)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { addSavedAddress() }
@@ -242,42 +248,109 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
 
-            if savedAddresses.addresses.isEmpty {
-                Text("No saved addresses yet.")
+            if savedAddresses.contacts.isEmpty {
+                Text("No contacts yet.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(savedAddresses.addresses, id: \.self) { email in
-                        HStack(spacing: 8) {
-                            if editingAddress == email {
-                                TextField("Email", text: $editingAddressText)
-                                    .textFieldStyle(.roundedBorder)
-                                Button("Save") {
-                                    savedAddresses.update(from: email, to: editingAddressText)
-                                    editingAddress = nil
-                                    editingAddressText = ""
-                                }
-                                Button("Cancel") {
-                                    editingAddress = nil
-                                    editingAddressText = ""
-                                }
-                            } else {
-                                Text(email)
-                                    .textSelection(.enabled)
-                                Spacer(minLength: 0)
-                                Button("Edit") {
-                                    editingAddress = email
-                                    editingAddressText = email
-                                }
-                                Button("Remove", role: .destructive) {
-                                    savedAddresses.remove(email)
-                                }
-                            }
-                        }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(savedAddresses.contacts) { contact in
+                        contactRow(contact)
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func contactRow(_ contact: SavedContact) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            contactAvatarButton(contact)
+
+            if editingContactID == contact.id {
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("Display name", text: $editingDisplayName)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Email", text: $editingAddressText)
+                        .textFieldStyle(.roundedBorder)
+                    HStack(spacing: 8) {
+                        Button("Save") {
+                            savedAddresses.update(
+                                id: contact.id,
+                                email: editingAddressText,
+                                displayName: editingDisplayName
+                            )
+                            editingContactID = nil
+                            editingAddressText = ""
+                            editingDisplayName = ""
+                        }
+                        Button("Cancel") {
+                            editingContactID = nil
+                            editingAddressText = ""
+                            editingDisplayName = ""
+                        }
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    if !contact.displayName.isEmpty {
+                        Text(contact.displayName)
+                            .font(.body.weight(.medium))
+                    }
+                    Text(contact.email)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                Spacer(minLength: 0)
+                Button("Edit") {
+                    editingContactID = contact.id
+                    editingAddressText = contact.email
+                    editingDisplayName = contact.displayName
+                }
+                Button("Remove", role: .destructive) {
+                    if editingContactID == contact.id {
+                        editingContactID = nil
+                    }
+                    savedAddresses.removeContact(id: contact.id)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func contactAvatarButton(_ contact: SavedContact) -> some View {
+        Menu {
+            Button("Choose Photo…") {
+                pickContactImage(for: contact.id)
+            }
+            if contact.imageFileName != nil {
+                Button("Remove Photo", role: .destructive) {
+                    _ = savedAddresses.setImage(for: contact.id, image: nil)
+                }
+            }
+        } label: {
+            ContactAvatarView(contact: contact, size: 36)
+                .environmentObject(savedAddresses)
+        }
+        .menuStyle(.borderlessButton)
+        .help("Contact photo")
+    }
+
+    private func pickContactImage(for id: UUID) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        panel.prompt = "Choose Photo"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let image = NSImage(contentsOf: url) else {
+            addressError = "Could not read that image."
+            return
+        }
+        if !savedAddresses.setImage(for: id, image: image) {
+            addressError = "Could not save the contact photo."
         }
     }
 
@@ -417,8 +490,9 @@ struct SettingsView: View {
             addressError = "Enter a valid email address."
             return
         }
-        savedAddresses.add(raw)
+        savedAddresses.add(raw, displayName: newContactName)
         newAddressText = ""
+        newContactName = ""
     }
 
     private func addBlacklistEntry() {

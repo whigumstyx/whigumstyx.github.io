@@ -1,39 +1,106 @@
+import AppKit
 import Combine
 import Foundation
+import SwiftUI
 
-/// Addresses collected from compose / send, used for To autofill.
+/// One address-book entry (email + optional name/photo).
+struct SavedContact: Identifiable, Codable, Hashable {
+    var id: UUID
+    var email: String
+    var displayName: String
+    /// Relative filename under Application Support/DagoMail/ContactImages.
+    var imageFileName: String?
+
+    init(
+        id: UUID = UUID(),
+        email: String,
+        displayName: String = "",
+        imageFileName: String? = nil
+    ) {
+        self.id = id
+        self.email = SavedAddressStore.normalize(email)
+        self.displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.imageFileName = imageFileName
+    }
+
+    var label: String {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return email }
+        return "\(name) <\(email)>"
+    }
+
+    var initials: String {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = name.isEmpty ? email : name
+        let parts = source.split(whereSeparator: { $0 == " " || $0 == "@" || $0 == "." || $0 == "<" })
+        let letters = parts.prefix(2).compactMap { $0.first.map(String.init) }
+        return letters.joined().uppercased()
+    }
+}
+
+/// Addresses collected from compose / send, used for To autofill + contact photos.
 @MainActor
 final class SavedAddressStore: ObservableObject {
     static let shared = SavedAddressStore()
 
-    @Published private(set) var addresses: [String] {
+    @Published private(set) var contacts: [SavedContact] {
         didSet { persist() }
     }
 
+    /// Convenience: sorted emails (for callers that only need addresses).
+    var addresses: [String] {
+        contacts.map(\.email).sorted()
+    }
+
     private enum Keys {
+        static let contacts = "dagomail.savedContacts"
         static let addresses = "dagomail.savedAddresses"
     }
 
     private init() {
+        contacts = Self.loadContacts()
+    }
+
+    private static func loadContacts() -> [SavedContact] {
         let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: Keys.contacts),
+           let decoded = try? JSONDecoder().decode([SavedContact].self, from: data) {
+            return decoded.sorted { $0.email < $1.email }
+        }
+        // Migrate legacy string list.
         if let data = defaults.data(forKey: Keys.addresses),
            let decoded = try? JSONDecoder().decode([String].self, from: data) {
-            addresses = Self.normalizedList(decoded)
-        } else if let legacy = defaults.stringArray(forKey: Keys.addresses) {
-            addresses = Self.normalizedList(legacy)
-        } else {
-            addresses = []
+            return normalizedList(decoded).map { SavedContact(email: $0) }
         }
+        if let legacy = defaults.stringArray(forKey: Keys.addresses) {
+            return normalizedList(legacy).map { SavedContact(email: $0) }
+        }
+        return []
+    }
+
+    func contact(forEmail raw: String) -> SavedContact? {
+        let email = Self.normalize(MailAddressParsing.extract(raw))
+        guard !email.isEmpty else { return nil }
+        return contacts.first { $0.email == email }
+    }
+
+    func image(forEmail raw: String) -> NSImage? {
+        guard let contact = contact(forEmail: raw) else { return nil }
+        return loadImage(for: contact)
     }
 
     /// Suggestions for the token currently being typed (after the last comma).
-    func suggestions(matching query: String, limit: Int = 8) -> [String] {
+    func suggestions(matching query: String, limit: Int = 8) -> [SavedContact] {
         let needle = Self.normalize(query)
+        let sorted = contacts.sorted { $0.email < $1.email }
         guard !needle.isEmpty else {
-            return Array(addresses.prefix(limit))
+            return Array(sorted.prefix(limit))
         }
-        return addresses
-            .filter { $0.contains(needle) }
+        return sorted
+            .filter {
+                $0.email.contains(needle)
+                    || $0.displayName.lowercased().contains(needle)
+            }
             .prefix(limit)
             .map { $0 }
     }
@@ -41,42 +108,103 @@ final class SavedAddressStore: ObservableObject {
     func remember(from header: String) {
         let parts = MailAddressParsing.split(header)
         guard !parts.isEmpty else { return }
-        var next = Set(addresses)
+        var next = contacts
         for part in parts {
             let email = Self.normalize(MailAddressParsing.extract(part))
             guard Self.looksLikeEmail(email) else { continue }
-            next.insert(email)
+            if let index = next.firstIndex(where: { $0.email == email }) {
+                if next[index].displayName.isEmpty,
+                   let name = MailAddressParsing.displayName(from: part) {
+                    next[index].displayName = name
+                }
+            } else {
+                let name = MailAddressParsing.displayName(from: part) ?? ""
+                next.append(SavedContact(email: email, displayName: name))
+            }
         }
-        addresses = next.sorted()
+        contacts = next.sorted { $0.email < $1.email }
     }
 
-    func add(_ raw: String) {
+    func add(_ raw: String, displayName: String = "") {
         let email = Self.normalize(MailAddressParsing.extract(raw))
         guard Self.looksLikeEmail(email) else { return }
-        if !addresses.contains(email) {
-            addresses = (addresses + [email]).sorted()
+        if let index = contacts.firstIndex(where: { $0.email == email }) {
+            if !displayName.isEmpty {
+                contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return
         }
+        contacts = (contacts + [SavedContact(email: email, displayName: displayName)])
+            .sorted { $0.email < $1.email }
     }
 
-    func update(from old: String, to newRaw: String) {
-        let oldEmail = Self.normalize(old)
+    func update(id: UUID, email newRaw: String, displayName: String) {
+        guard let index = contacts.firstIndex(where: { $0.id == id }) else { return }
         let newEmail = Self.normalize(MailAddressParsing.extract(newRaw))
         guard Self.looksLikeEmail(newEmail) else { return }
-        var next = addresses.filter { $0 != oldEmail }
-        if !next.contains(newEmail) {
-            next.append(newEmail)
+        // Prevent colliding with another contact's email.
+        if contacts.contains(where: { $0.id != id && $0.email == newEmail }) {
+            return
         }
-        addresses = next.sorted()
+        contacts[index].email = newEmail
+        contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        contacts = contacts.sorted { $0.email < $1.email }
+    }
+
+    /// Legacy API used by Settings email-only edit.
+    func update(from old: String, to newRaw: String) {
+        let oldEmail = Self.normalize(old)
+        guard let contact = contacts.first(where: { $0.email == oldEmail }) else {
+            add(newRaw)
+            return
+        }
+        update(id: contact.id, email: newRaw, displayName: contact.displayName)
     }
 
     func remove(_ email: String) {
         let target = Self.normalize(email)
-        addresses = addresses.filter { $0 != target }
+        guard let contact = contacts.first(where: { $0.email == target }) else { return }
+        removeContact(id: contact.id)
+    }
+
+    func removeContact(id: UUID) {
+        guard let contact = contacts.first(where: { $0.id == id }) else { return }
+        deleteImageFile(named: contact.imageFileName)
+        contacts = contacts.filter { $0.id != id }
+    }
+
+    @discardableResult
+    func setImage(for id: UUID, image: NSImage?) -> Bool {
+        guard let index = contacts.firstIndex(where: { $0.id == id }) else { return false }
+        deleteImageFile(named: contacts[index].imageFileName)
+        contacts[index].imageFileName = nil
+        guard let image else {
+            contacts = contacts // trigger persist
+            return true
+        }
+        guard let data = Self.jpegData(from: image, maxDimension: 256) else { return false }
+        let fileName = "\(id.uuidString).jpg"
+        do {
+            try Self.ensureImagesDirectory()
+            let url = Self.imagesDirectory().appendingPathComponent(fileName)
+            try data.write(to: url, options: .atomic)
+            contacts[index].imageFileName = fileName
+            contacts = contacts
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func loadImage(for contact: SavedContact) -> NSImage? {
+        guard let name = contact.imageFileName else { return nil }
+        let url = Self.imagesDirectory().appendingPathComponent(name)
+        return NSImage(contentsOf: url)
     }
 
     /// First-run helper: learn recipients from previously sent mail.
     func seedIfEmpty(from messages: [MailMessage]) {
-        guard addresses.isEmpty else { return }
+        guard contacts.isEmpty else { return }
         for message in messages where message.folder == .sent {
             remember(from: message.to)
             remember(from: message.cc)
@@ -84,9 +212,20 @@ final class SavedAddressStore: ObservableObject {
     }
 
     private func persist() {
-        if let data = try? JSONEncoder().encode(addresses) {
+        if let data = try? JSONEncoder().encode(contacts) {
+            UserDefaults.standard.set(data, forKey: Keys.contacts)
+        }
+        // Keep legacy key in sync for older code paths / recovery.
+        let emails = contacts.map(\.email)
+        if let data = try? JSONEncoder().encode(emails) {
             UserDefaults.standard.set(data, forKey: Keys.addresses)
         }
+    }
+
+    private func deleteImageFile(named name: String?) {
+        guard let name, !name.isEmpty else { return }
+        let url = Self.imagesDirectory().appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: url)
     }
 
     nonisolated static func normalize(_ value: String) -> String {
@@ -103,5 +242,90 @@ final class SavedAddressStore: ObservableObject {
 
     nonisolated private static func normalizedList(_ values: [String]) -> [String] {
         Array(Set(values.map { normalize(MailAddressParsing.extract($0)) }.filter(looksLikeEmail))).sorted()
+    }
+
+    nonisolated private static func imagesDirectory() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return base.appendingPathComponent("DagoMail/ContactImages", isDirectory: true)
+    }
+
+    nonisolated private static func ensureImagesDirectory() throws {
+        try FileManager.default.createDirectory(at: imagesDirectory(), withIntermediateDirectories: true)
+    }
+
+    nonisolated static func jpegData(from image: NSImage, maxDimension: CGFloat) -> Data? {
+        var proposed = NSRect(origin: .zero, size: image.size)
+        guard let cgImage = image.cgImage(forProposedRect: &proposed, context: nil, hints: nil) else {
+            guard let tiff = image.tiffRepresentation,
+                  let rep = NSBitmapImageRep(data: tiff) else { return nil }
+            return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82])
+        }
+        let width = CGFloat(cgImage.width)
+        let height = CGFloat(cgImage.height)
+        let longest = max(width, height)
+        let scale = longest > maxDimension ? maxDimension / longest : 1
+        let targetWidth = max(1, Int((width * scale).rounded()))
+        let targetHeight = max(1, Int((height * scale).rounded()))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: targetWidth,
+            pixelsHigh: targetHeight,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        NSImage(cgImage: cgImage, size: NSSize(width: targetWidth, height: targetHeight))
+            .draw(in: NSRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82])
+    }
+}
+
+/// Circular contact avatar (photo or initials).
+struct ContactAvatarView: View {
+    let contact: SavedContact?
+    var emailFallback: String = ""
+    var size: CGFloat = 28
+
+    @EnvironmentObject private var savedAddresses: SavedAddressStore
+
+    private var resolved: SavedContact? {
+        if let contact { return contact }
+        return savedAddresses.contact(forEmail: emailFallback)
+    }
+
+    var body: some View {
+        let contact = resolved
+        ZStack {
+            Circle()
+                .fill(Color.primary.opacity(0.12))
+            if let contact, let image = savedAddresses.loadImage(for: contact) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Text(contact?.initials ?? initials(from: emailFallback))
+                    .font(.system(size: max(9, size * 0.36), weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+        .accessibilityHidden(true)
+    }
+
+    private func initials(from email: String) -> String {
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = trimmed.first else { return "?" }
+        return String(first).uppercased()
     }
 }

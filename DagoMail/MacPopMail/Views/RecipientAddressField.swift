@@ -14,12 +14,12 @@ struct RecipientAddressField: View {
         Self.tokenBeingEdited(in: text)
     }
 
-    private var suggestions: [String] {
+    private var suggestions: [SavedContact] {
         guard isFocused else { return [] }
         let token = currentToken
         let existing = Self.completedEmails(in: text)
         return addressBook.suggestions(matching: token)
-            .filter { !existing.contains($0) }
+            .filter { !existing.contains($0.email) }
     }
 
     var body: some View {
@@ -51,15 +51,22 @@ struct RecipientAddressField: View {
 
             if showSuggestions, !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(suggestions, id: \.self) { suggestion in
+                    ForEach(suggestions) { suggestion in
                         Button {
                             applySuggestion(suggestion)
                         } label: {
-                            HStack {
-                                Image(systemName: "person.crop.circle")
-                                    .foregroundStyle(.secondary)
-                                Text(suggestion)
-                                    .font(font)
+                            HStack(spacing: 10) {
+                                ContactAvatarView(contact: suggestion, size: 24)
+                                    .environmentObject(addressBook)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    if !suggestion.displayName.isEmpty {
+                                        Text(suggestion.displayName)
+                                            .font(font.weight(.medium))
+                                    }
+                                    Text(suggestion.email)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 16)
@@ -77,8 +84,8 @@ struct RecipientAddressField: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func applySuggestion(_ email: String) {
-        text = Self.replacingCurrentToken(in: text, with: email)
+    private func applySuggestion(_ contact: SavedContact) {
+        text = Self.replacingCurrentToken(in: text, with: contact.email)
         showSuggestions = false
         // Keep focus so the user can type another recipient.
         isFocused = true
