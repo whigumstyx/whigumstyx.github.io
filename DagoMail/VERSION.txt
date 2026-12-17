@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v73-collapsible-fonts
+DagoMail build stamp: 2026-12-17-dagomail-v74-remove-cosmo-ring

@@ -49,9 +49,6 @@
 		2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
-		4C2E3A66E2DB4A2B89815C4F /* DagoMailMascot.gif in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC16 /* DagoMailMascot.gif */; };
-		4C2E3A66E2DB4A2B89815C50 /* DagoMailRing.gif in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC17 /* DagoMailRing.gif */; };
-		2C2A683A04E04111AF31E691 /* AnimatedGIFView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC18 /* AnimatedGIFView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -99,9 +96,6 @@
 		A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightSideRail.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
-		A2B3C4D5E6F74899AABBCC16 /* DagoMailMascot.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = DagoMailMascot.gif; sourceTree = "<group>"; };
-		A2B3C4D5E6F74899AABBCC17 /* DagoMailRing.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = DagoMailRing.gif; sourceTree = "<group>"; };
-		A2B3C4D5E6F74899AABBCC18 /* AnimatedGIFView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedGIFView.swift; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -201,7 +195,6 @@
 				A2B3C4D5E6F74899AABBCC12 /* MailSideToolbar.swift */,
 				A2B3C4D5E6F74899AABBCC13 /* RenoForecastView.swift */,
 				A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */,
-				A2B3C4D5E6F74899AABBCC18 /* AnimatedGIFView.swift */,
 				3A5D73032F33461C9D002AF7 /* MailComposeView.swift */,
 				34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */,
 			);
@@ -212,8 +205,6 @@
 			isa = PBXGroup;
 			children = (
 				A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */,
-				A2B3C4D5E6F74899AABBCC16 /* DagoMailMascot.gif */,
-				A2B3C4D5E6F74899AABBCC17 /* DagoMailRing.gif */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -278,8 +269,6 @@
 			files = (
 				4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */,
 				4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */,
-				4C2E3A66E2DB4A2B89815C4F /* DagoMailMascot.gif in Resources */,
-				4C2E3A66E2DB4A2B89815C50 /* DagoMailRing.gif in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -328,7 +317,6 @@
 				2C2A683A04E04111AF31E68E /* RenoForecastView.swift in Sources */,
 				2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */,
 				2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */,
-				2C2A683A04E04111AF31E691 /* AnimatedGIFView.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,
 			);
@@ -381,7 +369,7 @@
 				CODE_SIGN_STYLE = Manual;
 				DEVELOPMENT_TEAM = "";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 42;
+				CURRENT_PROJECT_VERSION = 43;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacPopMail/Info.plist;
@@ -411,7 +399,7 @@
 				CODE_SIGN_STYLE = Manual;
 				DEVELOPMENT_TEAM = "";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 42;
+				CURRENT_PROJECT_VERSION = 43;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacPopMail/Info.plist;

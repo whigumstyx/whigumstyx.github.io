@@ -33,74 +33,68 @@ struct MessageListView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if folder == .inbox {
-                inboxBrandMarks
-            }
+        List(selection: $selectedID) {
+            if visibleMessages.isEmpty {
+                ContentUnavailableView(
+                    messages.isEmpty ? "No Messages" : "No Results",
+                    systemImage: folder.systemImage,
+                    description: Text(messages.isEmpty ? emptyCopy : "Try a different search.")
+                )
+            } else {
+                ForEach(visibleMessages) { message in
+                    MessageRowContent(message: message, showUnreadDot: folder == .inbox)
+                        .padding(.vertical, 2)
+                        .tag(message.id)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+                        .listRowBackground(rowBackground(for: message.id))
+                        // Native swipe keeps click-drag free for folder moves.
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                if folder == .trash {
+                                    onDeleteForever(message.id)
+                                } else {
+                                    onMoveToTrash(message.id)
+                                }
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
 
-            List(selection: $selectedID) {
-                if visibleMessages.isEmpty {
-                    ContentUnavailableView(
-                        messages.isEmpty ? "No Messages" : "No Results",
-                        systemImage: folder.systemImage,
-                        description: Text(messages.isEmpty ? emptyCopy : "Try a different search.")
-                    )
-                } else {
-                    ForEach(visibleMessages) { message in
-                        MessageRowContent(message: message, showUnreadDot: folder == .inbox)
-                            .padding(.vertical, 2)
-                            .tag(message.id)
-                            .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
-                            .listRowBackground(rowBackground(for: message.id))
-                            // Native swipe keeps click-drag free for folder moves.
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) {
-                                    if folder == .trash {
-                                        onDeleteForever(message.id)
-                                    } else {
-                                        onMoveToTrash(message.id)
-                                    }
+                            if folder != .drafts {
+                                Button {
+                                    onForward(message)
                                 } label: {
-                                    Label("Delete", systemImage: "trash")
+                                    Label("Forward", systemImage: "arrowshape.turn.up.right")
                                 }
+                                .tint(.cyan)
 
-                                if folder != .drafts {
-                                    Button {
-                                        onForward(message)
-                                    } label: {
-                                        Label("Forward", systemImage: "arrowshape.turn.up.right")
-                                    }
-                                    .tint(.cyan)
-
-                                    Button {
-                                        onReplyAll(message)
-                                    } label: {
-                                        Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
-                                    }
-                                    .tint(Color(red: 0.62, green: 0.55, blue: 0.95))
-
-                                    Button {
-                                        onReply(message)
-                                    } label: {
-                                        Label("Reply", systemImage: "arrowshape.turn.up.left")
-                                    }
-                                    .tint(.blue)
+                                Button {
+                                    onReplyAll(message)
+                                } label: {
+                                    Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
                                 }
+                                .tint(Color(red: 0.62, green: 0.55, blue: 0.95))
+
+                                Button {
+                                    onReply(message)
+                                } label: {
+                                    Label("Reply", systemImage: "arrowshape.turn.up.left")
+                                }
+                                .tint(.blue)
                             }
-                            .draggable(MailDragPayload(messageID: message.id)) {
-                                Label(message.displaySubject, systemImage: "envelope")
-                                    .padding(8)
-                            }
-                            .contextMenu {
-                                messageContextMenu(for: message)
-                            }
-                    }
+                        }
+                        .draggable(MailDragPayload(messageID: message.id)) {
+                            Label(message.displaySubject, systemImage: "envelope")
+                                .padding(8)
+                        }
+                        .contextMenu {
+                            messageContextMenu(for: message)
+                        }
                 }
             }
-            // Title comes from ContentView’s NavigationStack (avoids a second title area).
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
         }
+        // Title comes from ContentView’s NavigationStack (avoids a second title area).
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     @ViewBuilder
@@ -113,63 +107,6 @@ struct MessageListView: View {
         } else {
             Color.clear
         }
-    }
-
-    /// Cosmo + spinning ring above the inbox — dark strip with a soft white glow behind each GIF.
-    private var inboxBrandMarks: some View {
-        HStack(alignment: .center, spacing: 18) {
-            glowingBrandMark(width: 104, height: 120) {
-                AnimatedGIFView(resourceName: "DagoMailMascot")
-                    .frame(width: 104, height: 120)
-                    .accessibilityLabel("DagoMail mascot Cosmo")
-            }
-
-            glowingBrandMark(width: 96, height: 96) {
-                AnimatedGIFView(resourceName: "DagoMailRing")
-                    .frame(width: 96, height: 96)
-                    .accessibilityLabel("DagoMail ring mark")
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .center)
-        .background(appearance.themeTemplate.listBackground)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(appearance.themeTemplate.hairline)
-                .frame(height: 1)
-        }
-    }
-
-    /// Soft white halo so dark artwork stays readable on the dark strip.
-    private func glowingBrandMark<Content: View>(
-        width: CGFloat,
-        height: CGFloat,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        let glowSide = max(width, height) * 1.55
-        return ZStack {
-            Ellipse()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            Color.white.opacity(0.72),
-                            Color.white.opacity(0.28),
-                            Color.white.opacity(0.0),
-                        ],
-                        center: .center,
-                        startRadius: 2,
-                        endRadius: glowSide * 0.55
-                    )
-                )
-                .frame(width: glowSide, height: glowSide * 0.92)
-                .blur(radius: 10)
-
-            content()
-                .shadow(color: .white.opacity(0.85), radius: 10, x: 0, y: 0)
-                .shadow(color: .white.opacity(0.45), radius: 22, x: 0, y: 0)
-        }
-        .frame(width: width + 28, height: height + 28)
     }
 
     @ViewBuilder
