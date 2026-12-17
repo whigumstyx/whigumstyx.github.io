@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v65-side-toolbar-reno
+DagoMail build stamp: 2026-12-16-dagomail-v66-cosmo-compact-forecast
