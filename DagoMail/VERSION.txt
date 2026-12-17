@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v64-signatures
+DagoMail build stamp: 2026-12-16-dagomail-v65-side-toolbar-reno

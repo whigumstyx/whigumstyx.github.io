@@ -76,29 +76,18 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            mainSplit
+            HStack(spacing: 0) {
+                MailSideToolbar(model: toolbarModel, searchText: $searchText)
+
+                mainSplit
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
                 .tint(appearance.accentColor)
                 .background(appearance.windowBackground)
                 .preferredColorScheme(appearance.preferredColorScheme)
                 .navigationTitle(store.displayName(for: folder))
                 .safeAreaInset(edge: .trailing, spacing: 0) {
-                    GameWeaverGamesRail()
-                        .dagoLayoutOutline(
-                            appearance.themeTemplate.linksOutline,
-                            enabled: appearance.showsLayoutOutlines
-                        )
-                }
-                .searchable(text: $searchText, placement: .toolbar, prompt: "Search")
-                // New id resets prior saved layout after removing the duplicate sidebar item.
-                .toolbar(id: "dagomail.main.v5") {
-                    MailToolbarPrimary(model: toolbarModel)
-                    MailToolbarSecondary(model: toolbarModel)
-                }
-                .onAppear {
-                    if let toolbar = NSApp.keyWindow?.toolbar {
-                        toolbar.allowsUserCustomization = true
-                        toolbar.autosavesConfiguration = true
-                    }
+                    rightRail
                 }
                 .safeAreaInset(edge: .bottom) {
                     statusBar
@@ -131,6 +120,29 @@ struct ContentView: View {
                     try? store.markRead(newValue, isRead: true)
                     Task { await mailService.ensureAttachments(for: newValue) }
                 }
+        }
+    }
+
+    /// Weather strip + Links column on the trailing edge.
+    private var rightRail: some View {
+        VStack(spacing: 0) {
+            RenoForecastView()
+                .frame(minWidth: 300)
+
+            GameWeaverGamesRail()
+                .frame(maxHeight: .infinity)
+                .dagoLayoutOutline(
+                    appearance.themeTemplate.linksOutline,
+                    enabled: appearance.showsLayoutOutlines
+                )
+        }
+        .frame(minWidth: 300, idealWidth: 320, maxWidth: 360)
+        .frame(maxHeight: .infinity)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
         }
     }
 

@@ -43,6 +43,9 @@
 		2C2A683A04E04111AF31E684 /* AttachmentsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0A /* AttachmentsPanel.swift */; };
 		2C2A683A04E04111AF31E685 /* MailMainToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0B /* MailMainToolbar.swift */; };
 		2C2A683A04E04111AF31E686 /* MailAddressParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0C /* MailAddressParsing.swift */; };
+		2C2A683A04E04111AF31E68D /* MailSideToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC12 /* MailSideToolbar.swift */; };
+		2C2A683A04E04111AF31E68E /* RenoForecastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC13 /* RenoForecastView.swift */; };
+		2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
 /* End PBXBuildFile section */
@@ -86,6 +89,9 @@
 		A2B3C4D5E6F74899AABBCC0A /* AttachmentsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentsPanel.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0B /* MailMainToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailMainToolbar.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0C /* MailAddressParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailAddressParsing.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC12 /* MailSideToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailSideToolbar.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC13 /* RenoForecastView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenoForecastView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenoWeatherService.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
@@ -168,6 +174,7 @@
 				E1F2A3B4C5D6478899AABBCC /* GraphMailClient.swift */,
 				9A95C535E83D4FD6BCC23CCB /* SMTPClient.swift */,
 				B03366F7620540F0BBF5F2DC /* MailService.swift */,
+				A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -183,6 +190,8 @@
 				A2B3C4D5E6F74899AABBCC07 /* GameWeaverGamesRail.swift */,
 				A2B3C4D5E6F74899AABBCC0A /* AttachmentsPanel.swift */,
 				A2B3C4D5E6F74899AABBCC0B /* MailMainToolbar.swift */,
+				A2B3C4D5E6F74899AABBCC12 /* MailSideToolbar.swift */,
+				A2B3C4D5E6F74899AABBCC13 /* RenoForecastView.swift */,
 				3A5D73032F33461C9D002AF7 /* MailComposeView.swift */,
 				34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */,
 			);
@@ -301,6 +310,9 @@
 				2C2A683A04E04111AF31E687 /* AppThemeTemplate.swift in Sources */,
 				2C2A683A04E04111AF31E684 /* AttachmentsPanel.swift in Sources */,
 				2C2A683A04E04111AF31E685 /* MailMainToolbar.swift in Sources */,
+				2C2A683A04E04111AF31E68D /* MailSideToolbar.swift in Sources */,
+				2C2A683A04E04111AF31E68E /* RenoForecastView.swift in Sources */,
+				2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,
 			);

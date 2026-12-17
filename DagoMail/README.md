@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v64-signatures`
+3. Confirm `VERSION.txt` says `dagomail-v65-side-toolbar-reno`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -30,7 +30,9 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Body font:** font family + size pickers at the bottom of the mailbox sidebar (controls the email body only).
 
-**Customize the window toolbar:** Control-click the toolbar (or use **View → Customize Toolbar…**) and drag items such as Get Mail, New Message, Reply/Reply All/Forward, Delete/Junk, Flag, Move, Print, Sidebar, Search, **Attachments**, and spacers.
+**Left toolbar:** Get Mail, compose/send, reply actions, delete/junk, flag, move, attachments, search, print, and settings live in a vertical rail on the left.
+
+**Reno forecast:** A horizontal 7-day forecast for Reno, NV sits at the top of the right rail (Open-Meteo). Refresh from the strip or **View → Refresh Reno Forecast**.
 
 - **Attachments** — open/save files on the selected message (also listed under the header when present). Run **Get Mail** once to backfill Microsoft attachments on older messages.
 

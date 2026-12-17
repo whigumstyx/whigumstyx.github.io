@@ -34,7 +34,7 @@ struct MacPopMailApp: App {
                 .environmentObject(AppearanceSettings.shared)
                 .environmentObject(SignatureStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 1100, minHeight: 600)
         }
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -69,14 +69,9 @@ struct MacPopMailApp: App {
                     }
                 }
             }
-            CommandGroup(after: .toolbar) {
-                Button("Customize Toolbar…") {
-                    MailToolbarActions.customize()
-                }
-            }
             CommandMenu("View") {
-                Button("Customize Toolbar…") {
-                    MailToolbarActions.customize()
+                Button("Refresh Reno Forecast") {
+                    Task { await RenoWeatherService.shared.refresh() }
                 }
                 Divider()
                 ForEach(AppThemeTemplate.allCases) { theme in
