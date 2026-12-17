@@ -1,0 +1,844 @@
+import * as THREE from "three";
+
+const SX = 32;
+const SY = 20;
+const SZ = 32;
+const AIR = 0;
+const GRASS = 1;
+const DIRT = 2;
+const STONE = 3;
+const WOOD = 4;
+const NAMES = ["", "Grass", "Dirt", "Stone", "Wood"];
+const HOTBAR = [GRASS, DIRT, STONE, WOOD];
+
+const RADIUS = 0.28;
+const HEIGHT = 1.72;
+const EYE = 1.56;
+const GRAVITY = 28;
+const JUMP = 8.4;
+const WALK = 4.6;
+const RUN = 7.3;
+const REACH = 8;
+
+const blocks = new Uint8Array(SX * SY * SZ);
+const player = {
+  x: SX / 2 + 0.5,
+  y: 8,
+  z: SZ / 2 + 0.5,
+  vy: 0,
+  yaw: 0,
+  pitch: -0.42,
+  grounded: false,
+};
+
+const keys = new Set();
+const mouse = { left: false, right: false };
+let selected = 0;
+let breakAt = 0;
+let placeAt = 0;
+let audioCtx = null;
+
+const view = document.getElementById("view");
+const gate = document.getElementById("gate");
+const statusEl = document.getElementById("status");
+const playBtn = document.getElementById("play");
+const hotbar = document.getElementById("hotbar");
+
+function idx(x, y, z) {
+  return x + SX * (z + SZ * y);
+}
+
+function inBounds(x, y, z) {
+  return x >= 0 && y >= 0 && z >= 0 && x < SX && y < SY && z < SZ;
+}
+
+function get(x, y, z) {
+  if (!inBounds(x, y, z)) return AIR;
+  return blocks[idx(x, y, z)];
+}
+
+function set(x, y, z, type) {
+  if (!inBounds(x, y, z)) return;
+  blocks[idx(x, y, z)] = type;
+}
+
+function blocksFeet(x, y, z) {
+  if (y >= SY) return false;
+  if (y < 0 || x < 0 || z < 0 || x >= SX || z >= SZ) return true;
+  return blocks[idx(x, y, z)] !== AIR;
+}
+
+function hash(x, z) {
+  let n = Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function terrainHeight(x, z) {
+  const n =
+    Math.sin(x * 0.37 + 1.7) * Math.cos(z * 0.31) * 2.1 +
+    Math.sin((x + z) * 0.17) * 1.5 +
+    Math.cos(x * 0.11 - z * 0.13) * 1.05;
+  let h = Math.round(7 + n);
+  if (h < 4) h = 4;
+  if (h > 11) h = 11;
+  return h;
+}
+
+function columnTop(x, z) {
+  for (let y = SY - 1; y >= 0; y--) {
+    if (get(x, y, z) !== AIR) return y;
+  }
+  return 0;
+}
+
+function generateWorld() {
+  blocks.fill(0);
+  for (let z = 0; z < SZ; z++) {
+    for (let x = 0; x < SX; x++) {
+      const h = terrainHeight(x, z);
+      for (let y = 0; y <= h; y++) {
+        let type = STONE;
+        if (y === h) type = GRASS;
+        else if (y > h - 3) type = DIRT;
+        if (y === 0) type = STONE;
+        set(x, y, z, type);
+      }
+    }
+  }
+
+  const x0 = 6;
+  const z0 = 7;
+  const w = 5;
+  const d = 4;
+  let pad = 0;
+  for (let z = z0; z < z0 + d; z++) {
+    for (let x = x0; x < x0 + w; x++) pad = Math.max(pad, columnTop(x, z));
+  }
+  for (let z = z0; z < z0 + d; z++) {
+    for (let x = x0; x < x0 + w; x++) {
+      const h = columnTop(x, z);
+      for (let y = h; y < pad; y++) set(x, y, z, y === 0 ? STONE : DIRT);
+      set(x, pad, z, GRASS);
+    }
+  }
+  const postBase = pad + 1;
+  const posts = [
+    [x0, z0],
+    [x0 + w - 1, z0],
+    [x0, z0 + d - 1],
+    [x0 + w - 1, z0 + d - 1],
+  ];
+  for (const [x, z] of posts) {
+    for (let y = postBase; y < postBase + 4; y++) set(x, y, z, WOOD);
+  }
+  for (let z = z0; z < z0 + d; z++) {
+    for (let x = x0; x < x0 + w; x++) set(x, postBase + 4, z, WOOD);
+  }
+
+  for (let z = 2; z < SZ - 2; z++) {
+    for (let x = 2; x < SX - 2; x++) {
+      const inShelter = x >= x0 && x < x0 + w && z >= z0 && z < z0 + d;
+      const nearSpawn = Math.abs(x - 16) <= 3 && Math.abs(z - 16) <= 3;
+      if (inShelter || nearSpawn) continue;
+      const h = columnTop(x, z);
+      const flat =
+        Math.abs(columnTop(x + 1, z) - h) +
+          Math.abs(columnTop(x - 1, z) - h) +
+          Math.abs(columnTop(x, z + 1) - h) +
+          Math.abs(columnTop(x, z - 1) - h) <=
+        1;
+      if (!flat || get(x, h + 1, z) !== AIR) continue;
+      const n = hash(x, z);
+      if (n < 0.03 && h + 3 < SY) {
+        const tall = 2 + (hash(x + 5, z) > 0.55 ? 1 : 0);
+        for (let i = 1; i <= tall; i++) set(x, h + i, z, WOOD);
+      } else if (n > 0.97 && h + 2 < SY) {
+        set(x, h + 1, z, STONE);
+        if (hash(z, x) > 0.5) set(x, h + 2, z, STONE);
+      }
+    }
+  }
+
+  const ox = 13;
+  const oz = 12;
+  const oh = columnTop(ox, oz);
+  set(ox, oh + 1, oz, STONE);
+  set(ox, oh + 2, oz, STONE);
+  set(ox + 1, oh + 1, oz, STONE);
+
+  const sx = 16;
+  const sz = 16;
+  player.x = sx + 0.5;
+  player.z = sz + 0.5;
+  player.y = columnTop(sx, sz) + 1;
+  player.vy = 0;
+  player.yaw = Math.atan2(16.5 - 8, 16.5 - 8.5);
+  player.pitch = -0.42;
+  let guard = 0;
+  while (overlaps() && guard++ < 6) player.y += 1;
+}
+
+function overlaps() {
+  const minX = player.x - RADIUS;
+  const maxX = player.x + RADIUS;
+  const minY = player.y;
+  const maxY = player.y + HEIGHT;
+  const minZ = player.z - RADIUS;
+  const maxZ = player.z + RADIUS;
+  const x0 = Math.floor(minX);
+  const x1 = Math.floor(maxX - 1e-4);
+  const y0 = Math.floor(minY);
+  const y1 = Math.floor(maxY - 1e-4);
+  const z0 = Math.floor(minZ);
+  const z1 = Math.floor(maxZ - 1e-4);
+  for (let y = y0; y <= y1; y++) {
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        if (blocksFeet(x, y, z)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function intersectsPlayer(bx, by, bz) {
+  return (
+    player.x + RADIUS > bx &&
+    player.x - RADIUS < bx + 1 &&
+    player.y + HEIGHT > by &&
+    player.y < by + 1 &&
+    player.z + RADIUS > bz &&
+    player.z - RADIUS < bz + 1
+  );
+}
+
+function snapDown(dist) {
+  const start = player.y;
+  player.y = start - dist;
+  if (!overlaps()) {
+    player.y = start;
+    return;
+  }
+  let lo = player.y;
+  let hi = start;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) * 0.5;
+    player.y = mid;
+    if (overlaps()) lo = mid;
+    else hi = mid;
+  }
+  player.y = hi;
+}
+
+function stepAxis(axis, amount) {
+  if (amount === 0) return false;
+  const sign = Math.sign(amount);
+  let left = Math.abs(amount);
+  let hit = false;
+  while (left > 1e-6) {
+    const step = Math.min(0.2, left);
+    const before = player[axis];
+    player[axis] = before + sign * step;
+    if (!overlaps()) {
+      left -= step;
+      continue;
+    }
+    if (axis !== "y" && player.grounded) {
+      const y0 = player.y;
+      player.y = y0 + 1;
+      if (!overlaps()) {
+        left -= step;
+        continue;
+      }
+      player.y = y0;
+    }
+    let lo = before;
+    let hi = before + sign * step;
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) * 0.5;
+      player[axis] = mid;
+      if (overlaps()) hi = mid;
+      else lo = mid;
+    }
+    player[axis] = lo;
+    hit = true;
+    break;
+  }
+  return hit;
+}
+
+function breakBlock(x, y, z) {
+  if (!inBounds(x, y, z) || y === 0) return false;
+  if (get(x, y, z) === AIR) return false;
+  set(x, y, z, AIR);
+  return true;
+}
+
+function placeBlock(x, y, z, type) {
+  if (!inBounds(x, y, z) || get(x, y, z) !== AIR) return false;
+  if (intersectsPlayer(x, y, z)) return false;
+  set(x, y, z, type);
+  return true;
+}
+
+function raycast(ox, oy, oz, dx, dy, dz, maxDist) {
+  let x = Math.floor(ox);
+  let y = Math.floor(oy);
+  let z = Math.floor(oz);
+  const stepX = dx >= 0 ? 1 : -1;
+  const stepY = dy >= 0 ? 1 : -1;
+  const stepZ = dz >= 0 ? 1 : -1;
+  const tDeltaX = dx === 0 ? Infinity : Math.abs(1 / dx);
+  const tDeltaY = dy === 0 ? Infinity : Math.abs(1 / dy);
+  const tDeltaZ = dz === 0 ? Infinity : Math.abs(1 / dz);
+  const frac = (v) => v - Math.floor(v);
+  let tMaxX = dx === 0 ? Infinity : (dx > 0 ? 1 - frac(ox) : frac(ox)) * tDeltaX;
+  let tMaxY = dy === 0 ? Infinity : (dy > 0 ? 1 - frac(oy) : frac(oy)) * tDeltaY;
+  let tMaxZ = dz === 0 ? Infinity : (dz > 0 ? 1 - frac(oz) : frac(oz)) * tDeltaZ;
+  let face = [0, 0, 0];
+  let dist = 0;
+  for (let i = 0; i < 64; i++) {
+    if (get(x, y, z) !== AIR) return { x, y, z, face, dist };
+    if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
+      if (tMaxX > maxDist) return null;
+      x += stepX;
+      dist = tMaxX;
+      tMaxX += tDeltaX;
+      face = [-stepX, 0, 0];
+    } else if (tMaxY <= tMaxZ) {
+      if (tMaxY > maxDist) return null;
+      y += stepY;
+      dist = tMaxY;
+      tMaxY += tDeltaY;
+      face = [0, -stepY, 0];
+    } else {
+      if (tMaxZ > maxDist) return null;
+      z += stepZ;
+      dist = tMaxZ;
+      tMaxZ += tDeltaZ;
+      face = [0, 0, -stepZ];
+    }
+  }
+  return null;
+}
+
+function lookDirection() {
+  const cp = Math.cos(player.pitch);
+  const sp = Math.sin(player.pitch);
+  return [
+    -Math.sin(player.yaw) * cp,
+    sp,
+    -Math.cos(player.yaw) * cp,
+  ];
+}
+
+function aimedBlock() {
+  const [dx, dy, dz] = lookDirection();
+  return raycast(player.x, player.y + EYE, player.z, dx, dy, dz, REACH);
+}
+
+function noise(x, y, seed) {
+  let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 144067);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function clampByte(v) {
+  if (v < 0) return 0;
+  if (v > 255) return 255;
+  return v | 0;
+}
+
+function vary(n, amt) {
+  return (n - 0.5) * amt;
+}
+
+function grassTopPixel(x, y) {
+  const n = noise(x, y, 1);
+  const n2 = noise(x, y, 2);
+  let r = 74 + vary(n, 30);
+  let g = 158 + vary(n, 40);
+  let b = 58 + vary(n2, 22);
+  if (n2 > 0.86) {
+    r -= 18;
+    g -= 34;
+    b -= 12;
+  }
+  return [clampByte(r), clampByte(g), clampByte(b)];
+}
+
+function dirtPixel(x, y) {
+  const n = noise(x, y, 4);
+  return [
+    clampByte(118 + vary(n, 26)),
+    clampByte(76 + vary(n, 18)),
+    clampByte(40 + vary(n, 14)),
+  ];
+}
+
+function grassSidePixel(x, y) {
+  const edge = 9 + noise(x, 3, 3) * 8;
+  if (y < edge) return grassTopPixel(x, y);
+  return dirtPixel(x, y);
+}
+
+function stonePixel(x, y) {
+  const n = noise(x, y, 5);
+  let r = 138 + vary(n, 24);
+  let g = 140 + vary(n, 24);
+  let b = 144 + vary(n, 18);
+  if (noise(x, y, 6) > 0.92) {
+    r -= 40;
+    g -= 40;
+    b -= 36;
+  }
+  return [clampByte(r), clampByte(g), clampByte(b)];
+}
+
+function woodSidePixel(x, y) {
+  const stripe = (x / 5) | 0;
+  const n = noise(x, y, 7);
+  const base = stripe % 2 ? [164, 108, 56] : [126, 80, 38];
+  return base.map((c) => clampByte(c + vary(n, 14)));
+}
+
+function woodTopPixel(x, y) {
+  const dx = x - 31.5;
+  const dy = y - 31.5;
+  const ring = (Math.sqrt(dx * dx + dy * dy) / 4.5) | 0;
+  const n = noise(x, y, 8);
+  const base = ring % 2 ? [176, 128, 72] : [138, 92, 48];
+  return base.map((c) => clampByte(c + vary(n, 12)));
+}
+
+function makeAtlas() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const painters = [grassTopPixel, grassSidePixel, dirtPixel, stonePixel, woodSidePixel, woodTopPixel];
+  painters.forEach((paint, tile) => {
+    const col = tile % 4;
+    const row = (tile / 4) | 0;
+    const image = ctx.createImageData(64, 64);
+    const data = image.data;
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        const [r, g, b] = paint(x, y);
+        const i = (y * 64 + x) * 4;
+        data[i] = r;
+        data[i + 1] = g;
+        data[i + 2] = b;
+        data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(image, col * 64, row * 64);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const FACES = [
+  { n: [0, 1, 0], v: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]] },
+  { n: [0, -1, 0], v: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
+  { n: [0, 0, 1], v: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] },
+  { n: [0, 0, -1], v: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]] },
+  { n: [1, 0, 0], v: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]] },
+  { n: [-1, 0, 0], v: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]] },
+];
+
+function tileFor(type, ny) {
+  if (type === GRASS) {
+    if (ny === 1) return 0;
+    if (ny === -1) return 2;
+    return 1;
+  }
+  if (type === DIRT) return 2;
+  if (type === STONE) return 3;
+  return ny === 0 ? 4 : 5;
+}
+
+function faceUvs(tile) {
+  const col = tile % 4;
+  const row = (tile / 4) | 0;
+  const du = 0.5 / 256;
+  const dv = 0.5 / 128;
+  const u0 = col / 4 + du;
+  const u1 = (col + 1) / 4 - du;
+  const v1 = 1 - row / 2 - dv;
+  const v0 = 1 - (row + 1) / 2 + dv;
+  return [u0, v0, u1, v0, u1, v1, u0, v1];
+}
+
+function shadeFor(ny) {
+  if (ny > 0) return 1;
+  if (ny < 0) return 0.72;
+  return 0.9;
+}
+
+let renderer;
+let scene;
+let camera;
+let worldMesh;
+let highlight;
+let material;
+
+function rebuildMesh() {
+  const pos = [];
+  const nrm = [];
+  const uv = [];
+  const col = [];
+  for (let y = 0; y < SY; y++) {
+    for (let z = 0; z < SZ; z++) {
+      for (let x = 0; x < SX; x++) {
+        const type = get(x, y, z);
+        if (type === AIR) continue;
+        for (const face of FACES) {
+          const nx = face.n[0];
+          const ny = face.n[1];
+          const nz = face.n[2];
+          if (get(x + nx, y + ny, z + nz) !== AIR) continue;
+          const uvs = faceUvs(tileFor(type, ny));
+          const shade = shadeFor(ny);
+          const corners = [0, 1, 2, 0, 2, 3];
+          for (const c of corners) {
+            const vert = face.v[c];
+            pos.push(x + vert[0], y + vert[1], z + vert[2]);
+            nrm.push(nx, ny, nz);
+            uv.push(uvs[c * 2], uvs[c * 2 + 1]);
+            col.push(shade, shade, shade);
+          }
+        }
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.computeBoundingSphere();
+  if (!worldMesh) {
+    worldMesh = new THREE.Mesh(geo, material);
+    scene.add(worldMesh);
+  } else {
+    worldMesh.geometry.dispose();
+    worldMesh.geometry = geo;
+  }
+}
+
+function addCloud(x, y, z, parts) {
+  const geo = new THREE.BoxGeometry(1, 0.7, 1);
+  const mat = new THREE.MeshLambertMaterial({ color: 0xf5f8fc });
+  const mesh = new THREE.InstancedMesh(geo, mat, parts.length);
+  const matrix = new THREE.Matrix4();
+  parts.forEach((part, i) => {
+    matrix.makeTranslation(x + part[0], y + part[1], z + part[2]);
+    mesh.setMatrixAt(i, matrix);
+  });
+  scene.add(mesh);
+}
+
+function bootGraphics() {
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setClearColor(0x8ec6e8, 1);
+  view.appendChild(renderer.domElement);
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8ec6e8);
+  scene.fog = new THREE.Fog(0xc5dff0, 26, 58);
+  camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 180);
+
+  scene.add(new THREE.HemisphereLight(0xd7ecff, 0x5d7a3a, 0.78));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.22));
+  const sun = new THREE.DirectionalLight(0xfff2d0, 1.12);
+  sun.position.set(48, 70, 24);
+  scene.add(sun);
+  const sunBall = new THREE.Mesh(
+    new THREE.SphereGeometry(3.2, 18, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfff4c4, fog: false })
+  );
+  sunBall.position.set(42, 36, 16);
+  scene.add(sunBall);
+
+  material = new THREE.MeshLambertMaterial({ map: makeAtlas(), vertexColors: true });
+  rebuildMesh();
+
+  highlight = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+    new THREE.LineBasicMaterial({ color: 0xf7f4ea })
+  );
+  highlight.scale.set(1.02, 1.02, 1.02);
+  highlight.visible = false;
+  scene.add(highlight);
+
+  addCloud(4, 15, 6, [[0, 0, 0], [1, 0.2, 0], [2, 0, 0.2], [1, 0.15, 1]]);
+  addCloud(22, 16, 8, [[0, 0, 0], [1, 0.1, 0], [-1, 0.05, 0.4]]);
+  addCloud(24, 15, 22, [[0, 0, 0], [1, 0.2, -0.2], [0.4, 0.1, 1], [1.6, 0, 0.6]]);
+  addCloud(8, 16, 24, [[0, 0, 0], [1, 0, 0], [0.5, 0.2, 0.8]]);
+
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+}
+
+function syncCamera() {
+  camera.rotation.order = "YXZ";
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+  camera.position.set(player.x, player.y + EYE, player.z);
+  camera.updateMatrixWorld();
+}
+
+function updateHud(target) {
+  const text = target
+    ? `${NAMES[get(target.x, target.y, target.z)]}  ·  ${target.x} ${target.y} ${target.z}`
+    : `Open sky  ·  ${player.x.toFixed(1)} ${player.y.toFixed(1)} ${player.z.toFixed(1)}`;
+  if (statusEl.textContent !== text) statusEl.textContent = text;
+  if (!highlight) return;
+  if (!target) {
+    highlight.visible = false;
+    return;
+  }
+  highlight.visible = true;
+  highlight.position.set(target.x + 0.5, target.y + 0.5, target.z + 0.5);
+}
+
+function blip(freq, dur, gain) {
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const amp = audioCtx.createGain();
+    osc.type = "square";
+    osc.frequency.value = freq;
+    amp.gain.setValueAtTime(gain, audioCtx.currentTime);
+    amp.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.connect(amp);
+    amp.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+  } catch {
+    /* sound is optional */
+  }
+}
+
+function tryBreak() {
+  const now = performance.now();
+  if (now < breakAt) return false;
+  const hit = aimedBlock();
+  if (!hit || !breakBlock(hit.x, hit.y, hit.z)) return false;
+  breakAt = now + 170;
+  rebuildMesh();
+  blip(140, 0.04, 0.03);
+  return true;
+}
+
+function tryPlace() {
+  const now = performance.now();
+  if (now < placeAt) return false;
+  const hit = aimedBlock();
+  if (!hit) return false;
+  const x = hit.x + hit.face[0];
+  const y = hit.y + hit.face[1];
+  const z = hit.z + hit.face[2];
+  if (!placeBlock(x, y, z, HOTBAR[selected])) return false;
+  placeAt = now + 170;
+  rebuildMesh();
+  blip(320, 0.045, 0.028);
+  return true;
+}
+
+function update(dt) {
+  dt = Math.min(dt, 0.05);
+  player.y -= 0.06;
+  const supported = overlaps();
+  player.y += 0.06;
+  if (supported && player.vy <= 0) {
+    snapDown(0.06);
+    player.grounded = true;
+    player.vy = 0;
+    if (keys.has("Space")) {
+      player.vy = JUMP;
+      player.grounded = false;
+    }
+  } else {
+    player.grounded = false;
+  }
+  if (!player.grounded) {
+    player.vy -= GRAVITY * dt;
+    if (player.vy < -36) player.vy = -36;
+  }
+  if (player.vy !== 0) {
+    const hit = stepAxis("y", player.vy * dt);
+    if (hit) {
+      if (player.vy < 0) player.grounded = true;
+      player.vy = 0;
+    }
+  }
+
+  let mx = 0;
+  let mz = 0;
+  const fx = -Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  const rx = Math.cos(player.yaw);
+  const rz = -Math.sin(player.yaw);
+  if (keys.has("KeyW") || keys.has("ArrowUp")) {
+    mx += fx;
+    mz += fz;
+  }
+  if (keys.has("KeyS") || keys.has("ArrowDown")) {
+    mx -= fx;
+    mz -= fz;
+  }
+  if (keys.has("KeyD") || keys.has("ArrowRight")) {
+    mx += rx;
+    mz += rz;
+  }
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) {
+    mx -= rx;
+    mz -= rz;
+  }
+  const len = Math.hypot(mx, mz);
+  if (len > 0) {
+    const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? RUN : WALK;
+    mx = (mx / len) * speed * dt;
+    mz = (mz / len) * speed * dt;
+    stepAxis("x", mx);
+    stepAxis("z", mz);
+  }
+
+  if (mouse.left) tryBreak();
+  if (mouse.right) tryPlace();
+
+  if (camera) {
+    syncCamera();
+    const target = aimedBlock();
+    updateHud(target);
+  }
+}
+
+function selectSlot(slot) {
+  selected = (slot + HOTBAR.length) % HOTBAR.length;
+  for (const button of hotbar.querySelectorAll("button")) {
+    const on = Number(button.dataset.slot) === selected;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
+function onPointerMove(event) {
+  const locked = document.pointerLockElement === renderer.domElement;
+  if (!locked && !mouse.dragging) return;
+  const sens = 0.0025;
+  player.yaw -= (event.movementX || 0) * sens;
+  player.pitch -= (event.movementY || 0) * sens;
+  const limit = Math.PI / 2 - 0.05;
+  if (player.pitch > limit) player.pitch = limit;
+  if (player.pitch < -limit) player.pitch = -limit;
+}
+
+function bindInput() {
+  const canvas = renderer.domElement;
+  window.addEventListener("keydown", (event) => {
+    if (event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
+    keys.add(event.code);
+    if (event.code === "Digit1") selectSlot(0);
+    if (event.code === "Digit2") selectSlot(1);
+    if (event.code === "Digit3") selectSlot(2);
+    if (event.code === "Digit4") selectSlot(3);
+    if (event.code === "KeyF") tryPlace();
+  });
+  window.addEventListener("keyup", (event) => keys.delete(event.code));
+  window.addEventListener("blur", () => {
+    keys.clear();
+    mouse.left = false;
+    mouse.right = false;
+    mouse.dragging = false;
+  });
+
+  playBtn.addEventListener("click", () => {
+    document.body.dataset.playing = "1";
+    const lock = canvas.requestPointerLock();
+    if (lock && typeof lock.catch === "function") lock.catch(() => {});
+  });
+  document.addEventListener("pointerlockchange", () => {
+    if (document.pointerLockElement === canvas) document.body.dataset.playing = "1";
+  });
+
+  canvas.addEventListener("mousedown", (event) => {
+    if (event.button === 0) {
+      mouse.left = true;
+      mouse.dragging = document.pointerLockElement !== canvas;
+      tryBreak();
+    } else if (event.button === 2) {
+      mouse.right = true;
+      tryPlace();
+    }
+  });
+  window.addEventListener("mouseup", (event) => {
+    if (event.button === 0) {
+      mouse.left = false;
+      mouse.dragging = false;
+    }
+    if (event.button === 2) mouse.right = false;
+  });
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+  window.addEventListener("mousemove", onPointerMove);
+  window.addEventListener(
+    "wheel",
+    (event) => {
+      selectSlot(selected + (event.deltaY > 0 ? 1 : -1));
+      event.preventDefault();
+    },
+    { passive: false }
+  );
+  hotbar.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    selectSlot(Number(button.dataset.slot));
+  });
+}
+
+function frame(now) {
+  const dt = last === 0 ? 1 / 60 : (now - last) / 1000;
+  last = now;
+  update(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+let last = 0;
+
+function showError(error) {
+  const note = document.querySelector("#gate .fine");
+  if (note) note.textContent = "The yard could not start in this browser.";
+  statusEl.textContent = String(error && error.message ? error.message : error);
+}
+
+try {
+  if (matchMedia("(pointer: coarse)").matches) {
+    document.getElementById("touch-note").hidden = false;
+  }
+  generateWorld();
+  bootGraphics();
+  bindInput();
+  selectSlot(0);
+  syncCamera();
+  updateHud(aimedBlock());
+  document.body.dataset.ready = "1";
+  requestAnimationFrame(frame);
+} catch (error) {
+  showError(error);
+}
