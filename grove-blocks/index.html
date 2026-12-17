@@ -86,17 +86,62 @@
       gap: 8px;
       pointer-events: auto;
     }
+    #hotbar { flex-wrap: wrap; justify-content: center; }
     #hotbar button {
-      width: 74px;
-      height: 58px;
+      position: relative;
+      width: 62px;
+      height: 52px;
       border-radius: 10px;
       border: 2px solid rgba(255, 255, 255, 0.28);
       color: #fff;
-      font: 700 13px/1.1 "Avenir Next", "Century Gothic", sans-serif;
+      font: 700 11px/1.1 "Avenir Next", "Century Gothic", sans-serif;
       text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
       cursor: pointer;
-      padding: 0;
+      padding: 12px 4px 4px;
     }
+    #hotbar .count {
+      position: absolute;
+      top: 3px;
+      right: 5px;
+      font-size: 11px;
+    }
+    #bag {
+      position: fixed;
+      z-index: 7;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 118px);
+      transform: translateX(-50%);
+      width: min(760px, calc(100% - 20px));
+      max-height: min(420px, calc(100% - 160px));
+      overflow: auto;
+      background: var(--panel);
+      border: 1px solid rgba(240, 212, 138, 0.45);
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+    #bag h2 { margin: 8px 0; font-size: 16px; }
+    #bag .bag-head { display: flex; justify-content: space-between; align-items: center; }
+    #bag button {
+      border: 0;
+      border-radius: 8px;
+      color: #fff;
+      font: 700 13px/1.2 "Avenir Next", "Century Gothic", sans-serif;
+      padding: 8px 10px;
+      cursor: pointer;
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+    }
+    #pack, #recipes { display: flex; flex-wrap: wrap; gap: 8px; }
+    #recipes button { background: #3d4a40; }
+    #recipes button:disabled { opacity: 0.4; cursor: default; }
+    #bag-close, #pack-btn {
+      background: var(--gold);
+      color: var(--ink);
+      text-shadow: none;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+    #pack-btn { pointer-events: auto; border: 0; padding: 8px 12px; cursor: pointer; }
     #hotbar button.on {
       border-color: var(--gold);
       box-shadow: 0 0 0 2px rgba(240, 212, 138, 0.45);
@@ -189,9 +234,9 @@
     <ul>
       <li>WASD to move, Shift to run, Space to jump</li>
       <li>Double-tap Shift to fly. Hold Space to rise and Shift to descend. Double-tap again to walk</li>
-      <li>Left click breaks a block</li>
-      <li>Right click or F places the chosen block</li>
-      <li>Keys 1–4 or the scroll wheel pick a block</li>
+      <li>Left click breaks a block. A wooden axe fells wood faster, a pick breaks stone, a shovel digs dirt</li>
+      <li>Right click or F places the chosen block. Torches light up the shade</li>
+      <li>Keys 1–9 or the scroll wheel pick a slot. E opens the pack to make more</li>
       <li>Esc releases the mouse</li>
     </ul>
     <p class="fine">One 64×64 grove, about 20 blocks tall. The stone floor stays put.</p>
@@ -202,16 +247,21 @@
       <button id="folder" type="button" hidden>Choose folder</button>
     </div>
   </div>
+  <div id="bag" hidden>
+    <div class="bag-head">
+      <h2>Pack</h2>
+      <button id="bag-close" type="button">Close</button>
+    </div>
+    <div id="pack"></div>
+    <h2>Make</h2>
+    <div id="recipes"></div>
+  </div>
   <div id="hud">
-    <p id="hint">WASD move · Shift run · double-tap Shift to fly · Space jumps, or rises while flying · Shift descends while flying · Left click break · Right click or F place · 1–4 choose block · Esc frees the mouse</p>
+    <p id="hint">WASD move · Shift run · double-tap Shift to fly · Left click breaks · Right click places · 1–9 slots · E pack · torches light the dark · Esc frees the mouse</p>
     <p id="save-state"></p>
     <p id="status">Loading…</p>
-    <div id="hotbar" role="toolbar" aria-label="Blocks to place">
-      <button type="button" data-slot="0" style="background:#4e9e3e">1 Grass</button>
-      <button type="button" data-slot="1" style="background:#7a5230">2 Dirt</button>
-      <button type="button" data-slot="2" style="background:#8b8e93">3 Stone</button>
-      <button type="button" data-slot="3" style="background:#8d5a30">4 Wood</button>
-    </div>
+    <button id="pack-btn" type="button">Pack</button>
+    <div id="hotbar" role="toolbar" aria-label="Items to hold"></div>
   </div>
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js" } }
