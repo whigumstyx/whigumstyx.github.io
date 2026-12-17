@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v84-compose-table-toolbar
+DagoMail build stamp: 2026-12-17-dagomail-v85-browser-tab

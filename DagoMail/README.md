@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v83-remove-mailbox-selector`
+3. Confirm `VERSION.txt` says `dagomail-v85-browser-tab`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -26,9 +26,9 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white).
 
-**Compose editor:** New Message / Reply / Forward use a rich-text editor with Bold, Italic, Underline, Strikethrough, Superscript, Subscript, lists, alignment, font/size, and Advanced (color, highlight, link, clear formatting). Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
+**Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 
-**Drag & drop:** Drag messages from the list onto a mailbox/folder in the sidebar to move them. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them.
+**Drag & drop:** Multi-select messages (⌘/⇧ click), then drag onto a mailbox/folder in the sidebar. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Delete key moves selected messages to Trash.
 
 **Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
 
@@ -36,7 +36,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
-**Toolbar:** Top tabs switch **Email** | **Calendar** (Email on the left). On Email, action icons (Get Mail, compose/send, reply, delete/junk, flag, move, attachments, search, print, settings) sit beside the tabs.
+**Toolbar:** Top tabs switch **Email** | **Calendar** | **Browser**. Mail actions live on the customizable macOS toolbar (**View → Customize Toolbar…**). **Browser** is a built-in WKWebView with address bar, back/forward/reload/home (starts at DuckDuckGo; last URL is remembered).
 
 **Calendar:** Thunderbird-style layout — left calendars list + mini month, main Month/Week/Day views. New Event matches Thunderbird’s form (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees tabs, attendee options). Drag Finder files or mail attachment chips onto the event window to attach. Events are stored locally on this Mac (Home / Work calendars).
 

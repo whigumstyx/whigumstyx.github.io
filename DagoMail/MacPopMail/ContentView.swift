@@ -4,6 +4,7 @@ import SwiftUI
 private enum AppWorkspace: String, CaseIterable, Identifiable {
     case email = "Email"
     case calendar = "Calendar"
+    case browser = "Browser"
 
     var id: String { rawValue }
 
@@ -11,6 +12,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         switch self {
         case .email: return "envelope.fill"
         case .calendar: return "calendar"
+        case .browser: return "globe"
         }
     }
 }
@@ -102,6 +104,9 @@ struct ContentView: View {
                     case .calendar:
                         CalendarView()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .browser:
+                        BrowserView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
@@ -109,7 +114,7 @@ struct ContentView: View {
             .tint(appearance.accentColor)
             .background(appearance.windowBackground)
             .preferredColorScheme(appearance.preferredColorScheme)
-            .navigationTitle(workspace == .email ? store.displayName(for: folder) : "Calendar")
+            .navigationTitle(workspaceTitle)
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search mail")
             // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
             .toolbar(id: "dagomail.main.v4") {
@@ -155,6 +160,14 @@ struct ContentView: View {
                 try? store.markRead(newValue, isRead: true)
                 Task { await mailService.ensureAttachments(for: newValue) }
             }
+        }
+    }
+
+    private var workspaceTitle: String {
+        switch workspace {
+        case .email: return store.displayName(for: folder)
+        case .calendar: return "Calendar"
+        case .browser: return "Browser"
         }
     }
 
