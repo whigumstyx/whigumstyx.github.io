@@ -35,68 +35,92 @@ struct MessageListView: View {
     }
 
     var body: some View {
-        List(selection: $selectedID) {
-            if visibleMessages.isEmpty {
-                ContentUnavailableView(
-                    messages.isEmpty ? "No Messages" : "No Results",
-                    systemImage: folder.systemImage,
-                    description: Text(messages.isEmpty ? emptyCopy : "Try a different search.")
-                )
-            } else {
-                ForEach(visibleMessages) { message in
-                    SwipeableMessageRow(
-                        message: message,
-                        showUnreadDot: folder == .inbox,
-                        showComposeActions: folder != .drafts,
-                        isOpen: openSwipeID == message.id,
-                        onOpenChange: { open in
-                            openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
-                        },
-                        onSelect: {
-                            selectedID = message.id
-                        },
-                        onDelete: {
-                            if folder == .trash {
-                                onDeleteForever(message.id)
-                            } else {
-                                onMoveToTrash(message.id)
-                            }
-                            openSwipeID = nil
-                        },
-                        onReply: {
-                            onReply(message)
-                            openSwipeID = nil
-                        },
-                        onReplyAll: {
-                            onReplyAll(message)
-                            openSwipeID = nil
-                        },
-                        onForward: {
-                            onForward(message)
-                            openSwipeID = nil
-                        }
+        VStack(spacing: 0) {
+            if folder == .inbox {
+                inboxFlagLogo
+            }
+
+            List(selection: $selectedID) {
+                if visibleMessages.isEmpty {
+                    ContentUnavailableView(
+                        messages.isEmpty ? "No Messages" : "No Results",
+                        systemImage: folder.systemImage,
+                        description: Text(messages.isEmpty ? emptyCopy : "Try a different search.")
                     )
-                    .tag(message.id)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
-                    .draggable(MailDragPayload(messageID: message.id)) {
-                        Label(message.displaySubject, systemImage: "envelope")
-                            .padding(8)
-                    }
-                    .contextMenu {
-                        messageContextMenu(for: message)
+                } else {
+                    ForEach(visibleMessages) { message in
+                        SwipeableMessageRow(
+                            message: message,
+                            showUnreadDot: folder == .inbox,
+                            showComposeActions: folder != .drafts,
+                            isOpen: openSwipeID == message.id,
+                            onOpenChange: { open in
+                                openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
+                            },
+                            onSelect: {
+                                selectedID = message.id
+                            },
+                            onDelete: {
+                                if folder == .trash {
+                                    onDeleteForever(message.id)
+                                } else {
+                                    onMoveToTrash(message.id)
+                                }
+                                openSwipeID = nil
+                            },
+                            onReply: {
+                                onReply(message)
+                                openSwipeID = nil
+                            },
+                            onReplyAll: {
+                                onReplyAll(message)
+                                openSwipeID = nil
+                            },
+                            onForward: {
+                                onForward(message)
+                                openSwipeID = nil
+                            }
+                        )
+                        .tag(message.id)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+                        .draggable(MailDragPayload(messageID: message.id)) {
+                            Label(message.displaySubject, systemImage: "envelope")
+                                .padding(8)
+                        }
+                        .contextMenu {
+                            messageContextMenu(for: message)
+                        }
                     }
                 }
             }
+            // Title comes from ContentView’s NavigationStack (avoids a second title area).
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
-        // Title comes from ContentView’s NavigationStack (avoids a second title area).
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
         .onChange(of: selectedID) { _, _ in
             openSwipeID = nil
         }
         .onChange(of: folder) { _, _ in
             openSwipeID = nil
         }
+    }
+
+    /// Flag-colored DagoMail wordmark above the inbox message list.
+    private var inboxFlagLogo: some View {
+        HStack(spacing: 0) {
+            Image("DagoMailFlagWordmark")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(maxWidth: 200, maxHeight: 36, alignment: .leading)
+                .accessibilityLabel("DagoMail")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     @ViewBuilder
@@ -344,22 +368,15 @@ private struct MessageRowContent: View {
                         .layoutPriority(1)
                 }
 
-                if showsSubjectSubtitle {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(message.displaySubject)
-                            .font(appearance.uiFont)
-                            .foregroundStyle(message.isRead ? .secondary : .primary)
-                            .lineLimit(1)
-                        if let flag = message.flagColor {
-                            FlagGlyph(color: flag, pointSize: max(10, appearance.uiFontSize - 2))
-                        }
-                        Spacer(minLength: 0)
-                    }
-                } else if let flag = message.flagColor {
-                    HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(subtitle)
+                        .font(appearance.uiFont)
+                        .foregroundStyle(message.isRead ? .secondary : .primary)
+                        .lineLimit(1)
+                    if let flag = message.flagColor {
                         FlagGlyph(color: flag, pointSize: max(10, appearance.uiFontSize - 2))
-                        Spacer(minLength: 0)
                     }
+                    Spacer(minLength: 0)
                 }
 
                 Text(message.preview)
@@ -373,24 +390,20 @@ private struct MessageRowContent: View {
         .contentShape(Rectangle())
     }
 
-    /// Inbox hides the From address; subject is the headline.
-    private var showsSubjectSubtitle: Bool {
-        switch message.folder {
-        case .inbox: return false
-        case .sent, .drafts, .spam, .trash, .custom: return true
-        }
-    }
-
+    /// Primary line: From in Inbox; To in Sent/Drafts; From elsewhere.
     private var headline: String {
         switch message.folder {
-        case .inbox:
-            return message.displaySubject
+        case .inbox, .spam, .trash, .custom:
+            return message.displayFrom
         case .sent, .drafts:
             let to = message.displayTo
             return to.isEmpty ? "(No recipient)" : to
-        case .spam, .trash, .custom:
-            return message.from.isEmpty ? "(Unknown sender)" : message.from
         }
+    }
+
+    /// Secondary line under the headline (subject).
+    private var subtitle: String {
+        message.displaySubject
     }
 }
 

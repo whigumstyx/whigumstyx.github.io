@@ -160,4 +160,12 @@ struct MailMessage: Identifiable, Codable, Hashable {
             ? "(No subject)"
             : subject
     }
+
+    /// Prefer a friendly display name when the From header includes one.
+    var displayFrom: String {
+        let trimmed = from.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "(Unknown sender)" }
+        if let name = MailAddressParsing.displayName(from: trimmed) { return name }
+        return trimmed
+    }
 }
