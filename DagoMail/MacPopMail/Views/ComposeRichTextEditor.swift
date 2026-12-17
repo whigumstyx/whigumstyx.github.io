@@ -253,7 +253,7 @@ final class ComposeEditorBridge: ObservableObject {
         let range = textView.selectedRange()
         let ns = textView.string as NSString
         var lineRange = ns.lineRange(for: range)
-        if lineRange.length == 0, rangeView.string.isEmpty {
+        if lineRange.length == 0, textView.string.isEmpty {
             let marker = ordered ? "1. " : "• "
             textView.insertText(marker, replacementRange: range)
             return
