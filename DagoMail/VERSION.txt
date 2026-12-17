@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v102-browser-history
+DagoMail build stamp: 2026-12-17-dagomail-v103-calendar-mail-fixes

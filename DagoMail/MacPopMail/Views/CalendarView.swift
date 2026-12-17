@@ -129,22 +129,29 @@ struct CalendarView: View {
 
     private var miniMonth: some View {
         let cal = Calendar.current
-        let month = calendarStore.visibleMonth
+        let month = CalendarStore.monthStart(for: calendarStore.visibleMonth)
         let days = monthGridDays(for: month, padToSixWeeks: false)
         let weekdaySymbols = cal.veryShortWeekdaySymbols
+        let monthKey = cal.dateComponents([.year, .month], from: month)
+        let monthID = "\(monthKey.year ?? 0)-\(monthKey.month ?? 0)"
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Button { calendarStore.shiftVisibleMonth(by: -1) } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Previous month")
                 Button {
                     calendarStore.shiftVisibleMonth(by: -12)
                 } label: {
                     Image(systemName: "chevron.left.2")
                         .font(.system(size: 9, weight: .semibold))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Previous year")
@@ -152,6 +159,7 @@ struct CalendarView: View {
                 Spacer(minLength: 0)
                 Text(monthTitle(month))
                     .font(.system(size: 11, weight: .semibold))
+                    .id(monthID)
                 Spacer(minLength: 0)
 
                 Button {
@@ -159,14 +167,19 @@ struct CalendarView: View {
                 } label: {
                     Image(systemName: "chevron.right.2")
                         .font(.system(size: 9, weight: .semibold))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Next year")
                 Button { calendarStore.shiftVisibleMonth(by: 1) } label: {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Next month")
             }
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
@@ -176,32 +189,33 @@ struct CalendarView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
-                ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                     if let day {
                         let isSelected = cal.isDate(day, inSameDayAs: calendarStore.selectedDate)
                         let isToday = cal.isDateInToday(day)
                         let inMonth = cal.isDate(day, equalTo: month, toGranularity: .month)
-                        Button {
-                            calendarStore.selectDay(day)
-                        } label: {
-                            Text("\(cal.component(.day, from: day))")
-                                .font(.system(size: 10, weight: isToday ? .bold : .regular))
-                                .frame(maxWidth: .infinity, minHeight: 18)
-                                .background {
-                                    if isSelected {
-                                        Circle().fill(Color.primary.opacity(0.22))
-                                    } else if isToday {
-                                        Circle().strokeBorder(accentBlue, lineWidth: 1.5)
-                                    }
+                        Text("\(cal.component(.day, from: day))")
+                            .font(.system(size: 10, weight: isToday || isSelected ? .bold : .regular))
+                            .frame(maxWidth: .infinity, minHeight: 18)
+                            .background {
+                                if isSelected {
+                                    Circle().fill(accentBlue.opacity(0.35))
+                                } else if isToday {
+                                    Circle().strokeBorder(accentBlue, lineWidth: 1.5)
                                 }
-                                .foregroundStyle(inMonth ? Color.primary : Color.secondary.opacity(0.45))
-                        }
-                        .buttonStyle(.plain)
+                            }
+                            .foregroundStyle(inMonth ? Color.primary : Color.secondary.opacity(0.45))
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                calendarStore.selectDay(day)
+                            }
+                            .id("mini-\(monthID)-\(index)-\(cal.component(.day, from: day))")
                     } else {
                         Color.clear.frame(minHeight: 18)
                     }
                 }
             }
+            .id("mini-grid-\(monthID)-\(calendarStore.selectedDate.timeIntervalSince1970)")
         }
         .padding(8)
         .background(
@@ -387,14 +401,18 @@ struct CalendarView: View {
 
     private func monthGrid(weeks: Int, startingFromSelected: Bool = false) -> some View {
         let cal = Calendar.current
+        let anchor = startingFromSelected
+            ? calendarStore.selectedDate
+            : CalendarStore.monthStart(for: calendarStore.visibleMonth)
         let days: [Date?]
         if startingFromSelected {
             days = multiweekDays(containing: calendarStore.selectedDate, weekCount: weeks)
         } else {
-            days = monthGridDays(for: calendarStore.visibleMonth, padToSixWeeks: true)
+            days = monthGridDays(for: anchor, padToSixWeeks: true)
         }
         let weekdaySymbols = cal.shortWeekdaySymbols
         let rows = days.chunked(into: 7)
+        let gridID = "\(cal.component(.year, from: anchor))-\(cal.component(.month, from: anchor))-\(cal.component(.day, from: calendarStore.selectedDate))-\(weeks)"
 
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -410,16 +428,18 @@ struct CalendarView: View {
             }
             .background(appearance.themeTemplate.chromeBackground.opacity(0.45))
 
-            ForEach(Array(rows.prefix(weeks).enumerated()), id: \.offset) { _, week in
+            ForEach(Array(rows.prefix(weeks).enumerated()), id: \.offset) { rowIndex, week in
                 HStack(spacing: 0) {
                     weekNumberLabel(for: week.compactMap { $0 }.first)
-                    ForEach(Array(week.enumerated()), id: \.offset) { _, day in
+                    ForEach(Array(week.enumerated()), id: \.offset) { colIndex, day in
                         monthDayCell(day)
+                            .id(day.map { "day-\($0.timeIntervalSince1970)" } ?? "empty-\(rowIndex)-\(colIndex)")
                     }
                 }
             }
             Spacer(minLength: 0)
         }
+        .id("month-grid-\(gridID)")
     }
 
     private func weekNumberLabel(for day: Date?) -> some View {
@@ -452,58 +472,68 @@ struct CalendarView: View {
             let isToday = cal.isDateInToday(day)
             let dayEvents = calendarStore.events(on: day)
 
-            Button {
-                calendarStore.selectDay(day)
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Spacer(minLength: 0)
-                        Text("\(cal.component(.day, from: day))")
-                            .font(.system(size: 12, weight: isToday ? .bold : .semibold))
-                            .foregroundStyle(
-                                isToday
-                                    ? accentBlue
-                                    : (inMonth ? Color.primary : Color.secondary.opacity(0.4))
-                            )
-                    }
-                    ForEach(dayEvents.prefix(3)) { event in
-                        Text(event.title)
-                            .font(.system(size: 10, weight: .medium))
-                            .lineLimit(1)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .fill((calendarStore.color(for: event)?.color ?? accentBlue).opacity(0.8))
-                            )
-                            .foregroundStyle(.white)
-                    }
-                    if dayEvents.count > 3 {
-                        Text("+\(dayEvents.count - 3) more")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                    }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
                     Spacer(minLength: 0)
-                }
-                .padding(5)
-                .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
-                .background(isSelected ? appearance.themeTemplate.listRowSelection.opacity(0.4) : Color.clear)
-                .overlay {
-                    Rectangle()
-                        .strokeBorder(
-                            isToday ? accentBlue : appearance.themeTemplate.hairline.opacity(0.75),
-                            lineWidth: isToday ? 2 : 0.5
+                    Text("\(cal.component(.day, from: day))")
+                        .font(.system(size: 12, weight: isToday || isSelected ? .bold : .semibold))
+                        .foregroundStyle(
+                            isToday
+                                ? accentBlue
+                                : (inMonth ? Color.primary : Color.secondary.opacity(0.4))
                         )
                 }
+                ForEach(dayEvents.prefix(3)) { event in
+                    Text(event.title)
+                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(1)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .fill((calendarStore.color(for: event)?.color ?? accentBlue).opacity(0.8))
+                        )
+                        .foregroundStyle(.white)
+                        .onTapGesture {
+                            calendarStore.selectedEventID = event.id
+                            calendarStore.selectDay(day)
+                            beginEdit(event)
+                        }
+                }
+                if dayEvents.count > 3 {
+                    Text("+\(dayEvents.count - 3) more")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
+            .padding(5)
+            .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+            .background(
+                isSelected
+                    ? accentBlue.opacity(0.22)
+                    : Color.clear
+            )
+            .overlay {
+                Rectangle()
+                    .strokeBorder(
+                        isSelected ? accentBlue : (isToday ? accentBlue.opacity(0.7) : appearance.themeTemplate.hairline.opacity(0.75)),
+                        lineWidth: isSelected ? 2 : (isToday ? 1.5 : 0.5)
+                    )
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                calendarStore.selectDay(day)
+            }
             .contextMenu {
                 Button("New Event") {
                     calendarStore.selectDay(day)
                     beginNewEvent()
                 }
             }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityLabel("\(cal.component(.day, from: day))")
         } else {
             Color.clear
                 .frame(minHeight: 78)
@@ -725,10 +755,8 @@ struct CalendarView: View {
     private func step(_ direction: Int) {
         switch calendarStore.viewMode {
         case .month:
+            // shiftVisibleMonth also moves selectedDate within the new month.
             calendarStore.shiftVisibleMonth(by: direction)
-            if let aligned = Calendar.current.date(byAdding: .month, value: direction, to: calendarStore.selectedDate) {
-                calendarStore.selectDay(aligned)
-            }
         case .multiweek, .week:
             calendarStore.shiftSelected(by: 7 * direction, component: .day)
         case .day:

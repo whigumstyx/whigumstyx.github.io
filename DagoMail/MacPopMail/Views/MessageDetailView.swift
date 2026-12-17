@@ -1,15 +1,6 @@
 import AppKit
 import SwiftUI
 
-private enum MessageHeaderTab: String, CaseIterable, Identifiable {
-    case from = "From"
-    case to = "To"
-    case cc = "Cc"
-    case date = "Date"
-
-    var id: String { rawValue }
-}
-
 struct MessageDetailView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
 
@@ -24,13 +15,12 @@ struct MessageDetailView: View {
     var onDeleteForever: (MailMessage) -> Void
 
     @State private var showAttachmentsSheet = false
-    @State private var headerTab: MessageHeaderTab = .from
 
     var body: some View {
         Group {
             if let message {
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(message.displaySubject)
                                 .font(appearance.headerFontSubject)
@@ -46,15 +36,19 @@ struct MessageDetailView: View {
                             Spacer(minLength: 0)
                         }
 
-                        headerTabs(for: message)
-
-                        Text(headerValue(for: message, tab: resolvedHeaderTab(for: message)))
-                            .font(appearance.headerFontMeta)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 2)
-                            .padding(.vertical, 4)
+                        // Always-visible send/receive metadata (not tabbed — values were easy to miss).
+                        VStack(alignment: .leading, spacing: 6) {
+                            headerField(label: "From", value: message.from.isEmpty ? "—" : message.from)
+                            headerField(label: "To", value: message.displayTo.isEmpty ? "—" : message.displayTo)
+                            let cc = message.cc.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !cc.isEmpty {
+                                headerField(label: "Cc", value: cc)
+                            }
+                            headerField(
+                                label: "Date",
+                                value: message.date.formatted(date: .long, time: .shortened)
+                            )
+                        }
 
                         Divider()
                     }
@@ -118,9 +112,6 @@ struct MessageDetailView: View {
                 .sheet(isPresented: $showAttachmentsSheet) {
                     AttachmentsSheet(attachments: message.viewableAttachments)
                 }
-                .onChange(of: message.id) { _, _ in
-                    headerTab = .from
-                }
             } else {
                 ContentUnavailableView(
                     "Select a Message",
@@ -132,69 +123,20 @@ struct MessageDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func availableTabs(for message: MailMessage) -> [MessageHeaderTab] {
-        var tabs: [MessageHeaderTab] = [.from, .to]
-        if !message.cc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            tabs.append(.cc)
+    private func headerField(label: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label)
+                .font(appearance.headerFontMeta.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .leading)
+            Text(value)
+                .font(appearance.headerFontMeta)
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        tabs.append(.date)
-        return tabs
-    }
-
-    private func resolvedHeaderTab(for message: MailMessage) -> MessageHeaderTab {
-        let tabs = availableTabs(for: message)
-        return tabs.contains(headerTab) ? headerTab : (tabs.first ?? .from)
-    }
-
-    private func headerTabs(for message: MailMessage) -> some View {
-        let tabs = availableTabs(for: message)
-        let active = resolvedHeaderTab(for: message)
-        return HStack(spacing: 4) {
-            ForEach(tabs) { tab in
-                let selected = active == tab
-                Button {
-                    headerTab = tab
-                } label: {
-                    Text(tab.rawValue)
-                        .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                        .background(
-                            RoundedRectangle(
-                                cornerRadius: appearance.themeTemplate == .tron ? 2 : 6,
-                                style: .continuous
-                            )
-                            .fill(selected ? Color.primary.opacity(0.12) : Color.clear)
-                        )
-                        .overlay(
-                            RoundedRectangle(
-                                cornerRadius: appearance.themeTemplate == .tron ? 2 : 6,
-                                style: .continuous
-                            )
-                            .strokeBorder(
-                                selected ? appearance.themeTemplate.hairline : Color.clear,
-                                lineWidth: 1
-                            )
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func headerValue(for message: MailMessage, tab: MessageHeaderTab) -> String {
-        switch tab {
-        case .from:
-            return message.from.isEmpty ? "—" : message.from
-        case .to:
-            return message.displayTo.isEmpty ? "—" : message.displayTo
-        case .cc:
-            let cc = message.cc.trimmingCharacters(in: .whitespacesAndNewlines)
-            return cc.isEmpty ? "—" : cc
-        case .date:
-            return message.date.formatted(date: .long, time: .shortened)
-        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label): \(value)")
     }
 }

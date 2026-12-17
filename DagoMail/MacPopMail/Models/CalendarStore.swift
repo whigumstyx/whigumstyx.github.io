@@ -129,19 +129,29 @@ final class CalendarStore: ObservableObject {
     func goToToday() {
         let today = Calendar.current.startOfDay(for: Date())
         selectedDate = today
-        visibleMonth = today
+        visibleMonth = Self.monthStart(for: today)
     }
 
-    /// Select a day and keep the mini-month aligned to that date.
+    /// Select a day and keep the mini-month aligned to that date's month.
     func selectDay(_ date: Date) {
         let day = Calendar.current.startOfDay(for: date)
         selectedDate = day
-        visibleMonth = day
+        visibleMonth = Self.monthStart(for: day)
     }
 
     func shiftVisibleMonth(by months: Int) {
-        if let next = Calendar.current.date(byAdding: .month, value: months, to: visibleMonth) {
-            visibleMonth = Calendar.current.startOfDay(for: next)
+        let cal = Calendar.current
+        let start = Self.monthStart(for: visibleMonth)
+        guard let next = cal.date(byAdding: .month, value: months, to: start) else { return }
+        visibleMonth = next
+        // Keep the selected day on the same day-of-month when possible.
+        let day = cal.component(.day, from: selectedDate)
+        let range = cal.range(of: .day, in: .month, for: next) ?? 1..<29
+        let clamped = min(max(day, 1), range.count)
+        var comps = cal.dateComponents([.year, .month], from: next)
+        comps.day = clamped
+        if let aligned = cal.date(from: comps) {
+            selectedDate = cal.startOfDay(for: aligned)
         }
     }
 
@@ -149,6 +159,13 @@ final class CalendarStore: ObservableObject {
         if let next = Calendar.current.date(byAdding: component, value: value, to: selectedDate) {
             selectDay(next)
         }
+    }
+
+    /// First instant of the calendar month containing `date`.
+    static func monthStart(for date: Date) -> Date {
+        let cal = Calendar.current
+        return cal.date(from: cal.dateComponents([.year, .month], from: date))
+            ?? cal.startOfDay(for: date)
     }
 
     @discardableResult
