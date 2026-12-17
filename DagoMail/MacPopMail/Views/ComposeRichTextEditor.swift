@@ -24,15 +24,48 @@ enum ComposeFormatAction {
     case clearFormatting
     case fontSize(CGFloat)
     case fontFamily(String)
+    case insertTable(rows: Int, columns: Int)
 }
 
 /// Shared bridge so the format bar can reach the active compose text view.
 @MainActor
 final class ComposeEditorBridge: ObservableObject {
     weak var textView: NSTextView?
+    /// Compose keeps one body size across chrome and editor.
+    var baseFontSize: CGFloat = 14
+
+    private var defaultFont: NSFont {
+        NSFont.systemFont(ofSize: baseFontSize)
+    }
 
     func focus() {
         textView?.window?.makeFirstResponder(textView)
+    }
+
+    /// Rewrite every run to `baseFontSize` while keeping bold/italic family traits.
+    func normalizeFontSizes(in textView: NSTextView) {
+        guard let storage = textView.textStorage, storage.length > 0 else {
+            textView.font = defaultFont
+            textView.typingAttributes[.font] = defaultFont
+            return
+        }
+        let full = NSRange(location: 0, length: storage.length)
+        storage.beginEditing()
+        storage.enumerateAttribute(.font, in: full, options: []) { value, range, _ in
+            let current = (value as? NSFont) ?? defaultFont
+            guard abs(current.pointSize - baseFontSize) > 0.25 else { return }
+            let next = NSFont(descriptor: current.fontDescriptor, size: baseFontSize) ?? defaultFont
+            storage.addAttribute(.font, value: next, range: range)
+        }
+        storage.endEditing()
+        textView.font = defaultFont
+        var typing = textView.typingAttributes
+        if let current = typing[.font] as? NSFont {
+            typing[.font] = NSFont(descriptor: current.fontDescriptor, size: baseFontSize) ?? defaultFont
+        } else {
+            typing[.font] = defaultFont
+        }
+        textView.typingAttributes = typing
     }
 
     func apply(_ action: ComposeFormatAction) {
@@ -84,6 +117,8 @@ final class ComposeEditorBridge: ObservableObject {
             changeFontSize(in: textView, to: size)
         case .fontFamily(let name):
             changeFontFamily(in: textView, to: name)
+        case .insertTable(let rows, let columns):
+            insertTable(in: textView, rows: rows, columns: columns)
         }
     }
 
@@ -91,7 +126,7 @@ final class ComposeEditorBridge: ObservableObject {
         let range = textView.selectedRange()
         let manager = NSFontManager.shared
         if range.length == 0 {
-            let current = textView.typingAttributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 14)
+            let current = textView.typingAttributes[.font] as? NSFont ?? defaultFont
             let hasTrait = manager.traits(of: current).intersection(trait) == trait
             let next = hasTrait
                 ? manager.convert(current, toNotHaveTrait: trait)
@@ -102,7 +137,7 @@ final class ComposeEditorBridge: ObservableObject {
         guard let storage = textView.textStorage else { return }
         storage.beginEditing()
         storage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
-            let current = (value as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+            let current = (value as? NSFont) ?? defaultFont
             let hasTrait = manager.traits(of: current).intersection(trait) == trait
             let next = hasTrait
                 ? manager.convert(current, toNotHaveTrait: trait)
@@ -167,7 +202,7 @@ final class ComposeEditorBridge: ObservableObject {
                     .link: url,
                     .foregroundColor: NSColor.linkColor,
                     .underlineStyle: NSUnderlineStyle.single.rawValue,
-                    .font: textView.typingAttributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 14)
+                    .font: textView.typingAttributes[.font] as? NSFont ?? defaultFont
                 ]
             )
             textView.insertText(link, replacementRange: range)
@@ -186,9 +221,8 @@ final class ComposeEditorBridge: ObservableObject {
 
     private func clearFormatting(in textView: NSTextView) {
         let range = textView.selectedRange()
-        let font = NSFont.systemFont(ofSize: 14)
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
+            .font: defaultFont,
             .foregroundColor: NSColor.textColor
         ]
         if range.length == 0 {
@@ -202,16 +236,19 @@ final class ComposeEditorBridge: ObservableObject {
     }
 
     private func changeFontSize(in textView: NSTextView, to size: CGFloat) {
+        // Compose UI keeps one size — ignore per-run size changes and normalize.
+        baseFontSize = size
+        normalizeFontSizes(in: textView)
         let range = textView.selectedRange()
         if range.length == 0 {
-            let current = textView.typingAttributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 14)
+            let current = textView.typingAttributes[.font] as? NSFont ?? defaultFont
             textView.typingAttributes[.font] = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
             return
         }
         guard let storage = textView.textStorage else { return }
         storage.beginEditing()
         storage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
-            let current = (value as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+            let current = (value as? NSFont) ?? defaultFont
             let next = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
             storage.addAttribute(.font, value: next, range: subrange)
         }
@@ -235,18 +272,76 @@ final class ComposeEditorBridge: ObservableObject {
             return NSFont(name: name, size: size) ?? current
         }
         if range.length == 0 {
-            let current = textView.typingAttributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 14)
+            let current = textView.typingAttributes[.font] as? NSFont ?? defaultFont
             textView.typingAttributes[.font] = apply(current)
             return
         }
         guard let storage = textView.textStorage else { return }
         storage.beginEditing()
         storage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
-            let current = (value as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+            let current = (value as? NSFont) ?? defaultFont
             storage.addAttribute(.font, value: apply(current), range: subrange)
         }
         storage.endEditing()
         textView.didChangeText()
+    }
+
+    private func insertTable(in textView: NSTextView, rows: Int, columns: Int) {
+        let safeRows = max(1, min(rows, 20))
+        let safeCols = max(1, min(columns, 10))
+        let table = NSTextTable()
+        table.numberOfColumns = safeCols
+        table.layoutAlgorithm = .automatic
+        table.collapsesBorders = true
+        table.hidesEmptyCells = false
+
+        let result = NSMutableAttributedString()
+        let cellFont = defaultFont
+        let cellPadding: CGFloat = 6
+
+        for row in 0..<safeRows {
+            for col in 0..<safeCols {
+                let block = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1, startingColumn: col, columnSpan: 1)
+                block.setWidth(1.0, type: .absoluteValueType, for: .border)
+                block.setBorderColor(NSColor.separatorColor)
+                block.setWidth(cellPadding, type: .absoluteValueType, for: .padding)
+                block.setValue(100.0 / CGFloat(safeCols), type: .percentageValueType, for: .width)
+
+                let style = (NSParagraphStyle.default.mutableCopy() as? NSMutableParagraphStyle)
+                    ?? NSMutableParagraphStyle()
+                style.textBlocks = [block]
+
+                let placeholder = (row == 0) ? "Header \(col + 1)" : " "
+                let cell = NSMutableAttributedString(
+                    string: placeholder + "\n",
+                    attributes: [
+                        .font: cellFont,
+                        .foregroundColor: NSColor.textColor,
+                        .paragraphStyle: style
+                    ]
+                )
+                result.append(cell)
+            }
+        }
+
+        // Blank paragraph after the table so typing continues below it.
+        let after = NSMutableAttributedString(
+            string: "\n",
+            attributes: [
+                .font: cellFont,
+                .foregroundColor: NSColor.textColor,
+                .paragraphStyle: NSParagraphStyle.default
+            ]
+        )
+        result.append(after)
+
+        let insertion = textView.selectedRange()
+        if textView.shouldChangeText(in: insertion, replacementString: result.string) {
+            textView.textStorage?.replaceCharacters(in: insertion, with: result)
+            textView.didChangeText()
+            let cursor = insertion.location + result.length - 1
+            textView.setSelectedRange(NSRange(location: min(cursor, textView.string.utf16.count), length: 0))
+        }
     }
 
     private func toggleList(in textView: NSTextView, ordered: Bool) {
@@ -314,6 +409,8 @@ final class ComposeEditorBridge: ObservableObject {
 struct ComposeRichTextEditor: NSViewRepresentable {
     @Binding var attributedText: NSAttributedString
     @ObservedObject var bridge: ComposeEditorBridge
+    /// Single body size for the whole compose surface.
+    var fontSize: CGFloat = 14
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -342,9 +439,10 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         textView.isAutomaticSpellingCorrectionEnabled = true
         textView.drawsBackground = false
         textView.textContainerInset = NSSize(width: 8, height: 8)
-        textView.font = NSFont.systemFont(ofSize: 14)
+        let baseFont = NSFont.systemFont(ofSize: fontSize)
+        textView.font = baseFont
         textView.typingAttributes = [
-            .font: NSFont.systemFont(ofSize: 14),
+            .font: baseFont,
             .foregroundColor: NSColor.textColor
         ]
         textView.minSize = NSSize(width: 0, height: 0)
@@ -357,8 +455,10 @@ struct ComposeRichTextEditor: NSViewRepresentable {
             height: CGFloat.greatestFiniteMagnitude
         )
         textView.string = ""
+        bridge.baseFontSize = fontSize
         if attributedText.length > 0 {
             textView.textStorage?.setAttributedString(attributedText)
+            bridge.normalizeFontSizes(in: textView)
         }
 
         scroll.documentView = textView
@@ -369,6 +469,7 @@ struct ComposeRichTextEditor: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        bridge.baseFontSize = fontSize
         bridge.textView = textView
         context.coordinator.parent = self
         context.coordinator.bridge = bridge
@@ -377,10 +478,20 @@ struct ComposeRichTextEditor: NSViewRepresentable {
            !textView.attributedString().isEqual(to: attributedText) {
             let selected = textView.selectedRange()
             textView.textStorage?.setAttributedString(attributedText)
+            bridge.normalizeFontSizes(in: textView)
             let maxLen = textView.string.utf16.count
             let location = min(selected.location, maxLen)
             let length = min(selected.length, max(0, maxLen - location))
             textView.setSelectedRange(NSRange(location: location, length: length))
+        } else {
+            // Keep typing attributes locked to the shared body size.
+            let current = textView.typingAttributes[.font] as? NSFont
+            if current == nil || abs((current?.pointSize ?? 0) - fontSize) > 0.25 {
+                let base = current.flatMap { NSFont(descriptor: $0.fontDescriptor, size: fontSize) }
+                    ?? NSFont.systemFont(ofSize: fontSize)
+                textView.typingAttributes[.font] = base
+                textView.font = NSFont.systemFont(ofSize: fontSize)
+            }
         }
     }
 
@@ -440,6 +551,21 @@ enum ComposeRichTextHTML {
         )
     }
 
+    /// Keep bold/italic traits but force every run to one point size.
+    static func normalized(_ attributed: NSAttributedString, fontSize: CGFloat) -> NSAttributedString {
+        let mutable = NSMutableAttributedString(attributedString: attributed)
+        let full = NSRange(location: 0, length: mutable.length)
+        guard full.length > 0 else { return mutable }
+        mutable.enumerateAttribute(.font, in: full, options: []) { value, range, _ in
+            let current = (value as? NSFont) ?? NSFont.systemFont(ofSize: fontSize)
+            guard abs(current.pointSize - fontSize) > 0.25 else { return }
+            let next = NSFont(descriptor: current.fontDescriptor, size: fontSize)
+                ?? NSFont.systemFont(ofSize: fontSize)
+            mutable.addAttribute(.font, value: next, range: range)
+        }
+        return mutable
+    }
+
     static func escape(_ text: String) -> String {
         text
             .replacingOccurrences(of: "&", with: "&amp;")
@@ -472,20 +598,22 @@ enum ComposeRichTextHTML {
 /// Thunderbird/Mail-style formatting toolbar above the compose editor.
 struct ComposeFormatBar: View {
     @ObservedObject var bridge: ComposeEditorBridge
-    @State private var fontSize: CGFloat = 14
+    /// Shared body size so chrome and editor stay consistent.
+    var textSize: CGFloat = 14
     @State private var fontFamily = "System"
 
-    private let sizes: [CGFloat] = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36]
     private let families = ["System", "Helvetica", "Helvetica Neue", "Arial", "Times New Roman", "Georgia", "Menlo", "Courier New"]
+    private let buttonSide: CGFloat = 36
+    private let iconSize: CGFloat = 18
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             formatButton("bold", help: "Bold") { bridge.apply(.bold) }
             formatButton("italic", help: "Italic") { bridge.apply(.italic) }
             formatButton("underline", help: "Underline") { bridge.apply(.underline) }
             formatButton("strikethrough", help: "Strikethrough") { bridge.apply(.strikethrough) }
 
-            Divider().frame(height: 18).padding(.horizontal, 2)
+            barDivider
 
             formatButton("character.superscript", help: "Superscript") { bridge.apply(.superscript) }
             formatButton("character.subscript", help: "Subscript") { bridge.apply(.subscriptText) }
@@ -493,26 +621,46 @@ struct ComposeFormatBar: View {
                 bridge.apply(.unscript)
             } label: {
                 Text("Xₙ")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 24, height: 22)
+                    .font(.system(size: textSize, weight: .semibold))
+                    .frame(width: buttonSide, height: buttonSide)
             }
             .help("Remove super/subscript")
 
-            Divider().frame(height: 18).padding(.horizontal, 2)
+            barDivider
 
             formatButton("list.bullet", help: "Bulleted list") { bridge.apply(.bulletList) }
             formatButton("list.number", help: "Numbered list") { bridge.apply(.numberedList) }
             formatButton("decrease.indent", help: "Decrease indent") { bridge.apply(.decreaseIndent) }
             formatButton("increase.indent", help: "Increase indent") { bridge.apply(.increaseIndent) }
 
-            Divider().frame(height: 18).padding(.horizontal, 2)
+            barDivider
 
             formatButton("text.alignleft", help: "Align left") { bridge.apply(.alignLeft) }
             formatButton("text.aligncenter", help: "Align center") { bridge.apply(.alignCenter) }
             formatButton("text.alignright", help: "Align right") { bridge.apply(.alignRight) }
             formatButton("text.justify", help: "Justify") { bridge.apply(.alignJustify) }
 
-            Divider().frame(height: 18).padding(.horizontal, 2)
+            barDivider
+
+            Menu {
+                Button("2×2") { bridge.apply(.insertTable(rows: 2, columns: 2)) }
+                Button("3×3") { bridge.apply(.insertTable(rows: 3, columns: 3)) }
+                Button("4×4") { bridge.apply(.insertTable(rows: 4, columns: 4)) }
+                Divider()
+                Button("3×2") { bridge.apply(.insertTable(rows: 3, columns: 2)) }
+                Button("2×3") { bridge.apply(.insertTable(rows: 2, columns: 3)) }
+                Button("5×3") { bridge.apply(.insertTable(rows: 5, columns: 3)) }
+                Button("4×5") { bridge.apply(.insertTable(rows: 4, columns: 5)) }
+            } label: {
+                Image(systemName: "tablecells")
+                    .font(.system(size: iconSize, weight: .semibold))
+                    .frame(width: buttonSide, height: buttonSide)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .help("Insert table")
+
+            barDivider
 
             Picker("Font", selection: $fontFamily) {
                 ForEach(families, id: \.self) { name in
@@ -520,20 +668,11 @@ struct ComposeFormatBar: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 130)
+            .font(.system(size: textSize))
+            .controlSize(.large)
+            .frame(minWidth: 150, idealWidth: 170)
             .onChange(of: fontFamily) { _, name in
                 bridge.apply(.fontFamily(name))
-            }
-
-            Picker("Size", selection: $fontSize) {
-                ForEach(sizes, id: \.self) { size in
-                    Text("\(Int(size))").tag(size)
-                }
-            }
-            .labelsHidden()
-            .frame(width: 64)
-            .onChange(of: fontSize) { _, size in
-                bridge.apply(.fontSize(size))
             }
 
             Menu {
@@ -544,23 +683,35 @@ struct ComposeFormatBar: View {
                 Button("Clear Formatting") { bridge.apply(.clearFormatting) }
             } label: {
                 Label("Advanced", systemImage: "ellipsis.circle")
+                    .font(.system(size: textSize, weight: .medium))
                     .labelStyle(.titleAndIcon)
+                    .frame(height: buttonSide)
             }
             .menuStyle(.borderlessButton)
-            .frame(width: 100)
+            .frame(minWidth: 110)
 
             Spacer(minLength: 0)
         }
+        .font(.system(size: textSize))
         .buttonStyle(.borderless)
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
+        .frame(minHeight: 52)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.7))
+    }
+
+    private var barDivider: some View {
+        Divider()
+            .frame(height: 28)
+            .padding(.horizontal, 4)
     }
 
     private func formatButton(_ systemImage: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .frame(width: 24, height: 22)
+                .font(.system(size: iconSize, weight: .semibold))
+                .frame(width: buttonSide, height: buttonSide)
+                .contentShape(Rectangle())
         }
         .help(help)
     }

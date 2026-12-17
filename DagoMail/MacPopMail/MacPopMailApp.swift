@@ -55,7 +55,16 @@ struct MacPopMailApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             }
+            CommandGroup(after: .toolbar) {
+                Button("Customize Toolbar…") {
+                    MailToolbarActions.customize()
+                }
+            }
             CommandMenu("View") {
+                Button("Customize Toolbar…") {
+                    MailToolbarActions.customize()
+                }
+                Divider()
                 Button("Refresh Reno Forecast") {
                     Task { await RenoWeatherService.shared.refresh() }
                 }

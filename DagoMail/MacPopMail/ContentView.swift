@@ -39,18 +39,13 @@ struct ContentView: View {
         nonmutating set { store.selectedFolder = newValue }
     }
 
-    private var selectedID: UUID? {
-        get { store.selectedMessageID }
-        nonmutating set { store.selectedMessageID = newValue }
-    }
-
     private var canReply: Bool {
         guard let message = selectedMessage else { return false }
         return message.folder != .drafts
     }
 
     private var hasSelection: Bool {
-        store.selectedMessageID != nil
+        !store.selectedMessageIDs.isEmpty
     }
 
     private var selectedMessage: MailMessage? {
@@ -78,18 +73,16 @@ struct ContentView: View {
             onReplyAll: startReplyAll,
             onForward: startForward,
             onTrash: {
-                if let id = store.selectedMessageID { trashMessage(id) }
+                trashMessages(Array(store.selectedMessageIDs))
             },
             onJunk: {
-                if let id = store.selectedMessageID { markSpam(id) }
+                markSpam(Array(store.selectedMessageIDs))
             },
             onShowAttachments: { showAttachments = true },
             onShowSettings: { showSettings = true },
             onPrint: printSelectedMessage,
             onMove: { destination in
-                if let id = store.selectedMessageID {
-                    _ = moveMessage(id, to: destination)
-                }
+                _ = moveMessages(Array(store.selectedMessageIDs), to: destination)
             }
         )
     }
@@ -117,6 +110,13 @@ struct ContentView: View {
             .background(appearance.windowBackground)
             .preferredColorScheme(appearance.preferredColorScheme)
             .navigationTitle(workspace == .email ? store.displayName(for: folder) : "Calendar")
+            .searchable(text: $searchText, placement: .toolbar, prompt: "Search mail")
+            // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
+            .toolbar(id: "dagomail.main.v4") {
+                MailToolbarPrimary(model: toolbarModel)
+                MailToolbarSecondary(model: toolbarModel)
+            }
+            .toolbarRole(.editor)
             .safeAreaInset(edge: .bottom) {
                 if workspace == .email {
                     statusBar
@@ -138,14 +138,19 @@ struct ContentView: View {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
             }
             .onAppear {
-                if store.selectedMessageID == nil {
-                    store.selectedMessageID = store.messages(in: folder).first?.id
+                if let toolbar = NSApp.keyWindow?.toolbar {
+                    toolbar.allowsUserCustomization = true
+                    toolbar.autosavesConfiguration = true
+                }
+                if store.selectedMessageIDs.isEmpty,
+                   let first = store.messages(in: folder).first?.id {
+                    store.selectMessages([first], focusing: first)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
                 startSend()
             }
-            .onChange(of: store.selectedMessageID) { _, newValue in
+            .onChange(of: store.focusedMessageID) { _, newValue in
                 guard let newValue else { return }
                 try? store.markRead(newValue, isRead: true)
                 Task { await mailService.ensureAttachments(for: newValue) }
@@ -153,29 +158,15 @@ struct ContentView: View {
         }
     }
 
-    /// Thunderbird-style workspace tabs (Email | Calendar) + mail action icons.
+    /// Workspace switcher only — mail actions live on the customizable system toolbar.
     private var topMenuBar: some View {
         HStack(alignment: .center, spacing: 0) {
             workspaceTabs
                 .padding(.leading, 8)
-
-            Rectangle()
-                .fill(appearance.themeTemplate.hairline)
-                .frame(width: 1, height: 28)
-                .padding(.horizontal, 8)
-
-            if workspace == .email {
-                MailSideToolbar(model: toolbarModel, searchText: $searchText, axis: .horizontal)
-            } else {
-                Text("Calendar")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
-            }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 52)
+        .frame(height: 40)
         .background(appearance.themeTemplate.chromeBackground)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -243,8 +234,8 @@ struct ContentView: View {
             SidebarView(
                 selection: $store.selectedFolder,
                 counts: folderCounts,
-                onDropMessage: { id, destination in
-                    moveMessage(id, to: destination)
+                onDropMessage: { ids, destination in
+                    moveMessages(ids, to: destination)
                 }
             )
             .frame(width: mailboxColumnWidth)
@@ -261,11 +252,11 @@ struct ContentView: View {
                 folder: folder,
                 messages: store.messages(in: folder),
                 searchText: searchText,
-                selectedID: $store.selectedMessageID,
-                onMove: { id, destination in
-                    _ = moveMessage(id, to: destination)
+                selectedIDs: $store.selectedMessageIDs,
+                onMove: { ids, destination in
+                    _ = moveMessages(ids, to: destination)
                 },
-                onMoveToTrash: trashMessage,
+                onMoveToTrash: trashMessages,
                 onMarkSpam: markSpam,
                 onDeleteForever: deleteForever,
                 onToggleRead: { id, isRead in
@@ -295,7 +286,11 @@ struct ContentView: View {
                 enabled: appearance.showsLayoutOutlines
             )
             .onChange(of: store.selectedFolder) { _, _ in
-                store.selectedMessageID = store.messages(in: store.selectedFolder).first?.id
+                if let first = store.messages(in: store.selectedFolder).first?.id {
+                    store.selectMessages([first], focusing: first)
+                } else {
+                    store.clearMessageSelection()
+                }
             }
 
             Rectangle()
@@ -316,13 +311,13 @@ struct ContentView: View {
                     try? mailService.toggleFlag(message.id)
                 },
                 onMarkSpam: { message in
-                    markSpam(message.id)
+                    markSpam([message.id])
                 },
                 onTrash: { message in
-                    trashMessage(message.id)
+                    trashMessages([message.id])
                 },
                 onDeleteForever: { message in
-                    deleteForever(message.id)
+                    deleteForever([message.id])
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -419,45 +414,85 @@ struct ContentView: View {
     }
 
     @discardableResult
-    private func moveMessage(_ id: UUID, to destination: MailFolder) -> Bool {
-        guard let message = store.messages.first(where: { $0.id == id }) else { return false }
-        guard message.folder != destination else { return false }
+    private func moveMessages(_ ids: [UUID], to destination: MailFolder) -> Bool {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return false }
+        let prior = store.messages(in: folder).map(\.id)
+        var moved = Set<UUID>()
         do {
-            try mailService.move(id, to: destination)
-            if selectedID == id {
-                store.selectedMessageID = nil
+            for id in unique {
+                guard let message = store.messages.first(where: { $0.id == id }) else { continue }
+                guard message.folder != destination else { continue }
+                try mailService.move(id, to: destination)
+                moved.insert(id)
             }
-            return true
+            if !moved.isEmpty {
+                store.selectNeighbor(afterRemoving: moved, fromOrderedIDs: prior)
+            }
+            return !moved.isEmpty
         } catch {
             mailService.lastError = error.localizedDescription
-            return false
+            if !moved.isEmpty {
+                store.selectNeighbor(afterRemoving: moved, fromOrderedIDs: prior)
+            }
+            return !moved.isEmpty
         }
     }
 
-    private func trashMessage(_ id: UUID) {
+    private func trashMessages(_ ids: [UUID]) {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return }
+        let prior = store.messages(in: folder).map(\.id)
+        var removed = Set<UUID>()
         do {
-            try mailService.moveToTrash(id)
-            if selectedID == id { store.selectedMessageID = nil }
+            for id in unique {
+                try mailService.moveToTrash(id)
+                removed.insert(id)
+            }
+            store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
         } catch {
             mailService.lastError = error.localizedDescription
+            if !removed.isEmpty {
+                store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+            }
         }
     }
 
-    private func markSpam(_ id: UUID) {
+    private func markSpam(_ ids: [UUID]) {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return }
+        let prior = store.messages(in: folder).map(\.id)
+        var removed = Set<UUID>()
         do {
-            try mailService.markAsSpam(id)
-            if selectedID == id { store.selectedMessageID = nil }
+            for id in unique {
+                try mailService.markAsSpam(id)
+                removed.insert(id)
+            }
+            store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
         } catch {
             mailService.lastError = error.localizedDescription
+            if !removed.isEmpty {
+                store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+            }
         }
     }
 
-    private func deleteForever(_ id: UUID) {
+    private func deleteForever(_ ids: [UUID]) {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return }
+        let prior = store.messages(in: folder).map(\.id)
+        var removed = Set<UUID>()
         do {
-            try mailService.deleteForever(id)
-            if selectedID == id { store.selectedMessageID = nil }
+            for id in unique {
+                try mailService.deleteForever(id)
+                removed.insert(id)
+            }
+            store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
         } catch {
             mailService.lastError = error.localizedDescription
+            if !removed.isEmpty {
+                store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+            }
         }
     }
 

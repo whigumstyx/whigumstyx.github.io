@@ -129,7 +129,7 @@ struct MailComposeView: View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(mode.chromeTitle)
-                    .font(appearance.composeTitleFont)
+                    .font(appearance.bodyFont.weight(.semibold))
                     .lineLimit(2)
                     .help(mode.chromeTitle)
                 Spacer(minLength: 12)
@@ -150,6 +150,7 @@ struct MailComposeView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!canSend)
             }
+            .font(appearance.bodyFont)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
@@ -164,20 +165,19 @@ struct MailComposeView: View {
 
             Divider()
 
-            if !pendingAttachments.isEmpty {
-                composeAttachmentsBar
-                Divider()
-            }
-
             if showsSignaturePicker {
                 signaturePickerBar
                 Divider()
             }
 
-            ComposeFormatBar(bridge: editorBridge)
+            ComposeFormatBar(bridge: editorBridge, textSize: CGFloat(appearance.bodyFontSize))
             Divider()
 
-            ComposeRichTextEditor(attributedText: $attributedBody, bridge: editorBridge)
+            ComposeRichTextEditor(
+                attributedText: $attributedBody,
+                bridge: editorBridge,
+                fontSize: CGFloat(appearance.bodyFontSize)
+            )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 8)
                 .padding(.top, 4)
@@ -185,10 +185,17 @@ struct MailComposeView: View {
                 .onChange(of: attributedBody.string) { _, newValue in
                     messageText = newValue
                 }
-                // Keep the original / forwarded message pinned under the reply editor.
+                // Quote under the editor; attachments sit at the bottom like the reader.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let quotedSource {
-                        originalMessagePane(quotedSource)
+                    VStack(spacing: 0) {
+                        if let quotedSource {
+                            originalMessagePane(quotedSource)
+                        }
+                        if !pendingAttachments.isEmpty {
+                            AttachmentsPanel(attachments: pendingAttachments) { attachment in
+                                pendingAttachments.removeAll { $0.id == attachment.id }
+                            }
+                        }
                     }
                 }
         }
@@ -250,47 +257,11 @@ struct MailComposeView: View {
         }
     }
 
-    private var composeAttachmentsBar: some View {
-        ScrollView(.horizontal, showsIndicators: true) {
-            HStack(spacing: 8) {
-                ForEach(pendingAttachments) { attachment in
-                    HStack(spacing: 6) {
-                        Image(systemName: "doc")
-                            .foregroundStyle(.secondary)
-                        Text(attachment.filename)
-                            .lineLimit(1)
-                            .frame(maxWidth: 140)
-                        Text(attachment.displaySize)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Button {
-                            pendingAttachments.removeAll { $0.id == attachment.id }
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Remove attachment")
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color(nsColor: .controlBackgroundColor))
-                    )
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     /// Dropdown above the message body to pick / clear a signature.
     private var signaturePickerBar: some View {
         HStack(spacing: 10) {
             Text("Signature")
-                .font(.caption.weight(.semibold))
+                .font(appearance.bodyFont.weight(.semibold))
                 .foregroundStyle(.secondary)
 
             Picker("Signature", selection: $selectedSignatureID) {
@@ -300,6 +271,7 @@ struct MailComposeView: View {
                 }
             }
             .labelsHidden()
+            .font(appearance.bodyFont)
             .frame(maxWidth: 260)
             .onChange(of: selectedSignatureID) { _, newValue in
                 applySignature(id: newValue)
@@ -307,12 +279,13 @@ struct MailComposeView: View {
 
             if signatureStore.signatures.isEmpty {
                 Text("Add signatures in Settings")
-                    .font(.caption)
+                    .font(appearance.bodyFont)
                     .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 0)
         }
+        .font(appearance.bodyFont)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -333,11 +306,15 @@ struct MailComposeView: View {
     private func applySignature(id: UUID?) {
         let signature = signatureStore.signature(id: id)
         let nextPlain = SignatureStore.applying(signature, to: attributedBody.string)
-        attributedBody = ComposeRichTextHTML.attributed(fromPlain: nextPlain)
+        attributedBody = ComposeRichTextHTML.attributed(
+            fromPlain: nextPlain,
+            fontSize: CGFloat(appearance.bodyFontSize)
+        )
         messageText = nextPlain
     }
 
     private static func attributedBody(for message: MailMessage) -> NSAttributedString {
+        let size = CGFloat(AppearanceSettings.shared.bodyFontSize)
         if let html = message.htmlBody,
            !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let data = html.data(using: .utf8),
@@ -349,9 +326,9 @@ struct MailComposeView: View {
             ],
             documentAttributes: nil
            ) {
-            return parsed
+            return ComposeRichTextHTML.normalized(parsed, fontSize: size)
         }
-        return ComposeRichTextHTML.attributed(fromPlain: message.body)
+        return ComposeRichTextHTML.attributed(fromPlain: message.body, fontSize: size)
     }
 
     private func originalMessagePane(_ message: MailMessage) -> some View {
@@ -438,9 +415,11 @@ struct MailComposeView: View {
     private func composeField(label: String, text: Binding<String>) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Text(label)
+                .font(appearance.bodyFont)
                 .foregroundStyle(.secondary)
                 .frame(width: 60, alignment: .leading)
             TextField(label, text: text)
+                .font(appearance.bodyFont)
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

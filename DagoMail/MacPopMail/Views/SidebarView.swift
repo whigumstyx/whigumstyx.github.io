@@ -5,7 +5,7 @@ struct SidebarView: View {
     @EnvironmentObject private var store: MailStore
     @Binding var selection: MailFolder
     let counts: [MailFolder: Int]
-    var onDropMessage: (UUID, MailFolder) -> Bool
+    var onDropMessage: ([UUID], MailFolder) -> Bool
 
     @State private var mailboxesExpanded = true
     @State private var foldersExpanded = true
@@ -289,8 +289,9 @@ struct SidebarView: View {
         .tag(row.folder.asFolder)
         .listRowBackground(folderDropBackground(for: row.folder.asFolder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
-            guard let id = payloads.first?.messageID else { return false }
-            return onDropMessage(id, row.folder.asFolder)
+            let ids = payloads.flatMap(\.messageIDs)
+            guard !ids.isEmpty else { return false }
+            return onDropMessage(ids, row.folder.asFolder)
         } isTargeted: { targeted in
             dropTargetedFolder = targeted ? row.folder.asFolder : (
                 dropTargetedFolder == row.folder.asFolder ? nil : dropTargetedFolder
@@ -306,8 +307,9 @@ struct SidebarView: View {
             .tag(folder)
             .listRowBackground(folderDropBackground(for: folder))
             .dropDestination(for: MailDragPayload.self) { payloads, _ in
-                guard let id = payloads.first?.messageID else { return false }
-                return onDropMessage(id, folder)
+                let ids = payloads.flatMap(\.messageIDs)
+                guard !ids.isEmpty else { return false }
+                return onDropMessage(ids, folder)
             } isTargeted: { targeted in
                 dropTargetedFolder = targeted ? folder : (
                     dropTargetedFolder == folder ? nil : dropTargetedFolder

@@ -1,13 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// Horizontal attachment strip for the bottom of the message reader.
+/// Horizontal attachment strip for the bottom of the message reader / compose window.
 struct AttachmentsPanel: View {
     let attachments: [MailAttachment]
+    /// When set (compose), chips include a Remove control.
+    var onRemove: ((MailAttachment) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Attachments", systemImage: "paperclip")
+            Label(
+                attachments.count == 1 ? "Attachments" : "Attachments (\(attachments.count))",
+                systemImage: "paperclip"
+            )
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -55,9 +60,17 @@ struct AttachmentsPanel: View {
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
 
-            Button("Save…") { save(attachment) }
+            if onRemove == nil {
+                Button("Save…") { save(attachment) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+            } else {
+                Button("Remove", role: .destructive) {
+                    onRemove?(attachment)
+                }
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -73,7 +86,7 @@ struct AttachmentsPanel: View {
             Label(attachment.filename, systemImage: iconName(for: attachment.mimeType))
                 .padding(8)
         }
-        .help("Drag into a compose window to attach")
+        .help(onRemove == nil ? "Drag into a compose window to attach" : "Pending attachment")
     }
 
     private func iconName(for mime: String) -> String {

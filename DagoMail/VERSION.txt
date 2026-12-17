@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v83-remove-mailbox-selector
+DagoMail build stamp: 2026-12-17-dagomail-v84-compose-table-toolbar

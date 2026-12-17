@@ -7,11 +7,11 @@ struct MessageListView: View {
     let folder: MailFolder
     let messages: [MailMessage]
     var searchText: String = ""
-    @Binding var selectedID: UUID?
-    var onMove: (UUID, MailFolder) -> Void
-    var onMoveToTrash: (UUID) -> Void
-    var onMarkSpam: (UUID) -> Void
-    var onDeleteForever: (UUID) -> Void
+    @Binding var selectedIDs: Set<UUID>
+    var onMove: ([UUID], MailFolder) -> Void
+    var onMoveToTrash: ([UUID]) -> Void
+    var onMarkSpam: ([UUID]) -> Void
+    var onDeleteForever: ([UUID]) -> Void
     var onToggleRead: (UUID, Bool) -> Void
     var onSetFlag: (UUID, MessageFlagColor?) -> Void
     var onToggleFlag: (UUID) -> Void
@@ -33,7 +33,7 @@ struct MessageListView: View {
     }
 
     var body: some View {
-        List(selection: $selectedID) {
+        List(selection: $selectedIDs) {
             if visibleMessages.isEmpty {
                 ContentUnavailableView(
                     messages.isEmpty ? "No Messages" : "No Results",
@@ -50,10 +50,11 @@ struct MessageListView: View {
                         // Native swipe keeps click-drag free for folder moves.
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) {
+                                let ids = actionIDs(containing: message.id)
                                 if folder == .trash {
-                                    onDeleteForever(message.id)
+                                    onDeleteForever(ids)
                                 } else {
-                                    onMoveToTrash(message.id)
+                                    onMoveToTrash(ids)
                                 }
                             } label: {
                                 Label("Delete", systemImage: "trash")
@@ -82,9 +83,8 @@ struct MessageListView: View {
                                 .tint(.blue)
                             }
                         }
-                        .draggable(MailDragPayload(messageID: message.id)) {
-                            Label(message.displaySubject, systemImage: "envelope")
-                                .padding(8)
+                        .draggable(dragPayload(for: message)) {
+                            dragPreview(for: message)
                         }
                         .contextMenu {
                             messageContextMenu(for: message)
@@ -95,11 +95,51 @@ struct MessageListView: View {
         // Title comes from ContentView’s NavigationStack (avoids a second title area).
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .onChange(of: selectedIDs) { _, newValue in
+            store.selectedMessageIDs = newValue
+            store.reconcileFocusedSelection()
+        }
+        .onDeleteCommand {
+            let ids = Array(selectedIDs)
+            guard !ids.isEmpty else { return }
+            if folder == .trash {
+                onDeleteForever(ids)
+            } else {
+                onMoveToTrash(ids)
+            }
+        }
+    }
+
+    private func dragPayload(for message: MailMessage) -> MailDragPayload {
+        if selectedIDs.contains(message.id), selectedIDs.count > 1 {
+            return MailDragPayload(messageIDs: Array(selectedIDs))
+        }
+        return MailDragPayload(messageID: message.id)
+    }
+
+    @ViewBuilder
+    private func dragPreview(for message: MailMessage) -> some View {
+        let count = selectedIDs.contains(message.id) ? max(1, selectedIDs.count) : 1
+        if count > 1 {
+            Label("\(count) messages", systemImage: "envelope.fill")
+                .padding(8)
+        } else {
+            Label(message.displaySubject, systemImage: "envelope")
+                .padding(8)
+        }
+    }
+
+    /// IDs to act on: whole multi-selection when `id` is selected, otherwise just `id`.
+    private func actionIDs(containing id: UUID) -> [UUID] {
+        if selectedIDs.contains(id), selectedIDs.count > 1 {
+            return Array(selectedIDs)
+        }
+        return [id]
     }
 
     @ViewBuilder
     private func rowBackground(for id: UUID) -> some View {
-        if selectedID == id {
+        if selectedIDs.contains(id) {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(appearance.themeTemplate.listRowSelection)
                 .padding(.horizontal, 4)
@@ -111,65 +151,76 @@ struct MessageListView: View {
 
     @ViewBuilder
     private func messageContextMenu(for message: MailMessage) -> some View {
-        if folder != .drafts {
+        let ids = actionIDs(containing: message.id)
+        let multi = ids.count > 1
+
+        if folder != .drafts, !multi {
             Button("Reply") { onReply(message) }
             Button("Reply All") { onReplyAll(message) }
             Button("Forward") { onForward(message) }
             Divider()
         }
 
-        Button {
-            onToggleRead(message.id, !message.isRead)
-        } label: {
-            Label(
-                message.isRead ? "Mark as Unread" : "Mark as Read",
-                systemImage: message.isRead ? "envelope.badge" : "envelope.open"
-            )
+        if !multi {
+            Button {
+                onToggleRead(message.id, !message.isRead)
+            } label: {
+                Label(
+                    message.isRead ? "Mark as Unread" : "Mark as Read",
+                    systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+                )
+            }
+
+            Menu("Flag") {
+                FlagMenuContent(
+                    current: message.flagColor,
+                    onSet: { onSetFlag(message.id, $0) },
+                    onToggle: { onToggleFlag(message.id) }
+                )
+            }
+
+            Divider()
         }
 
-        Menu("Flag") {
-            FlagMenuContent(
-                current: message.flagColor,
-                onSet: { onSetFlag(message.id, $0) },
-                onToggle: { onToggleFlag(message.id) }
-            )
-        }
-
-        Divider()
-
-        Menu("Move to") {
+        Menu(multi ? "Move \(ids.count) to" : "Move to") {
             ForEach(store.allFolders) { destination in
                 Button {
-                    onMove(message.id, destination)
+                    onMove(ids, destination)
                 } label: {
                     Label(store.displayName(for: destination), systemImage: destination.systemImage)
                 }
-                .disabled(destination == message.folder)
+                .disabled(!multi && destination == message.folder)
             }
         }
 
         Divider()
 
         if folder == .spam {
-            Button("Not Spam — Move to Inbox") {
-                onMove(message.id, .inbox)
+            Button(multi ? "Not Spam — Move \(ids.count) to Inbox" : "Not Spam — Move to Inbox") {
+                onMove(ids, .inbox)
             }
-            Button("Move to Trash", role: .destructive) {
-                onMoveToTrash(message.id)
+            Button(multi ? "Move \(ids.count) to Trash" : "Move to Trash", role: .destructive) {
+                onMoveToTrash(ids)
             }
         } else if folder == .trash {
-            Button("Delete Forever", role: .destructive) {
-                onDeleteForever(message.id)
+            Button(multi ? "Delete \(ids.count) Forever" : "Delete Forever", role: .destructive) {
+                onDeleteForever(ids)
             }
-            Button("Move to Inbox") {
-                onMove(message.id, .inbox)
+            Button(multi ? "Move \(ids.count) to Inbox" : "Move to Inbox") {
+                onMove(ids, .inbox)
             }
         } else {
-            Button("Mark as Spam") {
-                onMarkSpam(message.id)
+            if !multi {
+                Button("Mark as Spam") {
+                    onMarkSpam(ids)
+                }
+            } else {
+                Button("Mark \(ids.count) as Spam") {
+                    onMarkSpam(ids)
+                }
             }
-            Button("Move to Trash", role: .destructive) {
-                onMoveToTrash(message.id)
+            Button(multi ? "Delete \(ids.count) Messages" : "Delete", role: .destructive) {
+                onMoveToTrash(ids)
             }
         }
     }
@@ -203,35 +254,28 @@ private struct MessageRowContent: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(headline)
-                        .font(appearance.uiFontHeadline)
-                        .fontWeight(message.isRead ? .regular : .semibold)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(showsSenderAsHeadline ? message.displayFrom : message.displaySubject)
+                        .font(appearance.uiFont.weight(message.isRead ? .regular : .semibold))
                         .foregroundStyle(senderForeground)
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    if message.hasViewableAttachments {
-                        Image(systemName: "paperclip")
-                            .font(appearance.uiFontCaption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(message.date.formatted(date: .numeric, time: .shortened))
+                    Text(message.date.formatted(date: .abbreviated, time: .shortened))
                         .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .layoutPriority(1)
                 }
 
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(subtitle)
+                if showsSenderAsHeadline {
+                    Text(message.displaySubject)
                         .font(appearance.uiFont)
-                        .foregroundStyle(message.isRead ? .secondary : .primary)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
-                    if let flag = message.flagColor {
-                        FlagGlyph(color: flag, pointSize: max(10, appearance.uiFontSize - 2))
-                    }
-                    Spacer(minLength: 0)
+                } else {
+                    Text(message.displayFrom)
+                        .font(appearance.uiFontCaption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
                 Text(message.preview)
@@ -239,26 +283,8 @@ private struct MessageRowContent: View {
                     .foregroundStyle(previewForeground)
                     .lineLimit(2)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-    }
-
-    /// Primary line: From in Inbox; To in Sent/Drafts; From elsewhere.
-    private var headline: String {
-        switch message.folder {
-        case .inbox, .spam, .trash, .custom:
-            return message.displayFrom
-        case .sent, .drafts:
-            let to = message.displayTo
-            return to.isEmpty ? "(No recipient)" : to
-        }
-    }
-
-    /// Secondary line under the headline (subject).
-    private var subtitle: String {
-        message.displaySubject
     }
 
     private var showsSenderAsHeadline: Bool {

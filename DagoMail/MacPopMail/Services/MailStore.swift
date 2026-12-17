@@ -7,8 +7,23 @@ final class MailStore: ObservableObject {
     @Published var account: AccountSettings = .empty
     /// Shared with the Folder menu and sidebar.
     @Published var selectedFolder: MailFolder = .inbox
-    /// Shared with Flag menu / toolbar (selected message in the list).
-    @Published var selectedMessageID: UUID?
+    /// Multi-select in the message list (⌘/⇧ click).
+    @Published var selectedMessageIDs: Set<UUID> = []
+    /// Message shown in the reading pane (kept when multi-selecting if still selected).
+    @Published var focusedMessageID: UUID?
+
+    /// Primary selection used by menus/toolbars that act on one message when needed.
+    var selectedMessageID: UUID? {
+        get { focusedMessageID }
+        set {
+            focusedMessageID = newValue
+            if let newValue {
+                selectedMessageIDs = [newValue]
+            } else {
+                selectedMessageIDs = []
+            }
+        }
+    }
 
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder = {
@@ -191,8 +206,50 @@ final class MailStore: ObservableObject {
     }
 
     var selectedMessage: MailMessage? {
-        guard let selectedMessageID else { return nil }
-        return messages.first { $0.id == selectedMessageID }
+        guard let focusedMessageID else { return nil }
+        return messages.first { $0.id == focusedMessageID }
+    }
+
+    /// Keep the reading-pane focus inside the current multi-selection.
+    func reconcileFocusedSelection() {
+        if let focusedMessageID, selectedMessageIDs.contains(focusedMessageID) {
+            return
+        }
+        focusedMessageID = selectedMessageIDs.first
+    }
+
+    func clearMessageSelection() {
+        selectedMessageIDs = []
+        focusedMessageID = nil
+    }
+
+    func selectMessages(_ ids: Set<UUID>, focusing focus: UUID? = nil) {
+        selectedMessageIDs = ids
+        if let focus, ids.contains(focus) {
+            focusedMessageID = focus
+        } else {
+            reconcileFocusedSelection()
+        }
+    }
+
+    /// After removing messages, select a neighbor using the pre-removal list order.
+    func selectNeighbor(afterRemoving removed: Set<UUID>, fromOrderedIDs prior: [UUID]) {
+        let remaining = prior.filter { !removed.contains($0) }
+        if remaining.isEmpty {
+            clearMessageSelection()
+            return
+        }
+        if let focusedMessageID, remaining.contains(focusedMessageID) {
+            selectedMessageIDs = selectedMessageIDs.subtracting(removed).intersection(Set(remaining))
+            if selectedMessageIDs.isEmpty {
+                selectMessages([focusedMessageID], focusing: focusedMessageID)
+            }
+            return
+        }
+        let anchor = removed.compactMap { id -> Int? in prior.firstIndex(of: id) }.min() ?? 0
+        let nextIndex = min(anchor, remaining.count - 1)
+        let next = remaining[nextIndex]
+        selectMessages([next], focusing: next)
     }
 
     func move(_ id: UUID, to folder: MailFolder) throws {

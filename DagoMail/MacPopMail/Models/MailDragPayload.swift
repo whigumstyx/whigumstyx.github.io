@@ -14,9 +14,38 @@ extension UTType {
     }
 }
 
-/// Drag payload for moving a local message between folders.
+/// Drag payload for moving one or more local messages between folders.
 struct MailDragPayload: Codable, Transferable, Hashable {
-    let messageID: UUID
+    let messageIDs: [UUID]
+
+    init(messageIDs: [UUID]) {
+        self.messageIDs = messageIDs
+    }
+
+    init(messageID: UUID) {
+        self.messageIDs = [messageID]
+    }
+
+    /// Backward-compatible decode for older single-id payloads.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let ids = try container.decodeIfPresent([UUID].self, forKey: .messageIDs) {
+            messageIDs = ids
+        } else if let id = try container.decodeIfPresent(UUID.self, forKey: .messageID) {
+            messageIDs = [id]
+        } else {
+            messageIDs = []
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(messageIDs, forKey: .messageIDs)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case messageIDs, messageID
+    }
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .dagomailMessage)
