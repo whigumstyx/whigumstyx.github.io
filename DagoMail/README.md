@@ -20,7 +20,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 3. Confirm `VERSION.txt` says `dagomail-v83-remove-mailbox-selector`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
-Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
+Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
 
 **Folders:** Create custom folders under **Folders → New Folder…** in the sidebar (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes** and **Folders** with the chevrons; nested folders expand the same way.
 
@@ -110,7 +110,7 @@ That almost always means Azure never redirected back to the app.
 | Local folders Inbox/Sent/Drafts/Trash | Implemented |
 | Drag to folder + right-click Move to Trash | Implemented |
 | Spam folder + Flag messages | Implemented |
-| Folder menu (all mailboxes) | Implemented |
+| Folder menu (all mailboxes) | Removed — use sidebar / drag-drop |
 | Keychain secrets | Implemented |
 
 ## Limitations
