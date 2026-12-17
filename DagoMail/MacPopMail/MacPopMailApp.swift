@@ -33,6 +33,7 @@ struct MacPopMailApp: App {
                 .environmentObject(mailService)
                 .environmentObject(AppearanceSettings.shared)
                 .environmentObject(SignatureStore.shared)
+                .environmentObject(CalendarStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 1100, minHeight: 600)
         }

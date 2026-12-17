@@ -47,6 +47,9 @@
 		2C2A683A04E04111AF31E68E /* RenoForecastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC13 /* RenoForecastView.swift */; };
 		2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */; };
 		2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */; };
+		2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */; };
+		2C2A683A04E04111AF31E693 /* CalendarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */; };
+		2C2A683A04E04111AF31E694 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
 /* End PBXBuildFile section */
@@ -94,6 +97,9 @@
 		A2B3C4D5E6F74899AABBCC13 /* RenoForecastView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenoForecastView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenoWeatherService.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightSideRail.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarEvent.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarStore.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
@@ -160,6 +166,8 @@
 				A2B3C4D5E6F74899AABBCC0E /* AppThemeTemplate.swift */,
 				A2B3C4D5E6F74899AABBCC10 /* EmailSignature.swift */,
 				A2B3C4D5E6F74899AABBCC11 /* SignatureStore.swift */,
+				A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */,
+				A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -195,6 +203,7 @@
 				A2B3C4D5E6F74899AABBCC12 /* MailSideToolbar.swift */,
 				A2B3C4D5E6F74899AABBCC13 /* RenoForecastView.swift */,
 				A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */,
+				A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */,
 				3A5D73032F33461C9D002AF7 /* MailComposeView.swift */,
 				34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */,
 			);
@@ -317,6 +326,9 @@
 				2C2A683A04E04111AF31E68E /* RenoForecastView.swift in Sources */,
 				2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */,
 				2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */,
+				2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */,
+				2C2A683A04E04111AF31E693 /* CalendarStore.swift in Sources */,
+				2C2A683A04E04111AF31E694 /* CalendarView.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,
 			);
@@ -369,7 +381,7 @@
 				CODE_SIGN_STYLE = Manual;
 				DEVELOPMENT_TEAM = "";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 44;
+				CURRENT_PROJECT_VERSION = 45;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacPopMail/Info.plist;
@@ -399,7 +411,7 @@
 				CODE_SIGN_STYLE = Manual;
 				DEVELOPMENT_TEAM = "";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 44;
+				CURRENT_PROJECT_VERSION = 45;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacPopMail/Info.plist;

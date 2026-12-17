@@ -1,18 +1,39 @@
 import AppKit
 import SwiftUI
 
+private enum AppWorkspace: String, CaseIterable, Identifiable {
+    case email = "Email"
+    case calendar = "Calendar"
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .email: return "envelope.fill"
+        case .calendar: return "calendar"
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject private var store: MailStore
     @EnvironmentObject private var mailService: MailService
     @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var calendarStore: CalendarStore
     @Environment(\.openWindow) private var openWindow
 
     @State private var showSettings = false
     @State private var showAttachments = false
     @State private var searchText = ""
+    @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
     /// Fixed mailbox column — NavigationSplitView was auto-hiding it when selecting messages.
     @State private var mailboxColumnWidth: CGFloat = 220
     @State private var mailboxResizeOrigin: CGFloat?
+
+    private var workspace: AppWorkspace {
+        get { AppWorkspace(rawValue: workspaceRaw) ?? .email }
+        nonmutating set { workspaceRaw = newValue.rawValue }
+    }
 
     private var folder: MailFolder {
         get { store.selectedFolder }
@@ -78,19 +99,29 @@ struct ContentView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 topMenuBar
-                HStack(spacing: 0) {
-                    mainSplit
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    linksRail
+                Group {
+                    switch workspace {
+                    case .email:
+                        HStack(spacing: 0) {
+                            mainSplit
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            linksRail
+                        }
+                    case .calendar:
+                        CalendarView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .tint(appearance.accentColor)
             .background(appearance.windowBackground)
             .preferredColorScheme(appearance.preferredColorScheme)
-            .navigationTitle(store.displayName(for: folder))
+            .navigationTitle(workspace == .email ? store.displayName(for: folder) : "Calendar")
             .safeAreaInset(edge: .bottom) {
-                statusBar
+                if workspace == .email {
+                    statusBar
+                }
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView(settings: store.account) { settings, password in
@@ -123,10 +154,25 @@ struct ContentView: View {
         }
     }
 
-    /// Top action icons (Get Mail, compose, reply, etc.).
+    /// Thunderbird-style workspace tabs (Email | Calendar) + mail action icons.
     private var topMenuBar: some View {
         HStack(alignment: .center, spacing: 0) {
-            MailSideToolbar(model: toolbarModel, searchText: $searchText, axis: .horizontal)
+            workspaceTabs
+                .padding(.leading, 8)
+
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(width: 1, height: 28)
+                .padding(.horizontal, 8)
+
+            if workspace == .email {
+                MailSideToolbar(model: toolbarModel, searchText: $searchText, axis: .horizontal)
+            } else {
+                Text("Calendar")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+            }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
@@ -137,6 +183,54 @@ struct ContentView: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+    }
+
+    private var workspaceTabs: some View {
+        HStack(spacing: 4) {
+            ForEach(AppWorkspace.allCases) { tab in
+                let active = workspace == tab
+                Button {
+                    workspaceRaw = tab.rawValue
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: tab.systemImage)
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(tab.rawValue)
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .foregroundStyle(tabForeground(active: active))
+                    .background(tabBackground(active: active))
+                    .overlay {
+                        if appearance.themeTemplate == .tron {
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .strokeBorder(
+                                    active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronLine,
+                                    lineWidth: 1
+                                )
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(tab.rawValue)
+            }
+        }
+    }
+
+    private func tabForeground(active: Bool) -> Color {
+        if appearance.themeTemplate == .tron {
+            return active ? AppThemeTemplate.tronPanel : AppThemeTemplate.tronCyanSoft
+        }
+        return active ? Color.primary : Color.secondary
+    }
+
+    private func tabBackground(active: Bool) -> Color {
+        if appearance.themeTemplate == .tron {
+            return active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronCyan.opacity(0.08)
+        }
+        return active ? Color.primary.opacity(0.1) : Color.clear
     }
 
     /// Trailing Weather | Games column.
