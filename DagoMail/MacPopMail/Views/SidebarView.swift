@@ -89,7 +89,7 @@ struct SidebarView: View {
         }
     }
 
-    /// Mouse mascot + ring logo + Italian-striped title, above the mailbox list.
+    /// Mouse mascot + ring logo + Italian-flag wordmark, above the mailbox list.
     private var brandHeader: some View {
         HStack(alignment: .center, spacing: 8) {
             Image("DagoMailMascot")
@@ -106,11 +106,13 @@ struct SidebarView: View {
                 .frame(width: 40, height: 40)
                 .accessibilityLabel("DagoMail mark")
 
-            Text("DagoMail")
-                .font(.system(size: 17, weight: .semibold, design: .default))
-                .foregroundStyle(italianStripeGradient)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            // Flag layered through the letterforms — only the text shows the tricolor.
+            Image("DagoMailFlagWordmark")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(maxWidth: 150, maxHeight: 28, alignment: .leading)
+                .accessibilityLabel("DagoMail")
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
@@ -120,18 +122,6 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(appearance.sidebarBackground)
         .overlay(alignment: .bottom) { Divider() }
-    }
-
-    private var italianStripeGradient: LinearGradient {
-        LinearGradient(
-            colors: [
-                AppThemeTemplate.italianGreen,
-                Color.white,
-                AppThemeTemplate.italianRed,
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
     }
 
     private var fontControls: some View {
