@@ -80,7 +80,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
 extension View {
     /// Vertical accent edge for Italian theme columns (no full-box stroke — that drew a bar across panes).
     @ViewBuilder
-    func dagoLayoutOutline(_ color: Color, enabled: Bool, lineWidth: CGFloat = 1.5) -> some View {
+    func dagoLayoutOutline(_ color: Color, enabled: Bool, lineWidth: CGFloat = 4) -> some View {
         if enabled {
             self.overlay(alignment: .trailing) {
                 Rectangle()

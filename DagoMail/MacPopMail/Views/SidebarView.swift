@@ -44,7 +44,11 @@ struct SidebarView: View {
                             .font(appearance.uiFont)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(appearance.accentColor)
+                    .foregroundStyle(
+                        appearance.themeTemplate == .italian
+                            ? appearance.secondaryAccent
+                            : appearance.accentColor
+                    )
                     .padding(.leading, 12)
                 }
             }
@@ -281,7 +285,12 @@ struct SidebarView: View {
             }
         } icon: {
             Image(systemName: folder.systemImage)
-                .foregroundStyle(folder.isCustom ? appearance.secondaryAccent : appearance.accentColor)
+                // Italian: all mailbox / folder icons use flag green (matches custom folders).
+                .foregroundStyle(
+                    appearance.themeTemplate == .italian || folder.isCustom
+                        ? appearance.secondaryAccent
+                        : appearance.accentColor
+                )
         }
     }
 

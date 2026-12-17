@@ -361,6 +361,7 @@ private struct MessageRowContent: View {
                     Text(headline)
                         .font(appearance.uiFontHeadline)
                         .fontWeight(message.isRead ? .regular : .semibold)
+                        .foregroundStyle(senderForeground)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     if message.hasViewableAttachments {
@@ -388,7 +389,7 @@ private struct MessageRowContent: View {
 
                 Text(message.preview)
                     .font(appearance.uiFontCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(previewForeground)
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -411,6 +412,31 @@ private struct MessageRowContent: View {
     /// Secondary line under the headline (subject).
     private var subtitle: String {
         message.displaySubject
+    }
+
+    private var isItalian: Bool { appearance.themeTemplate == .italian }
+
+    private var showsSenderAsHeadline: Bool {
+        switch message.folder {
+        case .inbox, .spam, .trash, .custom: return true
+        case .sent, .drafts: return false
+        }
+    }
+
+    /// Italian inbox-style rows: sender in flag green.
+    private var senderForeground: Color {
+        if isItalian && showsSenderAsHeadline {
+            return AppThemeTemplate.italianGreen
+        }
+        return .primary
+    }
+
+    /// Italian inbox-style rows: preview under subject in flag red.
+    private var previewForeground: Color {
+        if isItalian && showsSenderAsHeadline {
+            return AppThemeTemplate.italianRed
+        }
+        return .secondary
     }
 }
 
