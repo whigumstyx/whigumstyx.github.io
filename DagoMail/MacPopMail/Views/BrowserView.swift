@@ -393,24 +393,29 @@ final class BrowserSessionController: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
+        let loadedTabs: [BrowserTabItem]
         if let data = defaults.data(forKey: Keys.tabs),
            let decoded = try? JSONDecoder().decode([BrowserTabItem].self, from: data),
            !decoded.isEmpty {
-            tabs = decoded
+            loadedTabs = decoded
         } else {
             let start = defaults.string(forKey: Keys.legacyURL) ?? Self.homeURL
-            tabs = [BrowserTabItem(urlString: start)]
+            loadedTabs = [BrowserTabItem(urlString: start)]
         }
 
+        let selected: UUID
         if let raw = defaults.string(forKey: Keys.selected),
            let id = UUID(uuidString: raw),
-           tabs.contains(where: { $0.id == id }) {
-            selectedTabID = id
+           loadedTabs.contains(where: { $0.id == id }) {
+            selected = id
         } else {
-            selectedTabID = tabs[0].id
+            selected = loadedTabs[0].id
         }
 
-        for tab in tabs {
+        tabs = loadedTabs
+        selectedTabID = selected
+
+        for tab in loadedTabs {
             _ = bridge(for: tab.id)
         }
     }
