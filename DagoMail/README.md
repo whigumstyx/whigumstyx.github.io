@@ -32,6 +32,8 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Body font:** font family + size pickers at the bottom of the mailbox sidebar (controls the email body only).
 
+**App icon:** Italian-flag fabric with a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
+
 **Toolbars:** The same action icons (Get Mail, compose/send, reply, delete/junk, flag, move, attachments, search, print, settings) appear in a vertical rail on the left and again across the top of the window.
 
 **Reno forecast:** A compact 7-day strip for Reno, NV sits beside the top menu icons (Open-Meteo: highs/lows, precip chance, wind/gusts). Refresh from the strip or **View → Refresh Reno Forecast**. Links stay in the right rail.
