@@ -106,6 +106,11 @@ final class AppearanceSettings: ObservableObject {
         font(named: uiFontName, size: uiFontSize + 1, weight: .semibold)
     }
 
+    /// Compose chrome title (Reply to… / Forward…) — two steps above mailbox UI size.
+    var composeTitleFont: Font {
+        font(named: uiFontName, size: uiFontSize + 2, weight: .semibold)
+    }
+
     var uiFontCaption: Font {
         font(named: uiFontName, size: max(10, uiFontSize - 2))
     }

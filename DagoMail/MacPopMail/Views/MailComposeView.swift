@@ -31,6 +31,7 @@ struct ComposeWindowRoot: View {
 struct MailComposeView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var signatureStore: SignatureStore
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     @State private var toAddress: String
     @State private var subjectText: String
@@ -118,10 +119,12 @@ struct MailComposeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(mode.navigationTitle)
-                    .font(.headline)
-                Spacer()
+            HStack(alignment: .firstTextBaseline) {
+                Text(mode.chromeTitle)
+                    .font(appearance.composeTitleFont)
+                    .lineLimit(2)
+                    .help(mode.chromeTitle)
+                Spacer(minLength: 12)
                 Button {
                     addAttachments()
                 } label: {
@@ -323,30 +326,49 @@ struct MailComposeView: View {
     private func originalMessagePane(_ message: MailMessage) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
-            HStack {
-                Label(quoteTitle, systemImage: "envelope.open")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("From: \(message.from.isEmpty ? "—" : message.from)")
-                Text("To: \(message.displayTo.isEmpty ? "—" : message.displayTo)")
-                if !message.cc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("Cc: \(message.cc)")
+            // Match received-mail header typography (Header font setting).
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label(quoteTitle, systemImage: "envelope.open")
+                        .font(appearance.headerFontMeta)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
-                Text("Date: \(message.date.formatted(date: .long, time: .shortened))")
-                Text("Subject: \(message.displaySubject)")
+
+                Text(message.displaySubject)
+                    .font(appearance.headerFontSubject)
+                    .textSelection(.enabled)
+
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+                    GridRow {
+                        Text("From").foregroundStyle(.secondary)
+                        Text(message.from.isEmpty ? "—" : message.from).textSelection(.enabled)
+                    }
+                    GridRow {
+                        Text("To").foregroundStyle(.secondary)
+                        Text(message.displayTo.isEmpty ? "—" : message.displayTo)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !message.cc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        GridRow {
+                            Text("Cc").foregroundStyle(.secondary)
+                            Text(message.cc)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    GridRow {
+                        Text("Date").foregroundStyle(.secondary)
+                        Text(message.date.formatted(date: .long, time: .shortened))
+                    }
+                }
+                .font(appearance.headerFontMeta)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
             .padding(.horizontal, 16)
-            .padding(.bottom, 8)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
 
             Divider()
 
@@ -354,13 +376,13 @@ struct MailComposeView: View {
                 if message.hasHTML, let html = message.htmlBody {
                     HTMLMailView(
                         html: html,
-                        fontFamilyCSS: AppearanceSettings.shared.bodyCSSFamily,
-                        fontSize: AppearanceSettings.shared.bodyFontSize
+                        fontFamilyCSS: appearance.bodyCSSFamily,
+                        fontSize: appearance.bodyFontSize
                     )
                 } else {
                     ScrollView {
                         Text(quotePlainBody(for: message))
-                            .font(.callout)
+                            .font(appearance.bodyFont)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16)
