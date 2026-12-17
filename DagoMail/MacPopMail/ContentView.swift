@@ -123,11 +123,10 @@ struct ContentView: View {
         }
     }
 
-    /// Weather strip + Links column on the trailing edge.
+    /// Compact half-size forecast strip + Links column on the trailing edge.
     private var rightRail: some View {
         VStack(spacing: 0) {
             RenoForecastView()
-                .frame(minWidth: 300)
 
             GameWeaverGamesRail()
                 .frame(maxHeight: .infinity)
@@ -136,7 +135,8 @@ struct ContentView: View {
                     enabled: appearance.showsLayoutOutlines
                 )
         }
-        .frame(minWidth: 300, idealWidth: 320, maxWidth: 360)
+        // Match Links expanded width; forecast cards scroll at half canvas size.
+        .frame(minWidth: 196, idealWidth: 200, maxWidth: 220)
         .frame(maxHeight: .infinity)
         .background(Color(nsColor: .controlBackgroundColor))
         .overlay(alignment: .leading) {

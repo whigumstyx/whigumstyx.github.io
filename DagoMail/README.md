@@ -32,7 +32,7 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Left toolbar:** Get Mail, compose/send, reply actions, delete/junk, flag, move, attachments, search, print, and settings live in a vertical rail on the left.
 
-**Reno forecast:** A horizontal 7-day forecast for Reno, NV sits at the top of the right rail (Open-Meteo). Refresh from the strip or **View → Refresh Reno Forecast**.
+**Reno forecast:** A compact (half-size) horizontal 7-day strip for Reno, NV sits at the top of the right rail (Open-Meteo: highs/lows, precip chance, wind/gusts). Refresh from the strip or **View → Refresh Reno Forecast**.
 
 - **Attachments** — open/save files on the selected message (also listed under the header when present). Run **Get Mail** once to backfill Microsoft attachments on older messages.
 
