@@ -276,7 +276,7 @@ private struct MessageRowContent: View {
         return .primary
     }
 
-    /// Themed inbox-style rows: Italian red / TRON orange preview.
+    /// Themed inbox-style rows: Italian red / TRON white preview.
     private var previewForeground: Color {
         if showsSenderAsHeadline, let color = appearance.themeTemplate.inboxPreviewColor {
             return color

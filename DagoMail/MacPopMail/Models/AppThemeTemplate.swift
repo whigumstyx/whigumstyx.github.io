@@ -206,7 +206,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
     var inboxPreviewColor: Color? {
         switch self {
         case .italian: return Self.italianRed
-        case .tron: return Self.tronOrange
+        case .tron: return .white
         case .macMail: return nil
         }
     }

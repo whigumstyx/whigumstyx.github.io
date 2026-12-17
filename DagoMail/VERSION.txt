@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v79-fix-rangeview-typo
+DagoMail build stamp: 2026-12-17-dagomail-v80-tron-preview-white
