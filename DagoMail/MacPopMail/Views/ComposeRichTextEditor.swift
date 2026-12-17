@@ -1,0 +1,567 @@
+import AppKit
+import SwiftUI
+
+/// Formatting actions for the compose NSTextView (first-responder targets).
+enum ComposeFormatAction {
+    case bold
+    case italic
+    case underline
+    case strikethrough
+    case superscript
+    case subscriptText
+    case unscript
+    case alignLeft
+    case alignCenter
+    case alignRight
+    case alignJustify
+    case bulletList
+    case numberedList
+    case increaseIndent
+    case decreaseIndent
+    case textColor
+    case highlight
+    case insertLink
+    case clearFormatting
+    case fontSize(CGFloat)
+    case fontFamily(String)
+}
+
+/// Shared bridge so the format bar can reach the active compose text view.
+@MainActor
+final class ComposeEditorBridge: ObservableObject {
+    weak var textView: NSTextView?
+
+    func focus() {
+        textView?.window?.makeFirstResponder(textView)
+    }
+
+    func apply(_ action: ComposeFormatAction) {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+
+        switch action {
+        case .bold:
+            toggleFontTrait(.boldFontMask, in: textView)
+        case .italic:
+            toggleFontTrait(.italicFontMask, in: textView)
+        case .underline:
+            textView.underline(nil)
+        case .strikethrough:
+            toggleStrikethrough(in: textView)
+        case .superscript:
+            textView.superscript(nil)
+        case .subscriptText:
+            textView.subscript(nil)
+        case .unscript:
+            textView.unscript(nil)
+        case .alignLeft:
+            textView.alignLeft(nil)
+        case .alignCenter:
+            textView.alignCenter(nil)
+        case .alignRight:
+            textView.alignRight(nil)
+        case .alignJustify:
+            textView.alignJustified(nil)
+        case .bulletList:
+            toggleList(in: textView, ordered: false)
+        case .numberedList:
+            toggleList(in: textView, ordered: true)
+        case .increaseIndent:
+            changeIndent(in: textView, delta: 36)
+        case .decreaseIndent:
+            changeIndent(in: textView, delta: -36)
+        case .textColor:
+            NSColorPanel.shared.setTarget(textView)
+            NSColorPanel.shared.setAction(#selector(NSTextView.changeColor(_:)))
+            NSColorPanel.shared.orderFront(nil)
+        case .highlight:
+            applyHighlight(in: textView)
+        case .insertLink:
+            insertLink(in: textView)
+        case .clearFormatting:
+            clearFormatting(in: textView)
+        case .fontSize(let size):
+            changeFontSize(in: textView, to: size)
+        case .fontFamily(let name):
+            changeFontFamily(in: textView, to: name)
+        }
+    }
+
+    private func toggleFontTrait(_ trait: NSFontTraitMask, in textView: NSTextView) {
+        let range = textView.selectedRange()
+        let manager = NSFontManager.shared
+        if range.length == 0 {
+            let current = textView.typingAttributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 14)
+            let hasTrait = manager.traits(of: current).intersection(trait) == trait
+            let next = hasTrait
+                ? manager.convert(current, toNotHaveTrait: trait)
+                : manager.convert(current, toHaveTrait: trait)
+            textView.typingAttributes[.font] = next
+            return
+        }
+        guard let storage = textView.textStorage else { return }
+        storage.beginEditing()
+        storage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
+            let current = (value as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+            let hasTrait = manager.traits(of: current).intersection(trait) == trait
+            let next = hasTrait
+                ? manager.convert(current, toNotHaveTrait: trait)
+                : manager.convert(current, toHaveTrait: trait)
+            storage.addAttribute(.font, value: next, range: subrange)
+        }
+        storage.endEditing()
+        textView.didChangeText()
+    }
+
+    private func toggleStrikethrough(in textView: NSTextView) {
+        let range = textView.selectedRange()
+        guard range.length > 0, let storage = textView.textStorage else {
+            var typing = textView.typingAttributes
+            let current = (typing[.strikethroughStyle] as? Int) ?? 0
+            typing[.strikethroughStyle] = current == 0 ? NSUnderlineStyle.single.rawValue : 0
+            textView.typingAttributes = typing
+            return
+        }
+        storage.beginEditing()
+        var anyOff = false
+        storage.enumerateAttribute(.strikethroughStyle, in: range) { value, _, _ in
+            if (value as? Int) ?? 0 == 0 { anyOff = true }
+        }
+        let style = anyOff ? NSUnderlineStyle.single.rawValue : 0
+        storage.addAttribute(.strikethroughStyle, value: style, range: range)
+        storage.endEditing()
+        textView.didChangeText()
+    }
+
+    private func applyHighlight(in textView: NSTextView) {
+        let range = textView.selectedRange()
+        let color = NSColor.systemYellow.withAlphaComponent(0.45)
+        if range.length == 0 {
+            var typing = textView.typingAttributes
+            typing[.backgroundColor] = color
+            textView.typingAttributes = typing
+            return
+        }
+        textView.textStorage?.addAttribute(.backgroundColor, value: color, range: range)
+        textView.didChangeText()
+    }
+
+    private func insertLink(in textView: NSTextView) {
+        let alert = NSAlert()
+        alert.messageText = "Insert Link"
+        alert.informativeText = "Enter a URL for the selected text (or insert the URL as text)."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = "https://"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let urlString = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: urlString), !urlString.isEmpty else { return }
+
+        let range = textView.selectedRange()
+        if range.length == 0 {
+            let link = NSAttributedString(
+                string: urlString,
+                attributes: [
+                    .link: url,
+                    .foregroundColor: NSColor.linkColor,
+                    .underlineStyle: NSUnderlineStyle.single.rawValue,
+                    .font: textView.typingAttributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 14)
+                ]
+            )
+            textView.insertText(link, replacementRange: range)
+        } else {
+            textView.textStorage?.addAttributes(
+                [
+                    .link: url,
+                    .foregroundColor: NSColor.linkColor,
+                    .underlineStyle: NSUnderlineStyle.single.rawValue
+                ],
+                range: range
+            )
+            textView.didChangeText()
+        }
+    }
+
+    private func clearFormatting(in textView: NSTextView) {
+        let range = textView.selectedRange()
+        let font = NSFont.systemFont(ofSize: 14)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.textColor
+        ]
+        if range.length == 0 {
+            textView.typingAttributes = attrs
+            return
+        }
+        guard let storage = textView.textStorage else { return }
+        let plain = (storage.string as NSString).substring(with: range)
+        storage.replaceCharacters(in: range, with: NSAttributedString(string: plain, attributes: attrs))
+        textView.didChangeText()
+    }
+
+    private func changeFontSize(in textView: NSTextView, to size: CGFloat) {
+        let range = textView.selectedRange()
+        if range.length == 0 {
+            let current = textView.typingAttributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 14)
+            textView.typingAttributes[.font] = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
+            return
+        }
+        guard let storage = textView.textStorage else { return }
+        storage.beginEditing()
+        storage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
+            let current = (value as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+            let next = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
+            storage.addAttribute(.font, value: next, range: subrange)
+        }
+        storage.endEditing()
+        textView.didChangeText()
+    }
+
+    private func changeFontFamily(in textView: NSTextView, to name: String) {
+        let range = textView.selectedRange()
+        let apply: (NSFont) -> NSFont = { current in
+            let size = current.pointSize
+            if name == "System" {
+                let traits = NSFontManager.shared.traits(of: current)
+                return NSFontManager.shared.font(
+                    withFamily: NSFont.systemFont(ofSize: size).familyName ?? ".AppleSystemUIFont",
+                    traits: traits,
+                    weight: 5,
+                    size: size
+                ) ?? NSFont.systemFont(ofSize: size)
+            }
+            return NSFont(name: name, size: size) ?? current
+        }
+        if range.length == 0 {
+            let current = textView.typingAttributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 14)
+            textView.typingAttributes[.font] = apply(current)
+            return
+        }
+        guard let storage = textView.textStorage else { return }
+        storage.beginEditing()
+        storage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
+            let current = (value as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+            storage.addAttribute(.font, value: apply(current), range: subrange)
+        }
+        storage.endEditing()
+        textView.didChangeText()
+    }
+
+    private func toggleList(in textView: NSTextView, ordered: Bool) {
+        let range = textView.selectedRange()
+        let ns = textView.string as NSString
+        var lineRange = ns.lineRange(for: range)
+        if lineRange.length == 0, rangeView.string.isEmpty {
+            let marker = ordered ? "1. " : "• "
+            textView.insertText(marker, replacementRange: range)
+            return
+        }
+        let lines = ns.substring(with: lineRange)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+        var next: [String] = []
+        var index = 1
+        for line in lines {
+            let raw = String(line)
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            if ordered {
+                if trimmed.range(of: #"^\d+\.\s+"#, options: .regularExpression) != nil {
+                    next.append(trimmed.replacingOccurrences(of: #"^\d+\.\s+"#, with: "", options: .regularExpression))
+                } else if trimmed.hasPrefix("• ") {
+                    next.append(String(format: "%d. %@", index, String(trimmed.dropFirst(2))))
+                    index += 1
+                } else {
+                    next.append(String(format: "%d. %@", index, raw))
+                    index += 1
+                }
+            } else {
+                if trimmed.hasPrefix("• ") {
+                    next.append(String(trimmed.dropFirst(2)))
+                } else if trimmed.range(of: #"^\d+\.\s+"#, options: .regularExpression) != nil {
+                    let stripped = trimmed.replacingOccurrences(of: #"^\d+\.\s+"#, with: "", options: .regularExpression)
+                    next.append("• \(stripped)")
+                } else {
+                    next.append("• \(raw)")
+                }
+            }
+        }
+        let replacement = next.joined(separator: "\n")
+        if textView.shouldChangeText(in: lineRange, replacementString: replacement) {
+            textView.replaceCharacters(in: lineRange, with: replacement)
+            textView.didChangeText()
+        }
+    }
+
+    private func changeIndent(in textView: NSTextView, delta: CGFloat) {
+        let range = textView.selectedRange()
+        guard let storage = textView.textStorage else { return }
+        let paragraphRange = (storage.string as NSString).paragraphRange(for: range)
+        storage.beginEditing()
+        storage.enumerateAttribute(.paragraphStyle, in: paragraphRange, options: []) { value, subrange, _ in
+            let style = ((value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle)
+                ?? NSMutableParagraphStyle()
+            style.headIndent = max(0, style.headIndent + delta)
+            style.firstLineHeadIndent = max(0, style.firstLineHeadIndent + delta)
+            storage.addAttribute(.paragraphStyle, value: style, range: subrange)
+        }
+        storage.endEditing()
+        textView.didChangeText()
+    }
+}
+
+/// NSTextView-backed rich body editor for compose.
+struct ComposeRichTextEditor: NSViewRepresentable {
+    @Binding var attributedText: NSAttributedString
+    @ObservedObject var bridge: ComposeEditorBridge
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = false
+
+        let textView = NSTextView()
+        textView.delegate = context.coordinator
+        textView.isRichText = true
+        textView.allowsUndo = true
+        textView.isEditable = true
+        textView.isSelectable = true
+        textView.importsGraphics = false
+        textView.usesFontPanel = true
+        textView.usesRuler = false
+        textView.isAutomaticQuoteSubstitutionEnabled = true
+        textView.isAutomaticDashSubstitutionEnabled = true
+        textView.isAutomaticTextReplacementEnabled = true
+        textView.isAutomaticSpellingCorrectionEnabled = true
+        textView.drawsBackground = false
+        textView.textContainerInset = NSSize(width: 8, height: 8)
+        textView.font = NSFont.systemFont(ofSize: 14)
+        textView.typingAttributes = [
+            .font: NSFont.systemFont(ofSize: 14),
+            .foregroundColor: NSColor.textColor
+        ]
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(
+            width: scroll.contentSize.width,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.string = ""
+        if attributedText.length > 0 {
+            textView.textStorage?.setAttributedString(attributedText)
+        }
+
+        scroll.documentView = textView
+        context.coordinator.bridge = bridge
+        bridge.textView = textView
+        return scroll
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        bridge.textView = textView
+        context.coordinator.parent = self
+        context.coordinator.bridge = bridge
+
+        if !context.coordinator.isEditing,
+           !textView.attributedString().isEqual(to: attributedText) {
+            let selected = textView.selectedRange()
+            textView.textStorage?.setAttributedString(attributedText)
+            let maxLen = textView.string.utf16.count
+            let location = min(selected.location, maxLen)
+            let length = min(selected.length, max(0, maxLen - location))
+            textView.setSelectedRange(NSRange(location: location, length: length))
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: ComposeRichTextEditor
+        var bridge: ComposeEditorBridge?
+        var isEditing = false
+
+        init(_ parent: ComposeRichTextEditor) {
+            self.parent = parent
+        }
+
+        func textDidBeginEditing(_ notification: Notification) {
+            isEditing = true
+        }
+
+        func textDidEndEditing(_ notification: Notification) {
+            isEditing = false
+            publish(notification)
+        }
+
+        func textDidChange(_ notification: Notification) {
+            publish(notification)
+        }
+
+        private func publish(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else { return }
+            parent.attributedText = textView.attributedString()
+        }
+    }
+}
+
+enum ComposeRichTextHTML {
+    static func html(from attributed: NSAttributedString) -> String {
+        guard attributed.length > 0 else { return "" }
+        let range = NSRange(location: 0, length: attributed.length)
+        guard let data = try? attributed.data(
+            from: range,
+            documentAttributes: [
+                .documentType: NSAttributedString.DocumentType.html,
+                .characterEncoding: String.Encoding.utf8.rawValue
+            ]
+        ),
+        let full = String(data: data, encoding: .utf8) else {
+            return escape(attributed.string).replacingOccurrences(of: "\n", with: "<br>\n")
+        }
+        return full
+    }
+
+    static func attributed(fromPlain plain: String, fontSize: CGFloat = 14) -> NSAttributedString {
+        NSAttributedString(
+            string: plain,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: fontSize),
+                .foregroundColor: NSColor.textColor
+            ]
+        )
+    }
+
+    static func escape(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    /// Merge reply body HTML with a quoted plain-text block.
+    static func combining(bodyHTML: String, quotePlain: String?) -> String? {
+        let trimmedBody = bodyHTML.trimmingCharacters(in: .whitespacesAndNewlines)
+        let quote = quotePlain?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmedBody.isEmpty && quote.isEmpty { return nil }
+        if quote.isEmpty { return trimmedBody.isEmpty ? nil : trimmedBody }
+
+        let quoteBlock = """
+        <br><br>
+        <blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex;white-space:pre-wrap;">
+        \(escape(quote))
+        </blockquote>
+        """
+        if trimmedBody.isEmpty { return quoteBlock }
+        // Prefer injecting before </body> when Apple’s HTML writer produced a full document.
+        if let range = trimmedBody.range(of: "</body>", options: .caseInsensitive) {
+            return trimmedBody.replacingCharacters(in: range, with: quoteBlock + "</body>")
+        }
+        return trimmedBody + quoteBlock
+    }
+}
+
+/// Thunderbird/Mail-style formatting toolbar above the compose editor.
+struct ComposeFormatBar: View {
+    @ObservedObject var bridge: ComposeEditorBridge
+    @State private var fontSize: CGFloat = 14
+    @State private var fontFamily = "System"
+
+    private let sizes: [CGFloat] = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36]
+    private let families = ["System", "Helvetica", "Helvetica Neue", "Arial", "Times New Roman", "Georgia", "Menlo", "Courier New"]
+
+    var body: some View {
+        HStack(spacing: 4) {
+            formatButton("bold", help: "Bold") { bridge.apply(.bold) }
+            formatButton("italic", help: "Italic") { bridge.apply(.italic) }
+            formatButton("underline", help: "Underline") { bridge.apply(.underline) }
+            formatButton("strikethrough", help: "Strikethrough") { bridge.apply(.strikethrough) }
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            formatButton("character.superscript", help: "Superscript") { bridge.apply(.superscript) }
+            formatButton("character.subscript", help: "Subscript") { bridge.apply(.subscriptText) }
+            Button {
+                bridge.apply(.unscript)
+            } label: {
+                Text("Xₙ")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 24, height: 22)
+            }
+            .help("Remove super/subscript")
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            formatButton("list.bullet", help: "Bulleted list") { bridge.apply(.bulletList) }
+            formatButton("list.number", help: "Numbered list") { bridge.apply(.numberedList) }
+            formatButton("decrease.indent", help: "Decrease indent") { bridge.apply(.decreaseIndent) }
+            formatButton("increase.indent", help: "Increase indent") { bridge.apply(.increaseIndent) }
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            formatButton("text.alignleft", help: "Align left") { bridge.apply(.alignLeft) }
+            formatButton("text.aligncenter", help: "Align center") { bridge.apply(.alignCenter) }
+            formatButton("text.alignright", help: "Align right") { bridge.apply(.alignRight) }
+            formatButton("text.justify", help: "Justify") { bridge.apply(.alignJustify) }
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            Picker("Font", selection: $fontFamily) {
+                ForEach(families, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 130)
+            .onChange(of: fontFamily) { _, name in
+                bridge.apply(.fontFamily(name))
+            }
+
+            Picker("Size", selection: $fontSize) {
+                ForEach(sizes, id: \.self) { size in
+                    Text("\(Int(size))").tag(size)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 64)
+            .onChange(of: fontSize) { _, size in
+                bridge.apply(.fontSize(size))
+            }
+
+            Menu {
+                Button("Text Color…") { bridge.apply(.textColor) }
+                Button("Highlight") { bridge.apply(.highlight) }
+                Button("Insert Link…") { bridge.apply(.insertLink) }
+                Divider()
+                Button("Clear Formatting") { bridge.apply(.clearFormatting) }
+            } label: {
+                Label("Advanced", systemImage: "ellipsis.circle")
+                    .labelStyle(.titleAndIcon)
+            }
+            .menuStyle(.borderlessButton)
+            .frame(width: 100)
+
+            Spacer(minLength: 0)
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.7))
+    }
+
+    private func formatButton(_ systemImage: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .frame(width: 24, height: 22)
+        }
+        .help(help)
+    }
+}

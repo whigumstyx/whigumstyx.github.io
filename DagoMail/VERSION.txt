@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v77-thunderbird-event-editor
+DagoMail build stamp: 2026-12-17-dagomail-v78-compose-rich-text

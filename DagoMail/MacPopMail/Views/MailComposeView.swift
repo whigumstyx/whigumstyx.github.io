@@ -36,6 +36,8 @@ struct MailComposeView: View {
     @State private var toAddress: String
     @State private var subjectText: String
     @State private var messageText: String
+    @State private var attributedBody: NSAttributedString
+    @StateObject private var editorBridge = ComposeEditorBridge()
     @State private var draftID: UUID
     @State private var pendingAttachments: [MailAttachment]
     @State private var quotedSource: MailMessage?
@@ -72,13 +74,16 @@ struct MailComposeView: View {
             _toAddress = State(initialValue: "")
             _subjectText = State(initialValue: "")
             _messageText = State(initialValue: "")
+            _attributedBody = State(initialValue: ComposeRichTextHTML.attributed(fromPlain: ""))
             _pendingAttachments = State(initialValue: [])
             _quotedSource = State(initialValue: nil)
         case .draft(let existing):
+            let plain = existing.body
             _draftID = State(initialValue: existing.id)
             _toAddress = State(initialValue: existing.to)
             _subjectText = State(initialValue: existing.subject)
-            _messageText = State(initialValue: existing.body)
+            _messageText = State(initialValue: plain)
+            _attributedBody = State(initialValue: Self.attributedBody(for: existing))
             _pendingAttachments = State(initialValue: existing.viewableAttachments)
             _quotedSource = State(initialValue: nil)
         case .reply(let message):
@@ -86,6 +91,7 @@ struct MailComposeView: View {
             _toAddress = State(initialValue: Self.extractAddress(message.from))
             _subjectText = State(initialValue: Self.replySubject(message.subject))
             _messageText = State(initialValue: "")
+            _attributedBody = State(initialValue: ComposeRichTextHTML.attributed(fromPlain: ""))
             _pendingAttachments = State(initialValue: [])
             _quotedSource = State(initialValue: message)
         case .replyAll(let message):
@@ -93,6 +99,7 @@ struct MailComposeView: View {
             _toAddress = State(initialValue: Self.replyAllRecipients(for: message, accountEmail: accountEmail))
             _subjectText = State(initialValue: Self.replySubject(message.subject))
             _messageText = State(initialValue: "")
+            _attributedBody = State(initialValue: ComposeRichTextHTML.attributed(fromPlain: ""))
             _pendingAttachments = State(initialValue: [])
             _quotedSource = State(initialValue: message)
         case .forward(let message):
@@ -100,6 +107,7 @@ struct MailComposeView: View {
             _toAddress = State(initialValue: "")
             _subjectText = State(initialValue: Self.forwardSubject(message.subject))
             _messageText = State(initialValue: "")
+            _attributedBody = State(initialValue: ComposeRichTextHTML.attributed(fromPlain: ""))
             _pendingAttachments = State(initialValue: message.viewableAttachments)
             _quotedSource = State(initialValue: message)
         }
@@ -166,13 +174,17 @@ struct MailComposeView: View {
                 Divider()
             }
 
-            TextEditor(text: $messageText)
-                .font(.body)
-                .scrollContentBackground(.hidden)
+            ComposeFormatBar(bridge: editorBridge)
+            Divider()
+
+            ComposeRichTextEditor(attributedText: $attributedBody, bridge: editorBridge)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
                 .padding(.bottom, 8)
+                .onChange(of: attributedBody.string) { _, newValue in
+                    messageText = newValue
+                }
                 // Keep the original / forwarded message pinned under the reply editor.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let quotedSource {
@@ -320,7 +332,26 @@ struct MailComposeView: View {
 
     private func applySignature(id: UUID?) {
         let signature = signatureStore.signature(id: id)
-        messageText = SignatureStore.applying(signature, to: messageText)
+        let nextPlain = SignatureStore.applying(signature, to: attributedBody.string)
+        attributedBody = ComposeRichTextHTML.attributed(fromPlain: nextPlain)
+        messageText = nextPlain
+    }
+
+    private static func attributedBody(for message: MailMessage) -> NSAttributedString {
+        if let html = message.htmlBody,
+           !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let data = html.data(using: .utf8),
+           let parsed = try? NSAttributedString(
+            data: data,
+            options: [
+                .documentType: NSAttributedString.DocumentType.html,
+                .characterEncoding: String.Encoding.utf8.rawValue
+            ],
+            documentAttributes: nil
+           ) {
+            return parsed
+        }
+        return ComposeRichTextHTML.attributed(fromPlain: message.body)
     }
 
     private func originalMessagePane(_ message: MailMessage) -> some View {
@@ -420,24 +451,30 @@ struct MailComposeView: View {
     }
 
     private func makeMessage(folder: MailFolder) -> MailMessage {
-        let composedBody: String
+        let replyPlain = attributedBody.string
+        let replyHTML = ComposeRichTextHTML.html(from: attributedBody)
+        let quote: String?
         if let quotedSource {
-            let prefix = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let quote: String
             switch mode {
             case .forward:
                 quote = Self.forwardedBody(for: quotedSource)
             default:
                 quote = Self.quotedBody(for: quotedSource)
             }
-            if prefix.isEmpty {
-                composedBody = quote.trimmingCharacters(in: .whitespacesAndNewlines)
-            } else {
-                composedBody = prefix + "\n\n" + quote.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
         } else {
-            composedBody = messageText
+            quote = nil
         }
+
+        let composedBody: String
+        if let quote {
+            let prefix = replyPlain.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedQuote = quote.trimmingCharacters(in: .whitespacesAndNewlines)
+            composedBody = prefix.isEmpty ? trimmedQuote : prefix + "\n\n" + trimmedQuote
+        } else {
+            composedBody = replyPlain
+        }
+
+        let composedHTML = ComposeRichTextHTML.combining(bodyHTML: replyHTML, quotePlain: quote)
 
         return MailMessage(
             id: draftID,
@@ -446,6 +483,7 @@ struct MailComposeView: View {
             to: toAddress.trimmingCharacters(in: .whitespacesAndNewlines),
             subject: subjectText,
             body: composedBody,
+            htmlBody: composedHTML,
             date: Date(),
             isRead: true,
             attachments: pendingAttachments,

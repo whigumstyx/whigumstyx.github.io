@@ -172,6 +172,7 @@ final class MailService: ObservableObject {
                 to: draft.to,
                 subject: draft.subject,
                 body: draft.body,
+                htmlBody: draft.htmlBody,
                 displayName: account.displayName,
                 attachments: draft.viewableAttachments
             )
@@ -211,6 +212,7 @@ final class MailService: ObservableObject {
                 accessToken: token,
                 subject: draft.subject,
                 body: draft.body,
+                htmlBody: draft.htmlBody,
                 to: draft.to,
                 attachments: draft.viewableAttachments
             )

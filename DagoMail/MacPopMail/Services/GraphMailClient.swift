@@ -107,6 +107,7 @@ enum GraphMailClient {
         accessToken: String,
         subject: String,
         body: String,
+        htmlBody: String? = nil,
         to: String,
         attachments: [MailAttachment] = [],
         saveToSentItems: Bool = true
@@ -121,11 +122,13 @@ enum GraphMailClient {
             return ["emailAddress": emailAddress]
         }
 
+        let trimmedHTML = htmlBody?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let useHTML = !(trimmedHTML?.isEmpty ?? true)
         var message: [String: Any] = [
             "subject": subject,
             "body": [
-                "contentType": "Text",
-                "content": body
+                "contentType": useHTML ? "HTML" : "Text",
+                "content": useHTML ? (trimmedHTML ?? body) : body
             ],
             "toRecipients": recipients
         ]

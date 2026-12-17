@@ -25,6 +25,7 @@ enum SMTPClient {
         to: String,
         subject: String,
         body: String,
+        htmlBody: String? = nil,
         displayName: String,
         attachments: [MailAttachment] = []
     ) async throws {
@@ -62,6 +63,7 @@ enum SMTPClient {
                 to: to,
                 subject: subject,
                 body: body,
+                htmlBody: htmlBody,
                 attachments: attachments
             )
             try await client.send(message)
@@ -83,6 +85,7 @@ enum SMTPClient {
         to: String,
         subject: String,
         body: String,
+        htmlBody: String?,
         attachments: [MailAttachment]
     ) -> String {
         let formatter = DateFormatter()
@@ -104,29 +107,26 @@ enum SMTPClient {
             "MIME-Version: 1.0"
         ]
 
+        let normalizedPlain = body
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\n", with: "\r\n")
+        let trimmedHTML = htmlBody?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasHTML = !(trimmedHTML?.isEmpty ?? true)
+        let bodyPart = mimeBodyPart(plain: normalizedPlain, html: hasHTML ? trimmedHTML : nil)
+
         let fileAttachments = attachments.filter { !$0.contentBase64.isEmpty }
         if fileAttachments.isEmpty {
-            let stuffedBody = dotStuff(body)
-            return (headers + [
-                "Content-Type: text/plain; charset=utf-8",
-                "Content-Transfer-Encoding: 8bit",
-                "",
-                stuffedBody,
-                ""
-            ]).joined(separator: "\r\n")
+            return dotStuff((headers + bodyPart + [""]).joined(separator: "\r\n"))
         }
 
         let boundary = "DagoMail_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
         var parts: [String] = headers + [
             "Content-Type: multipart/mixed; boundary=\"\(boundary)\"",
             "",
-            "--\(boundary)",
-            "Content-Type: text/plain; charset=utf-8",
-            "Content-Transfer-Encoding: 8bit",
-            "",
-            body.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n"),
-            ""
+            "--\(boundary)"
         ]
+        parts += bodyPart
+        parts.append("")
 
         for attachment in fileAttachments {
             let filename = sanitizeFilename(attachment.filename)
@@ -145,6 +145,40 @@ enum SMTPClient {
         parts.append("--\(boundary)--")
         parts.append("")
         return dotStuff(parts.joined(separator: "\r\n"))
+    }
+
+    /// Plain-only headers+body, or multipart/alternative when HTML is present.
+    private static func mimeBodyPart(plain: String, html: String?) -> [String] {
+        guard let html, !html.isEmpty else {
+            return [
+                "Content-Type: text/plain; charset=utf-8",
+                "Content-Transfer-Encoding: 8bit",
+                "",
+                plain
+            ]
+        }
+
+        let boundary = "DagoMailAlt_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        let normalizedHTML = html
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\n", with: "\r\n")
+        return [
+            "Content-Type: multipart/alternative; boundary=\"\(boundary)\"",
+            "",
+            "--\(boundary)",
+            "Content-Type: text/plain; charset=utf-8",
+            "Content-Transfer-Encoding: 8bit",
+            "",
+            plain,
+            "",
+            "--\(boundary)",
+            "Content-Type: text/html; charset=utf-8",
+            "Content-Transfer-Encoding: 8bit",
+            "",
+            normalizedHTML,
+            "",
+            "--\(boundary)--"
+        ]
     }
 
     private static func sanitizeFilename(_ name: String) -> String {
