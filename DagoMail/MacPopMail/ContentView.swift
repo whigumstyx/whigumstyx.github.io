@@ -92,7 +92,10 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                topMenuBar
+                // Email keeps Calendar/Browser tabs in the inbox column header.
+                if workspace != .email {
+                    topMenuBar
+                }
                 Group {
                     switch workspace {
                     case .email:
@@ -174,7 +177,7 @@ struct ContentView: View {
         }
     }
 
-    /// Workspace switcher only — mail actions live on the customizable system toolbar.
+    /// Workspace switcher for Calendar / Browser (Email hosts tabs in the inbox header).
     private var topMenuBar: some View {
         HStack(alignment: .center, spacing: 0) {
             workspaceTabs
@@ -191,21 +194,45 @@ struct ContentView: View {
         }
     }
 
+    /// Folder title + Email / Calendar / Browser tabs above the message list.
+    private var inboxColumnHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Label(store.displayName(for: folder), systemImage: folder.systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .lineLimit(1)
+                .help(store.displayName(for: folder))
+
+            Spacer(minLength: 8)
+
+            workspaceTabs
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(appearance.themeTemplate.chromeBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+    }
+
     private var workspaceTabs: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(AppWorkspace.allCases) { tab in
                 let active = workspace == tab
                 Button {
                     workspaceRaw = tab.rawValue
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: tab.systemImage)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                         Text(tab.rawValue)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
                     .foregroundStyle(tabForeground(active: active))
                     .background(tabBackground(active: active))
                     .overlay {
@@ -264,36 +291,40 @@ struct ContentView: View {
 
             mailboxResizeHandle
 
-            MessageListView(
-                folder: folder,
-                messages: store.messages(in: folder),
-                searchText: searchText,
-                selectedIDs: $store.selectedMessageIDs,
-                onMove: { ids, destination in
-                    _ = moveMessages(ids, to: destination)
-                },
-                onMoveToTrash: trashMessages,
-                onMarkSpam: markSpam,
-                onDeleteForever: deleteForever,
-                onToggleRead: { id, isRead in
-                    try? store.markRead(id, isRead: isRead)
-                },
-                onSetFlag: { id, color in
-                    try? mailService.setFlag(id, color: color)
-                },
-                onToggleFlag: { id in
-                    try? mailService.toggleFlag(id)
-                },
-                onReply: { message in
-                    presentCompose(.reply(message))
-                },
-                onReplyAll: { message in
-                    presentCompose(.replyAll(message))
-                },
-                onForward: { message in
-                    presentCompose(.forward(message))
-                }
-            )
+            VStack(spacing: 0) {
+                inboxColumnHeader
+                MessageListView(
+                    folder: folder,
+                    messages: store.messages(in: folder),
+                    searchText: searchText,
+                    selectedIDs: $store.selectedMessageIDs,
+                    onMove: { ids, destination in
+                        _ = moveMessages(ids, to: destination)
+                    },
+                    onMoveToTrash: trashMessages,
+                    onMarkSpam: markSpam,
+                    onDeleteForever: deleteForever,
+                    onToggleRead: { id, isRead in
+                        try? store.markRead(id, isRead: isRead)
+                    },
+                    onSetFlag: { id, color in
+                        try? mailService.setFlag(id, color: color)
+                    },
+                    onToggleFlag: { id in
+                        try? mailService.toggleFlag(id)
+                    },
+                    onReply: { message in
+                        presentCompose(.reply(message))
+                    },
+                    onReplyAll: { message in
+                        presentCompose(.replyAll(message))
+                    },
+                    onForward: { message in
+                        presentCompose(.forward(message))
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             .frame(minWidth: 280, idealWidth: 360, maxWidth: 480)
             .frame(maxHeight: .infinity)
             .background(appearance.themeTemplate.listBackground)
