@@ -148,11 +148,31 @@ struct CalendarBook: Identifiable, Codable, Hashable {
 }
 
 enum CalendarViewMode: String, CaseIterable, Identifiable {
-    case month = "Month"
-    case week = "Week"
     case day = "Day"
+    case week = "Week"
+    case multiweek = "Multiweek"
+    case month = "Month"
 
     var id: String { rawValue }
+}
+
+struct CalendarTask: Identifiable, Codable, Hashable {
+    var id: UUID
+    var title: String
+    var isCompleted: Bool
+    var createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        isCompleted: Bool = false,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.title = title
+        self.isCompleted = isCompleted
+        self.createdAt = createdAt
+    }
 }
 
 enum EventEditorTab: String, CaseIterable, Identifiable {

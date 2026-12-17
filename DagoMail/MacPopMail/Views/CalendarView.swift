@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Thunderbird-style calendar: left calendars + mini month, main month/week/day grid, event details.
+/// Thunderbird-style calendar: New Event + calendars + mini month (bottom),
+/// filter/event list + Day/Week/Multiweek/Month grid, Tasks rail.
 struct CalendarView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var calendarStore: CalendarStore
@@ -9,11 +10,25 @@ struct CalendarView: View {
     @State private var showEditor = false
     @State private var editingEventID: UUID?
     @State private var editorDay = Date()
+    @State private var newTaskTitle = ""
+    @State private var tasksExpanded = true
+
+    private var accentBlue: Color {
+        appearance.themeTemplate == .tron
+            ? AppThemeTemplate.tronCyan
+            : Color(red: 0.29, green: 0.62, blue: 1.0)
+    }
+
+    private var monthTitleOrange: Color {
+        appearance.themeTemplate == .tron
+            ? Color(red: 1.0, green: 0.55, blue: 0.2)
+            : Color(red: 1.0, green: 0.72, blue: 0.42)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
             calendarSidebar
-                .frame(width: 220)
+                .frame(width: 232)
                 .frame(maxHeight: .infinity)
                 .background(appearance.sidebarBackground)
                 .dagoLayoutOutline(
@@ -21,17 +36,26 @@ struct CalendarView: View {
                     enabled: appearance.showsLayoutOutlines
                 )
 
-            Rectangle()
-                .fill(appearance.themeTemplate.hairline)
-                .frame(width: 1)
+            paneDivider
 
             VStack(spacing: 0) {
-                calendarToolbar
-                Divider().overlay(appearance.themeTemplate.hairline)
+                eventFilterBar
+                paneDivider.frame(height: 1)
+                upcomingEventsTable
+                paneDivider.frame(height: 1)
+                calendarChromeHeader
+                paneDivider.frame(height: 1)
                 mainCalendarPane
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(appearance.themeTemplate.listBackground)
+
+            paneDivider
+
+            tasksPane
+                .frame(width: 200)
+                .frame(maxHeight: .infinity)
+                .background(appearance.sidebarBackground)
         }
         .sheet(isPresented: $showEditor) {
             EventEditorView(eventID: editingEventID, defaultDay: editorDay)
@@ -40,15 +64,36 @@ struct CalendarView: View {
         }
     }
 
-    // MARK: - Sidebar
+    private var paneDivider: some View {
+        Rectangle()
+            .fill(appearance.themeTemplate.hairline)
+            .frame(width: 1)
+            .frame(maxHeight: .infinity)
+    }
+
+    // MARK: - Sidebar (mini calendar stays at bottom)
 
     private var calendarSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Button {
+                beginNewEvent()
+            } label: {
+                Label("New Event", systemImage: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(accentBlue)
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+
             Text("Calendars")
-                .font(appearance.uiFontHeadline)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
+                .padding(.bottom, 6)
 
             ForEach(calendarStore.calendars) { book in
                 Button {
@@ -56,13 +101,14 @@ struct CalendarView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: book.isVisible ? "checkmark.square.fill" : "square")
-                            .foregroundStyle(book.color)
+                            .foregroundStyle(book.isVisible ? book.color : .secondary)
                         Circle()
                             .fill(book.color)
                             .frame(width: 8, height: 8)
                         Text(book.name)
-                            .font(appearance.uiFont)
+                            .font(.system(size: 12))
                             .foregroundStyle(.primary)
+                            .lineLimit(1)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12)
@@ -74,6 +120,7 @@ struct CalendarView: View {
 
             Spacer(minLength: 12)
 
+            // Keep mini calendar at the bottom of the sidebar (current placement).
             miniMonth
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
@@ -83,21 +130,41 @@ struct CalendarView: View {
     private var miniMonth: some View {
         let cal = Calendar.current
         let month = calendarStore.visibleMonth
-        let days = monthGridDays(for: month)
+        let days = monthGridDays(for: month, padToSixWeeks: false)
         let weekdaySymbols = cal.veryShortWeekdaySymbols
 
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 4) {
                 Button { calendarStore.shiftVisibleMonth(by: -1) } label: {
                     Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
                 }
                 .buttonStyle(.plain)
-                Spacer()
+                Button {
+                    calendarStore.shiftVisibleMonth(by: -12)
+                } label: {
+                    Image(systemName: "chevron.left.2")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .help("Previous year")
+
+                Spacer(minLength: 0)
                 Text(monthTitle(month))
-                    .font(.caption.weight(.semibold))
-                Spacer()
+                    .font(.system(size: 11, weight: .semibold))
+                Spacer(minLength: 0)
+
+                Button {
+                    calendarStore.shiftVisibleMonth(by: 12)
+                } label: {
+                    Image(systemName: "chevron.right.2")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .help("Next year")
                 Button { calendarStore.shiftVisibleMonth(by: 1) } label: {
                     Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
                 }
                 .buttonStyle(.plain)
             }
@@ -120,10 +187,13 @@ struct CalendarView: View {
                             Text("\(cal.component(.day, from: day))")
                                 .font(.system(size: 10, weight: isToday ? .bold : .regular))
                                 .frame(maxWidth: .infinity, minHeight: 18)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                        .fill(isSelected ? appearance.themeTemplate.listRowSelection : Color.clear)
-                                )
+                                .background {
+                                    if isSelected {
+                                        Circle().fill(Color.primary.opacity(0.22))
+                                    } else if isToday {
+                                        Circle().strokeBorder(accentBlue, lineWidth: 1.5)
+                                    }
+                                }
                                 .foregroundStyle(inMonth ? Color.primary : Color.secondary.opacity(0.45))
                         }
                         .buttonStyle(.plain)
@@ -135,18 +205,112 @@ struct CalendarView: View {
         }
         .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(appearance.themeTemplate.chromeBackground.opacity(0.55))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .strokeBorder(appearance.themeTemplate.hairline.opacity(0.7), lineWidth: 1)
         )
     }
 
-    // MARK: - Toolbar
+    // MARK: - Filter + upcoming list
 
-    private var calendarToolbar: some View {
+    private var eventFilterBar: some View {
         HStack(spacing: 10) {
-            Button("Today") { calendarStore.goToToday() }
-                .buttonStyle(.bordered)
+            Picker("Filter", selection: $calendarStore.eventFilter) {
+                ForEach(CalendarEventFilter.allCases) { filter in
+                    Text(filter.rawValue).tag(filter)
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: 260)
 
+            Text("contain")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+
+            TextField("Search events", text: $calendarStore.eventSearch)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 220)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var upcomingEventsTable: some View {
+        let rows = calendarStore.filteredAgendaEvents()
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                tableHeader("Title", width: nil)
+                tableHeader("Start", width: 140)
+                tableHeader("End", width: 140)
+                tableHeader("Category", width: 120)
+            }
+            .background(appearance.themeTemplate.chromeBackground.opacity(0.65))
+
+            if rows.isEmpty {
+                Text("No matching events")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(rows.prefix(8)) { event in
+                            Button {
+                                calendarStore.selectedEventID = event.id
+                                calendarStore.selectDay(event.start)
+                                beginEdit(event)
+                            } label: {
+                                HStack(spacing: 0) {
+                                    tableCell(event.title, width: nil, bold: true)
+                                    tableCell(agendaDate(event.start), width: 140)
+                                    tableCell(agendaDate(event.end), width: 140)
+                                    tableCell(event.category == "None" ? "" : event.category, width: 120)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider().overlay(appearance.themeTemplate.hairline.opacity(0.5))
+                        }
+                    }
+                }
+                .frame(maxHeight: 120)
+            }
+        }
+        .background(appearance.themeTemplate.listBackground)
+    }
+
+    private func tableHeader(_ title: String, width: CGFloat?) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: width, alignment: .leading)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+    }
+
+    private func tableCell(_ text: String, width: CGFloat?, bold: Bool = false) -> some View {
+        Text(text.isEmpty ? "—" : text)
+            .font(.system(size: 11, weight: bold ? .semibold : .regular))
+            .lineLimit(1)
+            .frame(width: width, alignment: .leading)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+    }
+
+    // MARK: - Calendar chrome
+
+    private var calendarChromeHeader: some View {
+        HStack(spacing: 10) {
             Button { step(-1) } label: {
                 Image(systemName: "chevron.left")
             }
@@ -158,26 +322,39 @@ struct CalendarView: View {
             .buttonStyle(.borderless)
 
             Text(periodTitle)
-                .font(appearance.uiFontHeadline)
-                .frame(minWidth: 160, alignment: .leading)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(monthTitleOrange)
 
-            Picker("View", selection: $calendarStore.viewMode) {
+            Text(calendarWeekRangeLabel)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 0) {
                 ForEach(CalendarViewMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
+                    let selected = calendarStore.viewMode == mode
+                    Button {
+                        calendarStore.viewMode = mode
+                    } label: {
+                        Text(mode.rawValue)
+                            .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(selected ? accentBlue.opacity(0.22) : Color.clear)
+                            .overlay {
+                                Rectangle()
+                                    .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
+                            }
+                            .foregroundStyle(selected ? accentBlue : Color.primary)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 240)
 
-            Spacer(minLength: 0)
-
-            Button {
-                beginNewEvent()
-            } label: {
-                Label("New Event", systemImage: "plus")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(appearance.accentColor)
+            Button("Today") { calendarStore.goToToday() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -190,7 +367,9 @@ struct CalendarView: View {
     private var mainCalendarPane: some View {
         switch calendarStore.viewMode {
         case .month:
-            monthGrid
+            monthGrid(weeks: 6)
+        case .multiweek:
+            monthGrid(weeks: 2, startingFromSelected: true)
         case .week:
             weekStrip
         case .day:
@@ -198,32 +377,60 @@ struct CalendarView: View {
         }
     }
 
-    private var monthGrid: some View {
-        let days = monthGridDays(for: calendarStore.visibleMonth)
+    private func monthGrid(weeks: Int, startingFromSelected: Bool = false) -> some View {
         let cal = Calendar.current
+        let days: [Date?]
+        if startingFromSelected {
+            days = multiweekDays(containing: calendarStore.selectedDate, weekCount: weeks)
+        } else {
+            days = monthGridDays(for: calendarStore.visibleMonth, padToSixWeeks: true)
+        }
         let weekdaySymbols = cal.shortWeekdaySymbols
+        let rows = days.chunked(into: 7)
 
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
+                Text(" ")
+                    .frame(width: 36)
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(accentBlue)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
             }
-            .background(appearance.themeTemplate.chromeBackground.opacity(0.4))
+            .background(appearance.themeTemplate.chromeBackground.opacity(0.45))
 
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7),
-                spacing: 0
-            ) {
-                ForEach(Array(days.enumerated()), id: \.offset) { _, day in
-                    monthDayCell(day)
+            ForEach(Array(rows.prefix(weeks).enumerated()), id: \.offset) { _, week in
+                HStack(spacing: 0) {
+                    weekNumberLabel(for: week.compactMap { $0 }.first)
+                    ForEach(Array(week.enumerated()), id: \.offset) { _, day in
+                        monthDayCell(day)
+                    }
                 }
             }
+            Spacer(minLength: 0)
         }
+    }
+
+    private func weekNumberLabel(for day: Date?) -> some View {
+        let number: String
+        if let day {
+            number = "W \(Calendar.current.component(.weekOfYear, from: day))"
+        } else {
+            number = ""
+        }
+        return Text(number)
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: 36, maxHeight: .infinity)
+            .background(appearance.themeTemplate.chromeBackground.opacity(0.28))
+            .overlay(alignment: .trailing) {
+                Rectangle()
+                    .fill(appearance.themeTemplate.hairline.opacity(0.6))
+                    .frame(width: 0.5)
+            }
     }
 
     @ViewBuilder
@@ -231,6 +438,7 @@ struct CalendarView: View {
         let cal = Calendar.current
         if let day {
             let inMonth = cal.isDate(day, equalTo: calendarStore.visibleMonth, toGranularity: .month)
+                || calendarStore.viewMode != .month
             let isSelected = cal.isDate(day, inSameDayAs: calendarStore.selectedDate)
             let isToday = cal.isDateInToday(day)
             let dayEvents = calendarStore.events(on: day)
@@ -240,10 +448,14 @@ struct CalendarView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
+                        Spacer(minLength: 0)
                         Text("\(cal.component(.day, from: day))")
                             .font(.system(size: 12, weight: isToday ? .bold : .semibold))
-                            .foregroundStyle(isToday ? appearance.accentColor : (inMonth ? .primary : .secondary.opacity(0.4)))
-                        Spacer(minLength: 0)
+                            .foregroundStyle(
+                                isToday
+                                    ? accentBlue
+                                    : (inMonth ? Color.primary : Color.secondary.opacity(0.4))
+                            )
                     }
                     ForEach(dayEvents.prefix(3)) { event in
                         Text(event.title)
@@ -253,8 +465,8 @@ struct CalendarView: View {
                             .padding(.vertical, 1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill((calendarStore.color(for: event)?.color ?? appearance.accentColor).opacity(0.75))
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .fill((calendarStore.color(for: event)?.color ?? accentBlue).opacity(0.8))
                             )
                             .foregroundStyle(.white)
                     }
@@ -265,12 +477,15 @@ struct CalendarView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(6)
-                .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
-                .background(isSelected ? appearance.themeTemplate.listRowSelection.opacity(0.55) : Color.clear)
+                .padding(5)
+                .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+                .background(isSelected ? appearance.themeTemplate.listRowSelection.opacity(0.4) : Color.clear)
                 .overlay {
                     Rectangle()
-                        .strokeBorder(appearance.themeTemplate.hairline.opacity(0.7), lineWidth: 0.5)
+                        .strokeBorder(
+                            isToday ? accentBlue : appearance.themeTemplate.hairline.opacity(0.75),
+                            lineWidth: isToday ? 2 : 0.5
+                        )
                 }
             }
             .buttonStyle(.plain)
@@ -282,7 +497,7 @@ struct CalendarView: View {
             }
         } else {
             Color.clear
-                .frame(minHeight: 88)
+                .frame(minHeight: 78)
                 .overlay {
                     Rectangle()
                         .strokeBorder(appearance.themeTemplate.hairline.opacity(0.4), lineWidth: 0.5)
@@ -308,13 +523,23 @@ struct CalendarView: View {
         let cal = Calendar.current
         let events = calendarStore.events(on: day)
         let isSelected = cal.isDate(day, inSameDayAs: calendarStore.selectedDate)
+        let isToday = cal.isDateInToday(day)
 
         return VStack(alignment: .leading, spacing: 0) {
             Text(dayHeader(day))
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isToday ? accentBlue : .primary)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(isSelected ? appearance.themeTemplate.listRowSelection.opacity(0.5) : appearance.themeTemplate.chromeBackground.opacity(0.35))
+                .background(
+                    isSelected
+                        ? appearance.themeTemplate.listRowSelection.opacity(0.45)
+                        : appearance.themeTemplate.chromeBackground.opacity(0.35)
+                )
+                .overlay {
+                    Rectangle()
+                        .strokeBorder(isToday ? accentBlue : Color.clear, lineWidth: 1.5)
+                }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
@@ -350,7 +575,7 @@ struct CalendarView: View {
     }
 
     private func eventRow(_ event: CalendarEvent) -> some View {
-        let color = calendarStore.color(for: event)?.color ?? appearance.accentColor
+        let color = calendarStore.color(for: event)?.color ?? accentBlue
         return Button {
             calendarStore.selectedEventID = event.id
             beginEdit(event)
@@ -376,7 +601,7 @@ struct CalendarView: View {
             }
             .padding(8)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(color.opacity(0.12))
             )
         }
@@ -387,6 +612,91 @@ struct CalendarView: View {
                 calendarStore.deleteEvent(event.id)
             }
         }
+    }
+
+    // MARK: - Tasks pane
+
+    private var tasksPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    tasksExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: tasksExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("Tasks")
+                        .font(.system(size: 12, weight: .semibold))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(appearance.themeTemplate.chromeBackground.opacity(0.45))
+
+            if tasksExpanded {
+                Toggle("Show completed Tasks", isOn: $calendarStore.showCompletedTasks)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+
+                Text("Title")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(calendarStore.visibleTasks) { task in
+                            HStack(alignment: .top, spacing: 6) {
+                                Button {
+                                    calendarStore.toggleTask(task.id)
+                                } label: {
+                                    Image(systemName: task.isCompleted ? "checkmark.square.fill" : "square")
+                                        .foregroundStyle(task.isCompleted ? accentBlue : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                                Text(task.title)
+                                    .font(.system(size: 11))
+                                    .strikethrough(task.isCompleted)
+                                    .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 2)
+                            .contextMenu {
+                                Button("Delete", role: .destructive) {
+                                    calendarStore.deleteTask(task.id)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    TextField("New task", text: $newTaskTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11))
+                        .onSubmit { addTask() }
+                    Button("Add") { addTask() }
+                        .controlSize(.small)
+                        .disabled(newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(8)
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func addTask() {
+        calendarStore.addTask(title: newTaskTitle)
+        newTaskTitle = ""
     }
 
     // MARK: - Actions / helpers
@@ -410,7 +720,7 @@ struct CalendarView: View {
             if let aligned = Calendar.current.date(byAdding: .month, value: direction, to: calendarStore.selectedDate) {
                 calendarStore.selectDay(aligned)
             }
-        case .week:
+        case .multiweek, .week:
             calendarStore.shiftSelected(by: 7 * direction, component: .day)
         case .day:
             calendarStore.shiftSelected(by: direction, component: .day)
@@ -421,16 +731,50 @@ struct CalendarView: View {
         switch calendarStore.viewMode {
         case .month:
             return monthTitle(calendarStore.visibleMonth)
-        case .week:
+        case .multiweek, .week:
             let days = weekDays(containing: calendarStore.selectedDate)
-            guard let first = days.first, let last = days.last else { return "" }
+            guard let first = days.first else { return monthTitle(calendarStore.selectedDate) }
+            if calendarStore.viewMode == .multiweek {
+                let span = multiweekDays(containing: calendarStore.selectedDate, weekCount: 2).compactMap { $0 }
+                if let start = span.first, let end = span.last {
+                    let fmt = DateFormatter()
+                    fmt.dateFormat = "MMM d"
+                    return "\(fmt.string(from: start)) – \(fmt.string(from: end))"
+                }
+            }
             let fmt = DateFormatter()
             fmt.dateFormat = "MMM d"
-            return "\(fmt.string(from: first)) – \(fmt.string(from: last))"
+            if let last = days.last {
+                return "\(fmt.string(from: first)) – \(fmt.string(from: last))"
+            }
+            return fmt.string(from: first)
         case .day:
             let fmt = DateFormatter()
             fmt.dateStyle = .full
             return fmt.string(from: calendarStore.selectedDate)
+        }
+    }
+
+    private var calendarWeekRangeLabel: String {
+        let cal = Calendar.current
+        switch calendarStore.viewMode {
+        case .month:
+            let days = monthGridDays(for: calendarStore.visibleMonth, padToSixWeeks: true).compactMap { $0 }
+            guard let first = days.first, let last = days.last else { return "" }
+            let a = cal.component(.weekOfYear, from: first)
+            let b = cal.component(.weekOfYear, from: last)
+            return a == b ? "CWs: \(a)" : "CWs: \(a)-\(b)"
+        case .multiweek:
+            let days = multiweekDays(containing: calendarStore.selectedDate, weekCount: 2).compactMap { $0 }
+            guard let first = days.first, let last = days.last else { return "" }
+            let a = cal.component(.weekOfYear, from: first)
+            let b = cal.component(.weekOfYear, from: last)
+            return a == b ? "CWs: \(a)" : "CWs: \(a)-\(b)"
+        case .week:
+            let day = calendarStore.selectedDate
+            return "CW: \(cal.component(.weekOfYear, from: day))"
+        case .day:
+            return "CW: \(cal.component(.weekOfYear, from: calendarStore.selectedDate))"
         }
     }
 
@@ -446,6 +790,12 @@ struct CalendarView: View {
         return fmt.string(from: date)
     }
 
+    private func agendaDate(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "M/d/yyyy h:mm a"
+        return fmt.string(from: date)
+    }
+
     private func eventTimeLabel(_ event: CalendarEvent) -> String {
         if event.allDay { return "All day" }
         let fmt = DateFormatter()
@@ -453,7 +803,7 @@ struct CalendarView: View {
         return "\(fmt.string(from: event.start)) – \(fmt.string(from: event.end))"
     }
 
-    private func monthGridDays(for month: Date) -> [Date?] {
+    private func monthGridDays(for month: Date, padToSixWeeks: Bool) -> [Date?] {
         let cal = Calendar.current
         guard let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: month)),
               let range = cal.range(of: .day, in: .month, for: monthStart) else {
@@ -470,9 +820,25 @@ struct CalendarView: View {
         while days.count % 7 != 0 {
             days.append(nil)
         }
-        // Prefer 6 weeks like Thunderbird month view.
-        while days.count < 42 {
-            days.append(nil)
+        if padToSixWeeks {
+            while days.count < 42 {
+                if let last = days.compactMap({ $0 }).last,
+                   let next = cal.date(byAdding: .day, value: 1, to: last) {
+                    days.append(next)
+                } else {
+                    days.append(nil)
+                }
+            }
+        }
+        return days
+    }
+
+    private func multiweekDays(containing date: Date, weekCount: Int) -> [Date?] {
+        let week = weekDays(containing: date)
+        guard let start = week.first else { return [] }
+        var days: [Date?] = []
+        for offset in 0..<(weekCount * 7) {
+            days.append(Calendar.current.date(byAdding: .day, value: offset, to: start))
         }
         return days
     }
@@ -486,5 +852,19 @@ struct CalendarView: View {
             return [startOfDay]
         }
         return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: weekStart) }
+    }
+}
+
+private extension Array {
+    func chunked(into size: Int) -> [[Element]] {
+        guard size > 0 else { return [] }
+        var result: [[Element]] = []
+        var index = startIndex
+        while index < endIndex {
+            let next = self.index(index, offsetBy: size, limitedBy: endIndex) ?? endIndex
+            result.append(Array(self[index..<next]))
+            index = next
+        }
+        return result
     }
 }

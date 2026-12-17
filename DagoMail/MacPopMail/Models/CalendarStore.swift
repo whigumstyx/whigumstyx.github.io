@@ -8,14 +8,19 @@ final class CalendarStore: ObservableObject {
 
     @Published private(set) var calendars: [CalendarBook] = []
     @Published private(set) var events: [CalendarEvent] = []
+    @Published private(set) var tasks: [CalendarTask] = []
     @Published var selectedDate: Date = Calendar.current.startOfDay(for: Date())
     @Published var visibleMonth: Date = Calendar.current.startOfDay(for: Date())
     @Published var viewMode: CalendarViewMode = .month
     @Published var selectedEventID: UUID?
+    @Published var eventFilter: CalendarEventFilter = .next7Days
+    @Published var eventSearch = ""
+    @Published var showCompletedTasks = false
 
     private enum Keys {
         static let calendars = "dagomail.calendars"
         static let events = "dagomail.calendarEvents"
+        static let tasks = "dagomail.calendarTasks"
     }
 
     private init() {
@@ -50,6 +55,71 @@ final class CalendarStore: ObservableObject {
         return events
             .filter { visibleIDs.contains($0.calendarID) && $0.start < interval.end && $0.end > interval.start }
             .sorted { $0.start < $1.start }
+    }
+
+    /// Upcoming / filtered events for the Thunderbird-style list above the grid.
+    func filteredAgendaEvents(reference: Date = Date()) -> [CalendarEvent] {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: reference)
+        let visibleIDs = Set(visibleCalendars.map(\.id))
+        let query = eventSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let end: Date
+        switch eventFilter {
+        case .next7Days:
+            end = cal.date(byAdding: .day, value: 7, to: start) ?? start
+        case .next14Days:
+            end = cal.date(byAdding: .day, value: 14, to: start) ?? start
+        case .thisMonth:
+            end = cal.date(byAdding: .month, value: 1, to: start) ?? start
+        case .allUpcoming:
+            end = cal.date(byAdding: .year, value: 2, to: start) ?? start
+        }
+
+        return events
+            .filter { visibleIDs.contains($0.calendarID) }
+            .filter { $0.start >= start && $0.start < end }
+            .filter { event in
+                guard !query.isEmpty else { return true }
+                return event.title.lowercased().contains(query)
+                    || event.location.lowercased().contains(query)
+                    || event.category.lowercased().contains(query)
+            }
+            .sorted { $0.start < $1.start }
+    }
+
+    var visibleTasks: [CalendarTask] {
+        let list = showCompletedTasks ? tasks : tasks.filter { !$0.isCompleted }
+        return list.sorted { lhs, rhs in
+            if lhs.isCompleted != rhs.isCompleted { return !lhs.isCompleted && rhs.isCompleted }
+            return lhs.createdAt > rhs.createdAt
+        }
+    }
+
+    func addTask(title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        tasks.insert(CalendarTask(title: trimmed), at: 0)
+        save()
+    }
+
+    func toggleTask(_ id: UUID) {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[index].isCompleted.toggle()
+        save()
+    }
+
+    func deleteTask(_ id: UUID) {
+        tasks.removeAll { $0.id == id }
+        save()
+    }
+
+    func updateTaskTitle(_ id: UUID, title: String) {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        tasks[index].title = trimmed
+        save()
     }
 
     func color(for event: CalendarEvent) -> CalendarBook? {
@@ -163,6 +233,10 @@ final class CalendarStore: ObservableObject {
            let decoded = try? decoder.decode([CalendarEvent].self, from: data) {
             events = decoded
         }
+        if let data = defaults.data(forKey: Keys.tasks),
+           let decoded = try? decoder.decode([CalendarTask].self, from: data) {
+            tasks = decoded
+        }
     }
 
     private func save() {
@@ -175,5 +249,17 @@ final class CalendarStore: ObservableObject {
         if let data = try? encoder.encode(events) {
             defaults.set(data, forKey: Keys.events)
         }
+        if let data = try? encoder.encode(tasks) {
+            defaults.set(data, forKey: Keys.tasks)
+        }
     }
+}
+
+enum CalendarEventFilter: String, CaseIterable, Identifiable {
+    case next7Days = "Events in the Next 7 Days"
+    case next14Days = "Events in the Next 14 Days"
+    case thisMonth = "Events This Month"
+    case allUpcoming = "All Upcoming Events"
+
+    var id: String { rawValue }
 }
