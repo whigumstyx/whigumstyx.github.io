@@ -4,11 +4,15 @@ import SwiftUI
 final class DagoMailAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Safe here — NSApp is ready. Setting the icon in App.init() can crash launch.
-        if let named = NSImage(named: "DagoMailLogo"), named.isValid {
+        // Prefer AppIcon (transparent continuous corners). Avoid square opaque logos —
+        // applicationIconImage is shown as-is without macOS re-masking the dock squircle.
+        if let named = NSImage(named: "AppIcon"), named.isValid {
             NSApp.applicationIconImage = named
         } else if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
                   let icns = NSImage(contentsOf: url), icns.isValid {
             NSApp.applicationIconImage = icns
+        } else if let named = NSImage(named: "DagoMailLogo"), named.isValid {
+            NSApp.applicationIconImage = named
         }
     }
 }

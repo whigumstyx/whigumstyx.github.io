@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v100-swipe-actions
+DagoMail build stamp: 2026-12-17-dagomail-v101-icon-corners
