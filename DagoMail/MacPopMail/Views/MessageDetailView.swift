@@ -46,6 +46,8 @@ struct MessageDetailView: View {
                             Spacer(minLength: 0)
                         }
 
+                        messageActionButtons(for: message)
+
                         headerTabs(for: message)
 
                         Text(headerValue(for: message, tab: resolvedHeaderTab(for: message)))
@@ -130,6 +132,93 @@ struct MessageDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func messageActionButtons(for message: MailMessage) -> some View {
+        let canComposeReply = message.folder != .drafts
+        return HStack(spacing: 6) {
+            actionChip(
+                title: "Reply",
+                systemImage: "arrowshape.turn.up.left",
+                disabled: !canComposeReply
+            ) {
+                onReply(message)
+            }
+            actionChip(
+                title: "Reply All",
+                systemImage: "arrowshape.turn.up.left.2",
+                disabled: !canComposeReply
+            ) {
+                onReplyAll(message)
+            }
+            actionChip(
+                title: "Forward",
+                systemImage: "arrowshape.turn.up.right",
+                disabled: !canComposeReply
+            ) {
+                onForward(message)
+            }
+            if message.folder == .trash {
+                actionChip(
+                    title: "Delete",
+                    systemImage: "trash",
+                    tint: .red
+                ) {
+                    onDeleteForever(message)
+                }
+            } else {
+                actionChip(
+                    title: "Delete",
+                    systemImage: "trash",
+                    tint: .red
+                ) {
+                    onTrash(message)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func actionChip(
+        title: String,
+        systemImage: String,
+        tint: Color? = nil,
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isTron = appearance.themeTemplate == .tron
+        let corner: CGFloat = isTron ? 2 : 6
+        let foreground = tint ?? (isTron ? AppThemeTemplate.tronCyanSoft : Color.primary)
+        return Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .foregroundStyle(foreground)
+            .background(
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .fill(Color.primary.opacity(0.1))
+            )
+            .overlay {
+                if isTron {
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .strokeBorder(
+                            tint == .red ? Color.red.opacity(0.7) : AppThemeTemplate.tronLine,
+                            lineWidth: 1
+                        )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.35 : 1)
+        .help(title)
     }
 
     private func availableTabs(for message: MailMessage) -> [MessageHeaderTab] {

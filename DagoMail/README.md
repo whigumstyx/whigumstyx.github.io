@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v94-inbox-header-tabs`
+3. Confirm `VERSION.txt` says `dagomail-v95-message-action-chips`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -38,7 +38,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
-**Toolbar:** The inbox column header shows the current folder name plus **Email** | **Calendar** | **Browser** tabs. Mail actions live on the customizable macOS toolbar (**View → Customize Toolbar…**). Reading pane headers (From/To/Cc/Date) are tabs. **Browser** has a favorites bar (star current page; Manage list/edit/reorder), page tabs (+ / ×), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered).
+**Toolbar:** The inbox column header shows the current folder name plus **Email** | **Calendar** | **Browser** tabs. Mail actions live on the customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane has Reply / Reply All / Forward chips (toolbar-style) plus a red Delete, and From/To/Cc/Date header tabs. **Browser** has a favorites bar (star current page; Manage list/edit/reorder), page tabs (+ / ×), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered).
 
 **Calendar:** Thunderbird-style layout — **New Event** button, calendars list, mini month (bottom of left column), upcoming-events filter/table, Day/Week/Multiweek/Month grid with week numbers, and a **Tasks** right pane. New Event form matches Thunderbird (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees). Events and tasks are stored locally on this Mac.
 

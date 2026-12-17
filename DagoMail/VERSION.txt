@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v94-inbox-header-tabs
+DagoMail build stamp: 2026-12-17-dagomail-v95-message-action-chips

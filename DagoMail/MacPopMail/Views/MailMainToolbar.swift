@@ -82,6 +82,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
         ToolbarItem(id: "delete") {
             Button(action: model.onTrash) {
                 Label("Delete", systemImage: "trash")
+                    .foregroundStyle(.red)
             }
             .disabled(!model.hasSelection)
             .help("Move to Trash")
