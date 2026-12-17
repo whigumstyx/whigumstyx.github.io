@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v63-brand-swap
+DagoMail build stamp: 2026-12-16-dagomail-v64-signatures

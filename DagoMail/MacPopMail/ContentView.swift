@@ -113,6 +113,7 @@ struct ContentView: View {
                         }
                     }
                     .environmentObject(appearance)
+                    .environmentObject(SignatureStore.shared)
                 }
                 .sheet(isPresented: $showAttachments) {
                     AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])

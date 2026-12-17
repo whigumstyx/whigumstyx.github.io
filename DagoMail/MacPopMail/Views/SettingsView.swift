@@ -4,7 +4,9 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var signatures: SignatureStore
     @FocusState private var focusedField: Field?
+    @State private var selectedSignatureID: UUID?
 
     @State private var displayName: String
     @State private var emailAddress: String
@@ -84,6 +86,8 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    signaturesSection
+
                     fieldGroup("Sign-in method") {
                         Picker("Auth", selection: $authMethod) {
                             ForEach(MailAuthMethod.allCases) { method in
@@ -134,10 +138,93 @@ struct SettingsView: View {
                 password = (try? KeychainStore.loadPassword()) ?? ""
                 microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken()
             }
+            if selectedSignatureID == nil {
+                selectedSignatureID = signatures.defaultSignatureID ?? signatures.signatures.first?.id
+            }
             DispatchQueue.main.async {
                 focusedField = authMethod == .microsoft ? .clientId : .displayName
             }
         }
+    }
+
+    @ViewBuilder
+    private var signaturesSection: some View {
+        fieldGroup("Email signatures") {
+            Text("Create signatures here, then pick one from the Signature menu when composing a new message.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Picker("Signature", selection: $selectedSignatureID) {
+                    if signatures.signatures.isEmpty {
+                        Text("None yet").tag(Optional<UUID>.none)
+                    }
+                    ForEach(signatures.signatures) { signature in
+                        Text(signature.name).tag(Optional(signature.id))
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+
+                Button("Add") {
+                    let created = signatures.addSignature(
+                        name: "Signature \(signatures.signatures.count + 1)",
+                        body: ""
+                    )
+                    selectedSignatureID = created.id
+                }
+
+                Button("Delete", role: .destructive) {
+                    guard let id = selectedSignatureID else { return }
+                    signatures.delete(id: id)
+                    selectedSignatureID = signatures.defaultSignatureID ?? signatures.signatures.first?.id
+                }
+                .disabled(selectedSignatureID == nil)
+            }
+
+            if let binding = selectedSignatureBinding {
+                TextField("Name", text: binding.name)
+                    .textFieldStyle(.roundedBorder)
+
+                Text("Signature text")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: binding.body)
+                    .font(.body)
+                    .frame(minHeight: 100, maxHeight: 160)
+                    .padding(6)
+                    .background(Color(nsColor: .textBackgroundColor))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                    )
+
+                Toggle("Use as default for new messages", isOn: defaultToggleBinding(for: binding.id))
+                    .toggleStyle(.checkbox)
+            }
+        }
+    }
+
+    private var selectedSignatureBinding: Binding<EmailSignature>? {
+        guard let id = selectedSignatureID,
+              let index = signatures.signatures.firstIndex(where: { $0.id == id }) else {
+            return nil
+        }
+        return Binding(
+            get: { signatures.signatures[index] },
+            set: { signatures.update($0) }
+        )
+    }
+
+    private func defaultToggleBinding(for id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { signatures.defaultSignatureID == id },
+            set: { isOn in
+                signatures.defaultSignatureID = isOn ? id : nil
+            }
+        )
     }
 
     private var header: some View {

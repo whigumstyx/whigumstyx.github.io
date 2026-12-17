@@ -30,6 +30,7 @@ struct ComposeWindowRoot: View {
 /// clash with SwiftUI's `var body`.
 struct MailComposeView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var signatureStore: SignatureStore
 
     @State private var toAddress: String
     @State private var subjectText: String
@@ -37,11 +38,20 @@ struct MailComposeView: View {
     @State private var draftID: UUID
     @State private var pendingAttachments: [MailAttachment]
     @State private var quotedSource: MailMessage?
+    @State private var selectedSignatureID: UUID?
+    @State private var didApplyDefaultSignature = false
 
     let mode: ComposeMode
     let accountEmail: String
     var onSend: (MailMessage) async -> Bool
     var onSaveDraft: (MailMessage) throws -> Void
+
+    private var showsSignaturePicker: Bool {
+        switch mode {
+        case .new, .draft: return true
+        case .reply, .replyAll, .forward: return true
+        }
+    }
 
     init(
         mode: ComposeMode,
@@ -147,6 +157,11 @@ struct MailComposeView: View {
                 Divider()
             }
 
+            if showsSignaturePicker {
+                signaturePickerBar
+                Divider()
+            }
+
             TextEditor(text: $messageText)
                 .font(.body)
                 .scrollContentBackground(.hidden)
@@ -165,6 +180,9 @@ struct MailComposeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
         .navigationTitle(mode.navigationTitle)
+        .onAppear {
+            applyDefaultSignatureIfNeeded()
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
@@ -223,6 +241,55 @@ struct MailComposeView: View {
             .padding(.vertical, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Dropdown above the message body to pick / clear a signature.
+    private var signaturePickerBar: some View {
+        HStack(spacing: 10) {
+            Text("Signature")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Picker("Signature", selection: $selectedSignatureID) {
+                Text("None").tag(Optional<UUID>.none)
+                ForEach(signatureStore.signatures) { signature in
+                    Text(signature.name).tag(Optional(signature.id))
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: 260)
+            .onChange(of: selectedSignatureID) { _, newValue in
+                applySignature(id: newValue)
+            }
+
+            if signatureStore.signatures.isEmpty {
+                Text("Add signatures in Settings")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+    }
+
+    private func applyDefaultSignatureIfNeeded() {
+        guard !didApplyDefaultSignature else { return }
+        didApplyDefaultSignature = true
+        // Only auto-insert for brand-new messages (not drafts that already have a body).
+        guard case .new = mode else { return }
+        guard let defaultID = signatureStore.defaultSignatureID,
+              signatureStore.signature(id: defaultID) != nil else { return }
+        selectedSignatureID = defaultID
+        applySignature(id: defaultID)
+    }
+
+    private func applySignature(id: UUID?) {
+        let signature = signatureStore.signature(id: id)
+        messageText = SignatureStore.applying(signature, to: messageText)
     }
 
     private func originalMessagePane(_ message: MailMessage) -> some View {

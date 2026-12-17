@@ -32,6 +32,7 @@ struct MacPopMailApp: App {
                 .environmentObject(store)
                 .environmentObject(mailService)
                 .environmentObject(AppearanceSettings.shared)
+                .environmentObject(SignatureStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 900, minHeight: 560)
         }
@@ -132,6 +133,7 @@ struct MacPopMailApp: App {
                 .environmentObject(store)
                 .environmentObject(mailService)
                 .environmentObject(AppearanceSettings.shared)
+                .environmentObject(SignatureStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
         } defaultValue: {
             UUID()
@@ -149,7 +151,8 @@ struct MacPopMailApp: App {
                 }
             }
             .environmentObject(AppearanceSettings.shared)
-            .frame(width: 580, height: 720)
+            .environmentObject(SignatureStore.shared)
+            .frame(width: 580, height: 760)
         }
     }
 }
