@@ -9,6 +9,7 @@ struct BrowserView: View {
     @StateObject private var session = BrowserSessionController()
     @State private var addressText = ""
     @State private var showFavoritesManager = false
+    @State private var favoritesDropTargeted = false
     @FocusState private var addressFocused: Bool
 
     private var activeBridge: BrowserBridge {
@@ -23,6 +24,11 @@ struct BrowserView: View {
 
     private var isCurrentPageFavorited: Bool {
         favorites.contains(urlString: activePageURL)
+    }
+
+    /// URL dragged from the address field / current page onto Favorites.
+    private var activeDragURL: URL? {
+        Self.favoriteURL(from: activePageURL)
     }
 
     var body: some View {
@@ -64,7 +70,7 @@ struct BrowserView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     if favorites.favorites.isEmpty {
-                        Text("No favorites yet — star a page or open Manage")
+                        Text("Drop a URL here — or right-click to add")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4)
@@ -76,6 +82,7 @@ struct BrowserView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
+                .frame(minHeight: 28, alignment: .leading)
             }
 
             HStack(spacing: 2) {
@@ -105,7 +112,48 @@ struct BrowserView: View {
             }
             .padding(.trailing, 8)
         }
-        .background(appearance.themeTemplate.chromeBackground.opacity(0.85))
+        .background(
+            favoritesDropTargeted
+                ? Color.accentColor.opacity(0.16)
+                : appearance.themeTemplate.chromeBackground.opacity(0.85)
+        )
+        .overlay {
+            if favoritesDropTargeted {
+                RoundedRectangle(cornerRadius: 0)
+                    .strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 2)
+            }
+        }
+        .dropDestination(for: URL.self, isTargeted: $favoritesDropTargeted) { urls, _ in
+            dropURLsOntoFavorites(urls)
+        }
+        .dropDestination(for: String.self) { strings, _ in
+            dropStringsOntoFavorites(strings)
+        }
+        .contextMenu {
+            favoritesContextMenu
+        }
+        .help("Drop a web address here to save it")
+    }
+
+    @ViewBuilder
+    private var favoritesContextMenu: some View {
+        Button("Add Current Page to Favorites") {
+            addCurrentPageToFavorites()
+        }
+        .disabled(activeDragURL == nil || isCurrentPageFavorited)
+
+        if isCurrentPageFavorited {
+            Button("Remove Current Page from Favorites", role: .destructive) {
+                if let existing = favorites.favorite(matchingURL: activePageURL) {
+                    favorites.remove(id: existing.id)
+                }
+            }
+        }
+
+        Divider()
+        Button("Manage Favorites…") {
+            showFavoritesManager = true
+        }
     }
 
     private func favoriteChip(_ favorite: BrowserFavorite) -> some View {
@@ -130,6 +178,7 @@ struct BrowserView: View {
         }
         .buttonStyle(.plain)
         .help(favorite.urlString)
+        .draggable(favorite.urlString)
         .contextMenu {
             Button("Open") { navigate(to: favorite.urlString) }
             Button("Open in New Tab") {
@@ -147,16 +196,68 @@ struct BrowserView: View {
     }
 
     private func toggleCurrentFavorite() {
-        let url = activePageURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !url.isEmpty else { return }
-        if let existing = favorites.favorite(matchingURL: url) {
-            favorites.remove(id: existing.id)
+        if isCurrentPageFavorited {
+            if let existing = favorites.favorite(matchingURL: activePageURL) {
+                favorites.remove(id: existing.id)
+            }
         } else {
-            let title = activeBridge.pageTitle.isEmpty
+            addCurrentPageToFavorites()
+        }
+    }
+
+    @discardableResult
+    private func addCurrentPageToFavorites() -> Bool {
+        addFavorite(
+            urlString: activePageURL,
+            title: activeBridge.pageTitle.isEmpty
                 ? (session.activeTab?.title ?? "")
                 : activeBridge.pageTitle
-            _ = favorites.add(title: title, urlString: url)
+        )
+    }
+
+    @discardableResult
+    private func addFavorite(urlString: String, title: String = "") -> Bool {
+        guard let url = Self.favoriteURL(from: urlString) else { return false }
+        let resolvedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return favorites.add(
+            title: resolvedTitle.isEmpty ? (url.host ?? "Favorite") : resolvedTitle,
+            urlString: url.absoluteString
+        ) != nil
+    }
+
+    private func dropURLsOntoFavorites(_ urls: [URL]) -> Bool {
+        var added = false
+        for url in urls {
+            if addFavorite(urlString: url.absoluteString, title: url.host ?? "") {
+                added = true
+            }
         }
+        return added
+    }
+
+    private func dropStringsOntoFavorites(_ strings: [String]) -> Bool {
+        var added = false
+        for raw in strings {
+            if addFavorite(urlString: raw) {
+                added = true
+            }
+        }
+        return added
+    }
+
+    /// Accepts full URLs or hostnames for favorites (not bare search queries).
+    private static func favoriteURL(from raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normalized = BrowserFavoritesStore.normalizedURLString(trimmed)
+        if let url = URL(string: normalized), url.scheme != nil, url.host != nil {
+            return url
+        }
+        if trimmed.contains("."), !trimmed.contains(" "),
+           let url = URL(string: "https://\(trimmed)"), url.host != nil {
+            return url
+        }
+        return nil
     }
 
     // MARK: - Page tabs
@@ -192,6 +293,7 @@ struct BrowserView: View {
 
     private func pageTabChip(_ tab: BrowserTabItem) -> some View {
         let selected = tab.id == session.selectedTabID
+        let tabURL = Self.favoriteURL(from: tab.urlString)
         return HStack(spacing: 6) {
             Button {
                 session.selectTab(tab.id)
@@ -238,6 +340,20 @@ struct BrowserView: View {
                     lineWidth: 1
                 )
         )
+        .modifier(OptionalURLDragModifier(url: tabURL))
+        .contextMenu {
+            Button("Add to Favorites") {
+                addFavorite(urlString: tab.urlString, title: tab.title)
+            }
+            .disabled(tabURL == nil || favorites.contains(urlString: tab.urlString))
+
+            Divider()
+            Button("Close Tab") {
+                session.closeTab(tab.id)
+                syncAddressFromActiveTab()
+            }
+            .disabled(session.tabs.count <= 1)
+        }
     }
 
     // MARK: - Navigation
@@ -292,6 +408,8 @@ struct BrowserView: View {
                 RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 8, style: .continuous)
                     .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
             )
+            .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
+            .help("Drag this address onto Favorites to save it")
 
             Button("Go") { submitAddress() }
                 .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -306,6 +424,23 @@ struct BrowserView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
+        .contextMenu {
+            Button("Add to Favorites") {
+                addCurrentPageToFavorites()
+            }
+            .disabled(activeDragURL == nil || isCurrentPageFavorited)
+
+            Button("Copy Address") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(activePageURL, forType: .string)
+            }
+            .disabled(activePageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            Divider()
+            Button("Manage Favorites…") {
+                showFavoritesManager = true
+            }
+        }
     }
 
     private var webStack: some View {
@@ -328,6 +463,17 @@ struct BrowserView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(appearance.themeTemplate.readerBackground)
+        .contextMenu {
+            Button("Add Page to Favorites") {
+                addCurrentPageToFavorites()
+            }
+            .disabled(activeDragURL == nil || isCurrentPageFavorited)
+
+            Divider()
+            Button("Manage Favorites…") {
+                showFavoritesManager = true
+            }
+        }
     }
 
     private func syncAddressFromActiveTab() {
@@ -515,6 +661,19 @@ final class BrowserSessionController: ObservableObject {
         defaults.set(selectedTabID.uuidString, forKey: Keys.selected)
         if let active = activeTab {
             defaults.set(active.urlString, forKey: Keys.legacyURL)
+        }
+    }
+}
+
+/// Applies `.draggable` only when a URL is available (avoids dragging empty addresses).
+private struct OptionalURLDragModifier: ViewModifier {
+    let url: URL?
+
+    func body(content: Content) -> some View {
+        if let url {
+            content.draggable(url)
+        } else {
+            content
         }
     }
 }
