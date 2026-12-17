@@ -24,7 +24,7 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Folders:** Create custom folders under **Folders → New Folder…** in the sidebar (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes** and **Folders** with the chevrons; nested folders expand the same way.
 
-**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected message row gets a light blue wash), or **TRON** (weather-page neon: near-black chrome, cyan accents, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview orange).
+**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red; selected row `#3d6db2`), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page neon: near-black chrome, cyan accents, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview orange).
 
 **Drag & drop:** Drag messages from the list onto a mailbox/folder in the sidebar to move them. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them.
 
