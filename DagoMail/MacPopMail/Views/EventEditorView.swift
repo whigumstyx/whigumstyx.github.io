@@ -1,0 +1,579 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Thunderbird-style New Event / Edit Event sheet.
+struct EventEditorView: View {
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @Environment(\.dismiss) private var dismiss
+
+    let eventID: UUID?
+    let defaultDay: Date
+
+    @State private var titleText = "New Event"
+    @State private var location = ""
+    @State private var notes = ""
+    @State private var category = "None"
+    @State private var repeatRule = "Does not repeat"
+    @State private var reminder = "No reminder"
+    @State private var allDay = false
+    @State private var start = Date()
+    @State private var end = Date().addingTimeInterval(3600)
+    @State private var calendarID: UUID?
+    @State private var isPrivate = false
+    @State private var linkDuration = true
+    @State private var attendeesText = ""
+    @State private var attachmentNames: [String] = []
+    @State private var notifyAttendees = false
+    @State private var separateInvitation = false
+    @State private var disallowCounter = false
+    @State private var detailTab: EventEditorTab = .description
+    @State private var duration: TimeInterval = 3600
+
+    private let labelWidth: CGFloat = 88
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                toolbar
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
+                    .padding(.bottom, 10)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        formFields
+                        detailTabs
+                        footerChecks
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 16)
+                }
+            }
+            .frame(width: 560, height: 620)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .navigationTitle(eventID == nil ? "New Event:" : "Edit Event:")
+        }
+        .onAppear(perform: loadDraft)
+        .onChange(of: start) { _, newStart in
+            guard linkDuration else { return }
+            end = newStart.addingTimeInterval(max(duration, allDay ? 0 : 900))
+        }
+        .onChange(of: end) { _, newEnd in
+            duration = max(newEnd.timeIntervalSince(start), allDay ? 0 : 900)
+        }
+        .onChange(of: allDay) { _, isAllDay in
+            if isAllDay {
+                start = Calendar.current.startOfDay(for: start)
+                end = Calendar.current.startOfDay(for: end)
+                if end < start { end = start }
+            }
+        }
+    }
+
+    // MARK: - Toolbar
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            Button(action: saveAndClose) {
+                Label("Save and Close", systemImage: "square.and.arrow.down")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(nsColor: .systemBlue))
+            .keyboardShortcut("s", modifiers: .command)
+
+            Button {
+                detailTab = .attendees
+            } label: {
+                Label("Invite Attendees", systemImage: "person.badge.plus")
+            }
+            .buttonStyle(.bordered)
+
+            Button {
+                isPrivate.toggle()
+            } label: {
+                Label("Privacy", systemImage: isPrivate ? "lock.fill" : "lock")
+            }
+            .buttonStyle(.bordered)
+            .foregroundStyle(isPrivate ? appearance.accentColor : .primary)
+
+            Button {
+                pickAttachments()
+            } label: {
+                Label("Attach", systemImage: "paperclip")
+            }
+            .buttonStyle(.bordered)
+
+            Button(role: .destructive, action: deleteAndClose) {
+                Label("Delete", systemImage: "trash")
+            }
+            .buttonStyle(.bordered)
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - Form
+
+    private var formFields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            labeledRow("Calendar:") {
+                Picker("", selection: Binding(
+                    get: { calendarID ?? calendarStore.calendars.first?.id },
+                    set: { calendarID = $0 }
+                )) {
+                    ForEach(calendarStore.calendars) { book in
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(book.color)
+                                .frame(width: 10, height: 10)
+                            Text(book.name)
+                        }
+                        .tag(Optional(book.id))
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            labeledRow("Title:") {
+                TextField("New Event", text: $titleText)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            labeledRow("Location:") {
+                TextField("", text: $location)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            labeledRow("Category:") {
+                Picker("", selection: $category) {
+                    ForEach(CalendarEventPresets.categories, id: \.self) { item in
+                        Text(item).tag(item)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            labeledRow("") {
+                Toggle(isOn: $allDay) {
+                    Text("All day")
+                }
+                .toggleStyle(.checkbox)
+            }
+
+            labeledRow("Start:") {
+                HStack(spacing: 8) {
+                    DatePicker("", selection: $start, displayedComponents: [.date])
+                        .labelsHidden()
+                        .frame(width: 128)
+                    if !allDay {
+                        DatePicker("", selection: $start, displayedComponents: [.hourAndMinute])
+                            .labelsHidden()
+                            .frame(width: 100)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+
+            labeledRow("End:") {
+                HStack(spacing: 8) {
+                    DatePicker("", selection: $end, displayedComponents: [.date])
+                        .labelsHidden()
+                        .frame(width: 128)
+                    if !allDay {
+                        DatePicker("", selection: $end, displayedComponents: [.hourAndMinute])
+                            .labelsHidden()
+                            .frame(width: 100)
+                    }
+                    Button {
+                        linkDuration.toggle()
+                    } label: {
+                        Image(systemName: linkDuration ? "link" : "link.badge.plus")
+                            .foregroundStyle(linkDuration ? appearance.accentColor : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(linkDuration ? "Duration linked" : "Duration unlinked")
+                    Spacer(minLength: 0)
+                }
+            }
+
+            labeledRow("Repeat:") {
+                Picker("", selection: $repeatRule) {
+                    ForEach(CalendarEventPresets.repeatRules, id: \.self) { item in
+                        Text(item).tag(item)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            labeledRow("Reminder:") {
+                Picker("", selection: $reminder) {
+                    ForEach(CalendarEventPresets.reminders, id: \.self) { item in
+                        Text(item).tag(item)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func labeledRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(.primary)
+                .frame(width: labelWidth, alignment: .trailing)
+            content()
+        }
+    }
+
+    // MARK: - Tabs
+
+    private var detailTabs: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(EventEditorTab.allCases) { tab in
+                    Button {
+                        detailTab = tab
+                    } label: {
+                        Text(tab.label)
+                            .font(.system(size: 12, weight: detailTab == tab ? .semibold : .regular))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(detailTab == tab ? Color(nsColor: .controlBackgroundColor) : Color.clear)
+                            )
+                            .foregroundStyle(.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(4)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(Color(nsColor: .separatorColor).opacity(0.25))
+            )
+            .padding(.top, 6)
+            .padding(.bottom, 8)
+
+            Group {
+                switch detailTab {
+                case .description:
+                    descriptionPane
+                case .attachments:
+                    attachmentsPane
+                case .attendees:
+                    attendeesPane
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+            }
+        }
+    }
+
+    private var descriptionPane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            formattingToolbar
+            TextEditor(text: $notes)
+                .font(.system(size: 13))
+                .frame(minHeight: 120)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                }
+        }
+    }
+
+    private var formattingToolbar: some View {
+        HStack(spacing: 2) {
+            formatMenu(systemImage: "doc.richtext") {
+                Button("Paragraph") {}
+                Button("Heading") {}
+            }
+            textFormatButton("B", weight: .bold) { wrapSelection(prefix: "**", suffix: "**") }
+            textFormatButton("I", weight: .regular, italic: true) { wrapSelection(prefix: "*", suffix: "*") }
+            textFormatButton("U", weight: .regular, underline: true) { wrapSelection(prefix: "_", suffix: "_") }
+            Divider().frame(height: 16).padding(.horizontal, 4)
+            formatIconButton("list.bullet") { prependLine("- ") }
+            formatIconButton("list.number") { prependLine("1. ") }
+            formatIconButton("decrease.indent") {}
+            formatIconButton("increase.indent") { prependLine("    ") }
+            formatMenu(systemImage: "text.alignleft") {
+                Button("Align Left") {}
+                Button("Align Center") {}
+                Button("Align Right") {}
+            }
+            formatIconButton("link") { wrapSelection(prefix: "[", suffix: "](url)") }
+            formatMenu(systemImage: "face.smiling") {
+                Button("🙂") { notes.append(" 🙂") }
+                Button("👍") { notes.append(" 👍") }
+                Button("🎉") { notes.append(" 🎉") }
+            }
+            Spacer(minLength: 0)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+    }
+
+    private func textFormatButton(
+        _ title: String,
+        weight: Font.Weight,
+        italic: Bool = false,
+        underline: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: weight))
+                .italic(italic)
+                .underline(underline)
+                .frame(width: 22, height: 22)
+        }
+    }
+
+    private func formatIconButton(_ systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .frame(width: 22, height: 22)
+        }
+        .help(systemImage)
+    }
+
+    private func formatMenu(systemImage: String, @ViewBuilder content: () -> some View) -> some View {
+        Menu {
+            content()
+        } label: {
+            HStack(spacing: 2) {
+                Image(systemName: systemImage)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+            }
+            .frame(height: 22)
+            .padding(.horizontal, 4)
+        }
+        .menuStyle(.borderlessButton)
+        .frame(width: 36)
+    }
+
+    private var attachmentsPane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("Add…", action: pickAttachments)
+                    .buttonStyle(.bordered)
+                if !attachmentNames.isEmpty {
+                    Button("Remove All", role: .destructive) {
+                        attachmentNames.removeAll()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Spacer()
+            }
+            if attachmentNames.isEmpty {
+                Text("No attachments")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 100, alignment: .center)
+            } else {
+                List {
+                    ForEach(attachmentNames, id: \.self) { name in
+                        HStack {
+                            Image(systemName: "doc")
+                            Text(name)
+                            Spacer()
+                            Button {
+                                attachmentNames.removeAll { $0 == name }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(minHeight: 120)
+            }
+        }
+    }
+
+    private var attendeesPane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Attendees (one email per line)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextEditor(text: $attendeesText)
+                .font(.system(size: 13))
+                .frame(minHeight: 120)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                }
+        }
+    }
+
+    private var footerChecks: some View {
+        HStack(spacing: 18) {
+            Toggle("Notify attendees", isOn: $notifyAttendees)
+            Toggle("Separate invitation per attendee", isOn: $separateInvitation)
+            Toggle("Disallow counter", isOn: $disallowCounter)
+            Spacer(minLength: 0)
+        }
+        .toggleStyle(.checkbox)
+        .font(.system(size: 12))
+        .padding(.top, 8)
+    }
+
+    // MARK: - Actions
+
+    private func loadDraft() {
+        if let eventID,
+           let event = calendarStore.events.first(where: { $0.id == eventID }) {
+            titleText = event.title
+            location = event.location
+            notes = event.notes
+            category = event.category
+            repeatRule = event.repeatRule
+            reminder = event.reminder
+            allDay = event.allDay
+            start = event.start
+            end = event.end
+            calendarID = event.calendarID
+            isPrivate = event.isPrivate
+            attendeesText = event.attendees.joined(separator: "\n")
+            attachmentNames = event.attachmentNames
+            notifyAttendees = event.notifyAttendees
+            separateInvitation = event.separateInvitation
+            disallowCounter = event.disallowCounter
+            duration = max(event.end.timeIntervalSince(event.start), 900)
+        } else {
+            let dayStart = Calendar.current.date(
+                bySettingHour: 9,
+                minute: 15,
+                second: 0,
+                of: defaultDay
+            ) ?? defaultDay
+            start = dayStart
+            end = dayStart.addingTimeInterval(3600)
+            duration = 3600
+            calendarID = calendarStore.calendars.first?.id
+            titleText = "New Event"
+        }
+    }
+
+    private func saveAndClose() {
+        let bookID = calendarID ?? calendarStore.calendars.first?.id
+        guard let bookID else { return }
+        let resolvedEnd = max(end, start.addingTimeInterval(allDay ? 0 : 900))
+        let attendees = attendeesText
+            .split(whereSeparator: { $0.isNewline || $0 == "," })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        if let eventID,
+           var existing = calendarStore.events.first(where: { $0.id == eventID }) {
+            existing.title = titleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "New Event"
+                : titleText
+            existing.notes = notes
+            existing.location = location
+            existing.category = category
+            existing.repeatRule = repeatRule
+            existing.reminder = reminder
+            existing.allDay = allDay
+            existing.start = start
+            existing.end = resolvedEnd
+            existing.calendarID = bookID
+            existing.isPrivate = isPrivate
+            existing.attendees = attendees
+            existing.attachmentNames = attachmentNames
+            existing.notifyAttendees = notifyAttendees
+            existing.separateInvitation = separateInvitation
+            existing.disallowCounter = disallowCounter
+            calendarStore.updateEvent(existing)
+        } else {
+            calendarStore.addEvent(
+                title: titleText,
+                start: start,
+                end: resolvedEnd,
+                allDay: allDay,
+                calendarID: bookID,
+                notes: notes,
+                location: location,
+                category: category,
+                repeatRule: repeatRule,
+                reminder: reminder,
+                isPrivate: isPrivate,
+                attendees: attendees,
+                attachmentNames: attachmentNames,
+                notifyAttendees: notifyAttendees,
+                separateInvitation: separateInvitation,
+                disallowCounter: disallowCounter
+            )
+        }
+        dismiss()
+    }
+
+    private func deleteAndClose() {
+        if let eventID {
+            calendarStore.deleteEvent(eventID)
+        }
+        dismiss()
+    }
+
+    private func pickAttachments() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.item]
+        panel.begin { response in
+            guard response == .OK else { return }
+            let names = panel.urls.map(\.lastPathComponent)
+            attachmentNames.append(contentsOf: names)
+            detailTab = .attachments
+        }
+    }
+
+    private func wrapSelection(prefix: String, suffix: String) {
+        if notes.isEmpty {
+            notes = "\(prefix)text\(suffix)"
+        } else {
+            notes += "\(prefix)\(suffix)"
+        }
+    }
+
+    private func prependLine(_ prefix: String) {
+        if notes.isEmpty {
+            notes = prefix
+        } else if notes.hasSuffix("\n") {
+            notes += prefix
+        } else {
+            notes += "\n\(prefix)"
+        }
+    }
+}

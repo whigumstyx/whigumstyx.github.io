@@ -83,7 +83,16 @@ final class CalendarStore: ObservableObject {
         allDay: Bool = false,
         calendarID: UUID? = nil,
         notes: String = "",
-        location: String = ""
+        location: String = "",
+        category: String = "None",
+        repeatRule: String = "Does not repeat",
+        reminder: String = "No reminder",
+        isPrivate: Bool = false,
+        attendees: [String] = [],
+        attachmentNames: [String] = [],
+        notifyAttendees: Bool = false,
+        separateInvitation: Bool = false,
+        disallowCounter: Bool = false
     ) -> CalendarEvent {
         let bookID = calendarID ?? calendars.first?.id ?? UUID()
         if calendars.first(where: { $0.id == bookID }) == nil, calendars.isEmpty {
@@ -96,7 +105,16 @@ final class CalendarStore: ObservableObject {
             end: end,
             allDay: allDay,
             calendarID: bookID,
-            location: location
+            location: location,
+            category: category,
+            repeatRule: repeatRule,
+            reminder: reminder,
+            isPrivate: isPrivate,
+            attendees: attendees,
+            attachmentNames: attachmentNames,
+            notifyAttendees: notifyAttendees,
+            separateInvitation: separateInvitation,
+            disallowCounter: disallowCounter
         )
         events.append(event)
         selectedEventID = event.id

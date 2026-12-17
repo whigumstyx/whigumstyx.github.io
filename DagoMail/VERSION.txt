@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v76-email-calendar-tabs
+DagoMail build stamp: 2026-12-17-dagomail-v77-thunderbird-event-editor

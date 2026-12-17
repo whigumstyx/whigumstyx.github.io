@@ -7,14 +7,8 @@ struct CalendarView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
 
     @State private var showEditor = false
-    @State private var draftTitle = ""
-    @State private var draftStart = Date()
-    @State private var draftEnd = Date().addingTimeInterval(3600)
-    @State private var draftAllDay = false
-    @State private var draftCalendarID: UUID?
-    @State private var draftNotes = ""
-    @State private var draftLocation = ""
     @State private var editingEventID: UUID?
+    @State private var editorDay = Date()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -40,7 +34,9 @@ struct CalendarView: View {
             .background(appearance.themeTemplate.listBackground)
         }
         .sheet(isPresented: $showEditor) {
-            eventEditorSheet
+            EventEditorView(eventID: editingEventID, defaultDay: editorDay)
+                .environmentObject(appearance)
+                .environmentObject(calendarStore)
         }
     }
 
@@ -394,120 +390,18 @@ struct CalendarView: View {
         }
     }
 
-    // MARK: - Editor
-
-    private var eventEditorSheet: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(editingEventID == nil ? "New Event" : "Edit Event")
-                .font(.title2.weight(.semibold))
-
-            TextField("Title", text: $draftTitle)
-                .textFieldStyle(.roundedBorder)
-
-            Toggle("All day", isOn: $draftAllDay)
-
-            DatePicker("Start", selection: $draftStart, displayedComponents: draftAllDay ? [.date] : [.date, .hourAndMinute])
-            DatePicker("End", selection: $draftEnd, displayedComponents: draftAllDay ? [.date] : [.date, .hourAndMinute])
-
-            Picker("Calendar", selection: Binding(
-                get: { draftCalendarID ?? calendarStore.calendars.first?.id },
-                set: { draftCalendarID = $0 }
-            )) {
-                ForEach(calendarStore.calendars) { book in
-                    Text(book.name).tag(Optional(book.id))
-                }
-            }
-
-            TextField("Location", text: $draftLocation)
-                .textFieldStyle(.roundedBorder)
-
-            TextEditor(text: $draftNotes)
-                .font(.body)
-                .frame(minHeight: 90)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                }
-
-            HStack {
-                if editingEventID != nil {
-                    Button("Delete", role: .destructive) {
-                        if let id = editingEventID {
-                            calendarStore.deleteEvent(id)
-                        }
-                        showEditor = false
-                    }
-                }
-                Spacer()
-                Button("Cancel") { showEditor = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") { saveDraft() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-            }
-        }
-        .padding(20)
-        .frame(width: 420)
-    }
-
     // MARK: - Actions / helpers
 
     private func beginNewEvent() {
         editingEventID = nil
-        draftTitle = ""
-        draftNotes = ""
-        draftLocation = ""
-        draftAllDay = false
-        let start = Calendar.current.date(
-            bySettingHour: 9,
-            minute: 0,
-            second: 0,
-            of: calendarStore.selectedDate
-        ) ?? calendarStore.selectedDate
-        draftStart = start
-        draftEnd = start.addingTimeInterval(3600)
-        draftCalendarID = calendarStore.calendars.first?.id
+        editorDay = calendarStore.selectedDate
         showEditor = true
     }
 
     private func beginEdit(_ event: CalendarEvent) {
         editingEventID = event.id
-        draftTitle = event.title
-        draftNotes = event.notes
-        draftLocation = event.location
-        draftAllDay = event.allDay
-        draftStart = event.start
-        draftEnd = event.end
-        draftCalendarID = event.calendarID
+        editorDay = event.start
         showEditor = true
-    }
-
-    private func saveDraft() {
-        let end = max(draftEnd, draftStart.addingTimeInterval(draftAllDay ? 0 : 900))
-        let bookID = draftCalendarID ?? calendarStore.calendars.first?.id
-        guard let bookID else { return }
-        if let id = editingEventID,
-           var existing = calendarStore.events.first(where: { $0.id == id }) {
-            existing.title = draftTitle.isEmpty ? "New Event" : draftTitle
-            existing.notes = draftNotes
-            existing.location = draftLocation
-            existing.allDay = draftAllDay
-            existing.start = draftStart
-            existing.end = end
-            existing.calendarID = bookID
-            calendarStore.updateEvent(existing)
-        } else {
-            calendarStore.addEvent(
-                title: draftTitle,
-                start: draftStart,
-                end: end,
-                allDay: draftAllDay,
-                calendarID: bookID,
-                notes: draftNotes,
-                location: draftLocation
-            )
-        }
-        showEditor = false
     }
 
     private func step(_ direction: Int) {
