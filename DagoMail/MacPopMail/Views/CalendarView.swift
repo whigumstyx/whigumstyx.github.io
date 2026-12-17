@@ -115,8 +115,7 @@ struct CalendarView: View {
                         let isToday = cal.isDateInToday(day)
                         let inMonth = cal.isDate(day, equalTo: month, toGranularity: .month)
                         Button {
-                            calendarStore.selectedDate = cal.startOfDay(for: day)
-                            calendarStore.visibleMonth = calendarStore.selectedDate
+                            calendarStore.selectDay(day)
                         } label: {
                             Text("\(cal.component(.day, from: day))")
                                 .font(.system(size: 10, weight: isToday ? .bold : .regular))
@@ -237,7 +236,7 @@ struct CalendarView: View {
             let dayEvents = calendarStore.events(on: day)
 
             Button {
-                calendarStore.selectedDate = cal.startOfDay(for: day)
+                calendarStore.selectDay(day)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
@@ -277,7 +276,7 @@ struct CalendarView: View {
             .buttonStyle(.plain)
             .contextMenu {
                 Button("New Event") {
-                    calendarStore.selectedDate = cal.startOfDay(for: day)
+                    calendarStore.selectDay(day)
                     beginNewEvent()
                 }
             }
@@ -340,11 +339,11 @@ struct CalendarView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            calendarStore.selectedDate = cal.startOfDay(for: day)
+            calendarStore.selectDay(day)
         }
         .contextMenu {
             Button("New Event") {
-                calendarStore.selectedDate = cal.startOfDay(for: day)
+                calendarStore.selectDay(day)
                 beginNewEvent()
             }
         }
@@ -409,7 +408,7 @@ struct CalendarView: View {
         case .month:
             calendarStore.shiftVisibleMonth(by: direction)
             if let aligned = Calendar.current.date(byAdding: .month, value: direction, to: calendarStore.selectedDate) {
-                calendarStore.selectedDate = Calendar.current.startOfDay(for: aligned)
+                calendarStore.selectDay(aligned)
             }
         case .week:
             calendarStore.shiftSelected(by: 7 * direction, component: .day)

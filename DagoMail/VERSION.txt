@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v80-tron-preview-white
+DagoMail build stamp: 2026-12-17-dagomail-v81-calendar-select-sync
