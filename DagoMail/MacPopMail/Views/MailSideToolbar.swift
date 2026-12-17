@@ -77,7 +77,6 @@ struct MailSideToolbar: View {
         )
 
         flagMenu
-        moveMenu
         toolbarButton(
             "paperclip",
             help: "Attachments",
@@ -132,30 +131,6 @@ struct MailSideToolbar: View {
         .menuStyle(.borderlessButton)
         .disabled(!model.hasSelection)
         .help("Flag")
-    }
-
-    private var moveMenu: some View {
-        Menu {
-            ForEach(model.store.allFolders) { destination in
-                Button {
-                    model.onMove(destination)
-                } label: {
-                    Label(
-                        model.store.displayName(for: destination),
-                        systemImage: destination.systemImage
-                    )
-                }
-                .disabled(!model.hasSelection || model.selectedMessage?.folder == destination)
-            }
-        } label: {
-            Image(systemName: "folder")
-                .font(.system(size: iconSize, weight: .medium))
-                .frame(width: buttonSide, height: buttonSide)
-                .contentShape(Rectangle())
-        }
-        .menuStyle(.borderlessButton)
-        .disabled(!model.hasSelection)
-        .help("Move to folder")
     }
 
     private var searchButton: some View {

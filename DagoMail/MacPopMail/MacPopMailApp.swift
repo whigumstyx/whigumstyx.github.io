@@ -55,21 +55,6 @@ struct MacPopMailApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             }
-            CommandMenu("Folder") {
-                ForEach(store.allFolders) { folder in
-                    Button {
-                        store.selectedFolder = folder
-                    } label: {
-                        HStack {
-                            Text(store.displayName(for: folder))
-                            if store.selectedFolder == folder {
-                                Spacer(minLength: 12)
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            }
             CommandMenu("View") {
                 Button("Refresh Reno Forecast") {
                     Task { await RenoWeatherService.shared.refresh() }

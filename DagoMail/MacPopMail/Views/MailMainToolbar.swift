@@ -138,26 +138,6 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             .help("View attachments")
         }
 
-        ToolbarItem(id: "move") {
-            Menu {
-                ForEach(model.store.allFolders) { destination in
-                    Button {
-                        model.onMove(destination)
-                    } label: {
-                        Label(
-                            model.store.displayName(for: destination),
-                            systemImage: destination.systemImage
-                        )
-                    }
-                    .disabled(!model.hasSelection || model.selectedMessage?.folder == destination)
-                }
-            } label: {
-                Label("Move", systemImage: "folder")
-            }
-            .disabled(!model.hasSelection)
-            .help("Move to folder")
-        }
-
         ToolbarItem(id: "unread") {
             Button {
                 if let id = model.store.selectedMessageID {
