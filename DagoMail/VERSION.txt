@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v87-blacklist-actor-fix
+DagoMail build stamp: 2026-12-17-dagomail-v88-thunderbird-calendar

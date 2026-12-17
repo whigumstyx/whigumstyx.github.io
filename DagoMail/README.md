@@ -40,7 +40,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Toolbar:** Top tabs switch **Email** | **Calendar** | **Browser**. Mail actions live on the customizable macOS toolbar (**View → Customize Toolbar…**). **Browser** is a built-in WKWebView with address bar, back/forward/reload/home (starts at DuckDuckGo; last URL is remembered).
 
-**Calendar:** Thunderbird-style layout — left calendars list + mini month, main Month/Week/Day views. New Event matches Thunderbird’s form (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees tabs, attendee options). Drag Finder files or mail attachment chips onto the event window to attach. Events are stored locally on this Mac (Home / Work calendars).
+**Calendar:** Thunderbird-style layout — **New Event** button, calendars list, mini month (bottom of left column), upcoming-events filter/table, Day/Week/Multiweek/Month grid with week numbers, and a **Tasks** right pane. New Event form matches Thunderbird (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees). Events and tasks are stored locally on this Mac.
 
 **Right rail:** Collapsible trailing column with **Weather** and **Games** tabs. Weather is a vertical 7-day Reno, NV forecast (Open-Meteo: highs/lows, precip, wind/gusts; refresh from the strip or **View → Refresh Reno Forecast**). Games lists Atari / GameWeaver links.
 
