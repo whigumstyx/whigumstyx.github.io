@@ -121,13 +121,12 @@ struct MessageListView: View {
                 .scaledToFit()
                 .frame(width: 48, height: 48)
                 .accessibilityLabel("DagoMail mark")
-
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .frame(maxWidth: .infinity, alignment: .center)
+        // Light panel so the dark ring mark stays readable in dark mode.
+        .background(Color(red: 0.93, green: 0.93, blue: 0.94))
         .overlay(alignment: .bottom) { Divider() }
     }
 

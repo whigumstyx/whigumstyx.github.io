@@ -91,20 +91,20 @@ struct SidebarView: View {
 
     /// Large flag-colored DagoMail wordmark above the mailbox folders (no small word / icons).
     private var brandHeader: some View {
-        HStack(spacing: 0) {
-            Image("DagoMailFlagWordmark")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: 44, alignment: .leading)
-                .accessibilityLabel("DagoMail")
-                .accessibilityAddTraits(.isHeader)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(appearance.sidebarBackground)
-        .overlay(alignment: .bottom) { Divider() }
+        Image("DagoMailFlagWordmark")
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            // ~1.2× prior 44pt height.
+            .frame(height: 53)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("DagoMail")
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .background(appearance.sidebarBackground)
+            .overlay(alignment: .bottom) { Divider() }
     }
 
     private var fontControls: some View {
