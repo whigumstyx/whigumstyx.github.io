@@ -245,10 +245,10 @@ struct CalendarView: View {
         let rows = calendarStore.filteredAgendaEvents()
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                tableHeader("Title", width: nil)
-                tableHeader("Start", width: 140)
-                tableHeader("End", width: 140)
-                tableHeader("Category", width: 120)
+                tableHeader("Title")
+                tableHeader("Start", fixedWidth: 140)
+                tableHeader("End", fixedWidth: 140)
+                tableHeader("Category", fixedWidth: 120)
             }
             .background(appearance.themeTemplate.chromeBackground.opacity(0.65))
 
@@ -269,10 +269,10 @@ struct CalendarView: View {
                                 beginEdit(event)
                             } label: {
                                 HStack(spacing: 0) {
-                                    tableCell(event.title, width: nil, bold: true)
-                                    tableCell(agendaDate(event.start), width: 140)
-                                    tableCell(agendaDate(event.end), width: 140)
-                                    tableCell(event.category == "None" ? "" : event.category, width: 120)
+                                    tableCell(event.title, bold: true)
+                                    tableCell(agendaDate(event.start), fixedWidth: 140)
+                                    tableCell(agendaDate(event.end), fixedWidth: 140)
+                                    tableCell(event.category == "None" ? "" : event.category, fixedWidth: 120)
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -287,24 +287,32 @@ struct CalendarView: View {
         .background(appearance.themeTemplate.listBackground)
     }
 
-    private func tableHeader(_ title: String, width: CGFloat?) -> some View {
-        Text(title)
+    @ViewBuilder
+    private func tableHeader(_ title: String, fixedWidth: CGFloat? = nil) -> some View {
+        let label = Text(title)
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.secondary)
-            .frame(width: width, alignment: .leading)
-            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
+        if let fixedWidth {
+            label.frame(width: fixedWidth, alignment: .leading)
+        } else {
+            label.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
-    private func tableCell(_ text: String, width: CGFloat?, bold: Bool = false) -> some View {
-        Text(text.isEmpty ? "—" : text)
+    @ViewBuilder
+    private func tableCell(_ text: String, fixedWidth: CGFloat? = nil, bold: Bool = false) -> some View {
+        let label = Text(text.isEmpty ? "—" : text)
             .font(.system(size: 11, weight: bold ? .semibold : .regular))
             .lineLimit(1)
-            .frame(width: width, alignment: .leading)
-            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
+        if let fixedWidth {
+            label.frame(width: fixedWidth, alignment: .leading)
+        } else {
+            label.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     // MARK: - Calendar chrome

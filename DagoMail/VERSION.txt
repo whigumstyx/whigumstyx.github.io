@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v90-browser-favorites
+DagoMail build stamp: 2026-12-17-dagomail-v91-build-fixes

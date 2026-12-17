@@ -376,7 +376,8 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
 
 @MainActor
 final class BrowserSessionController: ObservableObject {
-    static let homeURL = "https://www.duckduckgo.com"
+    /// Safe for default arguments / nonisolated helpers.
+    nonisolated static let homeURL = "https://www.duckduckgo.com"
 
     @Published var tabs: [BrowserTabItem]
     @Published var selectedTabID: UUID
@@ -487,7 +488,7 @@ final class BrowserSessionController: ObservableObject {
         persist()
     }
 
-    static func resolveURL(from input: String) -> URL {
+    nonisolated static func resolveURL(from input: String) -> URL {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: trimmed), url.scheme != nil, url.host != nil {
             return url

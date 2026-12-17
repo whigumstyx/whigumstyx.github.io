@@ -317,7 +317,7 @@ final class MailService: ObservableObject {
             if var marked = store.messages.first(where: { $0.id == id }) {
                 marked.attachmentsProbed = true
                 marked.remoteHasAttachments = !marked.viewableAttachments.isEmpty
-                try? store.upsert(marked)
+                _ = try? store.upsert(marked)
             }
         } catch {
             // Keep the message readable; don't sticky-banner attachment misses.
