@@ -23,8 +23,14 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
     static let tronBackground = Color(red: 0.008, green: 0.016, blue: 0.031)
     /// Panel `#02080E`.
     static let tronPanel = Color(red: 0.008, green: 0.031, blue: 0.055)
+    /// Slightly lifted list panel (still weather-page dark).
+    static let tronList = Color(red: 0.012, green: 0.04, blue: 0.07)
     /// Ink text `#E6FBFF`.
     static let tronInk = Color(red: 0.902, green: 0.984, blue: 1)
+    /// Soft muted label `#7FA3B3`.
+    static let tronMuted = Color(red: 0.498, green: 0.639, blue: 0.702)
+    /// Cyan hairline at weather-page opacity.
+    static let tronLine = Color(red: 0, green: 0.898, blue: 1).opacity(0.45)
 
     /// Resolve a stored preference, migrating legacy `"Default"` → MacMail.
     /// Missing / unknown values fall back to Italian (the app default).
@@ -85,6 +91,54 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// Toolbars / top chrome behind icons.
+    var chromeBackground: Color {
+        switch self {
+        case .macMail:
+            return Color(nsColor: .windowBackgroundColor)
+        case .italian:
+            return .black
+        case .tron:
+            return Self.tronBackground
+        }
+    }
+
+    /// Message list panel fill.
+    var listBackground: Color {
+        switch self {
+        case .macMail:
+            return Color(nsColor: .controlBackgroundColor)
+        case .italian:
+            return Color(white: 0.08)
+        case .tron:
+            return Self.tronList
+        }
+    }
+
+    /// Reading pane fill.
+    var readerBackground: Color {
+        switch self {
+        case .macMail:
+            return Color(nsColor: .textBackgroundColor)
+        case .italian:
+            return Color(white: 0.06)
+        case .tron:
+            return Self.tronPanel
+        }
+    }
+
+    /// Column / toolbar separators.
+    var hairline: Color {
+        switch self {
+        case .macMail:
+            return Color(nsColor: .separatorColor)
+        case .italian:
+            return Color.white.opacity(0.22)
+        case .tron:
+            return Self.tronLine
+        }
+    }
+
     /// Selected inbox / message-list row wash.
     var listRowSelection: Color {
         switch self {
@@ -94,7 +148,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         case .italian:
             return Self.italianGreen.opacity(0.28)
         case .tron:
-            return Self.tronCyan.opacity(0.22)
+            return Self.tronCyan.opacity(0.28)
         }
     }
 
@@ -164,7 +218,7 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         case .italian:
             return "Italian (app default) keeps a black background and outlines the layout columns in green, white, and red."
         case .tron:
-            return "TRON uses the weather-page neon look: near-black chrome, cyan accents, soft cyan / orange column edges."
+            return "TRON mirrors the weather page: near-black panels, cyan hairlines, mono labels, cyan / orange accents."
         }
     }
 }

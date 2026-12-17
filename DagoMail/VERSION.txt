@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v69-topbar-icon-selection
+DagoMail build stamp: 2026-12-17-dagomail-v70-right-rail-weather-games

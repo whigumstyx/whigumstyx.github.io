@@ -127,40 +127,26 @@ struct ContentView: View {
         }
     }
 
-    /// Top menu icons + Reno forecast beside them (forecast no longer clipped in the right rail).
+    /// Top menu icons (forecast lives in the right rail Weather tab).
     private var topMenuBar: some View {
         HStack(alignment: .center, spacing: 0) {
             MailSideToolbar(model: toolbarModel, searchText: $searchText, axis: .horizontal)
-
-            RenoForecastView()
-                .frame(minWidth: 360)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .frame(height: 112)
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(height: 52)
+        .background(appearance.themeTemplate.chromeBackground)
         .overlay(alignment: .bottom) {
             Rectangle()
-                .fill(Color(nsColor: .separatorColor))
+                .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
     }
 
-    /// Links column on the trailing edge (forecast lives in the top bar).
+    /// Trailing Weather | Games column.
     private var linksRail: some View {
-        GameWeaverGamesRail()
-            .frame(minWidth: 196, idealWidth: 200, maxWidth: 220)
+        RightSideRail()
             .frame(maxHeight: .infinity)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .dagoLayoutOutline(
-                appearance.themeTemplate.linksOutline,
-                enabled: appearance.showsLayoutOutlines
-            )
-            .overlay(alignment: .leading) {
-                Rectangle()
-                    .fill(Color(nsColor: .separatorColor))
-                    .frame(width: 1)
-            }
     }
 
     private var mainSplit: some View {
@@ -214,7 +200,7 @@ struct ContentView: View {
             )
             .frame(minWidth: 280, idealWidth: 360, maxWidth: 480)
             .frame(maxHeight: .infinity)
-            .background(Color(nsColor: .controlBackgroundColor))
+            .background(appearance.themeTemplate.listBackground)
             .dagoLayoutOutline(
                 appearance.themeTemplate.contentOutline,
                 enabled: appearance.showsLayoutOutlines
@@ -224,7 +210,7 @@ struct ContentView: View {
             }
 
             Rectangle()
-                .fill(Color(nsColor: .separatorColor))
+                .fill(appearance.themeTemplate.hairline)
                 .frame(width: 1)
                 .frame(maxHeight: .infinity)
                 .allowsHitTesting(false)
@@ -251,7 +237,7 @@ struct ContentView: View {
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(appearance.themeTemplate.readerBackground)
             // No full-box outline on detail — that drew the dark bar across list + reading pane.
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -259,7 +245,7 @@ struct ContentView: View {
 
     private var mailboxResizeHandle: some View {
         Rectangle()
-            .fill(Color(nsColor: .separatorColor))
+            .fill(appearance.themeTemplate.hairline)
             .frame(width: 1)
             .frame(maxHeight: .infinity)
             .padding(.horizontal, 2)

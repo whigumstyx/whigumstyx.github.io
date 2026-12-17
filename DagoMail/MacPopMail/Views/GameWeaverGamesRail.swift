@@ -1,19 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// Collapsible right-side **Links** column for Atari games from GameWeaver / Grok Build.
+/// Atari games from GameWeaver / Grok Build — standalone Links column or embedded in `RightSideRail`.
 struct GameWeaverGamesRail: View {
+    /// When true, only the scrollable game list (parent supplies chrome / tabs).
+    var embedded: Bool = false
+
     private let iconSize: CGFloat = 74
     private let collapsedWidth: CGFloat = 36
     private let expandedWidth: CGFloat = 196
     private let games = GameWeaverGame.atariCatalog
 
+    @EnvironmentObject private var appearance: AppearanceSettings
     @AppStorage("dagomail.linksColumnExpanded") private var isExpanded = true
     @State private var selectedID: String?
 
+    private var isTron: Bool {
+        appearance.themeTemplate == .tron
+    }
+
     var body: some View {
         Group {
-            if isExpanded {
+            if embedded {
+                gamesScroll
+            } else if isExpanded {
                 expandedColumn
             } else {
                 collapsedStrip
@@ -31,13 +41,12 @@ struct GameWeaverGamesRail: View {
             VStack(spacing: 10) {
                 Image(systemName: "chevron.left")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
                     .padding(.top, 14)
 
                 Text("Links")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    // Vertical label reading top → bottom along the strip.
+                    .font(.system(size: 11, weight: .semibold, design: isTron ? .monospaced : .default))
+                    .foregroundStyle(isTron ? ForecastPalette.cyan : .primary)
                     .rotationEffect(.degrees(-90))
                     .fixedSize()
                     .frame(width: 14, height: 48)
@@ -50,19 +59,16 @@ struct GameWeaverGamesRail: View {
         }
         .buttonStyle(.plain)
         .help("Open Links")
-        .background(Color(nsColor: .controlBackgroundColor))
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor))
-                .frame(width: 1)
-        }
+        .background(railBackground)
+        .overlay(alignment: .leading) { leadingRule }
     }
 
     private var expandedColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("Links")
-                    .font(.headline)
+                    .font(isTron ? .system(.headline, design: .monospaced) : .headline)
+                    .foregroundStyle(isTron ? ForecastPalette.ink : .primary)
                 Spacer(minLength: 0)
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) {
@@ -71,7 +77,7 @@ struct GameWeaverGamesRail: View {
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -83,29 +89,36 @@ struct GameWeaverGamesRail: View {
             .padding(.bottom, 6)
 
             Text("Atari · GameWeaver")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11, design: isTron ? .monospaced : .default))
+                .foregroundStyle(isTron ? ForecastPalette.muted : .secondary)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
 
             Divider()
+                .overlay(isTron ? ForecastPalette.line : Color(nsColor: .separatorColor))
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(games) { game in
-                        gameRow(game)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 12)
-            }
+            gamesScroll
         }
         .frame(minWidth: expandedWidth, idealWidth: expandedWidth, maxWidth: 220)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor))
-                .frame(width: 1)
+        .background(railBackground)
+        .overlay(alignment: .leading) { leadingRule }
+    }
+
+    private var gamesScroll: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if embedded {
+                    Text("Atari · GameWeaver")
+                        .font(.system(size: 10, weight: .semibold, design: isTron ? .monospaced : .default))
+                        .foregroundStyle(isTron ? ForecastPalette.muted : .secondary)
+                        .padding(.horizontal, 2)
+                }
+                ForEach(games) { game in
+                    gameRow(game)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 12)
         }
     }
 
@@ -125,33 +138,69 @@ struct GameWeaverGamesRail: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: iconSize, height: iconSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                    .clipShape(RoundedRectangle(cornerRadius: isTron ? 2 : 8, style: .continuous))
+                    .shadow(color: .black.opacity(isTron ? 0.35 : 0.12), radius: isTron ? 0 : 2, y: isTron ? 0 : 1)
+                    .overlay {
+                        if isTron {
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .strokeBorder(
+                                    isSelected ? ForecastPalette.cyan : ForecastPalette.line,
+                                    lineWidth: 1
+                                )
+                        }
+                    }
 
                 Text(game.title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold, design: isTron ? .monospaced : .default))
+                    .foregroundStyle(isTron ? ForecastPalette.ink : .primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
 
                 Text(game.workSummary)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 10, design: isTron ? .monospaced : .default))
+                    .foregroundStyle(isTron ? ForecastPalette.muted : .secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
             .padding(8)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+                RoundedRectangle(cornerRadius: isTron ? 2 : 10, style: .continuous)
+                    .fill(selectionFill(isSelected: isSelected))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 1)
+                RoundedRectangle(cornerRadius: isTron ? 2 : 10, style: .continuous)
+                    .strokeBorder(selectionStroke(isSelected: isSelected), lineWidth: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: isTron ? 2 : 10, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(game.workSummary)
+    }
+
+    private func selectionFill(isSelected: Bool) -> Color {
+        guard isSelected else { return .clear }
+        if isTron {
+            return ForecastPalette.cyan.opacity(0.14)
+        }
+        return Color.accentColor.opacity(0.14)
+    }
+
+    private func selectionStroke(isSelected: Bool) -> Color {
+        guard isSelected else { return .clear }
+        if isTron {
+            return ForecastPalette.cyan.opacity(0.55)
+        }
+        return Color.accentColor.opacity(0.45)
+    }
+
+    private var railBackground: Color {
+        isTron ? ForecastPalette.panel : Color(nsColor: .controlBackgroundColor)
+    }
+
+    private var leadingRule: some View {
+        Rectangle()
+            .fill(isTron ? ForecastPalette.line : Color(nsColor: .separatorColor))
+            .frame(width: 1)
     }
 }

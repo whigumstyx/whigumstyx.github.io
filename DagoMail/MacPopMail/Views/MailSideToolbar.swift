@@ -16,6 +16,22 @@ struct MailSideToolbar: View {
     private let iconSize: CGFloat = 18
     private let buttonSide: CGFloat = 36
 
+    private var isTron: Bool {
+        model.appearance.themeTemplate == .tron
+    }
+
+    private var chromeBackground: Color {
+        model.appearance.themeTemplate.chromeBackground
+    }
+
+    private var hairline: Color {
+        model.appearance.themeTemplate.hairline
+    }
+
+    private var iconTint: Color {
+        isTron ? AppThemeTemplate.tronCyanSoft : Color.primary
+    }
+
     var body: some View {
         Group {
             switch axis {
@@ -29,15 +45,14 @@ struct MailSideToolbar: View {
                 .padding(.vertical, 10)
                 .frame(width: 52)
                 .frame(maxHeight: .infinity)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(chromeBackground)
                 .overlay(alignment: .trailing) {
                     Rectangle()
-                        .fill(Color(nsColor: .separatorColor))
+                        .fill(hairline)
                         .frame(width: 1)
                 }
 
             case .horizontal:
-                // Hug content so the Reno strip beside it keeps room for all 7 days.
                 HStack(spacing: 4) {
                     actionCluster
                     toolbarDivider
@@ -47,14 +62,15 @@ struct MailSideToolbar: View {
                 .padding(.vertical, 6)
                 .frame(height: 52)
                 .fixedSize(horizontal: true, vertical: false)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(chromeBackground)
                 .overlay(alignment: .trailing) {
                     Rectangle()
-                        .fill(Color(nsColor: .separatorColor))
+                        .fill(hairline)
                         .frame(width: 1)
                 }
             }
         }
+        .foregroundStyle(iconTint)
     }
 
     @ViewBuilder
@@ -102,9 +118,12 @@ struct MailSideToolbar: View {
     private var toolbarDivider: some View {
         switch axis {
         case .vertical:
-            Divider().padding(.vertical, 4)
+            Divider()
+                .overlay(hairline)
+                .padding(.vertical, 4)
         case .horizontal:
             Divider()
+                .overlay(hairline)
                 .frame(height: 22)
                 .padding(.horizontal, 4)
         }
@@ -203,8 +222,17 @@ struct MailSideToolbar: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: iconSize, weight: .medium))
+                .foregroundStyle(iconTint)
                 .frame(width: buttonSide, height: buttonSide)
                 .contentShape(Rectangle())
+                .overlay {
+                    if isTron {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .strokeBorder(AppThemeTemplate.tronLine, lineWidth: 1)
+                            .padding(3)
+                            .allowsHitTesting(false)
+                    }
+                }
         }
         .buttonStyle(.plain)
         .disabled(disabled)

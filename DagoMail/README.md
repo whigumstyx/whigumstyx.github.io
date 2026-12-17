@@ -17,14 +17,14 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v69-topbar-icon-selection`
+3. Confirm `VERSION.txt` says `dagomail-v70-right-rail-weather-games`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
 
 **Folders:** Create custom folders under **Folders → New Folder…** in the sidebar (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes** and **Folders** with the chevrons; nested folders expand the same way.
 
-**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page neon: near-black chrome, cyan accents, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview orange).
+**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview orange).
 
 **Drag & drop:** Drag messages from the list onto a mailbox/folder in the sidebar to move them. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them.
 
@@ -36,7 +36,7 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Toolbars:** The same action icons (Get Mail, compose/send, reply, delete/junk, flag, move, attachments, search, print, settings) appear in a vertical rail on the left and again across the top of the window.
 
-**Reno forecast:** A compact 7-day strip for Reno, NV sits beside the top menu icons (Open-Meteo: highs/lows, precip chance, wind/gusts). Refresh from the strip or **View → Refresh Reno Forecast**. Links stay in the right rail.
+**Right rail:** Collapsible trailing column with **Weather** and **Games** tabs. Weather is a vertical 7-day Reno, NV forecast (Open-Meteo: highs/lows, precip, wind/gusts; refresh from the strip or **View → Refresh Reno Forecast**). Games lists Atari / GameWeaver links.
 
 - **Attachments** — open/save files on the selected message (also listed under the header when present). Run **Get Mail** once to backfill Microsoft attachments on older messages.
 
