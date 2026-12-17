@@ -95,7 +95,7 @@ final class CalendarStore: ObservableObject {
         reminder: String = "No reminder",
         isPrivate: Bool = false,
         attendees: [String] = [],
-        attachmentNames: [String] = [],
+        attachments: [MailAttachment] = [],
         notifyAttendees: Bool = false,
         separateInvitation: Bool = false,
         disallowCounter: Bool = false
@@ -117,7 +117,7 @@ final class CalendarStore: ObservableObject {
             reminder: reminder,
             isPrivate: isPrivate,
             attendees: attendees,
-            attachmentNames: attachmentNames,
+            attachments: attachments,
             notifyAttendees: notifyAttendees,
             separateInvitation: separateInvitation,
             disallowCounter: disallowCounter

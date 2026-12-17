@@ -15,7 +15,8 @@ struct CalendarEvent: Identifiable, Codable, Hashable {
     var reminder: String
     var isPrivate: Bool
     var attendees: [String]
-    var attachmentNames: [String]
+    /// File attachments (Finder drops / mail chips); persisted with payload when available.
+    var attachments: [MailAttachment]
     var notifyAttendees: Bool
     var separateInvitation: Bool
     var disallowCounter: Bool
@@ -34,7 +35,7 @@ struct CalendarEvent: Identifiable, Codable, Hashable {
         reminder: String = "No reminder",
         isPrivate: Bool = false,
         attendees: [String] = [],
-        attachmentNames: [String] = [],
+        attachments: [MailAttachment] = [],
         notifyAttendees: Bool = false,
         separateInvitation: Bool = false,
         disallowCounter: Bool = false
@@ -52,10 +53,17 @@ struct CalendarEvent: Identifiable, Codable, Hashable {
         self.reminder = reminder
         self.isPrivate = isPrivate
         self.attendees = attendees
-        self.attachmentNames = attachmentNames
+        self.attachments = attachments
         self.notifyAttendees = notifyAttendees
         self.separateInvitation = separateInvitation
         self.disallowCounter = disallowCounter
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, notes, start, end, allDay, calendarID, location
+        case category, repeatRule, reminder, isPrivate, attendees
+        case attachments, attachmentNames
+        case notifyAttendees, separateInvitation, disallowCounter
     }
 
     init(from decoder: Decoder) throws {
@@ -73,10 +81,38 @@ struct CalendarEvent: Identifiable, Codable, Hashable {
         reminder = try container.decodeIfPresent(String.self, forKey: .reminder) ?? "No reminder"
         isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         attendees = try container.decodeIfPresent([String].self, forKey: .attendees) ?? []
-        attachmentNames = try container.decodeIfPresent([String].self, forKey: .attachmentNames) ?? []
+        if let decoded = try container.decodeIfPresent([MailAttachment].self, forKey: .attachments) {
+            attachments = decoded
+        } else {
+            let legacyNames = try container.decodeIfPresent([String].self, forKey: .attachmentNames) ?? []
+            attachments = legacyNames.map {
+                MailAttachment(filename: $0, mimeType: "application/octet-stream", contentBase64: "")
+            }
+        }
         notifyAttendees = try container.decodeIfPresent(Bool.self, forKey: .notifyAttendees) ?? false
         separateInvitation = try container.decodeIfPresent(Bool.self, forKey: .separateInvitation) ?? false
         disallowCounter = try container.decodeIfPresent(Bool.self, forKey: .disallowCounter) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(notes, forKey: .notes)
+        try container.encode(start, forKey: .start)
+        try container.encode(end, forKey: .end)
+        try container.encode(allDay, forKey: .allDay)
+        try container.encode(calendarID, forKey: .calendarID)
+        try container.encode(location, forKey: .location)
+        try container.encode(category, forKey: .category)
+        try container.encode(repeatRule, forKey: .repeatRule)
+        try container.encode(reminder, forKey: .reminder)
+        try container.encode(isPrivate, forKey: .isPrivate)
+        try container.encode(attendees, forKey: .attendees)
+        try container.encode(attachments, forKey: .attachments)
+        try container.encode(notifyAttendees, forKey: .notifyAttendees)
+        try container.encode(separateInvitation, forKey: .separateInvitation)
+        try container.encode(disallowCounter, forKey: .disallowCounter)
     }
 
     var dayKey: Date {

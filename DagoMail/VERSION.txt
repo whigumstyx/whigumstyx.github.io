@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v81-calendar-select-sync
+DagoMail build stamp: 2026-12-17-dagomail-v82-event-attachment-drop

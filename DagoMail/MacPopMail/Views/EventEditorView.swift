@@ -24,12 +24,13 @@ struct EventEditorView: View {
     @State private var isPrivate = false
     @State private var linkDuration = true
     @State private var attendeesText = ""
-    @State private var attachmentNames: [String] = []
+    @State private var pendingAttachments: [MailAttachment] = []
     @State private var notifyAttendees = false
     @State private var separateInvitation = false
     @State private var disallowCounter = false
     @State private var detailTab: EventEditorTab = .description
     @State private var duration: TimeInterval = 3600
+    @State private var isFileDropTargeted = false
 
     private let labelWidth: CGFloat = 88
 
@@ -54,6 +55,32 @@ struct EventEditorView: View {
             .frame(width: 560, height: 620)
             .background(Color(nsColor: .windowBackgroundColor))
             .navigationTitle(eventID == nil ? "New Event:" : "Edit Event:")
+            .overlay {
+                if isFileDropTargeted {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                        .padding(8)
+                        .background(Color.accentColor.opacity(0.08).padding(8))
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            importAttachmentURLs(urls)
+        } isTargeted: { targeted in
+            isFileDropTargeted = targeted
+        }
+        .dropDestination(for: MailAttachment.self) { attachments, _ in
+            var imported = false
+            for attachment in attachments {
+                if appendAttachment(attachment) {
+                    imported = true
+                }
+            }
+            if imported { detailTab = .attachments }
+            return imported
+        } isTargeted: { targeted in
+            isFileDropTargeted = targeted
         }
         .onAppear(perform: loadDraft)
         .onChange(of: start) { _, newStart in
@@ -381,32 +408,52 @@ struct EventEditorView: View {
             HStack {
                 Button("Add…", action: pickAttachments)
                     .buttonStyle(.bordered)
-                if !attachmentNames.isEmpty {
+                if !pendingAttachments.isEmpty {
                     Button("Remove All", role: .destructive) {
-                        attachmentNames.removeAll()
+                        pendingAttachments.removeAll()
                     }
                     .buttonStyle(.bordered)
                 }
                 Spacer()
-            }
-            if attachmentNames.isEmpty {
-                Text("No attachments")
+                Text("Drop files here")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            if pendingAttachments.isEmpty {
+                Text("No attachments — drag files or mail attachments into this window")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, minHeight: 100, alignment: .center)
             } else {
                 List {
-                    ForEach(attachmentNames, id: \.self) { name in
-                        HStack {
+                    ForEach(pendingAttachments) { attachment in
+                        HStack(spacing: 8) {
                             Image(systemName: "doc")
-                            Text(name)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(attachment.filename)
+                                    .lineLimit(1)
+                                Text(attachment.displaySize)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
+                            if attachment.data != nil {
+                                Button {
+                                    openAttachment(attachment)
+                                } label: {
+                                    Image(systemName: "arrow.up.forward.square")
+                                }
+                                .buttonStyle(.plain)
+                                .help("Open")
+                            }
                             Button {
-                                attachmentNames.removeAll { $0 == name }
+                                pendingAttachments.removeAll { $0.id == attachment.id }
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)
+                            .help("Remove")
                         }
                     }
                 }
@@ -465,7 +512,7 @@ struct EventEditorView: View {
             calendarID = event.calendarID
             isPrivate = event.isPrivate
             attendeesText = event.attendees.joined(separator: "\n")
-            attachmentNames = event.attachmentNames
+            pendingAttachments = event.attachments
             notifyAttendees = event.notifyAttendees
             separateInvitation = event.separateInvitation
             disallowCounter = event.disallowCounter
@@ -510,7 +557,7 @@ struct EventEditorView: View {
             existing.calendarID = bookID
             existing.isPrivate = isPrivate
             existing.attendees = attendees
-            existing.attachmentNames = attachmentNames
+            existing.attachments = pendingAttachments
             existing.notifyAttendees = notifyAttendees
             existing.separateInvitation = separateInvitation
             existing.disallowCounter = disallowCounter
@@ -529,7 +576,7 @@ struct EventEditorView: View {
                 reminder: reminder,
                 isPrivate: isPrivate,
                 attendees: attendees,
-                attachmentNames: attachmentNames,
+                attachments: pendingAttachments,
                 notifyAttendees: notifyAttendees,
                 separateInvitation: separateInvitation,
                 disallowCounter: disallowCounter
@@ -553,10 +600,59 @@ struct EventEditorView: View {
         panel.allowedContentTypes = [.item]
         panel.begin { response in
             guard response == .OK else { return }
-            let names = panel.urls.map(\.lastPathComponent)
-            attachmentNames.append(contentsOf: names)
-            detailTab = .attachments
+            _ = importAttachmentURLs(panel.urls)
         }
+    }
+
+    @discardableResult
+    private func importAttachmentURLs(_ urls: [URL]) -> Bool {
+        var imported = false
+        for url in urls {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+            }
+            guard url.isFileURL,
+                  let data = try? Data(contentsOf: url),
+                  !data.isEmpty else { continue }
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                ?? "application/octet-stream"
+            let attachment = MailAttachment(
+                filename: url.lastPathComponent,
+                mimeType: mime,
+                byteCount: data.count,
+                contentBase64: data.base64EncodedString()
+            )
+            if appendAttachment(attachment) {
+                imported = true
+            }
+        }
+        if imported { detailTab = .attachments }
+        return imported
+    }
+
+    @discardableResult
+    private func appendAttachment(_ attachment: MailAttachment) -> Bool {
+        let copy = MailAttachment(
+            filename: attachment.filename,
+            mimeType: attachment.mimeType,
+            byteCount: attachment.byteCount,
+            isInline: attachment.isInline,
+            contentBase64: attachment.contentBase64
+        )
+        guard !copy.contentBase64.isEmpty || !copy.filename.isEmpty else { return false }
+        if pendingAttachments.contains(where: {
+            $0.filename == copy.filename && $0.byteCount == copy.byteCount && $0.contentBase64 == copy.contentBase64
+        }) {
+            return false
+        }
+        pendingAttachments.append(copy)
+        return true
+    }
+
+    private func openAttachment(_ attachment: MailAttachment) {
+        guard let url = attachment.temporaryFileURL() else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func wrapSelection(prefix: String, suffix: String) {

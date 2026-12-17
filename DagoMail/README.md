@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v81-calendar-select-sync`
+3. Confirm `VERSION.txt` says `dagomail-v82-event-attachment-drop`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -38,7 +38,7 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Toolbar:** Top tabs switch **Email** | **Calendar** (Email on the left). On Email, action icons (Get Mail, compose/send, reply, delete/junk, flag, move, attachments, search, print, settings) sit beside the tabs.
 
-**Calendar:** Thunderbird-style layout — left calendars list + mini month, main Month/Week/Day views. New Event matches Thunderbird’s form (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees tabs, attendee options). Events are stored locally on this Mac (Home / Work calendars).
+**Calendar:** Thunderbird-style layout — left calendars list + mini month, main Month/Week/Day views. New Event matches Thunderbird’s form (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees tabs, attendee options). Drag Finder files or mail attachment chips onto the event window to attach. Events are stored locally on this Mac (Home / Work calendars).
 
 **Right rail:** Collapsible trailing column with **Weather** and **Games** tabs. Weather is a vertical 7-day Reno, NV forecast (Open-Meteo: highs/lows, precip, wind/gusts; refresh from the strip or **View → Refresh Reno Forecast**). Games lists Atari / GameWeaver links.
 
