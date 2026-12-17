@@ -294,6 +294,7 @@ struct BrowserView: View {
     private func pageTabChip(_ tab: BrowserTabItem) -> some View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
+        let alreadyFavorite = favorites.contains(urlString: tab.urlString)
         return HStack(spacing: 6) {
             Button {
                 session.selectTab(tab.id)
@@ -340,20 +341,36 @@ struct BrowserView: View {
                     lineWidth: 1
                 )
         )
+        .contentShape(Rectangle())
         .modifier(OptionalURLDragModifier(url: tabURL))
         .contextMenu {
-            Button("Add to Favorites") {
-                addFavorite(urlString: tab.urlString, title: tab.title)
-            }
-            .disabled(tabURL == nil || favorites.contains(urlString: tab.urlString))
-
-            Divider()
-            Button("Close Tab") {
-                session.closeTab(tab.id)
-                syncAddressFromActiveTab()
-            }
-            .disabled(session.tabs.count <= 1)
+            pageTabContextMenu(tab, tabURL: tabURL, alreadyFavorite: alreadyFavorite)
         }
+    }
+
+    @ViewBuilder
+    private func pageTabContextMenu(
+        _ tab: BrowserTabItem,
+        tabURL: URL?,
+        alreadyFavorite: Bool
+    ) -> some View {
+        Button("Add to Favorites") {
+            addFavorite(urlString: tab.urlString, title: tab.title)
+        }
+        .disabled(tabURL == nil || alreadyFavorite)
+
+        Button("Duplicate Tab") {
+            session.duplicateTab(tab.id, select: true)
+            syncAddressFromActiveTab()
+        }
+
+        Divider()
+
+        Button("Close Tab") {
+            session.closeTab(tab.id)
+            syncAddressFromActiveTab()
+        }
+        .disabled(session.tabs.count <= 1)
     }
 
     // MARK: - Navigation
@@ -625,6 +642,19 @@ final class BrowserSessionController: ObservableObject {
         _ = bridge(for: tab.id)
         if select {
             selectedTabID = tab.id
+        }
+        persist()
+    }
+
+    /// Inserts a copy of the tab immediately to its right.
+    func duplicateTab(_ id: UUID, select: Bool = true) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let source = tabs[index]
+        let copy = BrowserTabItem(urlString: source.urlString, title: source.title)
+        tabs.insert(copy, at: index + 1)
+        _ = bridge(for: copy.id)
+        if select {
+            selectedTabID = copy.id
         }
         persist()
     }

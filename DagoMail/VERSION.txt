@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v97-blank-new-tab
+DagoMail build stamp: 2026-12-17-dagomail-v98-tab-context-menu
