@@ -6,11 +6,24 @@ import WebKit
 struct BrowserView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var favorites: BrowserFavoritesStore
-    @StateObject private var session = BrowserSessionController()
+    @EnvironmentObject private var visitHistory: BrowserVisitHistoryStore
+    @ObservedObject private var session = BrowserSessionController.shared
     @State private var addressText = ""
     @State private var showFavoritesManager = false
     @State private var favoritesDropTargeted = false
+    @State private var confirmClearHistory = false
+    @State private var confirmClearCache = false
+    @State private var privacyStatus: String?
+    @State private var showAddressSuggestions = false
     @FocusState private var addressFocused: Bool
+
+    private var addressSuggestions: [BrowserVisit] {
+        guard showAddressSuggestions, addressFocused else { return [] }
+        let query = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return visitHistory.suggestions(matching: query).filter {
+            !BrowserVisitHistoryStore.urlsMatch($0.urlString, addressText)
+        }
+    }
 
     private var activeBridge: BrowserBridge {
         session.bridge(for: session.selectedTabID)
@@ -53,13 +66,91 @@ struct BrowserView: View {
             guard let url else { return }
             addressText = url.absoluteString
             session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
+            visitHistory.record(urlString: url.absoluteString, title: activeBridge.pageTitle)
         }
         .onChange(of: activeBridge.pageTitle) { _, title in
             session.updateActiveTab(url: activeBridge.pageURL?.absoluteString, title: title)
+            if let url = activeBridge.pageURL?.absoluteString {
+                visitHistory.record(urlString: url, title: title)
+            }
+        }
+        .onChange(of: addressFocused) { _, focused in
+            showAddressSuggestions = focused
         }
         .sheet(isPresented: $showFavoritesManager) {
             BrowserFavoritesManagerView(favorites: favorites, showsDoneButton: true)
                 .environmentObject(appearance)
+        }
+        .confirmationDialog(
+            "Clear browsing history?",
+            isPresented: $confirmClearHistory,
+            titleVisibility: .visible
+        ) {
+            Button("Clear History", role: .destructive) {
+                performClearHistory()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes Back/Forward history and address autofill visits. Open tabs and favorites stay. Cookies are kept.")
+        }
+        .confirmationDialog(
+            "Clear browser cache?",
+            isPresented: $confirmClearCache,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Cache", role: .destructive) {
+                Task { await performClearCache() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Clears temporary website files (disk and memory cache). Open tabs and favorites stay.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserHistory)) { note in
+            if note.object as? String == "done" {
+                showPrivacyStatus("Browsing history cleared")
+                syncAddressFromActiveTab()
+            } else {
+                confirmClearHistory = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserCache)) { note in
+            if note.object as? String == "done" {
+                showPrivacyStatus("Browser cache cleared")
+            } else {
+                confirmClearCache = true
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let privacyStatus {
+                Text(privacyStatus)
+                    .font(.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(12)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func performClearHistory() {
+        BrowserPrivacy.clearNavigationHistory()
+        syncAddressFromActiveTab()
+        showPrivacyStatus("Browsing history cleared")
+    }
+
+    private func performClearCache() async {
+        await BrowserPrivacy.clearCaches()
+        showPrivacyStatus("Browser cache cleared")
+    }
+
+    private func showPrivacyStatus(_ message: String) {
+        privacyStatus = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if privacyStatus == message {
+                privacyStatus = nil
+            }
         }
     }
 
@@ -379,9 +470,92 @@ struct BrowserView: View {
 
     // MARK: - Navigation
 
+    @ViewBuilder
+    private func addressField(bridge: BrowserBridge) -> some View {
+        let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 8
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: bridge.isSecure ? "lock.fill" : "globe")
+                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12, weight: .semibold))
+                TextField("Search or enter address", text: $addressText)
+                    .textFieldStyle(.plain)
+                    .focused($addressFocused)
+                    .onSubmit {
+                        submitAddress()
+                    }
+                    .onChange(of: addressText) { _, _ in
+                        if addressFocused {
+                            showAddressSuggestions = true
+                        }
+                    }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .fill(Color(nsColor: .textBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
+            )
+            .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
+            .help("Type to autofill previously visited URLs. Drag onto Favorites to save.")
+
+            if showAddressSuggestions, !addressSuggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(addressSuggestions) { visit in
+                        Button {
+                            selectSuggestion(visit)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "clock.arrow.circlepath")
+                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 11))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(visit.displayTitle)
+                                        .lineLimit(1)
+                                        .foregroundStyle(.primary)
+                                    Text(visit.urlString)
+                                        .font(.caption)
+                                        .lineLimit(1)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
+                )
+                .padding(.top, 4)
+                .zIndex(20)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func selectSuggestion(_ visit: BrowserVisit) {
+        addressText = visit.urlString
+        showAddressSuggestions = false
+        addressFocused = false
+        navigate(to: visit.urlString)
+    }
+
     private var navigationBar: some View {
         let bridge = activeBridge
-        return HStack(spacing: 8) {
+        return HStack(alignment: .top, spacing: 8) {
             Button { bridge.goBack() } label: {
                 Image(systemName: "chevron.backward")
                     .frame(width: 28, height: 28)
@@ -410,30 +584,24 @@ struct BrowserView: View {
             }
             .help("Home")
 
-            HStack(spacing: 6) {
-                Image(systemName: bridge.isSecure ? "lock.fill" : "globe")
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: 12, weight: .semibold))
-                TextField("Search or enter address", text: $addressText)
-                    .textFieldStyle(.plain)
-                    .focused($addressFocused)
-                    .onSubmit { submitAddress() }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 8, style: .continuous)
-                    .fill(Color(nsColor: .textBackgroundColor))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 8, style: .continuous)
-                    .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
-            )
-            .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
-            .help("Drag this address onto Favorites to save it")
+            addressField(bridge: bridge)
 
             Button("Go") { submitAddress() }
                 .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            Menu {
+                Button("Clear History…") {
+                    confirmClearHistory = true
+                }
+                Button("Clear Cache…") {
+                    confirmClearCache = true
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 28, height: 28)
+            }
+            .help("Browser privacy")
+            .menuIndicator(.hidden)
 
             if bridge.isLoading {
                 ProgressView()
@@ -458,6 +626,13 @@ struct BrowserView: View {
             .disabled(activePageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Divider()
+            Button("Clear History…") {
+                confirmClearHistory = true
+            }
+            Button("Clear Cache…") {
+                confirmClearCache = true
+            }
+            Divider()
             Button("Manage Favorites…") {
                 showFavoritesManager = true
             }
@@ -476,7 +651,7 @@ struct BrowserView: View {
                         addressText = url.absoluteString
                     }
                 )
-                .id(tab.id)
+                .id("\(tab.id.uuidString)-\(session.webViewEpoch)")
                 .opacity(tab.id == session.selectedTabID ? 1 : 0)
                 .allowsHitTesting(tab.id == session.selectedTabID)
                 .zIndex(tab.id == session.selectedTabID ? 1 : 0)
@@ -490,6 +665,13 @@ struct BrowserView: View {
             }
             .disabled(activeDragURL == nil || isCurrentPageFavorited)
 
+            Divider()
+            Button("Clear History…") {
+                confirmClearHistory = true
+            }
+            Button("Clear Cache…") {
+                confirmClearCache = true
+            }
             Divider()
             Button("Manage Favorites…") {
                 showFavoritesManager = true
@@ -509,6 +691,7 @@ struct BrowserView: View {
     }
 
     private func submitAddress() {
+        showAddressSuggestions = false
         navigate(to: addressText)
         addressFocused = false
     }
@@ -519,6 +702,7 @@ struct BrowserView: View {
         let url = BrowserSessionController.resolveURL(from: trimmed)
         addressText = url.absoluteString
         session.updateActiveTab(url: url.absoluteString, title: nil)
+        visitHistory.record(urlString: url.absoluteString, title: nil)
         activeBridge.load(url)
     }
 }
@@ -549,12 +733,16 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
 
 @MainActor
 final class BrowserSessionController: ObservableObject {
+    static let shared = BrowserSessionController()
+
     /// Safe for default arguments / nonisolated helpers.
     nonisolated static let homeURL = "https://www.duckduckgo.com"
     nonisolated static let blankURL = "about:blank"
 
     @Published var tabs: [BrowserTabItem]
     @Published var selectedTabID: UUID
+    /// Bumped to recreate WKWebViews (clears back/forward lists).
+    @Published private(set) var webViewEpoch: Int = 0
 
     private var bridges: [UUID: BrowserBridge] = [:]
 
@@ -565,7 +753,7 @@ final class BrowserSessionController: ObservableObject {
         static let legacyURL = "dagomail.browser.url"
     }
 
-    init() {
+    private init() {
         let defaults = UserDefaults.standard
         let loadedTabs: [BrowserTabItem]
         if let data = defaults.data(forKey: Keys.tabs),
@@ -687,6 +875,28 @@ final class BrowserSessionController: ObservableObject {
             }
         }
         tabs[index] = tab
+        persist()
+    }
+
+    /// Keeps open tabs at their current pages but wipes Back/Forward by recreating web views.
+    func clearNavigationHistory() {
+        for index in tabs.indices {
+            let id = tabs[index].id
+            if let url = bridges[id]?.pageURL?.absoluteString, !url.isEmpty {
+                tabs[index].urlString = url
+            }
+            if let title = bridges[id]?.pageTitle {
+                let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    tabs[index].title = trimmed
+                }
+            }
+        }
+        bridges.removeAll()
+        webViewEpoch += 1
+        for tab in tabs {
+            _ = bridge(for: tab.id)
+        }
         persist()
     }
 

@@ -144,6 +144,7 @@ struct ContentView: View {
                 .environmentObject(SavedAddressStore.shared)
                 .environmentObject(MailBlacklistStore.shared)
                 .environmentObject(BrowserFavoritesStore.shared)
+                .environmentObject(BrowserVisitHistoryStore.shared)
             }
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])

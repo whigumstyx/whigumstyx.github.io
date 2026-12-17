@@ -40,6 +40,7 @@ struct MacPopMailApp: App {
                 .environmentObject(SavedAddressStore.shared)
                 .environmentObject(MailBlacklistStore.shared)
                 .environmentObject(BrowserFavoritesStore.shared)
+                .environmentObject(BrowserVisitHistoryStore.shared)
                 .environmentObject(CalendarStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 1100, minHeight: 600)
@@ -93,6 +94,14 @@ struct MacPopMailApp: App {
                     }
                 }
             }
+            CommandMenu("Browser") {
+                Button("Clear History…") {
+                    BrowserPrivacy.confirmClearHistoryFromMenu()
+                }
+                Button("Clear Cache…") {
+                    BrowserPrivacy.confirmClearCacheFromMenu()
+                }
+            }
             CommandMenu("Flag") {
                 let hasSelection = store.selectedMessageID != nil
                 let current = store.selectedMessage?.flagColor
@@ -137,6 +146,7 @@ struct MacPopMailApp: App {
                 .environmentObject(SavedAddressStore.shared)
                 .environmentObject(MailBlacklistStore.shared)
                 .environmentObject(BrowserFavoritesStore.shared)
+                .environmentObject(BrowserVisitHistoryStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
         } defaultValue: {
             UUID()
@@ -158,6 +168,7 @@ struct MacPopMailApp: App {
             .environmentObject(SavedAddressStore.shared)
             .environmentObject(MailBlacklistStore.shared)
             .environmentObject(BrowserFavoritesStore.shared)
+            .environmentObject(BrowserVisitHistoryStore.shared)
             .frame(width: 600, height: 860)
         }
     }

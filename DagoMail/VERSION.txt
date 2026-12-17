@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v101-icon-corners
+DagoMail build stamp: 2026-12-17-dagomail-v102-browser-history

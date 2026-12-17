@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var addressError: String?
     @State private var blacklistError: String?
     @State private var showBrowserFavoritesManager = false
+    @State private var browserPrivacyNote: String?
 
     @State private var displayName: String
     @State private var emailAddress: String
@@ -340,8 +341,8 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var browserFavoritesSection: some View {
-        fieldGroup("Browser favorites") {
-            Text("Shortcuts on the favorites bar above the Browser page tabs.")
+        fieldGroup("Browser") {
+            Text("Favorites bar shortcuts and privacy for the built-in Browser.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -373,12 +374,39 @@ struct SettingsView: View {
                 }
             }
 
-            Button("Manage Favorites…") {
-                showBrowserFavoritesManager = true
+            HStack(spacing: 12) {
+                Button("Manage Favorites…") {
+                    showBrowserFavoritesManager = true
+                }
+                Spacer(minLength: 0)
             }
-            .sheet(isPresented: $showBrowserFavoritesManager) {
-                BrowserFavoritesManagerView(favorites: browserFavorites, showsDoneButton: true)
+
+            HStack(spacing: 12) {
+                Button("Clear History…") {
+                    if BrowserPrivacy.confirmClearHistoryFromMenu() {
+                        browserPrivacyNote = "Browsing history cleared (Back/Forward + autofill)."
+                    }
+                }
+                Button("Clear Cache…") {
+                    if BrowserPrivacy.confirmClearCacheFromMenu() {
+                        browserPrivacyNote = "Clearing browser cache…"
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 500_000_000)
+                            browserPrivacyNote = "Browser cache cleared."
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
             }
+
+            if let browserPrivacyNote {
+                Text(browserPrivacyNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .sheet(isPresented: $showBrowserFavoritesManager) {
+            BrowserFavoritesManagerView(favorites: browserFavorites, showsDoneButton: true)
         }
     }
 
