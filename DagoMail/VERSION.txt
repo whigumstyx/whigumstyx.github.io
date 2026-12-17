@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v99-dropdestination-fix
+DagoMail build stamp: 2026-12-17-dagomail-v100-swipe-actions

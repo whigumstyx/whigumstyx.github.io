@@ -47,7 +47,7 @@ struct MessageListView: View {
                         .tag(message.id)
                         .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
                         .listRowBackground(rowBackground(for: message.id))
-                        // Native swipe keeps click-drag free for folder moves.
+                        // Swipe left (trailing) reveals Reply / Reply All / Forward / Delete.
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) {
                                 let ids = actionIDs(containing: message.id)
@@ -59,6 +59,7 @@ struct MessageListView: View {
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
+                            .tint(.red)
 
                             if folder != .drafts {
                                 Button {
