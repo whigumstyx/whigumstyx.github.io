@@ -275,8 +275,8 @@ struct BrowserView: View {
             }
 
             Button {
-                session.addTab()
-                addressText = session.activeTab?.urlString ?? BrowserSessionController.homeURL
+                session.addBlankTab()
+                addressText = ""
                 addressFocused = true
             } label: {
                 Image(systemName: "plus")
@@ -285,7 +285,7 @@ struct BrowserView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("New tab")
+            .help("New blank tab")
             .padding(.trailing, 8)
         }
         .background(appearance.themeTemplate.chromeBackground.opacity(0.92))
@@ -477,10 +477,13 @@ struct BrowserView: View {
     }
 
     private func syncAddressFromActiveTab() {
-        if let url = activeBridge.pageURL?.absoluteString, !url.isEmpty {
-            addressText = url
+        let raw = activeBridge.pageURL?.absoluteString
+            ?? session.activeTab?.urlString
+            ?? ""
+        if raw.isEmpty || raw == BrowserSessionController.blankURL {
+            addressText = ""
         } else {
-            addressText = session.activeTab?.urlString ?? BrowserSessionController.homeURL
+            addressText = raw
         }
     }
 
@@ -515,6 +518,9 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty, trimmed != "New Tab" { return trimmed }
+        if urlString == BrowserSessionController.blankURL || urlString.isEmpty {
+            return "New Tab"
+        }
         if let host = URL(string: urlString)?.host, !host.isEmpty { return host }
         return "New Tab"
     }
@@ -524,6 +530,7 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
 final class BrowserSessionController: ObservableObject {
     /// Safe for default arguments / nonisolated helpers.
     nonisolated static let homeURL = "https://www.duckduckgo.com"
+    nonisolated static let blankURL = "about:blank"
 
     @Published var tabs: [BrowserTabItem]
     @Published var selectedTabID: UUID
@@ -602,8 +609,18 @@ final class BrowserSessionController: ObservableObject {
         persist()
     }
 
-    func addTab(urlString: String = BrowserSessionController.homeURL, select: Bool = true) {
-        let tab = BrowserTabItem(urlString: urlString)
+    /// Opens a blank tab after the current right-most tab.
+    func addBlankTab(select: Bool = true) {
+        addTab(urlString: Self.blankURL, title: "New Tab", select: select)
+    }
+
+    /// Appends a tab to the right of the right-most existing tab.
+    func addTab(
+        urlString: String = BrowserSessionController.blankURL,
+        title: String = "New Tab",
+        select: Bool = true
+    ) {
+        let tab = BrowserTabItem(urlString: urlString, title: title)
         tabs.append(tab)
         _ = bridge(for: tab.id)
         if select {
