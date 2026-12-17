@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-16-dagomail-v62-flag-edge-fill
+DagoMail build stamp: 2026-12-16-dagomail-v63-brand-swap

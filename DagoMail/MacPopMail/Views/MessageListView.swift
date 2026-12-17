@@ -37,7 +37,7 @@ struct MessageListView: View {
     var body: some View {
         VStack(spacing: 0) {
             if folder == .inbox {
-                inboxFlagLogo
+                inboxBrandMarks
             }
 
             List(selection: $selectedID) {
@@ -105,19 +105,27 @@ struct MessageListView: View {
         }
     }
 
-    /// Flag-colored DagoMail wordmark above the inbox message list.
-    private var inboxFlagLogo: some View {
-        HStack(spacing: 0) {
-            Image("DagoMailFlagWordmark")
+    /// Lab rat mascot + ring mark above the inbox message list.
+    private var inboxBrandMarks: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image("DagoMailMascot")
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(maxWidth: 200, maxHeight: 36, alignment: .leading)
-                .accessibilityLabel("DagoMail")
+                .frame(width: 52, height: 60)
+                .accessibilityLabel("DagoMail mascot")
+
+            Image("DagoMailRing")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 48, height: 48)
+                .accessibilityLabel("DagoMail mark")
+
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor))
         .overlay(alignment: .bottom) { Divider() }

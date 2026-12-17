@@ -89,36 +89,19 @@ struct SidebarView: View {
         }
     }
 
-    /// Mouse mascot + ring logo + Italian-flag wordmark, above the mailbox list.
+    /// Large flag-colored DagoMail wordmark above the mailbox folders (no small word / icons).
     private var brandHeader: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Image("DagoMailMascot")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 44, height: 52)
-                .accessibilityLabel("DagoMail mascot")
-
-            Image("DagoMailRing")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 40, height: 40)
-                .accessibilityLabel("DagoMail mark")
-
-            // Flag layered through the letterforms — only the text shows the tricolor.
+        HStack(spacing: 0) {
             Image("DagoMailFlagWordmark")
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(maxWidth: 150, maxHeight: 28, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: 44, alignment: .leading)
                 .accessibilityLabel("DagoMail")
                 .accessibilityAddTraits(.isHeader)
-
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(appearance.sidebarBackground)
         .overlay(alignment: .bottom) { Divider() }
