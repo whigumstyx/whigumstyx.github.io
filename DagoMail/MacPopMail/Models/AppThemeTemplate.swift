@@ -88,9 +88,11 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
     /// Selected inbox / message-list row wash.
     var listRowSelection: Color {
         switch self {
-        case .macMail, .italian:
+        case .macMail:
             // Selected inbox / message-list row — #3d6db2.
             return Color(red: 0x3D / 255.0, green: 0x6D / 255.0, blue: 0xB2 / 255.0)
+        case .italian:
+            return Self.italianGreen.opacity(0.28)
         case .tron:
             return Self.tronCyan.opacity(0.22)
         }
