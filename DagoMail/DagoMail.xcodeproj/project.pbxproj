@@ -60,6 +60,7 @@
 		2C2A683A04E04111AF31E69C /* BrowserFavoritesManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */; };
 		2C2A683A04E04111AF31E69D /* BrowserPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC24 /* BrowserPrivacy.swift */; };
 		2C2A683A04E04111AF31E69E /* BrowserVisitHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC25 /* BrowserVisitHistoryStore.swift */; };
+		2C2A683A04E04111AF31E69F /* ContactPhotoEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
 /* End PBXBuildFile section */
@@ -120,6 +121,7 @@
 		A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserFavoritesManagerView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC24 /* BrowserPrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserPrivacy.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC25 /* BrowserVisitHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserVisitHistoryStore.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPhotoEditorView.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
@@ -234,6 +236,7 @@
 				A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */,
 				A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */,
 				A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */,
+				A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */,
 				3A5D73032F33461C9D002AF7 /* MailComposeView.swift */,
 				34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */,
 			);
@@ -369,6 +372,7 @@
 				2C2A683A04E04111AF31E69C /* BrowserFavoritesManagerView.swift in Sources */,
 				2C2A683A04E04111AF31E69D /* BrowserPrivacy.swift in Sources */,
 				2C2A683A04E04111AF31E69E /* BrowserVisitHistoryStore.swift in Sources */,
+				2C2A683A04E04111AF31E69F /* ContactPhotoEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,
 			);

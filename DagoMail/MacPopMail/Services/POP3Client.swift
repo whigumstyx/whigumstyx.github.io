@@ -97,6 +97,7 @@ enum RFC822Parser {
         let from = decodeMIMEWords(headers["from"] ?? "")
         let to = decodeMIMEWords(headers["to"] ?? "")
         let cc = decodeMIMEWords(headers["cc"] ?? "")
+        let replyTo = decodeMIMEWords(headers["reply-to"] ?? "")
         let subject = decodeMIMEWords(headers["subject"] ?? "")
         let date = parseDate(headers["date"]) ?? Date()
         let contentType = headers["content-type"] ?? ""
@@ -107,6 +108,7 @@ enum RFC822Parser {
             from: from,
             to: to,
             cc: cc,
+            replyTo: replyTo,
             subject: subject,
             body: parsed.plain.isEmpty ? unwrapBody(body) : parsed.plain,
             htmlBody: parsed.html,

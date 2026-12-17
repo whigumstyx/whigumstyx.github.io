@@ -23,6 +23,8 @@ struct SettingsView: View {
     @State private var blacklistError: String?
     @State private var showBrowserFavoritesManager = false
     @State private var browserPrivacyNote: String?
+    @State private var photoEditSession: ContactPhotoEditSession?
+    @State private var photoDropTargetID: UUID?
 
     @State private var displayName: String
     @State private var emailAddress: String
@@ -227,7 +229,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var savedAddressesSection: some View {
         fieldGroup("Address book") {
-            Text("Contacts are remembered from Compose for autofill. Add a photo and display name here.")
+            Text("Contacts are remembered from Compose for autofill. Drop a photo onto the round avatar (or Choose Photo), then drag and resize it into the circle.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -259,6 +261,21 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+        .sheet(item: $photoEditSession) { session in
+            ContactPhotoEditorView(
+                sourceImage: session.image,
+                title: session.title,
+                onSave: { cropped in
+                    if !savedAddresses.setImage(for: session.contactID, image: cropped) {
+                        addressError = "Could not save the contact photo."
+                    }
+                    photoEditSession = nil
+                },
+                onCancel: {
+                    photoEditSession = nil
+                }
+            )
         }
     }
 
@@ -322,9 +339,12 @@ struct SettingsView: View {
     private func contactAvatarButton(_ contact: SavedContact) -> some View {
         Menu {
             Button("Choose Photo…") {
-                pickContactImage(for: contact.id)
+                pickContactImage(for: contact)
             }
             if contact.imageFileName != nil {
+                Button("Adjust Photo…") {
+                    adjustContactImage(for: contact)
+                }
                 Button("Remove Photo", role: .destructive) {
                     _ = savedAddresses.setImage(for: contact.id, image: nil)
                 }
@@ -332,12 +352,41 @@ struct SettingsView: View {
         } label: {
             ContactAvatarView(contact: contact, size: 36)
                 .environmentObject(savedAddresses)
+                .overlay {
+                    if photoDropTargetID == contact.id {
+                        Circle()
+                            .strokeBorder(Color.accentColor, lineWidth: 2.5)
+                            .background(Circle().fill(Color.accentColor.opacity(0.18)))
+                    }
+                }
         }
         .menuStyle(.borderlessButton)
-        .help("Contact photo")
+        .help("Contact photo — drop an image to replace, then resize into the circle")
+        .onDrop(
+            of: [.fileURL, .image, .png, .jpeg, .tiff, .heic],
+            isTargeted: Binding(
+                get: { photoDropTargetID == contact.id },
+                set: { targeted in
+                    if targeted {
+                        photoDropTargetID = contact.id
+                    } else if photoDropTargetID == contact.id {
+                        photoDropTargetID = nil
+                    }
+                }
+            )
+        ) { providers in
+            loadDroppedImage(from: providers) { image in
+                if let image {
+                    beginPhotoEdit(for: contact, image: image)
+                } else {
+                    addressError = "Could not read that image."
+                }
+            }
+            return true
+        }
     }
 
-    private func pickContactImage(for id: UUID) {
+    private func pickContactImage(for contact: SavedContact) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -349,9 +398,79 @@ struct SettingsView: View {
             addressError = "Could not read that image."
             return
         }
-        if !savedAddresses.setImage(for: id, image: image) {
-            addressError = "Could not save the contact photo."
+        beginPhotoEdit(for: contact, image: image)
+    }
+
+    private func adjustContactImage(for contact: SavedContact) {
+        guard let image = savedAddresses.loadImage(for: contact) else {
+            addressError = "Could not open the contact photo."
+            return
         }
+        beginPhotoEdit(for: contact, image: image)
+    }
+
+    private func beginPhotoEdit(for contact: SavedContact, image: NSImage) {
+        addressError = nil
+        let label = contact.displayName.isEmpty ? contact.email : contact.displayName
+        photoEditSession = ContactPhotoEditSession(
+            contactID: contact.id,
+            image: image,
+            title: "Photo · \(label)"
+        )
+    }
+
+    private func loadDroppedImage(from providers: [NSItemProvider], completion: @escaping (NSImage?) -> Void) {
+        guard let provider = providers.first else {
+            completion(nil)
+            return
+        }
+
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let image: NSImage?
+                if let url = item as? URL {
+                    image = Self.imageFromFileURL(url)
+                } else if let data = item as? Data,
+                          let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    image = Self.imageFromFileURL(url)
+                } else {
+                    image = nil
+                }
+                DispatchQueue.main.async { completion(image) }
+            }
+            return
+        }
+
+        if provider.canLoadObject(ofClass: NSImage.self) {
+            provider.loadObject(ofClass: NSImage.self) { object, _ in
+                let image = object as? NSImage
+                DispatchQueue.main.async {
+                    completion(image?.isValid == true ? image : nil)
+                }
+            }
+            return
+        }
+
+        let imageTypes = [UTType.image, .png, .jpeg, .tiff, .heic].map(\.identifier)
+        guard let type = imageTypes.first(where: { provider.hasItemConformingToTypeIdentifier($0) }) else {
+            completion(nil)
+            return
+        }
+        provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+            let image = data.flatMap { NSImage(data: $0) }
+            DispatchQueue.main.async {
+                completion(image?.isValid == true ? image : nil)
+            }
+        }
+    }
+
+    private static func imageFromFileURL(_ url: URL) -> NSImage? {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let image = NSImage(contentsOf: url), image.isValid else { return nil }
+        return image
     }
 
     @ViewBuilder

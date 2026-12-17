@@ -7,6 +7,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var to: String
     /// Carbon-copy recipients when known (Graph / RFC822 Cc).
     var cc: String
+    /// Reply-To header when present (Graph / RFC822 Reply-To).
+    var replyTo: String
     var subject: String
     /// Plain-text body (list preview + compose quote).
     var body: String
@@ -31,6 +33,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         from: String,
         to: String,
         cc: String = "",
+        replyTo: String = "",
         subject: String,
         body: String,
         htmlBody: String? = nil,
@@ -47,6 +50,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.from = from
         self.to = to
         self.cc = cc
+        self.replyTo = replyTo
         self.subject = subject
         self.body = body
         self.htmlBody = htmlBody
@@ -60,7 +64,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, folder, from, to, cc, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
+        case id, folder, from, to, cc, replyTo, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
     }
 
     init(from decoder: Decoder) throws {
@@ -70,6 +74,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         from = try c.decode(String.self, forKey: .from)
         to = try c.decode(String.self, forKey: .to)
         cc = try c.decodeIfPresent(String.self, forKey: .cc) ?? ""
+        replyTo = try c.decodeIfPresent(String.self, forKey: .replyTo) ?? ""
         subject = try c.decode(String.self, forKey: .subject)
         body = try c.decode(String.self, forKey: .body)
         htmlBody = try c.decodeIfPresent(String.self, forKey: .htmlBody)
@@ -95,6 +100,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encode(from, forKey: .from)
         try c.encode(to, forKey: .to)
         try c.encode(cc, forKey: .cc)
+        try c.encode(replyTo, forKey: .replyTo)
         try c.encode(subject, forKey: .subject)
         try c.encode(body, forKey: .body)
         try c.encodeIfPresent(htmlBody, forKey: .htmlBody)

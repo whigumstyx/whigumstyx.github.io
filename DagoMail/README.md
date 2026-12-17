@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v104-contact-photos`
+3. Confirm `VERSION.txt` says `dagomail-v105-contact-photo-crop`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -32,7 +32,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
 
-**Address book & blocking:** Compose **To** autofills from the address book (learned when you send). Settings → **Address book** edits name, email, and contact photo (shown in the inbox list and reading pane). Settings → **Blocked senders** blocks individual addresses or whole domains; matching mail is moved to **Trash** on download.
+**Address book & blocking:** Compose **To** autofills from the address book (learned when you send). Settings → **Address book** edits name, email, and contact photo (shown in the inbox list and reading pane). Drag an image onto the round avatar to replace it, then pan/resize into the circle before saving. Settings → **Blocked senders** blocks individual addresses or whole domains; matching mail is moved to **Trash** on download.
 
 **Fonts:** Collapsible **Fonts** section at the bottom of the mailbox sidebar (Mailbox / Header / Reading family + size). Click the chevron to expand or collapse.
 

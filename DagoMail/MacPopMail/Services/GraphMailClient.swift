@@ -173,7 +173,7 @@ enum GraphMailClient {
             URLQueryItem(name: "$orderby", value: "receivedDateTime desc"),
             URLQueryItem(
                 name: "$select",
-                value: "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,isRead,hasAttachments"
+                value: "id,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,body,isRead,hasAttachments"
             )
         ]
 
@@ -198,7 +198,7 @@ enum GraphMailClient {
         components.queryItems = [
             URLQueryItem(
                 name: "$select",
-                value: "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,isRead,hasAttachments"
+                value: "id,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,body,isRead,hasAttachments"
             )
         ]
         var request = URLRequest(url: components.url!)
@@ -220,6 +220,7 @@ enum GraphMailClient {
         let from = formatRecipient(item["from"] as? [String: Any])
         let toList = recipientList(item["toRecipients"])
         let ccList = recipientList(item["ccRecipients"])
+        let replyToList = recipientList(item["replyTo"])
         let bodyObj = item["body"] as? [String: Any]
         var bodyContent = bodyObj?["content"] as? String ?? ""
         let contentType = (bodyObj?["contentType"] as? String)?.lowercased() ?? "text"
@@ -251,6 +252,7 @@ enum GraphMailClient {
             from: from,
             to: MailAddressParsing.joined(toList),
             cc: MailAddressParsing.joined(ccList),
+            replyTo: MailAddressParsing.joined(replyToList),
             subject: subject,
             body: plainBody,
             htmlBody: htmlBody,
