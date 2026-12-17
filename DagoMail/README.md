@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v74-remove-cosmo-ring`
+3. Confirm `VERSION.txt` says `dagomail-v75-top-toolbar-only`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -34,7 +34,7 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
-**Toolbars:** The same action icons (Get Mail, compose/send, reply, delete/junk, flag, move, attachments, search, print, settings) appear in a vertical rail on the left and again across the top of the window.
+**Toolbar:** Action icons (Get Mail, compose/send, reply, delete/junk, flag, move, attachments, search, print, settings) run across the top of the window.
 
 **Right rail:** Collapsible trailing column with **Weather** and **Games** tabs. Weather is a vertical 7-day Reno, NV forecast (Open-Meteo: highs/lows, precip, wind/gusts; refresh from the strip or **View → Refresh Reno Forecast**). Games lists Atari / GameWeaver links.
 

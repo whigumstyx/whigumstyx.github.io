@@ -1,17 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// Action toolbar — vertical on the leading edge and/or horizontal under the title bar.
+/// Horizontal action toolbar under the title bar.
 struct MailSideToolbar: View {
-    enum Axis {
-        case vertical
-        case horizontal
-    }
-
     let model: MailToolbarModel
     @Binding var searchText: String
-    var axis: Axis = .vertical
+    /// Kept for call-site compatibility; only horizontal layout is used.
+    var axis: Axis = .horizontal
     @State private var showSearchPopover = false
+
+    enum Axis {
+        case horizontal
+        case vertical
+    }
 
     private let iconSize: CGFloat = 18
     private let buttonSide: CGFloat = 36
@@ -33,42 +34,20 @@ struct MailSideToolbar: View {
     }
 
     var body: some View {
-        Group {
-            switch axis {
-            case .vertical:
-                VStack(spacing: 6) {
-                    actionCluster
-                    Spacer(minLength: 8)
-                    utilityCluster
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 10)
-                .frame(width: 52)
-                .frame(maxHeight: .infinity)
-                .background(chromeBackground)
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(hairline)
-                        .frame(width: 1)
-                }
-
-            case .horizontal:
-                HStack(spacing: 4) {
-                    actionCluster
-                    toolbarDivider
-                    utilityCluster
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(height: 52)
-                .fixedSize(horizontal: true, vertical: false)
-                .background(chromeBackground)
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(hairline)
-                        .frame(width: 1)
-                }
-            }
+        HStack(spacing: 4) {
+            actionCluster
+            toolbarDivider
+            utilityCluster
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(height: 52)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(chromeBackground)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(hairline)
+                .frame(width: 1)
         }
         .foregroundStyle(iconTint)
     }
@@ -114,19 +93,11 @@ struct MailSideToolbar: View {
         toolbarButton("gearshape", help: "Settings", action: model.onShowSettings)
     }
 
-    @ViewBuilder
     private var toolbarDivider: some View {
-        switch axis {
-        case .vertical:
-            Divider()
-                .overlay(hairline)
-                .padding(.vertical, 4)
-        case .horizontal:
-            Divider()
-                .overlay(hairline)
-                .frame(height: 22)
-                .padding(.horizontal, 4)
-        }
+        Divider()
+            .overlay(hairline)
+            .frame(height: 22)
+            .padding(.horizontal, 4)
     }
 
     private var flagMenu: some View {
@@ -198,7 +169,7 @@ struct MailSideToolbar: View {
         }
         .buttonStyle(.plain)
         .help("Search mail")
-        .popover(isPresented: $showSearchPopover, arrowEdge: axis == .vertical ? .trailing : .bottom) {
+        .popover(isPresented: $showSearchPopover, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Search")
                     .font(.headline)

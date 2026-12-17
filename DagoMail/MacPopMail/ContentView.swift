@@ -76,58 +76,54 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            HStack(spacing: 0) {
-                MailSideToolbar(model: toolbarModel, searchText: $searchText, axis: .vertical)
-
-                VStack(spacing: 0) {
-                    topMenuBar
-                    HStack(spacing: 0) {
-                        mainSplit
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        linksRail
-                    }
+            VStack(spacing: 0) {
+                topMenuBar
+                HStack(spacing: 0) {
+                    mainSplit
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    linksRail
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-                .tint(appearance.accentColor)
-                .background(appearance.windowBackground)
-                .preferredColorScheme(appearance.preferredColorScheme)
-                .navigationTitle(store.displayName(for: folder))
-                .safeAreaInset(edge: .bottom) {
-                    statusBar
-                }
-                .sheet(isPresented: $showSettings) {
-                    SettingsView(settings: store.account) { settings, password in
-                        try store.saveAccount(settings)
-                        if password.isEmpty {
-                            try KeychainStore.deletePassword()
-                        } else {
-                            try KeychainStore.savePassword(password)
-                        }
-                    }
-                    .environmentObject(appearance)
-                    .environmentObject(SignatureStore.shared)
-                }
-                .sheet(isPresented: $showAttachments) {
-                    AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
-                }
-                .onAppear {
-                    if store.selectedMessageID == nil {
-                        store.selectedMessageID = store.messages(in: folder).first?.id
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .tint(appearance.accentColor)
+            .background(appearance.windowBackground)
+            .preferredColorScheme(appearance.preferredColorScheme)
+            .navigationTitle(store.displayName(for: folder))
+            .safeAreaInset(edge: .bottom) {
+                statusBar
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView(settings: store.account) { settings, password in
+                    try store.saveAccount(settings)
+                    if password.isEmpty {
+                        try KeychainStore.deletePassword()
+                    } else {
+                        try KeychainStore.savePassword(password)
                     }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
-                    startSend()
+                .environmentObject(appearance)
+                .environmentObject(SignatureStore.shared)
+            }
+            .sheet(isPresented: $showAttachments) {
+                AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
+            }
+            .onAppear {
+                if store.selectedMessageID == nil {
+                    store.selectedMessageID = store.messages(in: folder).first?.id
                 }
-                .onChange(of: store.selectedMessageID) { _, newValue in
-                    guard let newValue else { return }
-                    try? store.markRead(newValue, isRead: true)
-                    Task { await mailService.ensureAttachments(for: newValue) }
-                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
+                startSend()
+            }
+            .onChange(of: store.selectedMessageID) { _, newValue in
+                guard let newValue else { return }
+                try? store.markRead(newValue, isRead: true)
+                Task { await mailService.ensureAttachments(for: newValue) }
+            }
         }
     }
 
-    /// Top menu icons (forecast lives in the right rail Weather tab).
+    /// Top action icons (Get Mail, compose, reply, etc.).
     private var topMenuBar: some View {
         HStack(alignment: .center, spacing: 0) {
             MailSideToolbar(model: toolbarModel, searchText: $searchText, axis: .horizontal)
