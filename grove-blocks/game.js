@@ -1,8 +1,8 @@
 import * as THREE from "three";
 
-const SX = 32;
+const SX = 64;
 const SY = 20;
-const SZ = 32;
+const SZ = 64;
 const AIR = 0;
 const GRASS = 1;
 const DIRT = 2;
@@ -18,9 +18,15 @@ const GRAVITY = 28;
 const JUMP = 8.4;
 const WALK = 4.6;
 const RUN = 7.3;
+const FLY = 8.2;
+const FLY_UP = 7.2;
 const REACH = 8;
+const SHIFT_TAP = 320;
+const SAVE_NAME = "grove-blocks.json";
 
 const blocks = new Uint8Array(SX * SY * SZ);
+const baseline = new Uint8Array(SX * SY * SZ);
+const edits = new Map();
 const player = {
   x: SX / 2 + 0.5,
   y: 8,
@@ -37,11 +43,19 @@ let selected = 0;
 let breakAt = 0;
 let placeAt = 0;
 let audioCtx = null;
+let flying = false;
+let lastShiftTap = 0;
+let suppressShift = false;
+let folderHandle = null;
+let saveTimer = 0;
+let saveChain = Promise.resolve();
 
 const view = document.getElementById("view");
-const gate = document.getElementById("gate");
 const statusEl = document.getElementById("status");
+const saveStateEl = document.getElementById("save-state");
+const saveNoteEl = document.getElementById("save-note");
 const playBtn = document.getElementById("play");
+const folderBtn = document.getElementById("folder");
 const hotbar = document.getElementById("hotbar");
 
 function idx(x, y, z) {
@@ -177,6 +191,8 @@ function generateWorld() {
   player.pitch = -0.42;
   let guard = 0;
   while (overlaps() && guard++ < 6) player.y += 1;
+  baseline.set(blocks);
+  edits.clear();
 }
 
 function overlaps() {
@@ -268,10 +284,19 @@ function stepAxis(axis, amount) {
   return hit;
 }
 
+function noteEdit(x, y, z) {
+  const key = x + "," + y + "," + z;
+  const type = get(x, y, z);
+  if (type === baseline[idx(x, y, z)]) edits.delete(key);
+  else edits.set(key, [x, y, z, type]);
+  scheduleSave();
+}
+
 function breakBlock(x, y, z) {
   if (!inBounds(x, y, z) || y === 0) return false;
   if (get(x, y, z) === AIR) return false;
   set(x, y, z, AIR);
+  noteEdit(x, y, z);
   return true;
 }
 
@@ -279,6 +304,7 @@ function placeBlock(x, y, z, type) {
   if (!inBounds(x, y, z) || get(x, y, z) !== AIR) return false;
   if (intersectsPlayer(x, y, z)) return false;
   set(x, y, z, type);
+  noteEdit(x, y, z);
   return true;
 }
 
@@ -555,8 +581,8 @@ function bootGraphics() {
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8ec6e8);
-  scene.fog = new THREE.Fog(0xc5dff0, 26, 58);
-  camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 180);
+  scene.fog = new THREE.Fog(0xc5dff0, 42, 96);
+  camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 220);
 
   scene.add(new THREE.HemisphereLight(0xd7ecff, 0x5d7a3a, 0.78));
   scene.add(new THREE.AmbientLight(0xffffff, 0.22));
@@ -602,10 +628,13 @@ function syncCamera() {
 }
 
 function updateHud(target) {
+  const mode = flying ? "Flying" : "Walking";
   const text = target
-    ? `${NAMES[get(target.x, target.y, target.z)]}  ·  ${target.x} ${target.y} ${target.z}`
-    : `Open sky  ·  ${player.x.toFixed(1)} ${player.y.toFixed(1)} ${player.z.toFixed(1)}`;
+    ? `${mode}  ·  ${NAMES[get(target.x, target.y, target.z)]}  ·  ${target.x} ${target.y} ${target.z}`
+    : `${mode}  ·  Open sky  ·  ${player.x.toFixed(1)} ${player.y.toFixed(1)} ${player.z.toFixed(1)}`;
   if (statusEl.textContent !== text) statusEl.textContent = text;
+  const flyFlag = flying ? "1" : "0";
+  if (document.body.dataset.flying !== flyFlag) document.body.dataset.flying = flyFlag;
   if (!highlight) return;
   if (!target) {
     highlight.visible = false;
@@ -660,8 +689,43 @@ function tryPlace() {
   return true;
 }
 
-function update(dt) {
-  dt = Math.min(dt, 0.05);
+function shiftDown() {
+  if (suppressShift) return false;
+  return keys.has("ShiftLeft") || keys.has("ShiftRight");
+}
+
+function horizontalMove(dt, speed) {
+  let mx = 0;
+  let mz = 0;
+  const fx = -Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  const rx = Math.cos(player.yaw);
+  const rz = -Math.sin(player.yaw);
+  if (keys.has("KeyW") || keys.has("ArrowUp")) {
+    mx += fx;
+    mz += fz;
+  }
+  if (keys.has("KeyS") || keys.has("ArrowDown")) {
+    mx -= fx;
+    mz -= fz;
+  }
+  if (keys.has("KeyD") || keys.has("ArrowRight")) {
+    mx += rx;
+    mz += rz;
+  }
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) {
+    mx -= rx;
+    mz -= rz;
+  }
+  const len = Math.hypot(mx, mz);
+  if (len === 0) return;
+  mx = (mx / len) * speed * dt;
+  mz = (mz / len) * speed * dt;
+  stepAxis("x", mx);
+  stepAxis("z", mz);
+}
+
+function updateWalk(dt) {
   player.y -= 0.06;
   const supported = overlaps();
   player.y += 0.06;
@@ -687,37 +751,23 @@ function update(dt) {
       player.vy = 0;
     }
   }
+  horizontalMove(dt, shiftDown() ? RUN : WALK);
+}
 
-  let mx = 0;
-  let mz = 0;
-  const fx = -Math.sin(player.yaw);
-  const fz = -Math.cos(player.yaw);
-  const rx = Math.cos(player.yaw);
-  const rz = -Math.sin(player.yaw);
-  if (keys.has("KeyW") || keys.has("ArrowUp")) {
-    mx += fx;
-    mz += fz;
-  }
-  if (keys.has("KeyS") || keys.has("ArrowDown")) {
-    mx -= fx;
-    mz -= fz;
-  }
-  if (keys.has("KeyD") || keys.has("ArrowRight")) {
-    mx += rx;
-    mz += rz;
-  }
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) {
-    mx -= rx;
-    mz -= rz;
-  }
-  const len = Math.hypot(mx, mz);
-  if (len > 0) {
-    const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? RUN : WALK;
-    mx = (mx / len) * speed * dt;
-    mz = (mz / len) * speed * dt;
-    stepAxis("x", mx);
-    stepAxis("z", mz);
-  }
+function updateFly(dt) {
+  player.grounded = false;
+  player.vy = 0;
+  let rise = 0;
+  if (keys.has("Space")) rise += FLY_UP;
+  if (shiftDown()) rise -= FLY_UP;
+  if (rise !== 0) stepAxis("y", rise * dt);
+  horizontalMove(dt, FLY);
+}
+
+function update(dt) {
+  dt = Math.min(dt, 0.05);
+  if (flying) updateFly(dt);
+  else updateWalk(dt);
 
   if (mouse.left) tryBreak();
   if (mouse.right) tryPlace();
@@ -753,6 +803,17 @@ function bindInput() {
   const canvas = renderer.domElement;
   window.addEventListener("keydown", (event) => {
     if (event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
+    if ((event.code === "ShiftLeft" || event.code === "ShiftRight") && !event.repeat) {
+      const now = performance.now();
+      if (now - lastShiftTap <= SHIFT_TAP) {
+        flying = !flying;
+        lastShiftTap = 0;
+        player.vy = 0;
+        suppressShift = true;
+      } else {
+        lastShiftTap = now;
+      }
+    }
     keys.add(event.code);
     if (event.code === "Digit1") selectSlot(0);
     if (event.code === "Digit2") selectSlot(1);
@@ -760,19 +821,54 @@ function bindInput() {
     if (event.code === "Digit4") selectSlot(3);
     if (event.code === "KeyF") tryPlace();
   });
-  window.addEventListener("keyup", (event) => keys.delete(event.code));
+  window.addEventListener("keyup", (event) => {
+    keys.delete(event.code);
+    if (!keys.has("ShiftLeft") && !keys.has("ShiftRight")) suppressShift = false;
+  });
   window.addEventListener("blur", () => {
     keys.clear();
+    suppressShift = false;
     mouse.left = false;
     mouse.right = false;
     mouse.dragging = false;
   });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden" || !folderHandle) return;
+    clearTimeout(saveTimer);
+    saveChain = saveChain.then(() => writeSave()).catch(() => {
+      setSaveState("The folder could not be written.");
+    });
+  });
 
-  playBtn.addEventListener("click", () => {
+  playBtn.addEventListener("click", async () => {
+    if (playBtn.dataset.busy === "1") return;
+    playBtn.dataset.busy = "1";
+    try {
+      await loadChosenSave();
+    } catch {
+      setSaveNote("The save could not be read. Starting a fresh grove.");
+      setSaveState("The save could not be read.");
+    }
     document.body.dataset.playing = "1";
+    playBtn.dataset.busy = "0";
     const lock = canvas.requestPointerLock();
     if (lock && typeof lock.catch === "function") lock.catch(() => {});
   });
+  if (folderBtn) {
+    folderBtn.addEventListener("click", async () => {
+      try {
+        const picked = await window.showDirectoryPicker({ mode: "readwrite", id: "grove-blocks" });
+        folderHandle = picked;
+        await rememberFolder(picked);
+        const label = picked.name ? "“" + picked.name + "”" : "the folder you chose";
+        setSaveNote("Play loads " + SAVE_NAME + " from " + label + ".");
+        setSaveState("Folder ready. Edits will be written to " + SAVE_NAME + ".");
+      } catch (error) {
+        if (error && error.name === "AbortError") return;
+        setSaveState("The folder was not chosen.");
+      }
+    });
+  }
   document.addEventListener("pointerlockchange", () => {
     if (document.pointerLockElement === canvas) document.body.dataset.playing = "1";
   });
@@ -827,6 +923,182 @@ function showError(error) {
   statusEl.textContent = String(error && error.message ? error.message : error);
 }
 
+function setSaveNote(text) {
+  if (saveNoteEl) saveNoteEl.textContent = text;
+}
+
+function setSaveState(text) {
+  if (saveStateEl) saveStateEl.textContent = text;
+}
+
+function canWriteFolder() {
+  return typeof window.showDirectoryPicker === "function";
+}
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("grove-blocks", 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains("kv")) req.result.createObjectStore("kv");
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function rememberFolder(handle) {
+  return idbOpen().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction("kv", "readwrite");
+        tx.objectStore("kv").put(handle, "folder");
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      })
+  );
+}
+
+function recalledFolder() {
+  return idbOpen().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction("kv", "readonly");
+        const req = tx.objectStore("kv").get("folder");
+        req.onsuccess = () => {
+          db.close();
+          resolve(req.result || null);
+        };
+        req.onerror = () => reject(req.error);
+      })
+  );
+}
+
+function serializeEdits() {
+  return { version: 1, sx: SX, sy: SY, sz: SZ, edits: [...edits.values()] };
+}
+
+function applySave(data) {
+  if (!data || data.version !== 1 || !Array.isArray(data.edits)) return false;
+  for (const edit of data.edits) {
+    if (!Array.isArray(edit) || edit.length < 4) continue;
+    const x = edit[0] | 0;
+    const y = edit[1] | 0;
+    const z = edit[2] | 0;
+    const type = edit[3] | 0;
+    if (!inBounds(x, y, z)) continue;
+    if (y === 0 && type === AIR) continue;
+    if (type < AIR || type > WOOD) continue;
+    set(x, y, z, type);
+  }
+  return true;
+}
+
+function refreshEdits() {
+  edits.clear();
+  for (let y = 0; y < SY; y++) {
+    for (let z = 0; z < SZ; z++) {
+      for (let x = 0; x < SX; x++) {
+        const type = get(x, y, z);
+        if (type !== baseline[idx(x, y, z)]) edits.set(x + "," + y + "," + z, [x, y, z, type]);
+      }
+    }
+  }
+}
+
+function rescuePlayer() {
+  let guard = 0;
+  while (overlaps() && guard++ < SY) player.y += 1;
+}
+
+async function permissionGranted(handle) {
+  if (!handle.queryPermission) return true;
+  return (await handle.queryPermission({ mode: "readwrite" })) === "granted";
+}
+
+async function ensurePermission(handle) {
+  if (await permissionGranted(handle)) return true;
+  if (!handle.requestPermission) return false;
+  return (await handle.requestPermission({ mode: "readwrite" })) === "granted";
+}
+
+async function writeSave() {
+  if (!folderHandle) return false;
+  if (!(await permissionGranted(folderHandle))) {
+    setSaveState("Play once so this page can write the folder.");
+    return false;
+  }
+  const handle = await folderHandle.getFileHandle(SAVE_NAME, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(JSON.stringify(serializeEdits()));
+  await writable.close();
+  setSaveState("Saved " + SAVE_NAME);
+  return true;
+}
+
+function scheduleSave() {
+  if (!folderHandle) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveChain = saveChain.then(() => writeSave()).catch(() => {
+      setSaveState("The folder could not be written.");
+    });
+  }, 250);
+}
+
+async function loadChosenSave() {
+  if (!folderHandle) folderHandle = await recalledFolder();
+  if (!folderHandle) return false;
+  if (!(await ensurePermission(folderHandle))) {
+    setSaveNote("The folder could not be opened. Edits stay in this tab.");
+    setSaveState("The folder could not be opened.");
+    return false;
+  }
+  let fileHandle;
+  try {
+    fileHandle = await folderHandle.getFileHandle(SAVE_NAME);
+  } catch (error) {
+    if (error && error.name === "NotFoundError") {
+      setSaveState("Folder ready. Edits will be written to " + SAVE_NAME + ".");
+      return false;
+    }
+    throw error;
+  }
+  const data = JSON.parse(await (await fileHandle.getFile()).text());
+  if (!applySave(data)) throw new Error("The save file is not a Grove Blocks save.");
+  refreshEdits();
+  if (worldMesh) rebuildMesh();
+  rescuePlayer();
+  syncCamera();
+  setSaveState("Loaded " + SAVE_NAME);
+  return true;
+}
+
+async function prepareSaveUi() {
+  if (!canWriteFolder()) {
+    setSaveNote("This browser cannot write a folder. Edits stay in this tab.");
+    setSaveState("This browser cannot write a folder.");
+    if (folderBtn) folderBtn.hidden = true;
+    return;
+  }
+  if (folderBtn) folderBtn.hidden = false;
+  try {
+    folderHandle = await recalledFolder();
+  } catch {
+    folderHandle = null;
+  }
+  if (folderHandle) {
+    const label = folderHandle.name ? "“" + folderHandle.name + "”" : "the folder you chose";
+    setSaveNote("Play loads " + SAVE_NAME + " from " + label + ".");
+    setSaveState("A save folder is chosen.");
+  } else {
+    setSaveNote("Choose a folder to keep edits in " + SAVE_NAME + ". Play loads that file.");
+    setSaveState("");
+  }
+}
+
 try {
   if (matchMedia("(pointer: coarse)").matches) {
     document.getElementById("touch-note").hidden = false;
@@ -839,6 +1111,64 @@ try {
   updateHud(aimedBlock());
   document.body.dataset.ready = "1";
   requestAnimationFrame(frame);
+  prepareSaveUi()
+    .catch(() => {
+      setSaveNote("This browser cannot write a folder. Edits stay in this tab.");
+      setSaveState("This browser cannot write a folder.");
+    })
+    .then(() => {
+      document.body.dataset.saveReady = "1";
+    });
 } catch (error) {
   showError(error);
+}
+
+if (new URLSearchParams(location.search).has("test")) {
+  window.__grove = {
+    SX,
+    SY,
+    SZ,
+    get flying() {
+      return flying;
+    },
+    player() {
+      return {
+        x: player.x,
+        y: player.y,
+        z: player.z,
+        vy: player.vy,
+        yaw: player.yaw,
+        pitch: player.pitch,
+        grounded: player.grounded,
+      };
+    },
+    get(x, y, z) {
+      return get(x, y, z);
+    },
+    edits() {
+      return [...edits.values()];
+    },
+    place(x, y, z, yaw) {
+      player.x = x;
+      player.y = y;
+      player.z = z;
+      player.vy = 0;
+      if (yaw !== undefined) player.yaw = yaw;
+    },
+    breakAt(x, y, z) {
+      const ok = breakBlock(x, y, z);
+      if (ok && worldMesh) rebuildMesh();
+      return ok;
+    },
+    async remember(handle) {
+      folderHandle = handle;
+      await rememberFolder(handle);
+    },
+    async load() {
+      return loadChosenSave();
+    },
+    async save() {
+      return writeSave();
+    },
+  };
 }
