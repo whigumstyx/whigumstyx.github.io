@@ -100,6 +100,11 @@ dl.props dd{margin:0;flex:1}
 table{border-collapse:collapse;width:100%;font-size:13.5px;background:#fffdf8}
 th,td{border:1px solid #ead9c4;padding:5px 8px;text-align:left;vertical-align:top}
 th{background:#f8e7d4;color:#8a3b28;font-weight:700;white-space:nowrap}
+.updatelog{max-width:920px;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.updatelog .dlg-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;flex-wrap:wrap;border-bottom:1px solid #e4c48a}
+.updatelog .dlg-bar h2{margin:0}
+.updatelog .dlg-bar .row{display:flex;gap:8px;flex-wrap:wrap;margin:0}
+#logbody{overflow:auto;padding:10px 16px 16px;min-height:0}
 .callout{background:#fff6d2;border:1px solid #e2c56a;border-radius:8px;padding:8px 12px;margin:8px 0}
 .callout b{display:block;margin-bottom:2px;color:#8d2e22}
 .topic td:first-child{white-space:nowrap;font-weight:600;color:#8a3b28}
@@ -131,7 +136,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div id="stage">
 <div class="stage-bar">
 <div class="viewbar" role="group" aria-label="Zoom, expand, and generations">
-<button id="zin" class="quiet" type="button">Zoom in</button><button id="zout" class="quiet" type="button">Zoom out</button><button id="fit" class="quiet" type="button">Fit all</button><button id="expand" class="quiet" type="button">Expand all</button><label for="gens">Generations <select id="gens" aria-label="How many generations to show"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option></select></label><button id="full" class="quiet" type="button" aria-pressed="false">Full screen</button><button id="editlog" class="quiet" type="button">Edit log</button>
+<button id="zin" class="quiet" type="button">Zoom in</button><button id="zout" class="quiet" type="button">Zoom out</button><button id="fit" class="quiet" type="button">Fit all</button><button id="expand" class="quiet" type="button">Expand all</button><label for="gens">Generations <select id="gens" aria-label="How many generations to show"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option></select></label><button id="full" class="quiet" type="button" aria-pressed="false">Full screen</button><button id="editlog" class="quiet" type="button">Update log</button>
 </div>
 </div>
 <div class="treewrap">
@@ -161,7 +166,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The ⌖ beside the years brings that card to the top center of the view. The card you open or close stays where it is. Next line opens one more generation under that person. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Edit log with the address of the browser that saved it. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The ⌖ beside the years brings that card to the top center of the view. The card you open or close stays where it is. Next line opens one more generation under that person. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -214,7 +219,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 </section>
 <footer>Built from Document 1 (Descendants report, 9 Jan 2025), Document 2 (14 Feb 2021), and the Outline Seven Generation Ancestor Report for Domenico Genova (Family Tree Maker, 9 Jan 2025). None of the reports gives street addresses. The ancestor report gives a few death-place notes, and it contains no photographs.</footer>
 <div id="person" class="popup" hidden role="dialog" aria-modal="true" aria-label="Description"><div class="popupcard person"><div class="dlg-actions"><button id="personedit" type="button">Edit</button><button id="personclose" class="quiet" type="button">Close</button></div><p class="dlg-kicker">Description</p><div id="details"></div></div></div>
-<div id="logdlg" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="logtitle"><div class="popupcard person"><h2 id="logtitle">Edit log</h2><div id="logbody"></div><button id="logclose" class="quiet" type="button">Close</button></div></div>
+<div id="logdlg" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="logtitle"><div class="popupcard person updatelog"><div class="dlg-bar"><h2 id="logtitle">Update log</h2><div class="row"><button id="logpdf" type="button">Create PDF</button><button id="logpdfprint" type="button">Create PDF and print</button><button id="logclose" class="quiet" type="button">Close</button></div></div><div id="logbody"></div></div></div>
 <div id="editdlg" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="edittitle"><form id="editform" class="popupcard person editform"><div class="dlg-bar"><h2 id="edittitle">Edit</h2><div class="row"><button type="submit">Save</button><button id="editcancel" type="button" class="quiet">Cancel</button></div></div><div class="dlg-body"><label for="edit-name">Name</label><input id="edit-name" name="name" autocomplete="off"><label for="edit-born">Born</label><input id="edit-born" name="born" autocomplete="off"><label for="edit-born-place">Birthplace</label><input id="edit-born-place" name="bornplace" autocomplete="off"><label for="edit-died">Died</label><input id="edit-died" name="died" autocomplete="off"><label for="edit-died-place">Death place</label><input id="edit-died-place" name="diedplace" autocomplete="off"><label for="edit-job">Occupation</label><input id="edit-job" name="job" autocomplete="off"><fieldset class="mil"><legend>Military service</legend><label for="edit-mil-branch">Branch</label><input id="edit-mil-branch" name="branch" autocomplete="off" placeholder="For example, U.S. Army"><label for="edit-mil-rank">Rank</label><input id="edit-mil-rank" name="rank" autocomplete="off"><label for="edit-mil-from">From</label><input id="edit-mil-from" name="from" autocomplete="off"><label for="edit-mil-to">To</label><input id="edit-mil-to" name="to" autocomplete="off"><label for="edit-mil-note">Notes</label><input id="edit-mil-note" name="milnote" autocomplete="off"></fieldset><label for="edit-editor">Your name <span style="font-weight:400;color:#5c5348">(optional)</span></label><input id="edit-editor" name="editor" autocomplete="name" placeholder="Leave blank if you prefer"></div></form></div>
 <div id="popup" class="popup" hidden role="dialog" aria-modal="true"><div class="popupcard"><div id="popupbody"></div><button id="popupclose" class="quiet">Close</button></div></div>
 <script type="application/json" id="desc-links">{"P1":"P1","S1":"S1","S2":"S2","P45":"P45","P54":"P54","S31":"S31","P63":"P63","P69":"P69","S43":"S43","P83":"P83","P2":"P2","S3":"S3","P11":"P11","P12":"P12","S9":"S9","P28":"P28","S18":"S18","P34":"P34","P39":"P39","P46":"P46","P53":"P53","P55":"P55","S32":"S32","P65":"P65","S39":"S39","P70":"P70","S44":"S44","P74":"P74","P78":"P78","S47":"S47","S48":"S48","P84":"P84","S51":"S51","P92":"P92","P93":"P93","S54":"S54","P94":"P94","P95":"P95","P3":"P3","S4":"S4","S5":"S5","P10":"P10","P13":"P13","S10":"S10","P14":"P14","P15":"P15","S11":"S11","P22":"P22","S14":"S14","S15":"S15","P25":"P25","P29":"P29","S20":"S20","S19":"S19","P33":"P33","P35":"P35","S22":"S22","P36":"P36","P37":"P37","P38":"P38","P40":"P40","S23":"S23","S25":"S25","S26":"S26","S24":"S24","P41":"P41","P42":"P42","P47":"P47","S29":"S29","P48":"P48","P49":"P49","P50":"P50","S30":"S30","P51":"P51","P52":"P52","P56":"P56","S33":"S33","S34":"S34","P57":"P57","P58":"P58","P59":"P59","P60":"P60","S35":"S35","P61":"P61","P62":"P62","P66":"P66","S41":"S41","S40":"S40","P67":"P67","P71":"P71","S45":"S45","P72":"P72","P73":"P73","P75":"P75","S46":"S46","P76":"P76","P77":"P77","P79":"P79","S49":"S49","P80":"P80","P81":"P81","P82":"P82","P85":"P85","S52":"S52","P86":"P86","P87":"P87","P89":"P89","S53":"S53","P90":"P90","P91":"P91","P4":"P4","S6":"S6","P5":"P5","P6":"P6","P7":"P7","S7":"S7","P8":"P8","P9":"P9","P16":"P16","S12":"S12","P17":"P17","P18":"P18","P19":"P19","S13":"S13","P20":"P20","P21":"P21","P23":"P23","S16":"S16","P24":"P24","P30":"P30","S21":"S21","P31":"P31","P32":"P32","P43":"P43","S27":"S27","P44":"P44","P27":"P27","P88":"P88","P68":"P68"}</script>
@@ -1276,32 +1281,132 @@ function appendLog(entry) {
   rows.unshift(entry);
   try { localStorage.setItem(LOG_KEY, JSON.stringify(rows.slice(0, 200))); } catch (e) {}
 }
+function logWhen(row) {
+  const when = new Date(row.at);
+  if (isNaN(when.getTime())) return String(row.at || "");
+  return when.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function logCells(row) {
+  return [logWhen(row), row.person || "", row.ip || "unavailable", row.city || ""];
+}
 function renderEditLog() {
   const box = $("logbody");
   box.textContent = "";
   const rows = readLog();
-  if (!rows.length) { box.appendChild(h("p", { text: "No edits yet." })); return; }
-  for (const row of rows) {
-    const when = new Date(row.at);
-    const whenText = isNaN(when.getTime()) ? row.at : when.toLocaleString();
-    const who = row.editor ? row.editor : "Name not given";
-    const place = [row.city, row.state, row.country].filter(Boolean).join(", ");
-    const where = [row.ip || "unavailable", place].filter(Boolean).join(" · ");
-    box.appendChild(h("div", { class: "callout" }, [
-      h("b", { text: who + " · " + where }),
-      h("div", { text: whenText + " — " + row.person + ": " + row.summary })
-    ]));
+  const table = h("table", {});
+  const head = h("tr", {});
+  for (const label of ["Date", "Family member", "IP address", "City"]) head.appendChild(h("th", { text: label }));
+  table.appendChild(h("thead", {}, [head]));
+  const body = h("tbody", {});
+  if (!rows.length) {
+    const empty = h("tr", {});
+    empty.appendChild(h("td", { text: "No updates yet.", colspan: "4" }));
+    body.appendChild(empty);
+  } else {
+    for (const row of rows) {
+      const tr = h("tr", {});
+      for (const cell of logCells(row)) tr.appendChild(h("td", { text: cell }));
+      body.appendChild(tr);
+    }
   }
+  table.appendChild(body);
+  box.appendChild(table);
 }
-function fitLogScroll() {
-  const box = $("logbody");
-  const items = box.querySelectorAll(".callout");
-  if (items.length <= 24) { box.style.maxHeight = ""; box.style.overflowY = ""; return; }
-  const last = items[23];
-  box.style.maxHeight = (last.offsetTop + last.offsetHeight + 4) + "px";
-  box.style.overflowY = "auto";
+function pdfEscape(s) {
+  let out = "";
+  for (const ch of String(s)) {
+    const c = ch.codePointAt(0);
+    if (ch === "\\") out += "\\\\";
+    else if (ch === "(") out += "\\(";
+    else if (ch === ")") out += "\\)";
+    else if (c < 32 || c > 255) out += "?";
+    else if (c > 126) out += "\\" + c.toString(8).padStart(3, "0");
+    else out += ch;
+  }
+  return out;
 }
-function openEditLog() { renderEditLog(); $("logdlg").hidden = false; fitLogScroll(); }
+function clipPdf(s, n) {
+  const t = String(s);
+  return t.length > n ? t.slice(0, n - 3) + "..." : t;
+}
+function updatePdfBlob() {
+  const rows = readLog().map(logCells);
+  const headers = ["Date", "Family member", "IP address", "City"];
+  const widths = [24, 34, 22, 24];
+  const per = 38;
+  const chunks = [];
+  if (!rows.length) chunks.push([]);
+  for (let i = 0; i < rows.length; i += per) chunks.push(rows.slice(i, i + per));
+  const streams = chunks.map((lines, pageIndex) => {
+    const cmds = ["BT", "/F1 16 Tf", "40 752 Td", "(Genova family tree update log) Tj", "ET"];
+    cmds.push("BT", "/F1 9 Tf", "40 732 Td", "(" + pdfEscape("Page " + (pageIndex + 1) + " of " + chunks.length) + ") Tj", "ET");
+    const xs = [40, 180, 370, 490];
+    const y0 = 708;
+    cmds.push("BT", "/F1 10 Tf");
+    headers.forEach((label, i) => { cmds.push("1 0 0 1 " + xs[i] + " " + y0 + " Tm", "(" + pdfEscape(label) + ") Tj"); });
+    cmds.push("ET");
+    cmds.push("40 " + (y0 - 6) + " m 572 " + (y0 - 6) + " l S");
+    if (!lines.length) cmds.push("BT", "/F1 10 Tf", "40 " + (y0 - 26) + " Td", "(No updates yet.) Tj", "ET");
+    lines.forEach((cells, ri) => {
+      const y = y0 - 24 - ri * 16;
+      cmds.push("BT", "/F1 9 Tf");
+      cells.forEach((cell, ci) => { cmds.push("1 0 0 1 " + xs[ci] + " " + y + " Tm", "(" + pdfEscape(clipPdf(cell, widths[ci])) + ") Tj"); });
+      cmds.push("ET");
+    });
+    return cmds.join("\n");
+  });
+  const nPages = streams.length;
+  const fontObj = 3 + nPages * 2;
+  const kids = [];
+  let next = 3;
+  const pageObjs = streams.map(stream => {
+    const pageId = next++;
+    const contentId = next++;
+    kids.push(pageId + " 0 R");
+    return { pageId, contentId, stream };
+  });
+  const chunksOut = ["%PDF-1.4\n"];
+  const offsets = [0];
+  function add(body) {
+    offsets.push(chunksOut.join("").length);
+    chunksOut.push(body + "\n");
+  }
+  add("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj");
+  add("2 0 obj << /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + nPages + " >> endobj");
+  pageObjs.forEach(({ pageId, contentId, stream }) => {
+    add(pageId + " 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents " + contentId + " 0 R /Resources << /Font << /F1 " + fontObj + " 0 R >> >> >> endobj");
+    add(contentId + " 0 obj << /Length " + stream.length + " >> stream\n" + stream + "\nendstream endobj");
+  });
+  add(fontObj + " 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj");
+  const body = chunksOut.join("");
+  let xref = "xref\n0 " + (fontObj + 1) + "\n0000000000 65535 f \n";
+  for (let i = 1; i <= fontObj; i++) xref += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+  xref += "trailer << /Size " + (fontObj + 1) + " /Root 1 0 R >>\nstartxref\n" + body.length + "\n%%EOF";
+  return new Blob([body + xref], { type: "application/pdf" });
+}
+function downloadUpdatePdf(blob) {
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = "genova-update-log.pdf";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+function printUpdatePdf(blob) {
+  const url = URL.createObjectURL(blob);
+  const frame = document.createElement("iframe");
+  frame.title = "Update log";
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  frame.src = url;
+  document.body.appendChild(frame);
+  frame.onload = () => {
+    try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) {}
+    setTimeout(() => { URL.revokeObjectURL(url); frame.remove(); }, 60000);
+  };
+}
+function openEditLog() { renderEditLog(); $("logdlg").hidden = false; }
 function closeEditLog() { $("logdlg").hidden = true; }
 async function saveEdit(ev) {
   ev.preventDefault();
@@ -1899,6 +2004,8 @@ $("editform").addEventListener("submit", saveEdit);
 $("editcancel").addEventListener("click", closeEdit);
 $("editdlg").addEventListener("click", e => { if (e.target === $("editdlg")) closeEdit(); });
 $("editlog").addEventListener("click", openEditLog);
+$("logpdf").addEventListener("click", () => downloadUpdatePdf(updatePdfBlob()));
+$("logpdfprint").addEventListener("click", () => { const blob = updatePdfBlob(); downloadUpdatePdf(blob); printUpdatePdf(blob); });
 $("logclose").addEventListener("click", closeEditLog);
 $("logdlg").addEventListener("click", e => { if (e.target === $("logdlg")) closeEditLog(); });
 document.addEventListener("keydown", e => {
