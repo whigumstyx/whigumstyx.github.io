@@ -112,14 +112,14 @@ struct MessageListView: View {
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(width: 52, height: 60)
+                .frame(width: 104, height: 120)
                 .accessibilityLabel("DagoMail mascot")
 
             Image("DagoMailRing")
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(width: 48, height: 48)
+                .frame(width: 96, height: 96)
                 .accessibilityLabel("DagoMail mark")
         }
         .padding(.horizontal, 14)
