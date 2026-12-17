@@ -17,6 +17,7 @@ struct SidebarView: View {
     @State private var renameText = ""
     @State private var folderError: String?
     @State private var dropTargetedFolder: MailFolder?
+    @AppStorage("dagomail.fontControlsExpanded") private var fontControlsExpanded = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -113,34 +114,68 @@ struct SidebarView: View {
     }
 
     private var fontControls: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                fontPickerBlock(
-                    title: "Mailbox font",
-                    family: $appearance.uiFontName,
-                    size: $appearance.uiFontSize,
-                    sizes: AppearanceSettings.uiSizes
-                )
-                fontPickerBlock(
-                    title: "Header font",
-                    family: $appearance.headerFontName,
-                    size: $appearance.headerFontSize,
-                    sizes: AppearanceSettings.headerSizes
-                )
-                fontPickerBlock(
-                    title: "Reading font",
-                    family: $appearance.bodyFontName,
-                    size: $appearance.bodyFontSize,
-                    sizes: AppearanceSettings.bodySizes
-                )
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    fontControlsExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(fontControlsExpanded ? 90 : 0))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                    Text("Fonts")
+                        .font(appearance.uiFontHeadline)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            .help(fontControlsExpanded ? "Collapse font settings" : "Expand font settings")
+
+            if fontControlsExpanded {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        fontPickerBlock(
+                            title: "Mailbox font",
+                            family: $appearance.uiFontName,
+                            size: $appearance.uiFontSize,
+                            sizes: AppearanceSettings.uiSizes
+                        )
+                        fontPickerBlock(
+                            title: "Header font",
+                            family: $appearance.headerFontName,
+                            size: $appearance.headerFontSize,
+                            sizes: AppearanceSettings.headerSizes
+                        )
+                        fontPickerBlock(
+                            title: "Reading font",
+                            family: $appearance.bodyFontName,
+                            size: $appearance.bodyFontSize,
+                            sizes: AppearanceSettings.bodySizes
+                        )
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 280)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
-        .frame(maxHeight: 280)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(appearance.sidebarBackground)
-        .overlay(alignment: .top) { Divider() }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+        .animation(.easeInOut(duration: 0.18), value: fontControlsExpanded)
     }
 
     private func fontPickerBlock(

@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v72-cosmo-glow-gifs`
+3. Confirm `VERSION.txt` says `dagomail-v73-collapsible-fonts`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -30,7 +30,7 @@ Drag messages onto sidebar folders to move them. Use **Folder** / **Flag** menus
 
 **Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
 
-**Body font:** font family + size pickers at the bottom of the mailbox sidebar (controls the email body only).
+**Fonts:** Collapsible **Fonts** section at the bottom of the mailbox sidebar (Mailbox / Header / Reading family + size). Click the chevron to expand or collapse.
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
