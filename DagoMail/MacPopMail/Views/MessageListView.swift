@@ -115,29 +115,61 @@ struct MessageListView: View {
         }
     }
 
-    /// Lab rat mascot + ring mark above the inbox message list.
+    /// Cosmo + spinning ring above the inbox — dark strip with a soft white glow behind each GIF.
     private var inboxBrandMarks: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image("DagoMailMascot")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 104, height: 120)
-                .accessibilityLabel("DagoMail mascot")
+        HStack(alignment: .center, spacing: 18) {
+            glowingBrandMark(width: 104, height: 120) {
+                AnimatedGIFView(resourceName: "DagoMailMascot")
+                    .frame(width: 104, height: 120)
+                    .accessibilityLabel("DagoMail mascot Cosmo")
+            }
 
-            Image("DagoMailRing")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 96, height: 96)
-                .accessibilityLabel("DagoMail mark")
+            glowingBrandMark(width: 96, height: 96) {
+                AnimatedGIFView(resourceName: "DagoMailRing")
+                    .frame(width: 96, height: 96)
+                    .accessibilityLabel("DagoMail ring mark")
+            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .center)
-        // Light panel so the dark ring mark stays readable in dark mode.
-        .background(Color(red: 0.93, green: 0.93, blue: 0.94))
-        .overlay(alignment: .bottom) { Divider() }
+        .background(appearance.themeTemplate.listBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+    }
+
+    /// Soft white halo so dark artwork stays readable on the dark strip.
+    private func glowingBrandMark<Content: View>(
+        width: CGFloat,
+        height: CGFloat,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let glowSide = max(width, height) * 1.55
+        return ZStack {
+            Ellipse()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color.white.opacity(0.72),
+                            Color.white.opacity(0.28),
+                            Color.white.opacity(0.0),
+                        ],
+                        center: .center,
+                        startRadius: 2,
+                        endRadius: glowSide * 0.55
+                    )
+                )
+                .frame(width: glowSide, height: glowSide * 0.92)
+                .blur(radius: 10)
+
+            content()
+                .shadow(color: .white.opacity(0.85), radius: 10, x: 0, y: 0)
+                .shadow(color: .white.opacity(0.45), radius: 22, x: 0, y: 0)
+        }
+        .frame(width: width + 28, height: height + 28)
     }
 
     @ViewBuilder
