@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v88-thunderbird-calendar`
+3. Confirm `VERSION.txt` says `dagomail-v89-browser-tabs`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -38,7 +38,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
-**Toolbar:** Top tabs switch **Email** | **Calendar** | **Browser**. Mail actions live on the customizable macOS toolbar (**View → Customize Toolbar…**). **Browser** is a built-in WKWebView with address bar, back/forward/reload/home (starts at DuckDuckGo; last URL is remembered).
+**Toolbar:** Top tabs switch **Email** | **Calendar** | **Browser**. Mail actions live on the customizable macOS toolbar (**View → Customize Toolbar…**). **Browser** is a built-in WKWebView with page tabs (+ to add, × to close), address bar, back/forward/reload/home (DuckDuckGo home; tabs remembered).
 
 **Calendar:** Thunderbird-style layout — **New Event** button, calendars list, mini month (bottom of left column), upcoming-events filter/table, Day/Week/Multiweek/Month grid with week numbers, and a **Tasks** right pane. New Event form matches Thunderbird (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees). Events and tasks are stored locally on this Mac.
 

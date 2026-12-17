@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v88-thunderbird-calendar
+DagoMail build stamp: 2026-12-17-dagomail-v89-browser-tabs

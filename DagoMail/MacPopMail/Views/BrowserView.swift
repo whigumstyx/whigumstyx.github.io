@@ -2,67 +2,151 @@ import AppKit
 import SwiftUI
 import WebKit
 
-/// Built-in web browser workspace (own top tab).
+/// Built-in web browser workspace with multiple page tabs.
 struct BrowserView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
-
-    @AppStorage("dagomail.browser.url") private var savedURL = "https://www.duckduckgo.com"
-    @StateObject private var bridge = BrowserBridge()
+    @StateObject private var session = BrowserSessionController()
     @State private var addressText = ""
     @FocusState private var addressFocused: Bool
 
+    private var activeBridge: BrowserBridge {
+        session.bridge(for: session.selectedTabID)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            pageTabBar
+            Divider().overlay(appearance.themeTemplate.hairline)
             navigationBar
-            Divider()
-            BrowserWebView(bridge: bridge, initialURL: savedURL)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(appearance.themeTemplate.readerBackground)
+            Divider().overlay(appearance.themeTemplate.hairline)
+            webStack
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            if addressText.isEmpty {
-                addressText = savedURL
-            }
+            syncAddressFromActiveTab()
         }
-        .onChange(of: bridge.pageURL) { _, url in
+        .onChange(of: session.selectedTabID) { _, _ in
+            syncAddressFromActiveTab()
+            activeBridge.refreshNavigationState()
+        }
+        .onChange(of: activeBridge.pageURL) { _, url in
             guard let url else { return }
-            let absolute = url.absoluteString
-            addressText = absolute
-            savedURL = absolute
+            addressText = url.absoluteString
+            session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
+        }
+        .onChange(of: activeBridge.pageTitle) { _, title in
+            session.updateActiveTab(url: activeBridge.pageURL?.absoluteString, title: title)
         }
     }
 
-    private var navigationBar: some View {
-        HStack(spacing: 8) {
+    // MARK: - Page tabs
+
+    private var pageTabBar: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(session.tabs) { tab in
+                        pageTabChip(tab)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+            }
+
             Button {
-                bridge.goBack()
+                session.addTab()
+                addressText = session.activeTab?.urlString ?? BrowserSessionController.homeURL
+                addressFocused = true
             } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("New tab")
+            .padding(.trailing, 8)
+        }
+        .background(appearance.themeTemplate.chromeBackground.opacity(0.92))
+    }
+
+    private func pageTabChip(_ tab: BrowserTabItem) -> some View {
+        let selected = tab.id == session.selectedTabID
+        return HStack(spacing: 6) {
+            Button {
+                session.selectTab(tab.id)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    Text(tab.displayTitle)
+                        .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                        .lineLimit(1)
+                        .frame(maxWidth: 140, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if session.tabs.count > 1 {
+                Button {
+                    session.closeTab(tab.id)
+                    syncAddressFromActiveTab()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close tab")
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 6, style: .continuous)
+                .fill(selected ? Color.primary.opacity(0.12) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 6, style: .continuous)
+                .strokeBorder(
+                    selected ? appearance.themeTemplate.hairline : Color.clear,
+                    lineWidth: 1
+                )
+        )
+    }
+
+    // MARK: - Navigation
+
+    private var navigationBar: some View {
+        let bridge = activeBridge
+        return HStack(spacing: 8) {
+            Button { bridge.goBack() } label: {
                 Image(systemName: "chevron.backward")
                     .frame(width: 28, height: 28)
             }
             .disabled(!bridge.canGoBack)
             .help("Back")
 
-            Button {
-                bridge.goForward()
-            } label: {
+            Button { bridge.goForward() } label: {
                 Image(systemName: "chevron.forward")
                     .frame(width: 28, height: 28)
             }
             .disabled(!bridge.canGoForward)
             .help("Forward")
 
-            Button {
-                bridge.reload()
-            } label: {
+            Button { bridge.reload() } label: {
                 Image(systemName: bridge.isLoading ? "xmark" : "arrow.clockwise")
                     .frame(width: 28, height: 28)
             }
             .help(bridge.isLoading ? "Stop" : "Reload")
 
             Button {
-                navigate(to: "https://www.duckduckgo.com")
+                navigate(to: BrowserSessionController.homeURL)
             } label: {
                 Image(systemName: "house")
                     .frame(width: 28, height: 28)
@@ -104,6 +188,36 @@ struct BrowserView: View {
         .background(appearance.themeTemplate.chromeBackground)
     }
 
+    private var webStack: some View {
+        ZStack {
+            ForEach(session.tabs) { tab in
+                let bridge = session.bridge(for: tab.id)
+                BrowserWebView(
+                    bridge: bridge,
+                    initialURL: tab.urlString,
+                    onOpenInNewTab: { url in
+                        session.addTab(urlString: url.absoluteString, select: true)
+                        addressText = url.absoluteString
+                    }
+                )
+                .id(tab.id)
+                .opacity(tab.id == session.selectedTabID ? 1 : 0)
+                .allowsHitTesting(tab.id == session.selectedTabID)
+                .zIndex(tab.id == session.selectedTabID ? 1 : 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(appearance.themeTemplate.readerBackground)
+    }
+
+    private func syncAddressFromActiveTab() {
+        if let url = activeBridge.pageURL?.absoluteString, !url.isEmpty {
+            addressText = url
+        } else {
+            addressText = session.activeTab?.urlString ?? BrowserSessionController.homeURL
+        }
+    }
+
     private func submitAddress() {
         navigate(to: addressText)
         addressFocused = false
@@ -112,13 +226,147 @@ struct BrowserView: View {
     private func navigate(to raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let url = Self.resolveURL(from: trimmed)
+        let url = BrowserSessionController.resolveURL(from: trimmed)
         addressText = url.absoluteString
-        savedURL = url.absoluteString
-        bridge.load(url)
+        session.updateActiveTab(url: url.absoluteString, title: nil)
+        activeBridge.load(url)
+    }
+}
+
+// MARK: - Session / tabs
+
+struct BrowserTabItem: Identifiable, Codable, Hashable {
+    var id: UUID
+    var urlString: String
+    var title: String
+
+    init(id: UUID = UUID(), urlString: String, title: String = "New Tab") {
+        self.id = id
+        self.urlString = urlString
+        self.title = title
     }
 
-    /// Accepts full URLs, hostnames, or search queries.
+    var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, trimmed != "New Tab" { return trimmed }
+        if let host = URL(string: urlString)?.host, !host.isEmpty { return host }
+        return "New Tab"
+    }
+}
+
+@MainActor
+final class BrowserSessionController: ObservableObject {
+    static let homeURL = "https://www.duckduckgo.com"
+
+    @Published var tabs: [BrowserTabItem]
+    @Published var selectedTabID: UUID
+
+    private var bridges: [UUID: BrowserBridge] = [:]
+
+    private enum Keys {
+        static let tabs = "dagomail.browser.tabs"
+        static let selected = "dagomail.browser.selectedTab"
+        /// Migrates the old single-URL AppStorage key.
+        static let legacyURL = "dagomail.browser.url"
+    }
+
+    init() {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: Keys.tabs),
+           let decoded = try? JSONDecoder().decode([BrowserTabItem].self, from: data),
+           !decoded.isEmpty {
+            tabs = decoded
+        } else {
+            let start = defaults.string(forKey: Keys.legacyURL) ?? Self.homeURL
+            tabs = [BrowserTabItem(urlString: start)]
+        }
+
+        if let raw = defaults.string(forKey: Keys.selected),
+           let id = UUID(uuidString: raw),
+           tabs.contains(where: { $0.id == id }) {
+            selectedTabID = id
+        } else {
+            selectedTabID = tabs[0].id
+        }
+
+        for tab in tabs {
+            _ = bridge(for: tab.id)
+        }
+    }
+
+    var activeTab: BrowserTabItem? {
+        tabs.first { $0.id == selectedTabID }
+    }
+
+    func bridge(for id: UUID) -> BrowserBridge {
+        if let existing = bridges[id] { return existing }
+        let created = BrowserBridge()
+        created.onStateChange = { [weak self] bridge in
+            self?.applyBridgeState(bridge, tabID: id)
+        }
+        bridges[id] = created
+        return created
+    }
+
+    private func applyBridgeState(_ bridge: BrowserBridge, tabID: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        var tab = tabs[index]
+        if let url = bridge.pageURL?.absoluteString, !url.isEmpty {
+            tab.urlString = url
+        }
+        let title = bridge.pageTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty {
+            tab.title = title
+        }
+        if tabs[index] != tab {
+            tabs[index] = tab
+            persist()
+        }
+    }
+
+    func selectTab(_ id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        selectedTabID = id
+        persist()
+    }
+
+    func addTab(urlString: String = BrowserSessionController.homeURL, select: Bool = true) {
+        let tab = BrowserTabItem(urlString: urlString)
+        tabs.append(tab)
+        _ = bridge(for: tab.id)
+        if select {
+            selectedTabID = tab.id
+        }
+        persist()
+    }
+
+    func closeTab(_ id: UUID) {
+        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        tabs.remove(at: index)
+        bridges[id] = nil
+        if selectedTabID == id {
+            let nextIndex = min(index, tabs.count - 1)
+            selectedTabID = tabs[nextIndex].id
+        }
+        persist()
+    }
+
+    func updateActiveTab(url: String?, title: String?) {
+        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
+        var tab = tabs[index]
+        if let url, !url.isEmpty {
+            tab.urlString = url
+        }
+        if let title {
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                tab.title = trimmed
+            }
+        }
+        tabs[index] = tab
+        persist()
+    }
+
     static func resolveURL(from input: String) -> URL {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: trimmed), url.scheme != nil, url.host != nil {
@@ -130,13 +378,25 @@ struct BrowserView: View {
         }
         var components = URLComponents(string: "https://duckduckgo.com/")!
         components.queryItems = [URLQueryItem(name: "q", value: trimmed)]
-        return components.url ?? URL(string: "https://www.duckduckgo.com")!
+        return components.url ?? URL(string: homeURL)!
+    }
+
+    private func persist() {
+        let defaults = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(tabs) {
+            defaults.set(data, forKey: Keys.tabs)
+        }
+        defaults.set(selectedTabID.uuidString, forKey: Keys.selected)
+        if let active = activeTab {
+            defaults.set(active.urlString, forKey: Keys.legacyURL)
+        }
     }
 }
 
 @MainActor
 final class BrowserBridge: ObservableObject {
     weak var webView: WKWebView?
+    var onStateChange: ((BrowserBridge) -> Void)?
 
     @Published var pageURL: URL?
     @Published var pageTitle: String = ""
@@ -174,15 +434,17 @@ final class BrowserBridge: ObservableObject {
         pageURL = webView.url
         pageTitle = webView.title ?? ""
         isSecure = webView.hasOnlySecureContent
+        onStateChange?(self)
     }
 }
 
 private struct BrowserWebView: NSViewRepresentable {
     @ObservedObject var bridge: BrowserBridge
     let initialURL: String
+    var onOpenInNewTab: ((URL) -> Void)?
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(bridge: bridge)
+        Coordinator(bridge: bridge, onOpenInNewTab: onOpenInNewTab)
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -200,7 +462,7 @@ private struct BrowserWebView: NSViewRepresentable {
         context.coordinator.observe(webView)
         bridge.webView = webView
 
-        if let url = URL(string: initialURL) {
+        if webView.url == nil, let url = URL(string: initialURL) {
             webView.load(URLRequest(url: url))
         }
         return webView
@@ -209,14 +471,17 @@ private struct BrowserWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         bridge.webView = webView
         context.coordinator.bridge = bridge
+        context.coordinator.onOpenInNewTab = onOpenInNewTab
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var bridge: BrowserBridge
+        var onOpenInNewTab: ((URL) -> Void)?
         private var observations: [NSKeyValueObservation] = []
 
-        init(bridge: BrowserBridge) {
+        init(bridge: BrowserBridge, onOpenInNewTab: ((URL) -> Void)?) {
             self.bridge = bridge
+            self.onOpenInNewTab = onOpenInNewTab
         }
 
         func observe(_ webView: WKWebView) {
@@ -260,9 +525,12 @@ private struct BrowserWebView: NSViewRepresentable {
             for navigationAction: WKNavigationAction,
             windowFeatures: WKWindowFeatures
         ) -> WKWebView? {
-            // Open target=_blank in the same viewer.
             if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-                webView.load(URLRequest(url: url))
+                if let onOpenInNewTab {
+                    onOpenInNewTab(url)
+                } else {
+                    webView.load(URLRequest(url: url))
+                }
             }
             return nil
         }
