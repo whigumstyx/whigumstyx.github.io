@@ -107,7 +107,9 @@
       left: 50%;
       top: 46%;
       transform: translate(-50%, -50%);
-      width: min(460px, calc(100% - 28px));
+      width: min(520px, calc(100% - 28px));
+      max-height: calc(100% - 24px);
+      overflow: auto;
       background: var(--panel);
       border: 1px solid rgba(240, 212, 138, 0.45);
       border-radius: 18px;
@@ -143,17 +145,37 @@
       left: 0;
       top: 0.55em;
     }
-    #gate .fine { color: rgba(246, 236, 210, 0.82); font-size: 13px; }
-    #play {
+    #gate .fine { color: rgba(246, 236, 210, 0.9); font-size: 14px; line-height: 1.4; }
+    #gate .actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
       margin-top: 8px;
-      background: var(--gold);
-      color: var(--ink);
-      border: 0;
+    }
+    #play, #folder {
       border-radius: 999px;
       font: 700 16px/1 "Avenir Next", "Century Gothic", sans-serif;
       padding: 12px 22px;
       cursor: pointer;
     }
+    #play {
+      background: var(--gold);
+      color: var(--ink);
+      border: 0;
+    }
+    #folder {
+      background: transparent;
+      color: var(--gold);
+      border: 1px solid rgba(240, 212, 138, 0.7);
+    }
+    #save-state {
+      margin: 0;
+      font-size: 13px;
+      letter-spacing: 0.03em;
+      color: var(--gold);
+    }
+    #save-state:empty { display: none; }
     body[data-playing="1"] #gate { display: none; }
   </style>
 </head>
@@ -166,17 +188,23 @@
     <p>A small first-person block yard. Click Play to capture the mouse.</p>
     <ul>
       <li>WASD to move, Shift to run, Space to jump</li>
+      <li>Double-tap Shift to fly. Hold Space to rise and Shift to descend. Double-tap again to walk</li>
       <li>Left click breaks a block</li>
       <li>Right click or F places the chosen block</li>
       <li>Keys 1–4 or the scroll wheel pick a block</li>
       <li>Esc releases the mouse</li>
     </ul>
-    <p class="fine">One 32×32 grove, about 20 blocks tall. The stone floor stays put. Edits are not saved — reload to restore the grove.</p>
+    <p class="fine">One 64×64 grove, about 20 blocks tall. The stone floor stays put.</p>
+    <p class="fine" id="save-note">This browser cannot write a folder. Edits stay in this tab.</p>
     <p class="fine" id="touch-note" hidden>A mouse and keyboard work best.</p>
-    <button id="play" type="button">Play</button>
+    <div class="actions">
+      <button id="play" type="button">Play</button>
+      <button id="folder" type="button" hidden>Choose folder</button>
+    </div>
   </div>
   <div id="hud">
-    <p id="hint">WASD move · Shift run · Space jump · Left click break · Right click or F place · 1–4 choose block · Esc frees the mouse</p>
+    <p id="hint">WASD move · Shift run · double-tap Shift to fly · Space jumps, or rises while flying · Shift descends while flying · Left click break · Right click or F place · 1–4 choose block · Esc frees the mouse</p>
+    <p id="save-state"></p>
     <p id="status">Loading…</p>
     <div id="hotbar" role="toolbar" aria-label="Blocks to place">
       <button type="button" data-slot="0" style="background:#4e9e3e">1 Grass</button>
