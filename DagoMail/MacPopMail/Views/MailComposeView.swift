@@ -40,6 +40,7 @@ struct MailComposeView: View {
     @State private var quotedSource: MailMessage?
     @State private var selectedSignatureID: UUID?
     @State private var didApplyDefaultSignature = false
+    @State private var isFileDropTargeted = false
 
     let mode: ComposeMode
     let accountEmail: String
@@ -179,6 +180,33 @@ struct MailComposeView: View {
         .frame(minWidth: 560, minHeight: 420)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
+        .overlay {
+            if isFileDropTargeted {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                    .padding(8)
+                    .background(
+                        Color.accentColor.opacity(0.08)
+                            .padding(8)
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        // Finder / desktop files.
+        .dropDestination(for: URL.self) { urls, _ in
+            importAttachmentURLs(urls)
+        } isTargeted: { targeted in
+            isFileDropTargeted = targeted
+        }
+        // Attachments dragged from a message reader chip.
+        .dropDestination(for: MailAttachment.self) { attachments, _ in
+            for attachment in attachments {
+                appendAttachment(attachment)
+            }
+            return !attachments.isEmpty
+        } isTargeted: { targeted in
+            isFileDropTargeted = targeted
+        }
         .navigationTitle(mode.navigationTitle)
         .onAppear {
             applyDefaultSignatureIfNeeded()
@@ -412,9 +440,20 @@ struct MailComposeView: View {
         panel.prompt = "Attach"
         panel.message = "Choose files to attach"
         guard panel.runModal() == .OK else { return }
+        _ = importAttachmentURLs(panel.urls)
+    }
 
-        for url in panel.urls {
-            guard let data = try? Data(contentsOf: url), !data.isEmpty else { continue }
+    @discardableResult
+    private func importAttachmentURLs(_ urls: [URL]) -> Bool {
+        var imported = false
+        for url in urls {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+            }
+            guard url.isFileURL,
+                  let data = try? Data(contentsOf: url),
+                  !data.isEmpty else { continue }
             let filename = url.lastPathComponent
             let mime = mimeType(for: url) ?? "application/octet-stream"
             let attachment = MailAttachment(
@@ -424,12 +463,31 @@ struct MailComposeView: View {
                 isInline: false,
                 contentBase64: data.base64EncodedString()
             )
-            if !pendingAttachments.contains(where: {
-                $0.filename == attachment.filename && $0.byteCount == attachment.byteCount
-            }) {
-                pendingAttachments.append(attachment)
+            if appendAttachment(attachment) {
+                imported = true
             }
         }
+        return imported
+    }
+
+    @discardableResult
+    private func appendAttachment(_ attachment: MailAttachment) -> Bool {
+        // Fresh id so the same file can be re-attached after removal.
+        let copy = MailAttachment(
+            filename: attachment.filename,
+            mimeType: attachment.mimeType,
+            byteCount: attachment.byteCount,
+            isInline: attachment.isInline,
+            contentBase64: attachment.contentBase64
+        )
+        guard !copy.contentBase64.isEmpty else { return false }
+        if pendingAttachments.contains(where: {
+            $0.filename == copy.filename && $0.byteCount == copy.byteCount
+        }) {
+            return false
+        }
+        pendingAttachments.append(copy)
+        return true
     }
 
     private func mimeType(for url: URL) -> String? {

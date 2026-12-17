@@ -69,6 +69,11 @@ struct AttachmentsPanel: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
+        .draggable(attachment) {
+            Label(attachment.filename, systemImage: iconName(for: attachment.mimeType))
+                .padding(8)
+        }
+        .help("Drag into a compose window to attach")
     }
 
     private func iconName(for mime: String) -> String {
@@ -96,18 +101,7 @@ struct AttachmentsPanel: View {
     }
 
     private func writeTemporaryFile(_ attachment: MailAttachment) -> URL? {
-        guard let data = attachment.data else { return nil }
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("DagoMailAttachments", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let safeName = attachment.filename.replacingOccurrences(of: "/", with: "_")
-        let url = dir.appendingPathComponent("\(attachment.id.uuidString)-\(safeName)")
-        do {
-            try data.write(to: url, options: .atomic)
-            return url
-        } catch {
-            return nil
-        }
+        attachment.temporaryFileURL()
     }
 }
 

@@ -16,6 +16,7 @@ struct SidebarView: View {
     @State private var renameTarget: CustomMailFolder?
     @State private var renameText = ""
     @State private var folderError: String?
+    @State private var dropTargetedFolder: MailFolder?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -251,10 +252,15 @@ struct SidebarView: View {
         }
         .padding(.leading, CGFloat(row.depth) * 10)
         .tag(row.folder.asFolder)
+        .listRowBackground(folderDropBackground(for: row.folder.asFolder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
             guard let id = payloads.first?.messageID else { return false }
             return onDropMessage(id, row.folder.asFolder)
-        } isTargeted: { _ in }
+        } isTargeted: { targeted in
+            dropTargetedFolder = targeted ? row.folder.asFolder : (
+                dropTargetedFolder == row.folder.asFolder ? nil : dropTargetedFolder
+            )
+        }
         .contextMenu { customFolderMenu(row.folder) }
     }
 
@@ -263,10 +269,27 @@ struct SidebarView: View {
         folderLabel(folder)
             .padding(.leading, CGFloat(depth) * 10)
             .tag(folder)
+            .listRowBackground(folderDropBackground(for: folder))
             .dropDestination(for: MailDragPayload.self) { payloads, _ in
                 guard let id = payloads.first?.messageID else { return false }
                 return onDropMessage(id, folder)
-            } isTargeted: { _ in }
+            } isTargeted: { targeted in
+                dropTargetedFolder = targeted ? folder : (
+                    dropTargetedFolder == folder ? nil : dropTargetedFolder
+                )
+            }
+    }
+
+    @ViewBuilder
+    private func folderDropBackground(for folder: MailFolder) -> some View {
+        if dropTargetedFolder == folder {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(appearance.themeTemplate.listRowSelection.opacity(0.85))
+                .padding(.horizontal, 2)
+                .padding(.vertical, 1)
+        } else {
+            Color.clear
+        }
     }
 
     @ViewBuilder

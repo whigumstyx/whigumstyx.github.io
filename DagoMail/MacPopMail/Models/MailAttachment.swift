@@ -1,7 +1,9 @@
 import Foundation
+import UniformTypeIdentifiers
+import CoreTransferable
 
 /// A file attached to a mail message (non-inline preferred for viewing).
-struct MailAttachment: Identifiable, Codable, Hashable {
+struct MailAttachment: Identifiable, Codable, Hashable, Transferable {
     var id: UUID
     var filename: String
     var mimeType: String
@@ -34,5 +36,25 @@ struct MailAttachment: Identifiable, Codable, Hashable {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         return formatter.string(fromByteCount: Int64(byteCount))
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .dagomailAttachment)
+    }
+
+    /// Writes payload to a temp file for open / save / Finder-style drops.
+    func temporaryFileURL() -> URL? {
+        guard let data else { return nil }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DagoMailAttachments", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let safeName = filename.replacingOccurrences(of: "/", with: "_")
+        let url = dir.appendingPathComponent("\(id.uuidString)-\(safeName)")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
     }
 }

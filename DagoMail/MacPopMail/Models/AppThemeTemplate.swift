@@ -70,10 +70,12 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// Selected inbox / message-list row wash.
     var listRowSelection: Color {
         switch self {
         case .default:
-            return Color.accentColor.opacity(0.18)
+            // Explicit light blue (not system accent purple/gray).
+            return Color(red: 0.78, green: 0.90, blue: 1.0)
         case .italian:
             return Self.italianGreen.opacity(0.28)
         case .tron:
