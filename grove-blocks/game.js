@@ -1,15 +1,56 @@
 import * as THREE from "three";
+import {
+  AIR,
+  GRASS,
+  DIRT,
+  STONE,
+  WOOD,
+  PLANKS,
+  COBBLE,
+  SAND,
+  GRAVEL,
+  LEAVES,
+  SNOW,
+  CLAY,
+  ICE,
+  COAL_ORE,
+  IRON_ORE,
+  COPPER_ORE,
+  GOLD_ORE,
+  OBSIDIAN,
+  TORCH,
+  BOOKSHELF,
+  BENCH,
+  WOOL_IDS,
+  AXE,
+  PICK,
+  SHOVEL,
+  HOE,
+  STICK,
+  COAL,
+  STARTER_HOTBAR,
+  RECIPES,
+  PAINTERS,
+  ATLAS_COLS,
+  ATLAS_ROWS,
+  ATLAS_W,
+  ATLAS_H,
+  isBlock,
+  nameOf,
+  swatchOf,
+  opaque,
+  passable,
+  hidesFace,
+  tileFor,
+  dropFor,
+  breakMs,
+  catalogIds,
+} from "./catalog.js";
 
 const SX = 64;
 const SY = 20;
 const SZ = 64;
-const AIR = 0;
-const GRASS = 1;
-const DIRT = 2;
-const STONE = 3;
-const WOOD = 4;
-const NAMES = ["", "Grass", "Dirt", "Stone", "Wood"];
-const HOTBAR = [GRASS, DIRT, STONE, WOOD];
+const HOTBAR_SLOTS = 9;
 
 const RADIUS = 0.28;
 const HEIGHT = 1.72;
@@ -26,7 +67,10 @@ const SAVE_NAME = "grove-blocks.json";
 
 const blocks = new Uint8Array(SX * SY * SZ);
 const baseline = new Uint8Array(SX * SY * SZ);
+const light = new Uint8Array(SX * SY * SZ);
 const edits = new Map();
+const counts = Object.create(null);
+const hotbarSlots = STARTER_HOTBAR.slice();
 const player = {
   x: SX / 2 + 0.5,
   y: 8,
@@ -42,6 +86,8 @@ const mouse = { left: false, right: false };
 let selected = 0;
 let breakAt = 0;
 let placeAt = 0;
+let mining = null;
+let bagOpen = false;
 let audioCtx = null;
 let flying = false;
 let lastShiftTap = 0;
@@ -57,6 +103,9 @@ const saveNoteEl = document.getElementById("save-note");
 const playBtn = document.getElementById("play");
 const folderBtn = document.getElementById("folder");
 const hotbar = document.getElementById("hotbar");
+const bagEl = document.getElementById("bag");
+const packEl = document.getElementById("pack");
+const recipesEl = document.getElementById("recipes");
 
 function idx(x, y, z) {
   return x + SX * (z + SZ * y);
@@ -79,7 +128,7 @@ function set(x, y, z, type) {
 function blocksFeet(x, y, z) {
   if (y >= SY) return false;
   if (y < 0 || x < 0 || z < 0 || x >= SX || z >= SZ) return true;
-  return blocks[idx(x, y, z)] !== AIR;
+  return !passable(blocks[idx(x, y, z)]);
 }
 
 function hash(x, z) {
@@ -180,6 +229,7 @@ function generateWorld() {
   set(ox, oh + 1, oz, STONE);
   set(ox, oh + 2, oz, STONE);
   set(ox + 1, oh + 1, oz, STONE);
+  decorateGrove();
 
   const sx = 16;
   const sz = 16;
@@ -193,6 +243,102 @@ function generateWorld() {
   while (overlaps() && guard++ < 6) player.y += 1;
   baseline.set(blocks);
   edits.clear();
+  stockStarter();
+}
+
+function floorUnder(x, z) {
+  let seenAir = false;
+  for (let y = SY - 1; y >= 0; y--) {
+    const type = get(x, y, z);
+    if (passable(type) || type === LEAVES) {
+      seenAir = true;
+      continue;
+    }
+    if (seenAir) return y;
+  }
+  return columnTop(x, z);
+}
+
+function decorateGrove() {
+  for (let z = 0; z < SZ; z++) {
+    for (let x = 0; x < SX; x++) {
+      const h = columnTop(x, z);
+      const surface = get(x, h, z);
+      if (surface === GRASS && h <= 5) {
+        set(x, h, z, SAND);
+        if (get(x, h - 1, z) === DIRT) set(x, h - 1, z, SAND);
+      } else if (surface === GRASS && h >= 10) {
+        set(x, h, z, hash(x, z + 9) > 0.55 ? ICE : SNOW);
+      } else if (surface === GRASS && hash(x + 4, z) > 0.9 && hash(x + 4, z) < 0.94) {
+        set(x, h, z, GRAVEL);
+      } else if (surface === GRASS && hash(x, z + 20) > 0.92) {
+        set(x, h, z, CLAY);
+      }
+      if (get(x, h, z) === GRASS && hash(x + 11, z + 3) < 0.008 && get(x, h + 1, z) === AIR) {
+        set(x, h + 1, z, WOOL_IDS[(hash(z, x) * WOOL_IDS.length) | 0]);
+      }
+      for (let y = 1; y < h - 2; y++) {
+        if (get(x, y, z) !== STONE) continue;
+        const ore = hash(x + y * 13, z - y);
+        if (ore > 0.998 && y < 3) set(x, y, z, OBSIDIAN);
+        else if (ore > 0.992 && y < 4) set(x, y, z, GOLD_ORE);
+        else if (ore > 0.975 && y < 6) set(x, y, z, IRON_ORE);
+        else if (ore > 0.96 && y < 8) set(x, y, z, COPPER_ORE);
+        else if (ore < 0.04) set(x, y, z, COAL_ORE);
+      }
+    }
+  }
+  for (let z = 1; z < SZ - 1; z++) {
+    for (let x = 1; x < SX - 1; x++) {
+      for (let y = 1; y < SY - 2; y++) {
+        if (get(x, y, z) !== WOOD || get(x, y + 1, z) !== AIR) continue;
+        const below = get(x, y - 1, z);
+        if (below !== WOOD && below !== GRASS && below !== DIRT && below !== SAND && below !== SNOW) continue;
+        for (let dy = 0; dy <= 1; dy++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dz === 0 && dy === 0) continue;
+              if (get(x + dx, y + dy, z + dz) === AIR) set(x + dx, y + dy, z + dz, LEAVES);
+            }
+          }
+        }
+      }
+    }
+  }
+  const floor = interiorFloor(8, 8);
+  if (get(7, floor + 1, 8) === AIR) set(7, floor + 1, 8, TORCH);
+  if (get(9, floor + 1, 9) === AIR) set(9, floor + 1, 9, TORCH);
+  if (get(8, floor + 1, 8) === AIR) set(8, floor + 1, 8, BENCH);
+  if (get(8, floor + 1, 9) === AIR) set(8, floor + 1, 9, BOOKSHELF);
+}
+
+function interiorFloor(x, z) {
+  let roof = -1;
+  for (let y = SY - 1; y >= 0; y--) {
+    if (get(x, y, z) === WOOD) {
+      roof = y;
+      break;
+    }
+  }
+  if (roof < 0) return columnTop(x, z);
+  for (let y = roof - 1; y >= 0; y--) {
+    const type = get(x, y, z);
+    if (!passable(type) && type !== LEAVES) return y;
+  }
+  return columnTop(x, z);
+}
+
+function stockStarter() {
+  for (const key of Object.keys(counts)) delete counts[key];
+  counts[AXE] = 1;
+  counts[PICK] = 1;
+  counts[SHOVEL] = 1;
+  counts[HOE] = 1;
+  counts[TORCH] = 16;
+  counts[STICK] = 8;
+  counts[COAL] = 8;
+  for (let i = 0; i < HOTBAR_SLOTS; i++) hotbarSlots[i] = STARTER_HOTBAR[i] || 0;
+  selected = 0;
 }
 
 function overlaps() {
@@ -292,19 +438,60 @@ function noteEdit(x, y, z) {
   scheduleSave();
 }
 
+function heldId() {
+  return hotbarSlots[selected] || 0;
+}
+
+function give(id, n) {
+  if (!id || n <= 0) return;
+  counts[id] = (counts[id] || 0) + n;
+  if (!hotbarSlots.includes(id)) {
+    const empty = hotbarSlots.findIndex((slot) => !slot);
+    if (empty >= 0) hotbarSlots[empty] = id;
+  }
+}
+
+function take(id, n) {
+  if ((counts[id] || 0) < n) return false;
+  counts[id] -= n;
+  if (counts[id] <= 0) delete counts[id];
+  return true;
+}
+
 function breakBlock(x, y, z) {
   if (!inBounds(x, y, z) || y === 0) return false;
-  if (get(x, y, z) === AIR) return false;
+  const type = get(x, y, z);
+  if (type === AIR) return false;
+  const drop = dropFor(type);
   set(x, y, z, AIR);
   noteEdit(x, y, z);
+  if (drop) give(drop, 1);
+  renderHotbar();
+  if (bagOpen) renderBag();
   return true;
 }
 
 function placeBlock(x, y, z, type) {
+  if (!isBlock(type) || (counts[type] || 0) < 1) return false;
   if (!inBounds(x, y, z) || get(x, y, z) !== AIR) return false;
   if (intersectsPlayer(x, y, z)) return false;
   set(x, y, z, type);
+  take(type, 1);
   noteEdit(x, y, z);
+  renderHotbar();
+  if (bagOpen) renderBag();
+  return true;
+}
+
+function craft(recipe) {
+  for (const [id, n] of recipe.need) {
+    if ((counts[id] || 0) < n) return false;
+  }
+  for (const [id, n] of recipe.need) take(id, n);
+  give(recipe.out, recipe.n);
+  renderHotbar();
+  if (bagOpen) renderBag();
+  scheduleSave();
   return true;
 }
 
@@ -440,13 +627,12 @@ function woodTopPixel(x, y) {
 
 function makeAtlas() {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = ATLAS_W;
+  canvas.height = ATLAS_H;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  const painters = [grassTopPixel, grassSidePixel, dirtPixel, stonePixel, woodSidePixel, woodTopPixel];
-  painters.forEach((paint, tile) => {
-    const col = tile % 4;
-    const row = (tile / 4) | 0;
+  PAINTERS.forEach((paint, tile) => {
+    const col = tile % ATLAS_COLS;
+    const row = (tile / ATLAS_COLS) | 0;
     const image = ctx.createImageData(64, 64);
     const data = image.data;
     for (let y = 0; y < 64; y++) {
@@ -479,26 +665,15 @@ const FACES = [
   { n: [-1, 0, 0], v: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]] },
 ];
 
-function tileFor(type, ny) {
-  if (type === GRASS) {
-    if (ny === 1) return 0;
-    if (ny === -1) return 2;
-    return 1;
-  }
-  if (type === DIRT) return 2;
-  if (type === STONE) return 3;
-  return ny === 0 ? 4 : 5;
-}
-
 function faceUvs(tile) {
-  const col = tile % 4;
-  const row = (tile / 4) | 0;
-  const du = 0.5 / 256;
-  const dv = 0.5 / 128;
-  const u0 = col / 4 + du;
-  const u1 = (col + 1) / 4 - du;
-  const v1 = 1 - row / 2 - dv;
-  const v0 = 1 - (row + 1) / 2 + dv;
+  const col = tile % ATLAS_COLS;
+  const row = (tile / ATLAS_COLS) | 0;
+  const du = 0.5 / ATLAS_W;
+  const dv = 0.5 / ATLAS_H;
+  const u0 = col / ATLAS_COLS + du;
+  const u1 = (col + 1) / ATLAS_COLS - du;
+  const v1 = 1 - row / ATLAS_ROWS - dv;
+  const v0 = 1 - (row + 1) / ATLAS_ROWS + dv;
   return [u0, v0, u1, v0, u1, v1, u0, v1];
 }
 
@@ -514,8 +689,75 @@ let camera;
 let worldMesh;
 let highlight;
 let material;
+let torchPost;
+let torchFlame;
+const torchPostGeo = new THREE.BoxGeometry(0.14, 0.52, 0.14);
+const torchFlameGeo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+const torchPostMat = new THREE.MeshLambertMaterial({ color: 0x8a5a30 });
+const torchFlameMat = new THREE.MeshBasicMaterial({ color: 0xffb13b });
+
+function rebuildLight() {
+  light.fill(0);
+  for (let z = 0; z < SZ; z++) {
+    for (let x = 0; x < SX; x++) {
+      let sun = 15;
+      for (let y = SY - 1; y >= 0; y--) {
+        const type = get(x, y, z);
+        if (opaque(type)) {
+          sun = 0;
+          continue;
+        }
+        if (type === LEAVES && sun > 0) sun = Math.max(0, sun - 2);
+        if (sun > 0) light[idx(x, y, z)] = sun;
+      }
+    }
+  }
+  const qx = [];
+  const qy = [];
+  const qz = [];
+  let head = 0;
+  const push = (x, y, z, level) => {
+    if (!inBounds(x, y, z) || level <= 0) return;
+    const i = idx(x, y, z);
+    if (opaque(blocks[i]) || level <= light[i]) return;
+    light[i] = level;
+    qx.push(x);
+    qy.push(y);
+    qz.push(z);
+  };
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i] !== TORCH) continue;
+    const y = (i / (SX * SZ)) | 0;
+    const rem = i % (SX * SZ);
+    const z = (rem / SX) | 0;
+    const x = rem % SX;
+    push(x, y, z, 14);
+  }
+  while (head < qx.length) {
+    const x = qx[head];
+    const y = qy[head];
+    const z = qz[head];
+    head++;
+    const next = light[idx(x, y, z)] - 1;
+    if (next <= 0) continue;
+    push(x + 1, y, z, next);
+    push(x - 1, y, z, next);
+    push(x, y + 1, z, next);
+    push(x, y - 1, z, next);
+    push(x, y, z + 1, next);
+    push(x, y, z - 1, next);
+  }
+}
+
+function faceBright(x, y, z) {
+  if (y >= SY) return 1;
+  if (!inBounds(x, y, z)) return 0.4;
+  if (opaque(get(x, y, z))) return 0.16;
+  return Math.max(0.07, light[idx(x, y, z)] / 15);
+}
 
 function rebuildMesh() {
+  rebuildLight();
   const pos = [];
   const nrm = [];
   const uv = [];
@@ -524,14 +766,14 @@ function rebuildMesh() {
     for (let z = 0; z < SZ; z++) {
       for (let x = 0; x < SX; x++) {
         const type = get(x, y, z);
-        if (type === AIR) continue;
+        if (type === AIR || type === TORCH) continue;
         for (const face of FACES) {
           const nx = face.n[0];
           const ny = face.n[1];
           const nz = face.n[2];
-          if (get(x + nx, y + ny, z + nz) !== AIR) continue;
+          if (hidesFace(get(x + nx, y + ny, z + nz), type)) continue;
           const uvs = faceUvs(tileFor(type, ny));
-          const shade = shadeFor(ny);
+          const shade = shadeFor(ny) * faceBright(x + nx, y + ny, z + nz);
           const corners = [0, 1, 2, 0, 2, 3];
           for (const c of corners) {
             const vert = face.v[c];
@@ -557,6 +799,38 @@ function rebuildMesh() {
     worldMesh.geometry.dispose();
     worldMesh.geometry = geo;
   }
+  rebuildTorches();
+}
+
+function rebuildTorches() {
+  if (torchPost) {
+    scene.remove(torchPost);
+    torchPost = null;
+  }
+  if (torchFlame) {
+    scene.remove(torchFlame);
+    torchFlame = null;
+  }
+  const spots = [];
+  for (let y = 0; y < SY; y++) {
+    for (let z = 0; z < SZ; z++) {
+      for (let x = 0; x < SX; x++) {
+        if (get(x, y, z) === TORCH) spots.push([x, y, z]);
+      }
+    }
+  }
+  if (!spots.length || !scene) return;
+  torchPost = new THREE.InstancedMesh(torchPostGeo, torchPostMat, spots.length);
+  torchFlame = new THREE.InstancedMesh(torchFlameGeo, torchFlameMat, spots.length);
+  const matrix = new THREE.Matrix4();
+  spots.forEach((spot, i) => {
+    matrix.makeTranslation(spot[0] + 0.5, spot[1] + 0.28, spot[2] + 0.5);
+    torchPost.setMatrixAt(i, matrix);
+    matrix.makeTranslation(spot[0] + 0.5, spot[1] + 0.66, spot[2] + 0.5);
+    torchFlame.setMatrixAt(i, matrix);
+  });
+  scene.add(torchPost);
+  scene.add(torchFlame);
 }
 
 function addCloud(x, y, z, parts) {
@@ -584,8 +858,8 @@ function bootGraphics() {
   scene.fog = new THREE.Fog(0xc5dff0, 42, 96);
   camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 220);
 
-  scene.add(new THREE.HemisphereLight(0xd7ecff, 0x5d7a3a, 0.78));
-  scene.add(new THREE.AmbientLight(0xffffff, 0.22));
+  scene.add(new THREE.HemisphereLight(0xd7ecff, 0x5d7a3a, 0.42));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.08));
   const sun = new THREE.DirectionalLight(0xfff2d0, 1.12);
   sun.position.set(48, 70, 24);
   scene.add(sun);
@@ -629,9 +903,10 @@ function syncCamera() {
 
 function updateHud(target) {
   const mode = flying ? "Flying" : "Walking";
+  const held = nameOf(heldId());
   const text = target
-    ? `${mode}  ·  ${NAMES[get(target.x, target.y, target.z)]}  ·  ${target.x} ${target.y} ${target.z}`
-    : `${mode}  ·  Open sky  ·  ${player.x.toFixed(1)} ${player.y.toFixed(1)} ${player.z.toFixed(1)}`;
+    ? `${mode}  ·  ${held}  ·  ${nameOf(get(target.x, target.y, target.z))}  ·  ${target.x} ${target.y} ${target.z}`
+    : `${mode}  ·  ${held}  ·  Open sky  ·  ${player.x.toFixed(1)} ${player.y.toFixed(1)} ${player.z.toFixed(1)}`;
   if (statusEl.textContent !== text) statusEl.textContent = text;
   const flyFlag = flying ? "1" : "0";
   if (document.body.dataset.flying !== flyFlag) document.body.dataset.flying = flyFlag;
@@ -664,11 +939,17 @@ function blip(freq, dur, gain) {
 }
 
 function tryBreak() {
-  const now = performance.now();
-  if (now < breakAt) return false;
   const hit = aimedBlock();
-  if (!hit || !breakBlock(hit.x, hit.y, hit.z)) return false;
-  breakAt = now + 170;
+  if (!hit) {
+    mining = null;
+    return false;
+  }
+  const key = hit.x + "," + hit.y + "," + hit.z;
+  const now = performance.now();
+  if (!mining || mining.key !== key) mining = { key, start: now };
+  if (now - mining.start < breakMs(get(hit.x, hit.y, hit.z), heldId())) return false;
+  if (!breakBlock(hit.x, hit.y, hit.z)) return false;
+  mining = null;
   rebuildMesh();
   blip(140, 0.04, 0.03);
   return true;
@@ -677,12 +958,14 @@ function tryBreak() {
 function tryPlace() {
   const now = performance.now();
   if (now < placeAt) return false;
+  const held = heldId();
+  if (!isBlock(held)) return false;
   const hit = aimedBlock();
   if (!hit) return false;
   const x = hit.x + hit.face[0];
   const y = hit.y + hit.face[1];
   const z = hit.z + hit.face[2];
-  if (!placeBlock(x, y, z, HOTBAR[selected])) return false;
+  if (!placeBlock(x, y, z, held)) return false;
   placeAt = now + 170;
   rebuildMesh();
   blip(320, 0.045, 0.028);
@@ -779,13 +1062,64 @@ function update(dt) {
   }
 }
 
-function selectSlot(slot) {
-  selected = (slot + HOTBAR.length) % HOTBAR.length;
-  for (const button of hotbar.querySelectorAll("button")) {
-    const on = Number(button.dataset.slot) === selected;
-    button.classList.toggle("on", on);
-    button.setAttribute("aria-pressed", on ? "true" : "false");
+function renderHotbar() {
+  if (!hotbar) return;
+  hotbar.innerHTML = "";
+  for (let i = 0; i < HOTBAR_SLOTS; i++) {
+    const id = hotbarSlots[i] || 0;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.slot = String(i);
+    button.style.background = id ? swatchOf(id) : "#24302b";
+    const count = id ? String(counts[id] || 0) : "";
+    button.innerHTML = `<span class="count">${count}</span><span class="label">${id ? nameOf(id) : ""}</span>`;
+    button.classList.toggle("on", i === selected);
+    button.setAttribute("aria-pressed", i === selected ? "true" : "false");
+    hotbar.appendChild(button);
   }
+}
+
+function renderBag() {
+  if (!packEl || !recipesEl) return;
+  packEl.innerHTML = "";
+  const owned = catalogIds().filter((id) => (counts[id] || 0) > 0);
+  if (!owned.length) packEl.textContent = "The pack is empty.";
+  for (const id of owned) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.style.background = swatchOf(id);
+    button.textContent = nameOf(id) + "  " + counts[id];
+    button.addEventListener("click", () => {
+      hotbarSlots[selected] = id;
+      renderHotbar();
+      scheduleSave();
+    });
+    packEl.appendChild(button);
+  }
+  recipesEl.innerHTML = "";
+  for (const recipe of RECIPES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    const cost = recipe.need.map(([id, n]) => n + " " + nameOf(id)).join(" + ");
+    button.textContent = recipe.n + " " + nameOf(recipe.out) + "  ·  " + cost;
+    button.disabled = recipe.need.some(([id, n]) => (counts[id] || 0) < n);
+    button.addEventListener("click", () => craft(recipe));
+    recipesEl.appendChild(button);
+  }
+}
+
+function toggleBag() {
+  bagOpen = !bagOpen;
+  if (bagEl) bagEl.hidden = !bagOpen;
+  if (bagOpen) {
+    if (document.pointerLockElement) document.exitPointerLock();
+    renderBag();
+  }
+}
+
+function selectSlot(slot) {
+  selected = ((slot % HOTBAR_SLOTS) + HOTBAR_SLOTS) % HOTBAR_SLOTS;
+  renderHotbar();
 }
 
 function onPointerMove(event) {
@@ -815,10 +1149,14 @@ function bindInput() {
       }
     }
     keys.add(event.code);
-    if (event.code === "Digit1") selectSlot(0);
-    if (event.code === "Digit2") selectSlot(1);
-    if (event.code === "Digit3") selectSlot(2);
-    if (event.code === "Digit4") selectSlot(3);
+    if (event.code === "KeyE" && !event.repeat) {
+      event.preventDefault();
+      toggleBag();
+    }
+    if (event.code.startsWith("Digit")) {
+      const n = Number(event.code.slice(5));
+      if (n >= 1 && n <= HOTBAR_SLOTS) selectSlot(n - 1);
+    }
     if (event.code === "KeyF") tryPlace();
   });
   window.addEventListener("keyup", (event) => {
@@ -869,6 +1207,10 @@ function bindInput() {
       }
     });
   }
+  const bagClose = document.getElementById("bag-close");
+  if (bagClose) bagClose.addEventListener("click", () => { if (bagOpen) toggleBag(); });
+  const packBtn = document.getElementById("pack-btn");
+  if (packBtn) packBtn.addEventListener("click", () => toggleBag());
   document.addEventListener("pointerlockchange", () => {
     if (document.pointerLockElement === canvas) document.body.dataset.playing = "1";
   });
@@ -887,6 +1229,7 @@ function bindInput() {
     if (event.button === 0) {
       mouse.left = false;
       mouse.dragging = false;
+      mining = null;
     }
     if (event.button === 2) mouse.right = false;
   });
@@ -977,11 +1320,20 @@ function recalledFolder() {
 }
 
 function serializeEdits() {
-  return { version: 1, sx: SX, sy: SY, sz: SZ, edits: [...edits.values()] };
+  return {
+    version: 2,
+    sx: SX,
+    sy: SY,
+    sz: SZ,
+    edits: [...edits.values()],
+    counts: Object.entries(counts).map(([id, n]) => [Number(id), n]),
+    hotbar: hotbarSlots.slice(),
+    selected,
+  };
 }
 
 function applySave(data) {
-  if (!data || data.version !== 1 || !Array.isArray(data.edits)) return false;
+  if (!data || (data.version !== 1 && data.version !== 2) || !Array.isArray(data.edits)) return false;
   for (const edit of data.edits) {
     if (!Array.isArray(edit) || edit.length < 4) continue;
     const x = edit[0] | 0;
@@ -990,8 +1342,19 @@ function applySave(data) {
     const type = edit[3] | 0;
     if (!inBounds(x, y, z)) continue;
     if (y === 0 && type === AIR) continue;
-    if (type < AIR || type > WOOD) continue;
+    if (type !== AIR && !isBlock(type)) continue;
     set(x, y, z, type);
+  }
+  if (data.version === 2 && Array.isArray(data.counts)) {
+    for (const key of Object.keys(counts)) delete counts[key];
+    for (const pair of data.counts) {
+      if (Array.isArray(pair)) counts[pair[0]] = pair[1];
+    }
+    if (Array.isArray(data.hotbar)) {
+      for (let i = 0; i < HOTBAR_SLOTS; i++) hotbarSlots[i] = data.hotbar[i] || 0;
+    }
+    if (Number.isInteger(data.selected)) selected = ((data.selected % HOTBAR_SLOTS) + HOTBAR_SLOTS) % HOTBAR_SLOTS;
+    renderHotbar();
   }
   return true;
 }
@@ -1148,12 +1511,13 @@ if (new URLSearchParams(location.search).has("test")) {
     edits() {
       return [...edits.values()];
     },
-    place(x, y, z, yaw) {
+    place(x, y, z, yaw, pitch) {
       player.x = x;
       player.y = y;
       player.z = z;
       player.vy = 0;
       if (yaw !== undefined) player.yaw = yaw;
+      if (pitch !== undefined) player.pitch = pitch;
     },
     breakAt(x, y, z) {
       const ok = breakBlock(x, y, z);
@@ -1169,6 +1533,36 @@ if (new URLSearchParams(location.search).has("test")) {
     },
     async save() {
       return writeSave();
+    },
+    light(x, y, z) {
+      return inBounds(x, y, z) ? light[idx(x, y, z)] : -1;
+    },
+    count(id) {
+      return counts[id] || 0;
+    },
+    breakTime(type, tool) {
+      return breakMs(type, tool || 0);
+    },
+    ids() {
+      return catalogIds();
+    },
+    held() {
+      return heldId();
+    },
+    give(id, n) {
+      give(id, n);
+      renderHotbar();
+    },
+    craft(outName) {
+      const recipe = RECIPES.find((item) => nameOf(item.out) === outName || item.name === outName);
+      return recipe ? craft(recipe) : false;
+    },
+    setBlock(x, y, z, type) {
+      if (!inBounds(x, y, z)) return false;
+      set(x, y, z, type);
+      noteEdit(x, y, z);
+      if (worldMesh) rebuildMesh();
+      return true;
     },
   };
 }
