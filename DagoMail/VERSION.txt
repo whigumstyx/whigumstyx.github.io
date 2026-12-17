@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v98-tab-context-menu
+DagoMail build stamp: 2026-12-17-dagomail-v99-dropdestination-fix

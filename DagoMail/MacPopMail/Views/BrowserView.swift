@@ -123,11 +123,15 @@ struct BrowserView: View {
                     .strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 2)
             }
         }
-        .dropDestination(for: URL.self, isTargeted: $favoritesDropTargeted) { urls, _ in
+        .dropDestination(for: URL.self) { urls, _ in
             dropURLsOntoFavorites(urls)
+        } isTargeted: { targeted in
+            favoritesDropTargeted = targeted
         }
         .dropDestination(for: String.self) { strings, _ in
             dropStringsOntoFavorites(strings)
+        } isTargeted: { targeted in
+            favoritesDropTargeted = targeted
         }
         .contextMenu {
             favoritesContextMenu
