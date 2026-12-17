@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v91-build-fixes
+DagoMail build stamp: 2026-12-17-dagomail-v92-calendar-frame-fix

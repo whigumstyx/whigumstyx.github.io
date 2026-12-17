@@ -432,7 +432,8 @@ struct CalendarView: View {
         return Text(number)
             .font(.system(size: 9, weight: .medium))
             .foregroundStyle(.secondary)
-            .frame(width: 36, maxHeight: .infinity)
+            .frame(width: 36)
+            .frame(maxHeight: .infinity)
             .background(appearance.themeTemplate.chromeBackground.opacity(0.28))
             .overlay(alignment: .trailing) {
                 Rectangle()
