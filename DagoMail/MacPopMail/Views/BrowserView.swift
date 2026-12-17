@@ -5,16 +5,30 @@ import WebKit
 /// Built-in web browser workspace with multiple page tabs.
 struct BrowserView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var favorites: BrowserFavoritesStore
     @StateObject private var session = BrowserSessionController()
     @State private var addressText = ""
+    @State private var showFavoritesManager = false
     @FocusState private var addressFocused: Bool
 
     private var activeBridge: BrowserBridge {
         session.bridge(for: session.selectedTabID)
     }
 
+    private var activePageURL: String {
+        activeBridge.pageURL?.absoluteString
+            ?? session.activeTab?.urlString
+            ?? addressText
+    }
+
+    private var isCurrentPageFavorited: Bool {
+        favorites.contains(urlString: activePageURL)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            favoritesBar
+            Divider().overlay(appearance.themeTemplate.hairline)
             pageTabBar
             Divider().overlay(appearance.themeTemplate.hairline)
             navigationBar
@@ -36,6 +50,112 @@ struct BrowserView: View {
         }
         .onChange(of: activeBridge.pageTitle) { _, title in
             session.updateActiveTab(url: activeBridge.pageURL?.absoluteString, title: title)
+        }
+        .sheet(isPresented: $showFavoritesManager) {
+            BrowserFavoritesManagerView(favorites: favorites, showsDoneButton: true)
+                .environmentObject(appearance)
+        }
+    }
+
+    // MARK: - Favorites bar
+
+    private var favoritesBar: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    if favorites.favorites.isEmpty {
+                        Text("No favorites yet — star a page or open Manage")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                    } else {
+                        ForEach(favorites.favorites) { favorite in
+                            favoriteChip(favorite)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+            }
+
+            HStack(spacing: 2) {
+                Button {
+                    toggleCurrentFavorite()
+                } label: {
+                    Image(systemName: isCurrentPageFavorited ? "star.fill" : "star")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isCurrentPageFavorited ? Color.accentColor : Color.secondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isCurrentPageFavorited ? "Remove from favorites" : "Add page to favorites")
+                .disabled(activePageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button {
+                    showFavoritesManager = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Manage favorites")
+            }
+            .padding(.trailing, 8)
+        }
+        .background(appearance.themeTemplate.chromeBackground.opacity(0.85))
+    }
+
+    private func favoriteChip(_ favorite: BrowserFavorite) -> some View {
+        Button {
+            navigate(to: favorite.urlString)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.accentColor.opacity(0.85))
+                Text(favorite.displayTitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 5, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(favorite.urlString)
+        .contextMenu {
+            Button("Open") { navigate(to: favorite.urlString) }
+            Button("Open in New Tab") {
+                session.addTab(urlString: favorite.urlString, select: true)
+                addressText = favorite.urlString
+            }
+            Divider()
+            Button("Remove from Favorites", role: .destructive) {
+                favorites.remove(id: favorite.id)
+            }
+            Button("Manage Favorites…") {
+                showFavoritesManager = true
+            }
+        }
+    }
+
+    private func toggleCurrentFavorite() {
+        let url = activePageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !url.isEmpty else { return }
+        if let existing = favorites.favorite(matchingURL: url) {
+            favorites.remove(id: existing.id)
+        } else {
+            let title = activeBridge.pageTitle.isEmpty
+                ? (session.activeTab?.title ?? "")
+                : activeBridge.pageTitle
+            _ = favorites.add(title: title, urlString: url)
         }
     }
 

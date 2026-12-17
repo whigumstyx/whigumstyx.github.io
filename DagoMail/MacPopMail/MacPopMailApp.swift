@@ -35,6 +35,7 @@ struct MacPopMailApp: App {
                 .environmentObject(SignatureStore.shared)
                 .environmentObject(SavedAddressStore.shared)
                 .environmentObject(MailBlacklistStore.shared)
+                .environmentObject(BrowserFavoritesStore.shared)
                 .environmentObject(CalendarStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 1100, minHeight: 600)
@@ -131,6 +132,7 @@ struct MacPopMailApp: App {
                 .environmentObject(SignatureStore.shared)
                 .environmentObject(SavedAddressStore.shared)
                 .environmentObject(MailBlacklistStore.shared)
+                .environmentObject(BrowserFavoritesStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
         } defaultValue: {
             UUID()
@@ -151,6 +153,7 @@ struct MacPopMailApp: App {
             .environmentObject(SignatureStore.shared)
             .environmentObject(SavedAddressStore.shared)
             .environmentObject(MailBlacklistStore.shared)
+            .environmentObject(BrowserFavoritesStore.shared)
             .frame(width: 600, height: 860)
         }
     }

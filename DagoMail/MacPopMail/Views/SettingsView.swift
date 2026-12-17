@@ -7,6 +7,7 @@ struct SettingsView: View {
     @EnvironmentObject private var signatures: SignatureStore
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @EnvironmentObject private var blacklist: MailBlacklistStore
+    @EnvironmentObject private var browserFavorites: BrowserFavoritesStore
     @FocusState private var focusedField: Field?
     @State private var selectedSignatureID: UUID?
     @State private var newAddressText = ""
@@ -16,6 +17,7 @@ struct SettingsView: View {
     @State private var newBlacklistText = ""
     @State private var addressError: String?
     @State private var blacklistError: String?
+    @State private var showBrowserFavoritesManager = false
 
     @State private var displayName: String
     @State private var emailAddress: String
@@ -96,6 +98,7 @@ struct SettingsView: View {
                     signaturesSection
                     savedAddressesSection
                     blacklistSection
+                    browserFavoritesSection
 
                     fieldGroup("Sign-in method") {
                         Picker("Auth", selection: $authMethod) {
@@ -331,6 +334,50 @@ struct SettingsView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var browserFavoritesSection: some View {
+        fieldGroup("Browser favorites") {
+            Text("Shortcuts on the favorites bar above the Browser page tabs.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if browserFavorites.favorites.isEmpty {
+                Text("No favorites yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(browserFavorites.favorites.prefix(6)) { favorite in
+                        HStack(spacing: 6) {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                            Text(favorite.displayTitle)
+                            Spacer(minLength: 0)
+                            Text(favorite.urlString)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    if browserFavorites.favorites.count > 6 {
+                        Text("+\(browserFavorites.favorites.count - 6) more")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Button("Manage Favorites…") {
+                showBrowserFavoritesManager = true
+            }
+            .sheet(isPresented: $showBrowserFavoritesManager) {
+                BrowserFavoritesManagerView(favorites: browserFavorites, showsDoneButton: true)
             }
         }
     }
