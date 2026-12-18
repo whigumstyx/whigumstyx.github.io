@@ -61,6 +61,21 @@ struct ForecastDay: Identifiable, Hashable {
         }
     }
 
+    /// Matches weather-page 7-day boxes: precip FX when chance ≥ 10% or measurable precip.
+    var showsPrecipFx: Bool { precipChance >= 10 || precipInches > 0 }
+
+    var isSnowPrecip: Bool {
+        switch weatherCode {
+        case 66, 67, 71, 73, 75, 77, 85, 86: return true
+        default: return false
+        }
+    }
+
+    /// Clear / mainly clear with no precip FX → animated sun slot (weather page).
+    var isSunnyClear: Bool {
+        (weatherCode == 0 || weatherCode == 1) && !showsPrecipFx
+    }
+
     private static func isoDate(_ value: String) -> Date? {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)

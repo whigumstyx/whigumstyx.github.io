@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v122-browser-folder-tabs
+DagoMail build stamp: 2026-12-18-dagomail-v123-weather-column-precip-fx
