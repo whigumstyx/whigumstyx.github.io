@@ -57,10 +57,25 @@ struct CalendarView: View {
                 .frame(maxHeight: .infinity)
                 .background(appearance.sidebarBackground)
         }
-        .sheet(isPresented: $showEditor) {
-            EventEditorView(eventID: editingEventID, defaultDay: editorDay)
-                .environmentObject(appearance)
-                .environmentObject(calendarStore)
+        .overlay {
+            if showEditor {
+                ZStack {
+                    Color.black.opacity(0.32)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            showEditor = false
+                        }
+
+                    EventEditorView(
+                        eventID: editingEventID,
+                        defaultDay: editorDay,
+                        onClose: { showEditor = false }
+                    )
+                    .environmentObject(appearance)
+                    .environmentObject(calendarStore)
+                }
+            }
         }
     }
 

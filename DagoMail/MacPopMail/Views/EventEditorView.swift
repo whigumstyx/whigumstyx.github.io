@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Thunderbird-style New Event / Edit Event sheet.
+/// Thunderbird-style New Event / Edit Event dialog.
 struct EventEditorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var calendarStore: CalendarStore
@@ -10,6 +10,8 @@ struct EventEditorView: View {
 
     let eventID: UUID?
     let defaultDay: Date
+    /// When presented as an overlay (not a sheet), call this to close.
+    var onClose: (() -> Void)? = nil
 
     @State private var titleText = "New Event"
     @State private var location = ""
@@ -35,36 +37,51 @@ struct EventEditorView: View {
     private let labelWidth: CGFloat = 88
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                toolbar
-                    .padding(.horizontal, 14)
-                    .padding(.top, 12)
-                    .padding(.bottom, 10)
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        formFields
-                        detailTabs
-                        footerChecks
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 16)
-                }
+        VStack(spacing: 0) {
+            HStack {
+                Text(eventID == nil ? "New Event:" : "Edit Event:")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
             }
-            .frame(width: 560, height: 620)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .navigationTitle(eventID == nil ? "New Event:" : "Edit Event:")
-            .overlay {
-                if isFileDropTargeted {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
-                        .padding(8)
-                        .background(Color.accentColor.opacity(0.08).padding(8))
-                        .allowsHitTesting(false)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+
+            // Title at the top, two sizes larger than body fields (13 → 15).
+            TextField("New Event", text: $titleText)
+                .font(.system(size: 15, weight: .semibold))
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+
+            toolbar
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    formFields
+                    detailTabs
+                    footerChecks
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
         }
+        .frame(width: 640, height: 700)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            if isFileDropTargeted {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                    .padding(4)
+                    .background(Color.accentColor.opacity(0.08).padding(4))
+                    .allowsHitTesting(false)
+            }
+        }
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
         .dropDestination(for: URL.self) { urls, _ in
             importAttachmentURLs(urls)
         } isTargeted: { targeted in
@@ -83,6 +100,7 @@ struct EventEditorView: View {
             isFileDropTargeted = targeted
         }
         .onAppear(perform: loadDraft)
+        .onExitCommand(perform: closeEditor)
         .onChange(of: start) { _, newStart in
             guard linkDuration else { return }
             end = newStart.addingTimeInterval(max(duration, allDay ? 0 : 900))
@@ -102,40 +120,57 @@ struct EventEditorView: View {
     // MARK: - Toolbar
 
     private var toolbar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button(action: saveAndClose) {
                 Label("Save and Close", systemImage: "square.and.arrow.down")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.borderedProminent)
             .tint(Color(nsColor: .systemBlue))
+            .controlSize(.regular)
             .keyboardShortcut("s", modifiers: .command)
 
             Button {
                 detailTab = .attendees
             } label: {
                 Label("Invite Attendees", systemImage: "person.badge.plus")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
+            .controlSize(.regular)
 
             Button {
                 isPrivate.toggle()
             } label: {
                 Label("Privacy", systemImage: isPrivate ? "lock.fill" : "lock")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
+            .controlSize(.regular)
             .foregroundStyle(isPrivate ? appearance.accentColor : .primary)
 
             Button {
                 pickAttachments()
             } label: {
                 Label("Attach", systemImage: "paperclip")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
+            .controlSize(.regular)
 
-            Button(role: .destructive, action: deleteAndClose) {
+            Button(action: deleteAndClose) {
                 Label("Delete", systemImage: "trash")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .tint(.red)
+            .foregroundStyle(.red)
 
             Spacer(minLength: 0)
         }
@@ -162,11 +197,6 @@ struct EventEditorView: View {
                 }
                 .labelsHidden()
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            labeledRow("Title:") {
-                TextField("New Event", text: $titleText)
-                    .textFieldStyle(.roundedBorder)
             }
 
             labeledRow("Location:") {
@@ -300,7 +330,7 @@ struct EventEditorView: View {
                     attendeesPane
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 270, alignment: .topLeading)
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -318,7 +348,7 @@ struct EventEditorView: View {
             formattingToolbar
             TextEditor(text: $notes)
                 .font(.system(size: 13))
-                .frame(minHeight: 120)
+                .frame(minHeight: 180)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(
@@ -582,14 +612,22 @@ struct EventEditorView: View {
                 disallowCounter: disallowCounter
             )
         }
-        dismiss()
+        closeEditor()
     }
 
     private func deleteAndClose() {
         if let eventID {
             calendarStore.deleteEvent(eventID)
         }
-        dismiss()
+        closeEditor()
+    }
+
+    private func closeEditor() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
+        }
     }
 
     private func pickAttachments() {
