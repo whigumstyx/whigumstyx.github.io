@@ -312,7 +312,7 @@ struct CalendarView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(rows.prefix(8)) { event in
+                        ForEach(rows.prefix(8), id: \.occurrenceKey) { event in
                             Button {
                                 calendarStore.selectedEventID = event.id
                                 calendarStore.selectDay(event.start)
@@ -524,7 +524,7 @@ struct CalendarView: View {
                                 : (inMonth ? Color.primary : Color.secondary.opacity(0.4))
                         )
                 }
-                ForEach(dayEvents.prefix(3)) { event in
+                ForEach(dayEvents.prefix(3), id: \.occurrenceKey) { event in
                     Button {
                         calendarStore.selectedEventID = event.id
                         calendarStore.selectDay(day)
@@ -641,7 +641,7 @@ struct CalendarView: View {
                             .foregroundStyle(.secondary)
                             .padding(8)
                     }
-                    ForEach(events) { event in
+                    ForEach(events, id: \.occurrenceKey) { event in
                         eventRow(event)
                     }
                 }

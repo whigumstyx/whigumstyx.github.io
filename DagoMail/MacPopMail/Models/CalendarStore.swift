@@ -43,17 +43,20 @@ final class CalendarStore: ObservableObject {
     }
 
     func events(on day: Date) -> [CalendarEvent] {
-        let start = Calendar.current.startOfDay(for: day)
+        let cal = Calendar.current
+        let dayStart = cal.startOfDay(for: day)
         let visibleIDs = Set(visibleCalendars.map(\.id))
         return events
-            .filter { visibleIDs.contains($0.calendarID) && Calendar.current.isDate($0.start, inSameDayAs: start) }
+            .filter { visibleIDs.contains($0.calendarID) }
+            .compactMap { $0.occurrence(on: dayStart, calendar: cal) }
             .sorted { $0.start < $1.start }
     }
 
     func events(in interval: DateInterval) -> [CalendarEvent] {
         let visibleIDs = Set(visibleCalendars.map(\.id))
         return events
-            .filter { visibleIDs.contains($0.calendarID) && $0.start < interval.end && $0.end > interval.start }
+            .filter { visibleIDs.contains($0.calendarID) }
+            .flatMap { $0.occurrences(from: interval.start, to: interval.end) }
             .sorted { $0.start < $1.start }
     }
 
@@ -78,7 +81,7 @@ final class CalendarStore: ObservableObject {
 
         return events
             .filter { visibleIDs.contains($0.calendarID) }
-            .filter { $0.start >= start && $0.start < end }
+            .flatMap { $0.occurrences(from: start, to: end, calendar: cal) }
             .filter { event in
                 guard !query.isEmpty else { return true }
                 return event.title.lowercased().contains(query)

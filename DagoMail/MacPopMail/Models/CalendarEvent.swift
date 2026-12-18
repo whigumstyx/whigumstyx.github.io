@@ -118,6 +118,104 @@ struct CalendarEvent: Identifiable, Codable, Hashable {
     var dayKey: Date {
         Calendar.current.startOfDay(for: start)
     }
+
+    /// Stable identity for a specific occurrence (master id + start) — needed when repeats expand.
+    var occurrenceKey: String {
+        "\(id.uuidString)-\(Int(start.timeIntervalSince1970))"
+    }
+
+    var repeats: Bool {
+        let rule = repeatRule.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !rule.isEmpty && rule != "Does not repeat"
+    }
+
+    /// Whether this series has an instance on `day` (local calendar).
+    func occurs(on day: Date, calendar: Calendar = .current) -> Bool {
+        let dayStart = calendar.startOfDay(for: day)
+        let seriesStart = calendar.startOfDay(for: start)
+        guard dayStart >= seriesStart else { return false }
+
+        if !repeats {
+            let seriesEnd = calendar.startOfDay(for: end)
+            // Inclusive span so multi-day non-repeating events paint every day they cover.
+            return dayStart <= seriesEnd
+        }
+
+        switch repeatRule {
+        case "Daily":
+            return true
+        case "Weekly":
+            return calendar.component(.weekday, from: dayStart)
+                == calendar.component(.weekday, from: seriesStart)
+        case "Every weekday":
+            let weekday = calendar.component(.weekday, from: dayStart)
+            // Gregorian: Sunday = 1 … Saturday = 7
+            return weekday >= 2 && weekday <= 6
+        case "Biweekly":
+            let days = calendar.dateComponents([.day], from: seriesStart, to: dayStart).day ?? -1
+            return days >= 0 && days % 14 == 0
+        case "Monthly":
+            return calendar.component(.day, from: dayStart)
+                == calendar.component(.day, from: seriesStart)
+        case "Yearly":
+            return calendar.component(.month, from: dayStart)
+                == calendar.component(.month, from: seriesStart)
+                && calendar.component(.day, from: dayStart)
+                == calendar.component(.day, from: seriesStart)
+        default:
+            return calendar.isDate(start, inSameDayAs: dayStart)
+        }
+    }
+
+    /// Instance of this series timed onto `day`, or `nil` if it does not occur that day.
+    func occurrence(on day: Date, calendar: Calendar = .current) -> CalendarEvent? {
+        guard occurs(on: day, calendar: calendar) else { return nil }
+        if !repeats {
+            // Keep original start/end for non-repeating (including multi-day) events.
+            return self
+        }
+
+        let duration = max(end.timeIntervalSince(start), 0)
+        var parts = calendar.dateComponents([.year, .month, .day], from: day)
+        let clock = calendar.dateComponents([.hour, .minute, .second], from: start)
+        parts.hour = clock.hour
+        parts.minute = clock.minute
+        parts.second = clock.second
+        guard let newStart = calendar.date(from: parts) else { return nil }
+
+        var copy = self
+        copy.start = newStart
+        copy.end = newStart.addingTimeInterval(duration)
+        return copy
+    }
+
+    /// Expand this series into occurrences that intersect `[rangeStart, rangeEnd)`.
+    func occurrences(from rangeStart: Date, to rangeEnd: Date, calendar: Calendar = .current) -> [CalendarEvent] {
+        let windowStart = calendar.startOfDay(for: rangeStart)
+        let windowEnd = rangeEnd
+        guard windowStart < windowEnd else { return [] }
+
+        if !repeats {
+            if start < windowEnd && end > windowStart { return [self] }
+            return []
+        }
+
+        var results: [CalendarEvent] = []
+        var cursor = max(windowStart, calendar.startOfDay(for: start))
+        // Hard cap so a runaway rule can’t freeze the UI.
+        var steps = 0
+        while cursor < windowEnd, steps < 800 {
+            if let occ = occurrence(on: cursor, calendar: calendar),
+               occ.start < windowEnd,
+               occ.end > windowStart {
+                results.append(occ)
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+            steps += 1
+        }
+        return results
+    }
 }
 
 struct CalendarBook: Identifiable, Codable, Hashable {
