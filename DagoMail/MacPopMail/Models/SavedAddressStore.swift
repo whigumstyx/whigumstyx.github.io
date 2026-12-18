@@ -303,13 +303,20 @@ final class SavedAddressStore: ObservableObject {
     }
 }
 
-/// Circular contact avatar (address-book photo, initials, or person silhouette).
+/// Squircle (continuous rounded-square) contact avatar — photo, initials, or silhouette.
 struct ContactAvatarView: View {
     let contact: SavedContact?
     var emailFallback: String = ""
     var size: CGFloat = 28
 
     @EnvironmentObject private var savedAddresses: SavedAddressStore
+
+    /// Apple-icon-like continuous corner radius (~22% of side).
+    private var cornerRadius: CGFloat { size * 0.22 }
+
+    private var avatarShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
 
     private var resolved: SavedContact? {
         if let contact { return contact }
@@ -327,7 +334,7 @@ struct ContactAvatarView: View {
         let contact = resolved
         let photo = self.photo
         ZStack {
-            Circle()
+            avatarShape
                 .fill(Color.primary.opacity(0.12))
             if let photo, photo.isValid {
                 Image(nsImage: photo)
@@ -347,8 +354,8 @@ struct ContactAvatarView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+        .clipShape(avatarShape)
+        .overlay(avatarShape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
         .id("avatar-\(contact?.id.uuidString ?? emailFallback)-\(contact?.imageFileName ?? "none")")
         .accessibilityHidden(true)
     }

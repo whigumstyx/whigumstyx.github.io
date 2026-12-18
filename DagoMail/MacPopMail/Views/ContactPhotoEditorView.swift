@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Session for editing / replacing a contact photo inside a circular mask.
+/// Session for editing / replacing a contact photo inside a squircle mask.
 struct ContactPhotoEditSession: Identifiable {
     let id = UUID()
     let contactID: UUID
@@ -9,7 +9,7 @@ struct ContactPhotoEditSession: Identifiable {
     let title: String
 }
 
-/// Drag to pan and scale to fit a photo into the round avatar mask, then save.
+/// Drag to pan and scale to fit a photo into the rounded-square avatar mask, then save.
 struct ContactPhotoEditorView: View {
     let sourceImage: NSImage
     var title: String = "Contact photo"
@@ -26,13 +26,18 @@ struct ContactPhotoEditorView: View {
     private let minScale: CGFloat = 1
     private let maxScale: CGFloat = 4
 
+    /// Matches `ContactAvatarView` continuous corner (~22% of side).
+    private var maskShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: maskSize * 0.22, style: .continuous)
+    }
+
     var body: some View {
         VStack(spacing: 16) {
             Text(title)
                 .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text("Drag to reposition. Use the slider or pinch to resize into the circle.")
+            Text("Drag to reposition. Use the slider or pinch to resize into the rounded square.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -44,12 +49,12 @@ struct ContactPhotoEditorView: View {
 
                 imageLayer
                     .frame(width: maskSize, height: maskSize)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.35), lineWidth: 1.5))
+                    .clipShape(maskShape)
+                    .overlay(maskShape.strokeBorder(Color.primary.opacity(0.35), lineWidth: 1.5))
                     .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
                     .gesture(panGesture)
                     .gesture(magnificationGesture)
-                    .contentShape(Circle())
+                    .contentShape(maskShape)
             }
             .frame(maxWidth: .infinity)
 
@@ -210,7 +215,7 @@ enum ContactPhotoCrop {
         context.imageInterpolation = .high
 
         let rect = NSRect(x: 0, y: 0, width: pixel, height: pixel)
-        // Square crop — ContactAvatarView clips to a circle. Avoid oval+JPEG (black corners).
+        // Square crop — ContactAvatarView clips to a continuous rounded square.
         NSColor.white.setFill()
         rect.fill()
 

@@ -367,7 +367,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var savedAddressesSection: some View {
         fieldGroup("Address book") {
-            Text("Contacts are remembered from Compose for autofill. Drop a photo onto the round avatar (or Choose Photo), then drag and resize it into the circle.")
+            Text("Contacts are remembered from Compose for autofill. Drop a photo onto the avatar (or Choose Photo), then drag and resize it into the rounded square.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -492,14 +492,15 @@ struct SettingsView: View {
                 .environmentObject(savedAddresses)
                 .overlay {
                     if photoDropTargetID == contact.id {
-                        Circle()
+                        let shape = RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous)
+                        shape
                             .strokeBorder(Color.accentColor, lineWidth: 2.5)
-                            .background(Circle().fill(Color.accentColor.opacity(0.18)))
+                            .background(shape.fill(Color.accentColor.opacity(0.18)))
                     }
                 }
         }
         .menuStyle(.borderlessButton)
-        .help("Contact photo — drop an image to replace, then resize into the circle")
+        .help("Contact photo — drop an image to replace, then resize into the rounded square")
         .onDrop(
             of: [.fileURL, .image, .png, .jpeg, .tiff, .heic],
             isTargeted: Binding(
