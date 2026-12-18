@@ -459,7 +459,10 @@ function layoutBoard(warm){applyViewBasis();if(!G.tiles.length||!W)return;
  const hm=$('home-menu');if(hm){const b=hm.getBoundingClientRect();if(b.width){if(b.top>H*0.45)zones.push({l:0,t:b.top-14,r:W,b:H});else zones.push({l:b.left-8,t:b.top-8,r:b.right+8,b:b.bottom+8});}}
  const hits=f=>{const C=corners(f.s);for(const t of G.tiles){const o=tileO(t,f.s);for(const p of C){const x=f.ox+o.x+p[0],y=f.oy+o.y+p[1];for(const zone of zones){if(x>zone.l&&x<zone.r&&y>zone.t&&y<zone.b)return true;}}}return false;};
  let f=fit(B);if(!side){let b=B;while(hits(f)&&b>T+100){b-=6;f=fit(b);}}
- const s=f.s;VIEW.s=s;VIEW.ox=f.ox;VIEW.oy=f.oy;VIEW.bw=(x1-x0)*s;VIEW.bh=(y1-y0)*s;sprites={};shadowCv=null;sortTiles();if(warm!==false)warmSprites();dirty=true;}
+ // 1.5× the fitted size. If that would run off the window, stop at the screen edge so every tile stays reachable.
+ const TILE_SCALE=1.5,unitW=Math.max(.001,x1-x0),unitH=Math.max(.001,y1-y0),edge=8,top=side?8:hr.bottom+6;
+ const s=Math.min(f.s*TILE_SCALE,(W-edge*2)/unitW,(H-top-edge)/unitH);
+ VIEW.s=s;VIEW.ox=(W-unitW*s)/2-x0*s;VIEW.oy=top+Math.max(0,(H-top-edge-unitH*s)/2)-y0*s;VIEW.bw=unitW*s;VIEW.bh=unitH*s;sprites={};shadowCv=null;sortTiles();if(warm!==false)warmSprites();dirty=true;}
 function sprite(f,st,vein){vein=vein||0;const key=f.k+st+':'+vein;if(sprites[key])return sprites[key];const s=VIEW.s,C=corners(s);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of C){x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1]);}
  const pad=st==='sel'?10:4,w=x1-x0+pad*2,h=y1-y0+pad*2;const cv=document.createElement('canvas');cv.width=Math.max(1,Math.ceil(w*dpr));cv.height=Math.max(1,Math.ceil(h*dpr));const c=cv.getContext('2d');
  const U=VIEW.U,V=VIEW.V,E=VIEW.E;const ox=pad-x0,oy=pad-y0;const xf=(dx,dy)=>c.setTransform(U[0]*s/FW*dpr,U[1]*s/FW*dpr,V[0]*s/FH*dpr,V[1]*s/FH*dpr,(ox+dx)*dpr,(oy+dy)*dpr);
