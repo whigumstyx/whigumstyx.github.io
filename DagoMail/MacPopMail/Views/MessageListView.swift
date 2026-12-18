@@ -76,8 +76,9 @@ struct MessageListView: View {
                         }
                     )
                     .tag(message.id)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+                    .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
                     .listRowBackground(rowBackground(for: message.id))
+                    .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
                     .draggable(dragPayload(for: message)) {
                         dragPreview(for: message)
                     }
@@ -139,10 +140,10 @@ struct MessageListView: View {
     @ViewBuilder
     private func rowBackground(for id: UUID) -> some View {
         if selectedIDs.contains(id) {
+            // Full-bleed fill — no inset padding (that made selected rows look like a
+            // blue frame around a shifted dark content card).
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(appearance.themeTemplate.listRowSelection)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
         } else {
             Color.clear
         }
@@ -261,39 +262,48 @@ private struct SwipeableMessageRow: View {
     }
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            swipeActionPanel
-                .frame(width: revealWidth)
-                .frame(maxHeight: .infinity)
-
-            MessageRowContent(message: message, showUnreadDot: showUnreadDot)
-                .padding(.vertical, 2)
-                .padding(.trailing, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(appearance.themeTemplate.listBackground)
-                .offset(x: offset)
-                .gesture(swipeGesture)
-                .onTapGesture {
-                    if isOpen { close() }
+        // Layout width comes only from the message row. Actions sit in the trailing
+        // background so they never push avatar/text sideways when a row is selected.
+        MessageRowContent(message: message, showUnreadDot: showUnreadDot)
+            .padding(.vertical, 2)
+            .padding(.trailing, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                // Opaque cover only while swiping, so List selection can paint evenly at rest.
+                if offset != 0 || isOpen {
+                    appearance.themeTemplate.listBackground
                 }
-        }
-        .clipped()
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
             }
-        )
-        .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
-        .onChange(of: isOpen) { _, open in
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                offset = open ? -revealWidth : 0
+            .offset(x: offset)
+            .background(alignment: .trailing) {
+                swipeActionPanel
+                    .frame(width: revealWidth)
+                    .frame(maxHeight: .infinity)
+                    .opacity(offset < 0 || isOpen ? 1 : 0)
+                    .allowsHitTesting(isOpen)
             }
-        }
-        .onChange(of: revealWidth) { _, width in
-            if isOpen {
-                offset = -width
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(swipeGesture)
+            .onTapGesture {
+                if isOpen { close() }
             }
-        }
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
+                }
+            )
+            .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
+            .onChange(of: isOpen) { _, open in
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    offset = open ? -revealWidth : 0
+                }
+            }
+            .onChange(of: revealWidth) { _, width in
+                if isOpen {
+                    offset = -width
+                }
+            }
     }
 
     private var swipeActionPanel: some View {
@@ -435,17 +445,19 @@ private struct MessageRowContent: View {
                 }
             }
             .frame(width: 40, height: 40)
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(showsSenderAsHeadline ? message.displayFrom : message.displaySubject)
                         .font(appearance.uiFont.weight(message.isRead ? .regular : .semibold))
                         .foregroundStyle(senderForeground)
                         .lineLimit(1)
-                    Spacer(minLength: 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text(message.date.formatted(date: .abbreviated, time: .shortened))
                         .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)
+                        .layoutPriority(1)
                 }
 
                 if showsSenderAsHeadline {
@@ -465,8 +477,9 @@ private struct MessageRowContent: View {
                     .foregroundStyle(previewForeground)
                     .lineLimit(2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.leading, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
 
