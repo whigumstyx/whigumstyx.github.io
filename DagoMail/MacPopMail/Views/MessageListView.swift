@@ -236,8 +236,7 @@ struct MessageListView: View {
     }
 }
 
-/// Custom swipe reveal: panel ≤1/3 of row so ≥2/3 of the message stays visible.
-/// Delete on top; smaller Reply / Reply All / Forward stacked underneath.
+/// Custom swipe reveal: Reply | Reply All | Forward | Delete in one row.
 private struct SwipeableMessageRow: View {
     let message: MailMessage
     let showUnreadDot: Bool
@@ -254,9 +253,9 @@ private struct SwipeableMessageRow: View {
     @State private var rowWidth: CGFloat = 320
 
     private var revealWidth: CGFloat {
-        // Reply | Reply All | Forward(+Delete under) — keep ≤ ~half the row.
-        let columns: CGFloat = showComposeActions ? 3 : 1
-        return min(max(rowWidth * 0.48, 150), columns * 58 + 20)
+        // Reply | Reply All | Forward | Delete — keep ≤ ~half the row.
+        let columns: CGFloat = showComposeActions ? 4 : 1
+        return min(max(rowWidth * 0.55, 160), columns * 56 + 20)
     }
 
     var body: some View {
@@ -298,7 +297,7 @@ private struct SwipeableMessageRow: View {
     private var swipeActionPanel: some View {
         Group {
             if showComposeActions {
-                HStack(alignment: .top, spacing: 6) {
+                HStack(alignment: .center, spacing: 4) {
                     circularSwipeAction(
                         title: "Reply",
                         systemImage: "arrowshape.turn.up.left",
@@ -311,20 +310,18 @@ private struct SwipeableMessageRow: View {
                         tint: .primary,
                         action: onReplyAll
                     )
-                    VStack(spacing: 8) {
-                        circularSwipeAction(
-                            title: "Forward",
-                            systemImage: "arrowshape.turn.up.right",
-                            tint: .primary,
-                            action: onForward
-                        )
-                        circularSwipeAction(
-                            title: "Delete",
-                            systemImage: "trash",
-                            tint: .red,
-                            action: onDelete
-                        )
-                    }
+                    circularSwipeAction(
+                        title: "Forward",
+                        systemImage: "arrowshape.turn.up.right",
+                        tint: .primary,
+                        action: onForward
+                    )
+                    circularSwipeAction(
+                        title: "Delete",
+                        systemImage: "trash",
+                        tint: .red,
+                        action: onDelete
+                    )
                 }
             } else {
                 circularSwipeAction(
@@ -336,7 +333,7 @@ private struct SwipeableMessageRow: View {
             }
         }
         .padding(.vertical, 8)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .background(appearance.themeTemplate.listBackground.opacity(0.95))
     }
@@ -363,7 +360,7 @@ private struct SwipeableMessageRow: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(width: 52)
+            .frame(width: 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

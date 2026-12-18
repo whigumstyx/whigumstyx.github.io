@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v112-theme-menu-check
+DagoMail build stamp: 2026-12-17-dagomail-v113-swipe-delete-inline
