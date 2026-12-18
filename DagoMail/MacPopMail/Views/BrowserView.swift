@@ -360,13 +360,16 @@ struct BrowserView: View {
     private var pageTabBar: some View {
         HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(session.tabs) { tab in
-                        pageTabChip(tab)
+                HStack(spacing: -12) {
+                    ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
+                        pageTabChip(tab, index: index)
+                            .zIndex(tabStackZIndex(for: tab, index: index))
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+                .padding(.leading, 10)
+                .padding(.trailing, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
             }
 
             Button {
@@ -386,10 +389,23 @@ struct BrowserView: View {
         .background(appearance.themeTemplate.chromeBackground.opacity(0.92))
     }
 
-    private func pageTabChip(_ tab: BrowserTabItem) -> some View {
+    private func tabStackZIndex(for tab: BrowserTabItem, index: Int) -> Double {
+        if tab.id == session.selectedTabID {
+            return 1_000
+        }
+        // Left tabs overlap tabs to their right (folder-stack order).
+        return Double(session.tabs.count - index)
+    }
+
+    private func pageTabChip(_ tab: BrowserTabItem, index: Int) -> some View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
+        let shape = FolderTabShape(cornerRadius: 7, slant: 14)
+        let stroke = selected
+            ? appearance.accentColor.opacity(0.95)
+            : appearance.themeTemplate.hairline.opacity(0.9)
+
         return HStack(spacing: 6) {
             Button {
                 session.selectTab(tab.id)
@@ -422,21 +438,16 @@ struct BrowserView: View {
                 .help("Close tab")
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
+        .padding(.leading, 12)
+        .padding(.trailing, 22)
+        .padding(.vertical, 7)
         .background(
-            RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 6, style: .continuous)
-                .fill(selected ? Color.primary.opacity(0.12) : Color.clear)
+            // Outline only — no fill. Soft shadow along the slant / top edge.
+            shape
+                .stroke(stroke, lineWidth: selected ? 1.5 : 1)
+                .shadow(color: Color.black.opacity(selected ? 0.35 : 0.22), radius: selected ? 3 : 2, x: 1.5, y: 1.5)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 6, style: .continuous)
-                .strokeBorder(
-                    selected ? appearance.themeTemplate.hairline : Color.clear,
-                    lineWidth: 1
-                )
-        )
-        .contentShape(Rectangle())
+        .contentShape(shape)
         .modifier(OptionalURLDragModifier(url: tabURL))
         .contextMenu {
             pageTabContextMenu(tab, tabURL: tabURL, alreadyFavorite: alreadyFavorite)
@@ -704,6 +715,37 @@ struct BrowserView: View {
         session.updateActiveTab(url: url.absoluteString, title: nil)
         visitHistory.record(urlString: url.absoluteString, title: nil)
         activeBridge.load(url)
+    }
+}
+
+// MARK: - Folder tab outline
+
+/// File-folder tab silhouette: rounded top corners + diagonal right edge.
+/// Drawn as a stroke only so tabs stay outline + shadow (no fill).
+private struct FolderTabShape: Shape {
+    var cornerRadius: CGFloat = 7
+    var slant: CGFloat = 14
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(cornerRadius, rect.height / 2, max(0, (rect.width - slant) / 2))
+        let topRightX = max(r, rect.maxX - slant)
+        var path = Path()
+        // Bottom-left → up the left edge → rounded top-left → top → rounded top-right → diagonal → bottom.
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + r, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: topRightX - r, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: topRightX, y: rect.minY + r),
+            control: CGPoint(x: topRightX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }
 
