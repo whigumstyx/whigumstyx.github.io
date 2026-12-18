@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v134-inbox-pass-through-click
+DagoMail build stamp: 2026-12-18-dagomail-v135-header-subject-to-size

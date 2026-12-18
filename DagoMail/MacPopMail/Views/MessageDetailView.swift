@@ -108,7 +108,7 @@ struct MessageDetailView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(fromDisplay(for: message))
-                    .font(appearance.headerFontMeta.weight(.semibold))
+                    .font(appearance.headerFontFrom)
                     .foregroundStyle(.primary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

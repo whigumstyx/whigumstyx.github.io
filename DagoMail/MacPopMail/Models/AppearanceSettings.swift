@@ -120,13 +120,19 @@ final class AppearanceSettings: ObservableObject {
         font(named: headerFontName, size: headerFontSize)
     }
 
-    var headerFontSubject: Font {
+    /// From line — the reading-pane header’s top size (setting + 2).
+    var headerFontFrom: Font {
         font(named: headerFontName, size: headerFontSize + 2, weight: .semibold)
     }
 
-    /// From / To / Reply-To / Cc — same point size as the subject line.
+    /// Subject — 2pt smaller than From.
+    var headerFontSubject: Font {
+        font(named: headerFontName, size: headerFontSize, weight: .semibold)
+    }
+
+    /// To / Reply-To / Cc / folder · time — 2pt smaller than From.
     var headerFontMeta: Font {
-        font(named: headerFontName, size: headerFontSize + 2)
+        font(named: headerFontName, size: headerFontSize)
     }
 
     var bodyCSSFamily: String {
