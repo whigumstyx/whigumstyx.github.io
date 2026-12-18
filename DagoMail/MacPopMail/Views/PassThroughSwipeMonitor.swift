@@ -6,6 +6,8 @@ import SwiftUI
 ///
 /// Once a left-swipe is recognized, subsequent drag/up events are **consumed** (`nil`)
 /// so row `.draggable` / List drag-and-drop cannot steal the gesture.
+///
+/// Only one row may own an in-flight swipe (`active`), avoiding stacked per-row monitors fighting.
 struct PassThroughSwipeMonitor: NSViewRepresentable {
     var revealWidth: CGFloat
     var isOpen: Bool
@@ -29,6 +31,9 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
     }
 
     final class SwipeMonitorView: NSView {
+        /// Ensures only one inbox row handles a swipe at a time.
+        private static weak var active: SwipeMonitorView?
+
         var revealWidth: CGFloat = 200
         var isOpen = false
         var onChanged: ((CGFloat) -> Void)?
@@ -44,13 +49,10 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
         override var isOpaque: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
-
-        /// Never claim hits — clicks fall through to the SwiftUI List row.
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func layout() {
             super.layout()
-            // Keep a real layout size even though we never accept hits.
             if bounds.width < 1 || bounds.height < 1, let superview {
                 frame = superview.bounds
             }
@@ -82,38 +84,44 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil
             }
+            if Self.active === self {
+                Self.active = nil
+            }
             tracking = false
             swiping = false
         }
 
         private func locationInView(_ event: NSEvent) -> NSPoint? {
-            guard window != nil else { return nil }
+            guard window != nil, bounds.width > 8, bounds.height > 8 else { return nil }
             let loc = convert(event.locationInWindow, from: nil)
-            let pad: CGFloat = 4
+            let pad: CGFloat = 2
             let area = bounds.insetBy(dx: -pad, dy: -pad)
-            guard area.contains(loc) || tracking else { return nil }
+            guard area.contains(loc) || (tracking && Self.active === self) else { return nil }
             return loc
         }
 
-        /// Trailing strip that holds Reply / Forward / Delete when the row is open.
         private func isInActionStrip(_ loc: NSPoint) -> Bool {
-            guard revealWidth > 0, bounds.width > 0 else { return false }
-            return loc.x >= bounds.maxX - revealWidth - 2
+            guard revealWidth > 0 else { return false }
+            return loc.x >= bounds.maxX - revealWidth
         }
 
         /// Returns `true` when the event should be discarded (swipe owns the gesture).
         private func handle(_ event: NSEvent) -> Bool {
             switch event.type {
             case .leftMouseDown:
-                guard let loc = locationInView(event), bounds.insetBy(dx: -4, dy: -4).contains(loc) else {
-                    return false
-                }
-                // Let action buttons receive clean clicks — don't start a swipe session on them.
+                guard let loc = locationInView(event) else { return false }
+                // Action buttons must get unmodified clicks.
                 if isOpen && isInActionStrip(loc) {
                     tracking = false
                     swiping = false
+                    if Self.active === self { Self.active = nil }
                     return false
                 }
+                // Another row already owns a drag.
+                if let active = Self.active, active !== self, active.tracking {
+                    return false
+                }
+                Self.active = self
                 tracking = true
                 swiping = false
                 startX = event.locationInWindow.x
@@ -123,14 +131,12 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 return false
 
             case .leftMouseDragged:
-                guard tracking else { return false }
+                guard Self.active === self, tracking else { return false }
                 let x = event.locationInWindow.x
                 let dx = x - startX
                 let absDx = abs(dx)
-                // Beat `.draggable`’s threshold: recognize left-swipe early.
-                let horizontal = absDx > 6 && absDx > abs(event.deltaY) * 1.15
-                // Closing an open row needs a clearer drag so button taps aren't eaten.
-                let openDrag = isOpen && absDx > 18
+                let horizontal = absDx > 8 && absDx > abs(event.deltaY) * 1.25
+                let openCloseDrag = isOpen && absDx > 16
 
                 let dt = max(0.001, event.timestamp - lastEventTime)
                 velocityX = CGFloat((x - lastX) / dt)
@@ -138,38 +144,50 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 lastEventTime = event.timestamp
 
                 if !swiping {
-                    if (horizontal && dx < 0 && !isOpen) || openDrag {
+                    if (!isOpen && horizontal && dx < 0) || openCloseDrag {
                         swiping = true
-                    } else if absDx > 6 && dx > 0 && !isOpen {
-                        // Rightward drag — let `.draggable` / scroll own it.
+                    } else if !isOpen && absDx > 8 && dx > 0 {
                         tracking = false
+                        Self.active = nil
                         return false
                     } else {
                         return false
                     }
                 }
 
-                if dx < 0 || isOpen {
-                    let translation: CGFloat
-                    if isOpen {
-                        translation = min(0, -revealWidth + max(dx, -revealWidth))
-                    } else {
-                        translation = max(-revealWidth, min(0, dx))
-                    }
-                    onChanged?(translation)
+                let translation: CGFloat
+                if isOpen {
+                    // Drag from fully open (−reveal) toward closed (0).
+                    translation = min(0, max(-revealWidth, -revealWidth + dx))
+                } else {
+                    translation = min(0, max(-revealWidth, dx))
                 }
+                onChanged?(translation)
                 return true
 
             case .leftMouseUp:
-                guard tracking else { return false }
-                let x = event.locationInWindow.x
-                let dx = x - startX
+                guard Self.active === self, tracking else { return false }
+                let dx = event.locationInWindow.x - startX
                 let wasSwiping = swiping
                 tracking = false
                 swiping = false
+                Self.active = nil
                 if wasSwiping {
-                    let predicted = dx + velocityX * 0.12
-                    onEnded?(dx, predicted)
+                    // Pass absolute offset (same space as onChanged), not raw delta.
+                    let absolute: CGFloat
+                    if isOpen {
+                        absolute = min(0, max(-revealWidth, -revealWidth + dx))
+                    } else {
+                        absolute = min(0, max(-revealWidth, dx))
+                    }
+                    let predictedDelta = dx + velocityX * 0.12
+                    let predicted: CGFloat
+                    if isOpen {
+                        predicted = min(0, max(-revealWidth, -revealWidth + predictedDelta))
+                    } else {
+                        predicted = min(0, max(-revealWidth, predictedDelta))
+                    }
+                    onEnded?(absolute, predicted)
                 }
                 return wasSwiping
 

@@ -51,6 +51,8 @@ struct MessageListView: View {
                         showComposeActions: folder != .drafts,
                         isSelected: selectedIDs.contains(message.id),
                         isOpen: openSwipeID == message.id,
+                        dragPayload: dragPayload(for: message),
+                        dragPreview: { dragPreview(for: message) },
                         onOpenChange: { open in
                             openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
                         },
@@ -85,9 +87,6 @@ struct MessageListView: View {
                     // Selection fill lives on the sliding row content so blue moves with the swipe.
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
-                    .draggable(dragPayload(for: message)) {
-                        dragPreview(for: message)
-                    }
                     .contextMenu {
                         messageContextMenu(for: message)
                     }
@@ -234,12 +233,18 @@ struct MessageListView: View {
 }
 
 /// Custom swipe reveal: Reply | Reply All | Forward | Delete in one row.
-private struct SwipeableMessageRow: View {
+///
+/// Content and actions sit side-by-side in an `HStack`; the stack offsets left by
+/// `revealWidth` when open. That keeps action buttons in real layout space (reliable hits)
+/// instead of painting them under an `.offset` message row.
+private struct SwipeableMessageRow<Preview: View>: View {
     let message: MailMessage
     let showUnreadDot: Bool
     let showComposeActions: Bool
     let isSelected: Bool
     let isOpen: Bool
+    let dragPayload: MailDragPayload
+    @ViewBuilder var dragPreview: () -> Preview
     var onOpenChange: (Bool) -> Void
     var onSelectRow: () -> Void
     var onDelete: () -> Void
@@ -251,8 +256,7 @@ private struct SwipeableMessageRow: View {
     @State private var offset: CGFloat = 0
     @State private var rowWidth: CGFloat = 320
 
-    /// Width of the action strip — must be large enough that Reply isn't left under the row.
-    private var actionStripWidth: CGFloat {
+    private var revealWidth: CGFloat {
         if showComposeActions {
             // 4×52pt buttons + 3×6pt gaps + 16pt padding
             return 4 * 52 + 3 * 6 + 16
@@ -260,58 +264,41 @@ private struct SwipeableMessageRow: View {
         return 52 + 16
     }
 
-    private var revealWidth: CGFloat {
-        // Slide the full action strip so Reply is completely uncovered.
-        actionStripWidth
-    }
-
-    /// Actions are interactive once the strip is mostly uncovered.
-    private var actionsInteractive: Bool {
-        isOpen || offset < -(revealWidth * 0.45)
+    private var measuredWidth: CGFloat {
+        max(rowWidth, 1)
     }
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            // Actions behind the message; become hittable when the row is slid open.
-            // (`.offset` does not shrink the front row’s hit box, so we disable it below.)
-            swipeActionPanel
-                .frame(width: revealWidth)
-                .frame(maxHeight: .infinity)
-                .opacity(offset < -4 || isOpen ? 1 : 0)
-                .allowsHitTesting(actionsInteractive)
-                .zIndex(0)
+        ZStack(alignment: .leading) {
+            HStack(spacing: 0) {
+                messageLane
+                    .frame(width: measuredWidth, alignment: .leading)
+                    // Drag only the message — never the action strip (that blocked button clicks).
+                    .draggable(dragPayload) {
+                        dragPreview()
+                    }
 
-            // Text is non-hit-testable so List selection works; avatar stays clickable for contact card.
-            MessageRowContent(
-                message: message,
-                showUnreadDot: showUnreadDot,
-                onSelectRow: onSelectRow
-            )
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background { rowChrome }
-                .offset(x: offset)
-                // Offset is visual-only: without this, the slid row still eats clicks on Reply/Delete.
-                .allowsHitTesting(!actionsInteractive)
-                .zIndex(1)
+                swipeActionPanel
+                    .frame(width: revealWidth)
+                    .frame(maxHeight: .infinity)
+            }
+            .offset(x: offset)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .contentShape(Rectangle())
+        // Measure the List-proposed width (not the forced content width).
         .background(
             GeometryReader { geo in
                 Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
             }
         )
-        // Pass-through monitor: watches left-swipes without stealing List clicks;
-        // once recognized it consumes drag events so `.draggable` cannot cancel the swipe.
         .overlay {
             PassThroughSwipeMonitor(
                 revealWidth: revealWidth,
-                isOpen: isOpen || actionsInteractive,
+                isOpen: isOpen,
                 onChanged: { translation in
-                    offset = translation
+                    offset = min(0, max(-revealWidth, translation))
                 },
                 onEnded: { translation, predicted in
                     finishSwipe(translation: translation, predicted: predicted)
@@ -319,7 +306,11 @@ private struct SwipeableMessageRow: View {
             )
             .allowsHitTesting(false)
         }
-        .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
+        .onPreferenceChange(RowWidthKey.self) { width in
+            if width > 1 {
+                rowWidth = width
+            }
+        }
         .onChange(of: isOpen) { _, open in
             withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                 offset = open ? -revealWidth : 0
@@ -331,28 +322,38 @@ private struct SwipeableMessageRow: View {
             }
         }
         .onChange(of: isSelected) { _, selected in
-            // Clicking another / this row via List should tuck the strip away.
-            if selected && isOpen {
+            if !selected && isOpen {
                 close()
             }
         }
     }
 
-    private var rowChrome: some View {
-        // Sharp full-bleed fill (no rounded “card”) so it matches List selection, not a pill inside blue.
-        Rectangle()
-            .fill(
-                isSelected
-                    ? appearance.themeTemplate.listRowSelection
-                    : (offset != 0 || isOpen
-                        ? appearance.themeTemplate.listBackground
-                        : Color.clear)
-            )
+    private var messageLane: some View {
+        MessageRowContent(
+            message: message,
+            showUnreadDot: showUnreadDot,
+            onSelectRow: onSelectRow
+        )
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            Rectangle()
+                .fill(
+                    isSelected
+                        ? appearance.themeTemplate.listRowSelection
+                        : (offset != 0 || isOpen
+                            ? appearance.themeTemplate.listBackground
+                            : Color.clear)
+                )
+        }
     }
 
     private func finishSwipe(translation: CGFloat, predicted: CGFloat) {
-        let shouldOpen = translation < -(revealWidth * 0.35)
-            || predicted < -(revealWidth * 0.5)
+        // Absolute offsets from the monitor (0 = closed, −revealWidth = open).
+        let current = min(0, max(-revealWidth, translation))
+        let projected = min(0, max(-revealWidth, predicted))
+        let shouldOpen = projected < -(revealWidth * 0.45) || current < -(revealWidth * 0.45)
         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
             if shouldOpen {
                 offset = -revealWidth
@@ -395,7 +396,7 @@ private struct SwipeableMessageRow: View {
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .background(appearance.themeTemplate.listBackground)
     }
 
@@ -405,7 +406,9 @@ private struct SwipeableMessageRow: View {
         tint: Color,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            action()
+        } label: {
             VStack(spacing: 3) {
                 Image(systemName: systemImage)
                     .font(.system(size: 14, weight: .regular))
