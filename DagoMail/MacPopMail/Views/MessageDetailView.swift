@@ -17,11 +17,17 @@ struct MessageDetailView: View {
     var onDeleteForever: (MailMessage) -> Void
 
     @State private var showAttachmentsSheet = false
+    @State private var dismissedMailingListBannerIDs: Set<UUID> = []
 
     var body: some View {
         Group {
             if let message {
                 VStack(alignment: .leading, spacing: 0) {
+                    if message.isFromMailingList,
+                       !dismissedMailingListBannerIDs.contains(message.id) {
+                        mailingListBanner(for: message)
+                    }
+
                     thunderbirdHeader(for: message)
                         .padding(.horizontal, 20)
                         .padding(.top, 16)
@@ -93,6 +99,64 @@ struct MessageDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Apple Mail–style cue when List-Unsubscribe / List-Id / Precedence: list is present.
+    private func mailingListBanner(for message: MailMessage) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "envelope.badge")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
+
+            Text("This message is from a mailing list.")
+                .font(appearance.uiFontCaption)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+
+            Spacer(minLength: 8)
+
+            if let url = message.mailingListUnsubscribeURL {
+                Button("Unsubscribe") {
+                    openUnsubscribe(url)
+                }
+                .buttonStyle(.plain)
+                .font(appearance.uiFontCaption.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+                .help(url.absoluteString)
+            }
+
+            Button {
+                dismissedMailingListBannerIDs.insert(message.id)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss mailing list notice")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.92))
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("This message is from a mailing list")
+    }
+
+    private func openUnsubscribe(_ url: URL) {
+        let scheme = (url.scheme ?? "").lowercased()
+        if scheme == "http" || scheme == "https" {
+            NotificationCenter.default.post(
+                name: .dagoMailOpenBrowserURL,
+                object: nil,
+                userInfo: ["url": url.absoluteString]
+            )
+        } else {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// Thunderbird-style header: avatar + From / Subject / To / Reply-To, folder + time on the right.

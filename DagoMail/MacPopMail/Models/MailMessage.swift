@@ -9,6 +9,12 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var cc: String
     /// Reply-To header when present (Graph / RFC822 Reply-To).
     var replyTo: String
+    /// RFC 2919 `List-Id` when present (mailing lists / many bulk senders).
+    var listId: String
+    /// RFC 2369 `List-Unsubscribe` raw value (`<mailto:…>`, `<https://…>`, or both).
+    var listUnsubscribe: String
+    /// True when `Precedence: list` / `bulk` was set without List-* headers.
+    var mailingListHint: Bool
     var subject: String
     /// Plain-text body (list preview + compose quote).
     var body: String
@@ -34,6 +40,9 @@ struct MailMessage: Identifiable, Codable, Hashable {
         to: String,
         cc: String = "",
         replyTo: String = "",
+        listId: String = "",
+        listUnsubscribe: String = "",
+        mailingListHint: Bool = false,
         subject: String,
         body: String,
         htmlBody: String? = nil,
@@ -51,6 +60,9 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.to = to
         self.cc = cc
         self.replyTo = replyTo
+        self.listId = listId
+        self.listUnsubscribe = listUnsubscribe
+        self.mailingListHint = mailingListHint
         self.subject = subject
         self.body = body
         self.htmlBody = htmlBody
@@ -64,7 +76,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, folder, from, to, cc, replyTo, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
+        case id, folder, from, to, cc, replyTo, listId, listUnsubscribe, mailingListHint, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
     }
 
     init(from decoder: Decoder) throws {
@@ -75,6 +87,9 @@ struct MailMessage: Identifiable, Codable, Hashable {
         to = try c.decode(String.self, forKey: .to)
         cc = try c.decodeIfPresent(String.self, forKey: .cc) ?? ""
         replyTo = try c.decodeIfPresent(String.self, forKey: .replyTo) ?? ""
+        listId = try c.decodeIfPresent(String.self, forKey: .listId) ?? ""
+        listUnsubscribe = try c.decodeIfPresent(String.self, forKey: .listUnsubscribe) ?? ""
+        mailingListHint = try c.decodeIfPresent(Bool.self, forKey: .mailingListHint) ?? false
         subject = try c.decode(String.self, forKey: .subject)
         body = try c.decode(String.self, forKey: .body)
         htmlBody = try c.decodeIfPresent(String.self, forKey: .htmlBody)
@@ -101,6 +116,9 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encode(to, forKey: .to)
         try c.encode(cc, forKey: .cc)
         try c.encode(replyTo, forKey: .replyTo)
+        try c.encode(listId, forKey: .listId)
+        try c.encode(listUnsubscribe, forKey: .listUnsubscribe)
+        try c.encode(mailingListHint, forKey: .mailingListHint)
         try c.encode(subject, forKey: .subject)
         try c.encode(body, forKey: .body)
         try c.encodeIfPresent(htmlBody, forKey: .htmlBody)
@@ -173,5 +191,48 @@ struct MailMessage: Identifiable, Codable, Hashable {
         if trimmed.isEmpty { return "(Unknown sender)" }
         if let name = MailAddressParsing.displayName(from: trimmed) { return name }
         return trimmed
+    }
+
+    /// True when list headers indicate bulk / mailing-list mail (Apple Mail–style cue).
+    var isFromMailingList: Bool {
+        mailingListHint
+            || !listUnsubscribe.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !listId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Prefer an https/http unsubscribe link; fall back to `mailto:`.
+    var mailingListUnsubscribeURL: URL? {
+        Self.unsubscribeURL(from: listUnsubscribe)
+    }
+
+    static func unsubscribeURL(from listUnsubscribeHeader: String) -> URL? {
+        let trimmed = listUnsubscribeHeader.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        var candidates: [String] = []
+        // Angle-bracket form: <https://…>, <mailto:…>
+        let pattern = #"<([^>]+)>"#
+        if let regex = try? NSRegularExpression(pattern: pattern) {
+            let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+            regex.enumerateMatches(in: trimmed, options: [], range: range) { match, _, _ in
+                guard let match,
+                      let r = Range(match.range(at: 1), in: trimmed) else { return }
+                candidates.append(String(trimmed[r]).trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        if candidates.isEmpty {
+            candidates = trimmed
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+
+        let http = candidates.first { $0.lowercased().hasPrefix("https://") || $0.lowercased().hasPrefix("http://") }
+        if let http, let url = URL(string: http) { return url }
+        if let mailto = candidates.first(where: { $0.lowercased().hasPrefix("mailto:") }),
+           let url = URL(string: mailto) {
+            return url
+        }
+        return nil
     }
 }

@@ -98,6 +98,12 @@ enum RFC822Parser {
         let to = decodeMIMEWords(headers["to"] ?? "")
         let cc = decodeMIMEWords(headers["cc"] ?? "")
         let replyTo = decodeMIMEWords(headers["reply-to"] ?? "")
+        let listId = (headers["list-id"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let listUnsubscribe = (headers["list-unsubscribe"] ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let precedence = (headers["precedence"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Some senders only set Precedence: list/bulk without List-* headers.
+        let mailingListHint = precedence == "list" || precedence == "bulk"
         let subject = decodeMIMEWords(headers["subject"] ?? "")
         let date = parseDate(headers["date"]) ?? Date()
         let contentType = headers["content-type"] ?? ""
@@ -109,6 +115,9 @@ enum RFC822Parser {
             to: to,
             cc: cc,
             replyTo: replyTo,
+            listId: listId,
+            listUnsubscribe: listUnsubscribe,
+            mailingListHint: mailingListHint,
             subject: subject,
             body: parsed.plain.isEmpty ? unwrapBody(body) : parsed.plain,
             htmlBody: parsed.html,
