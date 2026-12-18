@@ -142,7 +142,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="treewrap">
 <div id="viewport" class="viewport">
 <canvas id="stars" class="stars" aria-hidden="true"></canvas>
-<svg id="svg" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="card-gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.38" stop-color="#ffffff" stop-opacity=".34"/><stop offset="0.5" stop-color="#ffffff" stop-opacity=".06"/><stop offset="0.62" stop-color="#fff6d2" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs><g id="scene"></g></svg>
+<svg id="svg" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="card-gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.38" stop-color="#ffffff" stop-opacity=".34"/><stop offset="0.5" stop-color="#ffffff" stop-opacity=".06"/><stop offset="0.62" stop-color="#fff6d2" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient><pattern id="card-paper" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="parchment.jpg" width="1" height="1" preserveAspectRatio="xMidYMid slice"/></pattern></defs><g id="scene"></g></svg>
 </div>
 </div>
 <p class="legend">Stripe colour marks the generation, in the colours of these pictures: terracotta roofs, warm tile, farmland green, sea, sky, then cathedral stone. Below Domenico that runs from his own generation to the sixth. Above him it marks the ancestor generation in the seven-generation report. The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Michael.</p>
@@ -876,6 +876,7 @@ function renderNode(n, hitset) {
     rc.addEventListener("click", () => { if (moved < 6 && PIDX[r.id]) select(r.id); });
     g.appendChild(rc);
   }
+  g.appendChild(el("rect", { x: 0, y: 0, width: n.w, height: n.h, rx: 8, fill: "url(#card-paper)", opacity: "0.5", "pointer-events": "none" }));
   if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6], "pointer-events": "none" }));
   const photo = "";
   const col = rightCol(!!photo);
