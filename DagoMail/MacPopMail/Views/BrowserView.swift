@@ -441,12 +441,25 @@ struct BrowserView: View {
         .padding(.leading, 12)
         .padding(.trailing, 22)
         .padding(.vertical, 7)
-        .background(
-            // Outline only — no fill. Soft shadow along the slant / top edge.
-            shape
-                .stroke(stroke, lineWidth: selected ? 1.5 : 1)
-                .shadow(color: Color.black.opacity(selected ? 0.35 : 0.22), radius: selected ? 3 : 2, x: 1.5, y: 1.5)
-        )
+        .background {
+            ZStack {
+                // Chrome-matched fill on inactive tabs so their strokes don't show
+                // through the active tab; active gets an off-white translucent plate.
+                shape.fill(
+                    selected
+                        ? Color(red: 0.96, green: 0.95, blue: 0.92).opacity(0.28)
+                        : appearance.themeTemplate.chromeBackground.opacity(0.92)
+                )
+                shape
+                    .stroke(stroke, lineWidth: selected ? 1.5 : 1)
+                    .shadow(
+                        color: Color.black.opacity(selected ? 0.35 : 0.22),
+                        radius: selected ? 3 : 2,
+                        x: 1.5,
+                        y: 1.5
+                    )
+            }
+        }
         .contentShape(shape)
         .modifier(OptionalURLDragModifier(url: tabURL))
         .contextMenu {
