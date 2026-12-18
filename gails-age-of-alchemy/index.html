@@ -254,11 +254,11 @@ BG_IMG.onload=()=>{while(BG_READY.length)BG_READY.shift()();};
 function drawBackground(c,W,H){
  c.fillStyle='#140c08';c.fillRect(0,0,W,H);
  if(BG_IMG.complete&&BG_IMG.naturalWidth){const iw=BG_IMG.naturalWidth,ih=BG_IMG.naturalHeight,fx=.54,fy=.70;
-  const scale=Math.max(W/iw,H/ih),dw=iw*scale,dh=ih*scale;let ox=W/2-fx*dw,oy=H/2-fy*dh;
-  ox=Math.max(W-dw,Math.min(0,ox));oy=Math.max(H-dh,Math.min(0,oy));
-  c.save();c.filter='saturate(0.68) brightness(0.88) contrast(0.94) sepia(0.16)';c.drawImage(BG_IMG,ox,oy,dw,dh);c.filter='none';c.restore();
-  c.save();c.globalCompositeOperation='multiply';c.fillStyle='rgba(160,118,70,.26)';c.fillRect(0,0,W,H);c.restore();
-  c.fillStyle='rgba(16,8,4,.10)';c.fillRect(0,0,W,H);
+  const scale=Math.max(W/iw,H/ih)/2,dw=iw*scale,dh=ih*scale;let ox=W/2-fx*dw,oy=H/2-fy*dh;
+  if(dw>W)ox=Math.max(W-dw,Math.min(0,ox));if(dh>H)oy=Math.max(H-dh,Math.min(0,oy));
+  c.save();c.globalAlpha=.7;c.filter='saturate(0.68) brightness(0.88) contrast(0.94) sepia(0.16)';c.drawImage(BG_IMG,ox,oy,dw,dh);c.filter='none';c.restore();
+  c.save();c.globalCompositeOperation='multiply';c.fillStyle='rgba(160,118,70,.26)';c.fillRect(ox,oy,dw,dh);c.restore();
+  c.fillStyle='rgba(16,8,4,.10)';c.fillRect(ox,oy,dw,dh);
  }
  const v=c.createRadialGradient(W*.58,H*.62,Math.min(W,H)*.28,W*.5,H*.5,Math.max(W,H)*.82);
  v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(.7,'rgba(0,0,0,.14)');v.addColorStop(1,'rgba(0,0,0,.52)');
