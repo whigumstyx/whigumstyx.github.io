@@ -142,6 +142,54 @@
       font-weight: 700;
     }
     #pack-btn { pointer-events: auto; border: 0; padding: 8px 12px; cursor: pointer; }
+    #station {
+      position: fixed;
+      z-index: 8;
+      left: 50%;
+      top: 46%;
+      transform: translate(-50%, -50%);
+      width: min(640px, calc(100% - 24px));
+      max-height: min(520px, calc(100% - 24px));
+      overflow: auto;
+      background: var(--panel);
+      border: 1px solid rgba(240, 212, 138, 0.45);
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+    #station h2 { margin: 8px 0; font-size: 16px; }
+    #station .bag-head { display: flex; justify-content: space-between; align-items: center; }
+    #station button {
+      border: 0;
+      border-radius: 8px;
+      color: #fff;
+      font: 700 13px/1.2 "Avenir Next", "Century Gothic", sans-serif;
+      padding: 8px 10px;
+      cursor: pointer;
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+    }
+    #station-close {
+      background: var(--gold);
+      color: var(--ink);
+      text-shadow: none;
+      border-radius: 999px;
+    }
+    #station .pack-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    #station .slots {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    #station .slot { min-width: 0; width: 100%; min-height: 48px; }
+    #station .meter {
+      height: 8px;
+      margin: 10px 0 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    #station .meter > div { height: 100%; width: 0; background: var(--gold); }
+    #station .fine { margin: 4px 0 10px; color: var(--gold); font-size: 14px; }
     #hotbar button.on {
       border-color: var(--gold);
       box-shadow: 0 0 0 2px rgba(240, 212, 138, 0.45);
@@ -234,18 +282,26 @@
     <ul>
       <li>WASD to move, Shift to run, Space to jump</li>
       <li>Double-tap Shift to fly. Hold Space to rise and Shift to descend. Double-tap again to walk</li>
-      <li>Left click breaks a block. A wooden axe fells wood faster, a pick breaks stone, a shovel digs dirt</li>
-      <li>Right click or F places the chosen block. Torches light up the shade</li>
-      <li>Keys 1–9 or the scroll wheel pick a slot. E opens the pack to make more</li>
-      <li>Esc releases the mouse</li>
+      <li>Left click breaks a block. An axe fells wood, a pick breaks stone, and a shovel digs dirt. Iron tools are the quickest</li>
+      <li>Right click a furnace to smelt ore, sand, clay, or cobble. Coal, wood, and sticks are fuel. Right click a chest to store a stack</li>
+      <li>Right click or F places the chosen block. Hold Shift and right click to place against a furnace or chest</li>
+      <li>Keys 1–9 or the scroll wheel pick a slot. E opens the pack. Torches light the caves under the grass</li>
+      <li>Esc releases the mouse. Click the yard to look around again</li>
     </ul>
-    <p class="fine">One 64×64 grove, about 20 blocks tall. The stone floor stays put.</p>
+    <p class="fine">One 64×64 grove, about 20 blocks tall. The stone floor stays put. A chest in the shelter holds a little ore.</p>
     <p class="fine" id="save-note">This browser cannot write a folder. Edits stay in this tab.</p>
     <p class="fine" id="touch-note" hidden>A mouse and keyboard work best.</p>
     <div class="actions">
       <button id="play" type="button">Play</button>
       <button id="folder" type="button" hidden>Choose folder</button>
     </div>
+  </div>
+  <div id="station" hidden>
+    <div class="bag-head">
+      <h2 id="station-title">Furnace</h2>
+      <button id="station-close" type="button">Close</button>
+    </div>
+    <div id="station-body"></div>
   </div>
   <div id="bag" hidden>
     <div class="bag-head">
@@ -257,7 +313,7 @@
     <div id="recipes"></div>
   </div>
   <div id="hud">
-    <p id="hint">WASD move · Shift run · double-tap Shift to fly · Left click breaks · Right click places · 1–9 slots · E pack · torches light the dark · Esc frees the mouse</p>
+    <p id="hint">WASD move · Shift run · double-tap Shift to fly · Left click breaks · Right click uses a furnace or chest, or places · Hold Shift to place against them · 1–9 slots · E pack · Esc frees the mouse</p>
     <p id="save-state"></p>
     <p id="status">Loading…</p>
     <button id="pack-btn" type="button">Pack</button>

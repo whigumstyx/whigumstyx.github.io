@@ -21,6 +21,8 @@ import {
   TORCH,
   BOOKSHELF,
   BENCH,
+  FURNACE,
+  CHEST,
   WOOL_IDS,
   AXE,
   PICK,
@@ -30,6 +32,11 @@ import {
   COAL,
   STARTER_HOTBAR,
   RECIPES,
+  SMELT,
+  FUEL,
+  SMELT_MS,
+  CHEST_STACKS,
+  STACK_MAX,
   PAINTERS,
   ATLAS_COLS,
   ATLAS_ROWS,
@@ -69,6 +76,7 @@ const blocks = new Uint8Array(SX * SY * SZ);
 const baseline = new Uint8Array(SX * SY * SZ);
 const light = new Uint8Array(SX * SY * SZ);
 const edits = new Map();
+const stations = new Map();
 const counts = Object.create(null);
 const hotbarSlots = STARTER_HOTBAR.slice();
 const player = {
@@ -88,6 +96,9 @@ let breakAt = 0;
 let placeAt = 0;
 let mining = null;
 let bagOpen = false;
+let stationOpen = null;
+let stationUiAt = 0;
+let furnaceDirty = false;
 let audioCtx = null;
 let flying = false;
 let lastShiftTap = 0;
@@ -106,9 +117,16 @@ const hotbar = document.getElementById("hotbar");
 const bagEl = document.getElementById("bag");
 const packEl = document.getElementById("pack");
 const recipesEl = document.getElementById("recipes");
+const stationEl = document.getElementById("station");
+const stationTitleEl = document.getElementById("station-title");
+const stationBodyEl = document.getElementById("station-body");
 
 function idx(x, y, z) {
   return x + SX * (z + SZ * y);
+}
+
+function cellKey(x, y, z) {
+  return x + "," + y + "," + z;
 }
 
 function inBounds(x, y, z) {
@@ -229,6 +247,7 @@ function generateWorld() {
   set(ox, oh + 1, oz, STONE);
   set(ox, oh + 2, oz, STONE);
   set(ox + 1, oh + 1, oz, STONE);
+  carveCaves();
   decorateGrove();
 
   const sx = 16;
@@ -243,7 +262,84 @@ function generateWorld() {
   while (overlaps() && guard++ < 6) player.y += 1;
   baseline.set(blocks);
   edits.clear();
+  stations.clear();
+  stockShelter();
   stockStarter();
+}
+
+function shelterBox(x, z) {
+  return (x >= 4 && x <= 12 && z >= 5 && z <= 13) || (Math.abs(x - 16) <= 4 && Math.abs(z - 16) <= 4);
+}
+
+function holdsWood(x, y, z) {
+  for (let yy = y + 1; yy < SY; yy++) {
+    const type = get(x, yy, z);
+    if (type === WOOD) return true;
+    if (type !== AIR && type !== LEAVES && type !== TORCH) return false;
+  }
+  return false;
+}
+
+function carveCaves() {
+  const tops = new Uint8Array(SX * SZ);
+  for (let z = 0; z < SZ; z++) {
+    for (let x = 0; x < SX; x++) tops[x + z * SX] = columnTop(x, z);
+  }
+  for (let n = 0; n < 8; n++) {
+    let x = 4 + hash(n, 21) * (SX - 8);
+    let y = 2 + hash(n, 22) * 4;
+    let z = 4 + hash(n, 23) * (SZ - 8);
+    let yaw = hash(n, 24) * Math.PI * 2;
+    const steps = 34 + ((hash(n, 25) * 28) | 0);
+    for (let i = 0; i < steps; i++) {
+      yaw += (hash(n * 40 + i, 26) - 0.5) * 0.75;
+      const pitch = (hash(n * 40 + i, 27) - 0.5) * 0.4;
+      x += Math.cos(yaw);
+      z += Math.sin(yaw);
+      y += pitch;
+      if (y < 2) y = 2;
+      if (y > 7) y = 7;
+      const rad = 1.4 + hash(n, 28 + (i % 5)) * 0.85;
+      const ix = Math.round(x);
+      const iy = Math.round(y);
+      const iz = Math.round(z);
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            if (dx * dx + dy * dy + dz * dz > rad * rad) continue;
+            const cx = ix + dx;
+            const cy = iy + dy;
+            const cz = iz + dz;
+            if (!inBounds(cx, cy, cz) || cy <= 0) continue;
+            if (shelterBox(cx, cz) || holdsWood(cx, cy, cz)) continue;
+            const top = tops[cx + cz * SX];
+            if (cy > top - 2) continue;
+            const type = get(cx, cy, cz);
+            if (type !== STONE && type !== DIRT && type !== GRAVEL) continue;
+            set(cx, cy, cz, AIR);
+          }
+        }
+      }
+    }
+  }
+  let opened = 0;
+  for (let z = 2; z < SZ - 2 && opened < 6; z++) {
+    for (let x = 2; x < SX - 2 && opened < 6; x++) {
+      if (shelterBox(x, z) || hash(x, z + 50) < 0.72) continue;
+      const top = tops[x + z * SX];
+      if (get(x, top, z) !== GRASS || holdsWood(x, top, z)) continue;
+      const beside =
+        get(x + 1, top - 2, z) === AIR ||
+        get(x - 1, top - 2, z) === AIR ||
+        get(x, top - 2, z + 1) === AIR ||
+        get(x, top - 2, z - 1) === AIR ||
+        get(x, top - 2, z) === AIR;
+      if (!beside) continue;
+      set(x, top, z, AIR);
+      if (get(x, top - 1, z) === DIRT || get(x, top - 1, z) === GRASS) set(x, top - 1, z, AIR);
+      opened++;
+    }
+  }
 }
 
 function floorUnder(x, z) {
@@ -280,7 +376,20 @@ function decorateGrove() {
       for (let y = 1; y < h - 2; y++) {
         if (get(x, y, z) !== STONE) continue;
         const ore = hash(x + y * 13, z - y);
-        if (ore > 0.998 && y < 3) set(x, y, z, OBSIDIAN);
+        const exposed =
+          get(x + 1, y, z) === AIR ||
+          get(x - 1, y, z) === AIR ||
+          get(x, y + 1, z) === AIR ||
+          get(x, y - 1, z) === AIR ||
+          get(x, y, z + 1) === AIR ||
+          get(x, y, z - 1) === AIR;
+        if (exposed) {
+          if (ore > 0.992 && y < 3) set(x, y, z, OBSIDIAN);
+          else if (ore > 0.97 && y < 5) set(x, y, z, GOLD_ORE);
+          else if (ore > 0.93 && y < 7) set(x, y, z, IRON_ORE);
+          else if (ore > 0.9 && y < 9) set(x, y, z, COPPER_ORE);
+          else if (ore < 0.1) set(x, y, z, COAL_ORE);
+        } else if (ore > 0.998 && y < 3) set(x, y, z, OBSIDIAN);
         else if (ore > 0.992 && y < 4) set(x, y, z, GOLD_ORE);
         else if (ore > 0.975 && y < 6) set(x, y, z, IRON_ORE);
         else if (ore > 0.96 && y < 8) set(x, y, z, COPPER_ORE);
@@ -310,6 +419,22 @@ function decorateGrove() {
   if (get(9, floor + 1, 9) === AIR) set(9, floor + 1, 9, TORCH);
   if (get(8, floor + 1, 8) === AIR) set(8, floor + 1, 8, BENCH);
   if (get(8, floor + 1, 9) === AIR) set(8, floor + 1, 9, BOOKSHELF);
+  if (get(9, floor + 1, 8) === AIR) set(9, floor + 1, 8, FURNACE);
+  if (get(7, floor + 1, 7) === AIR) set(7, floor + 1, 7, CHEST);
+}
+
+function stockShelter() {
+  for (let y = 1; y < SY; y++) {
+    if (get(7, y, 7) !== CHEST) continue;
+    stations.set(cellKey(7, y, 7), {
+      kind: "chest",
+      stacks: [
+        [IRON_ORE, 8],
+        [COPPER_ORE, 4],
+      ],
+    });
+    return;
+  }
 }
 
 function interiorFloor(x, z) {
@@ -454,7 +579,12 @@ function give(id, n) {
 function take(id, n) {
   if ((counts[id] || 0) < n) return false;
   counts[id] -= n;
-  if (counts[id] <= 0) delete counts[id];
+  if (counts[id] <= 0) {
+    delete counts[id];
+    for (let i = 0; i < HOTBAR_SLOTS; i++) {
+      if (hotbarSlots[i] === id) hotbarSlots[i] = 0;
+    }
+  }
   return true;
 }
 
@@ -463,6 +593,7 @@ function breakBlock(x, y, z) {
   const type = get(x, y, z);
   if (type === AIR) return false;
   const drop = dropFor(type);
+  spillStation(x, y, z);
   set(x, y, z, AIR);
   noteEdit(x, y, z);
   if (drop) give(drop, 1);
@@ -491,8 +622,305 @@ function craft(recipe) {
   give(recipe.out, recipe.n);
   renderHotbar();
   if (bagOpen) renderBag();
+  if (stationOpen) renderStation();
   scheduleSave();
   return true;
+}
+
+function emptyFurnace() {
+  return { kind: "furnace", input: 0, inputN: 0, fuel: 0, fuelN: 0, output: 0, outputN: 0, burn: 0, cook: 0 };
+}
+
+function emptyChest() {
+  return { kind: "chest", stacks: [] };
+}
+
+function stationWorth(st) {
+  if (!st) return false;
+  if (st.kind === "chest") return st.stacks.some((stack) => stack[0] && stack[1] > 0);
+  return st.inputN > 0 || st.fuelN > 0 || st.outputN > 0 || st.burn > 0;
+}
+
+function spillStation(x, y, z) {
+  const key = cellKey(x, y, z);
+  const st = stations.get(key);
+  if (!st) return;
+  if (st.kind === "furnace") {
+    if (st.input && st.inputN) give(st.input, st.inputN);
+    if (st.fuel && st.fuelN) give(st.fuel, st.fuelN);
+    if (st.output && st.outputN) give(st.output, st.outputN);
+  } else if (st.kind === "chest") {
+    for (const stack of st.stacks) {
+      if (stack[0] && stack[1] > 0) give(stack[0], stack[1]);
+    }
+  }
+  stations.delete(key);
+  furnaceDirty = true;
+  if (stationOpen && stationOpen.x === x && stationOpen.y === y && stationOpen.z === z) closeStation();
+}
+
+function ensureStation(x, y, z, kind) {
+  const key = cellKey(x, y, z);
+  let st = stations.get(key);
+  if (!st || st.kind !== kind) {
+    st = kind === "furnace" ? emptyFurnace() : emptyChest();
+    stations.set(key, st);
+  }
+  return st;
+}
+
+function openStation(x, y, z) {
+  const type = get(x, y, z);
+  if (type !== FURNACE && type !== CHEST) return false;
+  if (bagOpen) toggleBag();
+  const kind = type === FURNACE ? "furnace" : "chest";
+  stationOpen = { x, y, z, kind };
+  ensureStation(x, y, z, kind);
+  if (stationEl) stationEl.hidden = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  mouse.left = false;
+  mouse.right = false;
+  renderStation();
+  return true;
+}
+
+function closeStation() {
+  if (stationOpen) {
+    const st = stations.get(cellKey(stationOpen.x, stationOpen.y, stationOpen.z));
+    if (!stationWorth(st)) stations.delete(cellKey(stationOpen.x, stationOpen.y, stationOpen.z));
+  }
+  stationOpen = null;
+  if (stationEl) stationEl.hidden = true;
+}
+
+function furnaceLoad(id) {
+  if (!stationOpen || stationOpen.kind !== "furnace") return false;
+  const n = counts[id] || 0;
+  if (n < 1) return false;
+  const st = ensureStation(stationOpen.x, stationOpen.y, stationOpen.z, "furnace");
+  const asFuel = !!FUEL[id];
+  const asInput = !!SMELT[id];
+  let slot = "";
+  if (asInput && !asFuel) slot = "input";
+  else if (asFuel && !asInput) slot = "fuel";
+  else return false;
+  const cur = st[slot] || 0;
+  const curN = st[slot + "N"] || 0;
+  if (cur && cur !== id) return false;
+  const add = Math.min(STACK_MAX - curN, n);
+  if (add <= 0) return false;
+  take(id, add);
+  st[slot] = id;
+  st[slot + "N"] = curN + add;
+  scheduleSave();
+  renderHotbar();
+  renderStation();
+  return true;
+}
+
+function furnaceTake(slot) {
+  if (!stationOpen || stationOpen.kind !== "furnace") return false;
+  if (slot !== "input" && slot !== "fuel" && slot !== "output") return false;
+  const st = ensureStation(stationOpen.x, stationOpen.y, stationOpen.z, "furnace");
+  const id = st[slot] || 0;
+  const n = st[slot + "N"] || 0;
+  if (!id || n < 1) return false;
+  give(id, n);
+  st[slot] = 0;
+  st[slot + "N"] = 0;
+  if (slot === "input") st.cook = 0;
+  scheduleSave();
+  renderHotbar();
+  renderStation();
+  return true;
+}
+
+function chestPut(id) {
+  if (!stationOpen || stationOpen.kind !== "chest") return false;
+  const n = counts[id] || 0;
+  if (n < 1) return false;
+  const st = ensureStation(stationOpen.x, stationOpen.y, stationOpen.z, "chest");
+  let left = n;
+  for (const stack of st.stacks) {
+    if (stack[0] === id && stack[1] < STACK_MAX) {
+      const add = Math.min(STACK_MAX - stack[1], left);
+      stack[1] += add;
+      left -= add;
+    }
+  }
+  while (left > 0 && st.stacks.length < CHEST_STACKS) {
+    const add = Math.min(STACK_MAX, left);
+    st.stacks.push([id, add]);
+    left -= add;
+  }
+  const moved = n - left;
+  if (!moved) return false;
+  take(id, moved);
+  scheduleSave();
+  renderHotbar();
+  if (bagOpen) renderBag();
+  renderStation();
+  return true;
+}
+
+function chestTake(index) {
+  if (!stationOpen || stationOpen.kind !== "chest") return false;
+  const st = ensureStation(stationOpen.x, stationOpen.y, stationOpen.z, "chest");
+  const stack = st.stacks[index];
+  if (!stack) return false;
+  give(stack[0], stack[1]);
+  st.stacks.splice(index, 1);
+  scheduleSave();
+  renderHotbar();
+  renderStation();
+  return true;
+}
+
+function tickStations(dt) {
+  let leftBudget = dt * 1000;
+  if (leftBudget < 0) leftBudget = 0;
+  let changed = false;
+  for (const [key, st] of stations) {
+    if (st.kind !== "furnace") continue;
+    const parts = key.split(",");
+    const x = parts[0] | 0;
+    const y = parts[1] | 0;
+    const z = parts[2] | 0;
+    if (get(x, y, z) !== FURNACE) {
+      stations.delete(key);
+      changed = true;
+      continue;
+    }
+    let left = leftBudget;
+    let guard = 0;
+    while (left > 0 && guard++ < 96) {
+      const product = st.input ? SMELT[st.input] : 0;
+      const room = !st.output || (st.output === product && st.outputN < STACK_MAX);
+      const canCook = !!(product && st.inputN > 0 && room);
+      if (st.burn <= 0) {
+        if (!(canCook && st.fuelN > 0 && FUEL[st.fuel])) {
+          if (st.cook) st.cook = 0;
+          break;
+        }
+        const burns = FUEL[st.fuel];
+        st.fuelN -= 1;
+        if (st.fuelN <= 0) {
+          st.fuel = 0;
+          st.fuelN = 0;
+        }
+        st.burn = burns * SMELT_MS;
+        furnaceDirty = true;
+        changed = true;
+      }
+      const untilDone = canCook ? SMELT_MS - st.cook : left;
+      const step = Math.min(left, st.burn, Math.max(0, untilDone));
+      if (step <= 0) break;
+      st.burn -= step;
+      left -= step;
+      if (st.burn <= 0) furnaceDirty = true;
+      if (!canCook) {
+        st.cook = 0;
+        continue;
+      }
+      st.cook += step;
+      if (st.cook < SMELT_MS) continue;
+      st.cook -= SMELT_MS;
+      st.inputN -= 1;
+      if (st.inputN <= 0) {
+        st.input = 0;
+        st.inputN = 0;
+        st.cook = 0;
+      }
+      st.output = product;
+      st.outputN += 1;
+      changed = true;
+    }
+  }
+  if (changed) {
+    scheduleSave();
+    if (stationOpen) renderStation();
+  }
+}
+
+function stationLine(label, id, n, slot) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "slot";
+  button.style.background = id ? swatchOf(id) : "#24302b";
+  button.textContent = id ? label + " · " + nameOf(id) + " " + n : label;
+  button.addEventListener("click", () => furnaceTake(slot));
+  return button;
+}
+
+function renderStation() {
+  if (!stationBodyEl || !stationOpen) return;
+  const st = ensureStation(stationOpen.x, stationOpen.y, stationOpen.z, stationOpen.kind);
+  stationBodyEl.innerHTML = "";
+  if (stationTitleEl) stationTitleEl.textContent = stationOpen.kind === "furnace" ? "Furnace" : "Chest";
+  if (stationOpen.kind === "furnace") {
+    const row = document.createElement("div");
+    row.className = "slots";
+    row.appendChild(stationLine("Ore", st.input, st.inputN, "input"));
+    row.appendChild(stationLine("Fuel", st.fuel, st.fuelN, "fuel"));
+    row.appendChild(stationLine("Out", st.output, st.outputN, "output"));
+    stationBodyEl.appendChild(row);
+    const meter = document.createElement("div");
+    meter.className = "meter";
+    const fill = document.createElement("div");
+    const cook = st.input && SMELT[st.input] ? Math.max(0, Math.min(1, st.cook / SMELT_MS)) : 0;
+    fill.style.width = Math.round(cook * 100) + "%";
+    meter.appendChild(fill);
+    stationBodyEl.appendChild(meter);
+    const note = document.createElement("p");
+    note.className = "fine";
+    if (st.burn > 0 && st.input && SMELT[st.input]) note.textContent = "Smelting " + nameOf(st.input) + ".";
+    else if (st.input && !st.fuelN && st.burn <= 0) note.textContent = "Add coal, wood, or sticks for fuel.";
+    else if (!st.input) note.textContent = "Click ore, sand, clay, or cobble in the pack.";
+    else note.textContent = "The furnace is ready.";
+    stationBodyEl.appendChild(note);
+    const pack = document.createElement("div");
+    pack.className = "pack-row";
+    const owned = catalogIds().filter((id) => (counts[id] || 0) > 0 && (SMELT[id] || FUEL[id]));
+    if (!owned.length) pack.textContent = "Nothing in the pack can go in the furnace.";
+    for (const id of owned) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.style.background = swatchOf(id);
+      button.textContent = nameOf(id) + "  " + counts[id];
+      button.addEventListener("click", () => furnaceLoad(id));
+      pack.appendChild(button);
+    }
+    stationBodyEl.appendChild(pack);
+    return;
+  }
+  const inside = document.createElement("div");
+  inside.className = "pack-row";
+  if (!st.stacks.length) inside.textContent = "The chest is empty.";
+  st.stacks.forEach((stack, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.style.background = swatchOf(stack[0]);
+    button.textContent = nameOf(stack[0]) + "  " + stack[1];
+    button.addEventListener("click", () => chestTake(index));
+    inside.appendChild(button);
+  });
+  stationBodyEl.appendChild(inside);
+  const label = document.createElement("h2");
+  label.textContent = "Pack";
+  stationBodyEl.appendChild(label);
+  const pack = document.createElement("div");
+  pack.className = "pack-row";
+  const owned = catalogIds().filter((id) => (counts[id] || 0) > 0);
+  if (!owned.length) pack.textContent = "The pack is empty.";
+  for (const id of owned) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.style.background = swatchOf(id);
+    button.textContent = nameOf(id) + "  " + counts[id];
+    button.addEventListener("click", () => chestPut(id));
+    pack.appendChild(button);
+  }
+  stationBodyEl.appendChild(pack);
 }
 
 function raycast(ox, oy, oz, dx, dy, dz, maxDist) {
@@ -695,6 +1123,9 @@ const torchPostGeo = new THREE.BoxGeometry(0.14, 0.52, 0.14);
 const torchFlameGeo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
 const torchPostMat = new THREE.MeshLambertMaterial({ color: 0x8a5a30 });
 const torchFlameMat = new THREE.MeshBasicMaterial({ color: 0xffb13b });
+const furnaceFlameGeo = new THREE.BoxGeometry(0.22, 0.28, 0.22);
+const furnaceFlameMat = new THREE.MeshBasicMaterial({ color: 0xff6a24 });
+let furnaceFlame = null;
 
 function rebuildLight() {
   light.fill(0);
@@ -831,6 +1262,32 @@ function rebuildTorches() {
   });
   scene.add(torchPost);
   scene.add(torchFlame);
+}
+
+function rebuildFurnaceFlames() {
+  if (furnaceFlame && scene) {
+    scene.remove(furnaceFlame);
+    furnaceFlame = null;
+  }
+  if (!scene) return;
+  const spots = [];
+  for (const [key, st] of stations) {
+    if (st.kind !== "furnace" || st.burn <= 0) continue;
+    const parts = key.split(",");
+    const x = parts[0] | 0;
+    const y = parts[1] | 0;
+    const z = parts[2] | 0;
+    if (get(x, y, z) === FURNACE) spots.push([x, y, z]);
+  }
+  if (!spots.length) return;
+  furnaceFlame = new THREE.InstancedMesh(furnaceFlameGeo, furnaceFlameMat, spots.length);
+  const matrix = new THREE.Matrix4();
+  for (let i = 0; i < spots.length; i++) {
+    const spot = spots[i];
+    matrix.makeTranslation(spot[0] + 0.5, spot[1] + 1.12, spot[2] + 0.5);
+    furnaceFlame.setMatrixAt(i, matrix);
+  }
+  scene.add(furnaceFlame);
 }
 
 function addCloud(x, y, z, parts) {
@@ -1049,17 +1506,44 @@ function updateFly(dt) {
 
 function update(dt) {
   dt = Math.min(dt, 0.05);
-  if (flying) updateFly(dt);
-  else updateWalk(dt);
+  if (!stationOpen) {
+    if (flying) updateFly(dt);
+    else updateWalk(dt);
+  }
+  tickStations(dt);
+  if (furnaceDirty) {
+    furnaceDirty = false;
+    rebuildFurnaceFlames();
+  }
 
-  if (mouse.left) tryBreak();
-  if (mouse.right) tryPlace();
+  if (!stationOpen && !bagOpen) {
+    if (mouse.left) tryBreak();
+    if (mouse.right) tryPlace();
+  }
 
   if (camera) {
     syncCamera();
-    const target = aimedBlock();
-    updateHud(target);
+    if (!stationOpen) updateHud(aimedBlock());
   }
+  if (stationOpen && stationOpen.kind === "furnace" && performance.now() - stationUiAt > 250) {
+    stationUiAt = performance.now();
+    paintFurnaceMeter();
+  }
+}
+
+function paintFurnaceMeter() {
+  if (!stationBodyEl || !stationOpen) return;
+  const st = stations.get(cellKey(stationOpen.x, stationOpen.y, stationOpen.z));
+  const fill = stationBodyEl.querySelector(".meter > div");
+  const note = stationBodyEl.querySelector("p.fine");
+  if (!st || st.kind !== "furnace" || !fill) return;
+  const cook = st.input && SMELT[st.input] ? Math.max(0, Math.min(1, st.cook / SMELT_MS)) : 0;
+  fill.style.width = Math.round(cook * 100) + "%";
+  if (!note) return;
+  if (st.burn > 0 && st.input && SMELT[st.input]) note.textContent = "Smelting " + nameOf(st.input) + ".";
+  else if (st.input && !st.fuelN && st.burn <= 0) note.textContent = "Add coal, wood, or sticks for fuel.";
+  else if (!st.input) note.textContent = "Click ore, sand, clay, or cobble in the pack.";
+  else note.textContent = "The furnace is ready.";
 }
 
 function renderHotbar() {
@@ -1151,7 +1635,17 @@ function bindInput() {
     keys.add(event.code);
     if (event.code === "KeyE" && !event.repeat) {
       event.preventDefault();
-      toggleBag();
+      if (stationOpen) closeStation();
+      else toggleBag();
+    }
+    if (event.code === "Escape" && !event.repeat) {
+      if (stationOpen) {
+        closeStation();
+        event.preventDefault();
+      } else if (bagOpen) {
+        toggleBag();
+        event.preventDefault();
+      }
     }
     if (event.code.startsWith("Digit")) {
       const n = Number(event.code.slice(5));
@@ -1209,6 +1703,8 @@ function bindInput() {
   }
   const bagClose = document.getElementById("bag-close");
   if (bagClose) bagClose.addEventListener("click", () => { if (bagOpen) toggleBag(); });
+  const stationClose = document.getElementById("station-close");
+  if (stationClose) stationClose.addEventListener("click", () => { if (stationOpen) closeStation(); });
   const packBtn = document.getElementById("pack-btn");
   if (packBtn) packBtn.addEventListener("click", () => toggleBag());
   document.addEventListener("pointerlockchange", () => {
@@ -1216,11 +1712,24 @@ function bindInput() {
   });
 
   canvas.addEventListener("mousedown", (event) => {
+    const locked = document.pointerLockElement === canvas;
+    if (document.body.dataset.playing === "1" && !locked && !stationOpen && !bagOpen) {
+      const lock = canvas.requestPointerLock();
+      if (lock && typeof lock.catch === "function") lock.catch(() => {});
+      return;
+    }
+    if (stationOpen || bagOpen) return;
     if (event.button === 0) {
       mouse.left = true;
-      mouse.dragging = document.pointerLockElement !== canvas;
+      mouse.dragging = !locked;
       tryBreak();
     } else if (event.button === 2) {
+      const sneak = keys.has("ShiftLeft") || keys.has("ShiftRight");
+      const hit = aimedBlock();
+      if (!sneak && hit && (get(hit.x, hit.y, hit.z) === FURNACE || get(hit.x, hit.y, hit.z) === CHEST)) {
+        openStation(hit.x, hit.y, hit.z);
+        return;
+      }
       mouse.right = true;
       tryPlace();
     }
@@ -1319,9 +1828,34 @@ function recalledFolder() {
   );
 }
 
-function serializeEdits() {
+function snapshotStation(st) {
+  if (st.kind === "chest") {
+    return {
+      kind: "chest",
+      stacks: st.stacks.filter((stack) => stack[0] && stack[1] > 0).map((stack) => [stack[0] | 0, stack[1] | 0]),
+    };
+  }
   return {
-    version: 2,
+    kind: "furnace",
+    input: st.input | 0,
+    inputN: st.inputN | 0,
+    fuel: st.fuel | 0,
+    fuelN: st.fuelN | 0,
+    output: st.output | 0,
+    outputN: st.outputN | 0,
+    burn: Math.max(0, Math.round(st.burn)),
+    cook: Math.max(0, Math.round(st.cook)),
+  };
+}
+
+function serializeEdits() {
+  const savedStations = [];
+  for (const [key, st] of stations) {
+    if (!stationWorth(st)) continue;
+    savedStations.push([key, snapshotStation(st)]);
+  }
+  return {
+    version: 3,
     sx: SX,
     sy: SY,
     sz: SZ,
@@ -1329,11 +1863,41 @@ function serializeEdits() {
     counts: Object.entries(counts).map(([id, n]) => [Number(id), n]),
     hotbar: hotbarSlots.slice(),
     selected,
+    stations: savedStations,
   };
 }
 
+function applyStation(x, y, z, raw) {
+  if (!raw || !inBounds(x, y, z)) return;
+  if (raw.kind === "furnace" && get(x, y, z) === FURNACE) {
+    stations.set(cellKey(x, y, z), {
+      kind: "furnace",
+      input: raw.input | 0,
+      inputN: Math.max(0, raw.inputN | 0),
+      fuel: raw.fuel | 0,
+      fuelN: Math.max(0, raw.fuelN | 0),
+      output: raw.output | 0,
+      outputN: Math.max(0, raw.outputN | 0),
+      burn: Math.max(0, raw.burn | 0),
+      cook: Math.max(0, raw.cook | 0),
+    });
+    if ((raw.burn | 0) > 0) furnaceDirty = true;
+  } else if (raw.kind === "chest" && get(x, y, z) === CHEST && Array.isArray(raw.stacks)) {
+    const stacks = [];
+    for (const stack of raw.stacks) {
+      if (!Array.isArray(stack)) continue;
+      const id = stack[0] | 0;
+      const n = stack[1] | 0;
+      if (!id || n < 1) continue;
+      stacks.push([id, Math.min(STACK_MAX, n)]);
+      if (stacks.length >= CHEST_STACKS) break;
+    }
+    if (stacks.length) stations.set(cellKey(x, y, z), { kind: "chest", stacks });
+  }
+}
+
 function applySave(data) {
-  if (!data || (data.version !== 1 && data.version !== 2) || !Array.isArray(data.edits)) return false;
+  if (!data || (data.version !== 1 && data.version !== 2 && data.version !== 3) || !Array.isArray(data.edits)) return false;
   for (const edit of data.edits) {
     if (!Array.isArray(edit) || edit.length < 4) continue;
     const x = edit[0] | 0;
@@ -1345,7 +1909,18 @@ function applySave(data) {
     if (type !== AIR && !isBlock(type)) continue;
     set(x, y, z, type);
   }
-  if (data.version === 2 && Array.isArray(data.counts)) {
+  if (data.version === 3) {
+    stations.clear();
+    if (Array.isArray(data.stations)) {
+      for (const entry of data.stations) {
+        if (!Array.isArray(entry) || entry.length < 2) continue;
+        const parts = String(entry[0]).split(",");
+        if (parts.length !== 3) continue;
+        applyStation(parts[0] | 0, parts[1] | 0, parts[2] | 0, entry[1]);
+      }
+    }
+  }
+  if ((data.version === 2 || data.version === 3) && Array.isArray(data.counts)) {
     for (const key of Object.keys(counts)) delete counts[key];
     for (const pair of data.counts) {
       if (Array.isArray(pair)) counts[pair[0]] = pair[1];
@@ -1563,6 +2138,93 @@ if (new URLSearchParams(location.search).has("test")) {
       noteEdit(x, y, z);
       if (worldMesh) rebuildMesh();
       return true;
+    },
+    caveAir() {
+      let n = 0;
+      for (let z = 0; z < SZ; z++) {
+        for (let x = 0; x < SX; x++) {
+          for (let y = 1; y < SY - 1; y++) {
+            if (get(x, y, z) === AIR && opaque(get(x, y + 1, z))) n++;
+          }
+        }
+      }
+      return n;
+    },
+    mouths() {
+      let n = 0;
+      for (let z = 1; z < SZ - 1; z++) {
+        for (let x = 1; x < SX - 1; x++) {
+          for (let y = 2; y < SY - 1; y++) {
+            if (get(x, y, z) !== AIR || get(x, y - 1, z) !== AIR) continue;
+            if (y + 1 < SY && get(x, y + 1, z) !== AIR) continue;
+            const lip =
+              get(x + 1, y, z) === GRASS ||
+              get(x - 1, y, z) === GRASS ||
+              get(x, y, z + 1) === GRASS ||
+              get(x, y, z - 1) === GRASS;
+            if (lip) n++;
+          }
+        }
+      }
+      return n;
+    },
+    openStation(x, y, z) {
+      return openStation(x, y, z);
+    },
+    closeStation() {
+      closeStation();
+    },
+    ui() {
+      return stationOpen ? stationOpen.kind : "";
+    },
+    station(x, y, z) {
+      const st = stations.get(cellKey(x, y, z));
+      return st ? JSON.parse(JSON.stringify(st)) : null;
+    },
+    furnaceLoad(id) {
+      return furnaceLoad(id);
+    },
+    furnaceTake(slot) {
+      return furnaceTake(slot);
+    },
+    chestPut(id) {
+      return chestPut(id);
+    },
+    chestTake(index) {
+      return chestTake(index);
+    },
+    tick(ms) {
+      tickStations(ms / 1000);
+      if (furnaceDirty) {
+        furnaceDirty = false;
+        rebuildFurnaceFlames();
+      }
+      if (stationOpen) renderStation();
+    },
+    serialize() {
+      return serializeEdits();
+    },
+    apply(data) {
+      const ok = applySave(data);
+      if (ok) {
+        refreshEdits();
+        if (worldMesh) rebuildMesh();
+        if (furnaceDirty) {
+          furnaceDirty = false;
+          rebuildFurnaceFlames();
+        }
+      }
+      return ok;
+    },
+    find(type) {
+      for (let y = 0; y < SY; y++) {
+        for (let z = 0; z < SZ; z++) {
+          for (let x = 0; x < SX; x++) {
+            if (get(x, y, z) === type) return [x, y, z];
+          }
+        }
+      }
+      return null;
     },
   };
 }

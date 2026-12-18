@@ -49,6 +49,13 @@ export const STONE_AXE = 106;
 export const STONE_PICK = 107;
 export const STONE_SHOVEL = 108;
 export const STONE_HOE = 109;
+export const IRON = 110;
+export const COPPER_INGOT = 111;
+export const GOLD_INGOT = 112;
+export const IRON_AXE = 113;
+export const IRON_PICK = 114;
+export const IRON_SHOVEL = 115;
+export const IRON_HOE = 116;
 
 export const ATLAS_COLS = 8;
 export const ATLAS_ROWS = 5;
@@ -110,7 +117,36 @@ const GOODS = {
   [STONE_PICK]: { name: "Stone pick", swatch: "#7e848a", tool: "pick", tier: 2 },
   [STONE_SHOVEL]: { name: "Stone shovel", swatch: "#8a9096", tool: "shovel", tier: 2 },
   [STONE_HOE]: { name: "Stone hoe", swatch: "#90969c", tool: "hoe", tier: 2 },
+  [IRON]: { name: "Iron", swatch: "#d5dbe2" },
+  [COPPER_INGOT]: { name: "Copper", swatch: "#d4844e" },
+  [GOLD_INGOT]: { name: "Gold", swatch: "#f2d15a" },
+  [IRON_AXE]: { name: "Iron axe", swatch: "#c5ccd4", tool: "axe", tier: 3 },
+  [IRON_PICK]: { name: "Iron pick", swatch: "#b7c0c8", tool: "pick", tier: 3 },
+  [IRON_SHOVEL]: { name: "Iron shovel", swatch: "#c0c8d0", tool: "shovel", tier: 3 },
+  [IRON_HOE]: { name: "Iron hoe", swatch: "#ccd2d8", tool: "hoe", tier: 3 },
 };
+
+export const SMELT_MS = 2800;
+
+export const SMELT = {
+  [IRON_ORE]: IRON,
+  [COPPER_ORE]: COPPER_INGOT,
+  [GOLD_ORE]: GOLD_INGOT,
+  [SAND]: GLASS,
+  [COBBLE]: STONE,
+  [CLAY]: BRICKS,
+};
+
+export const FUEL = {
+  [COAL]: 8,
+  [COAL_BLOCK]: 72,
+  [WOOD]: 3,
+  [PLANKS]: 2,
+  [STICK]: 1,
+};
+
+export const CHEST_STACKS = 12;
+export const STACK_MAX = 64;
 
 export const RECIPES = [
   { name: "Planks", out: PLANKS, n: 4, need: [[WOOD, 1]] },
@@ -135,9 +171,16 @@ export const RECIPES = [
   { name: "Chest", out: CHEST, n: 1, need: [[PLANKS, 8]] },
   { name: "Coal block", out: COAL_BLOCK, n: 1, need: [[COAL, 9]] },
   { name: "Coal", out: COAL, n: 9, need: [[COAL_BLOCK, 1]] },
-  { name: "Iron block", out: IRON_BLOCK, n: 1, need: [[IRON_ORE, 9]] },
-  { name: "Copper block", out: COPPER_BLOCK, n: 1, need: [[COPPER_ORE, 9]] },
-  { name: "Gold block", out: GOLD_BLOCK, n: 1, need: [[GOLD_ORE, 9]] },
+  { name: "Iron block", out: IRON_BLOCK, n: 1, need: [[IRON, 9]] },
+  { name: "Iron", out: IRON, n: 9, need: [[IRON_BLOCK, 1]] },
+  { name: "Copper block", out: COPPER_BLOCK, n: 1, need: [[COPPER_INGOT, 9]] },
+  { name: "Copper", out: COPPER_INGOT, n: 9, need: [[COPPER_BLOCK, 1]] },
+  { name: "Gold block", out: GOLD_BLOCK, n: 1, need: [[GOLD_INGOT, 9]] },
+  { name: "Gold", out: GOLD_INGOT, n: 9, need: [[GOLD_BLOCK, 1]] },
+  { name: "Iron axe", out: IRON_AXE, n: 1, need: [[IRON, 3], [STICK, 2]] },
+  { name: "Iron pick", out: IRON_PICK, n: 1, need: [[IRON, 3], [STICK, 2]] },
+  { name: "Iron shovel", out: IRON_SHOVEL, n: 1, need: [[IRON, 1], [STICK, 2]] },
+  { name: "Iron hoe", out: IRON_HOE, n: 1, need: [[IRON, 2], [STICK, 2]] },
 ];
 
 export const WOOL_IDS = WOOL;
@@ -193,7 +236,10 @@ export function breakMs(type, heldId) {
   if (!block) return 400;
   const held = GOODS[heldId];
   let ms = block.hard;
-  if (held && block.tool && held.tool === block.tool) ms *= held.tier >= 2 ? 0.2 : 0.34;
+  if (held && block.tool && held.tool === block.tool) {
+    const tier = held.tier || 1;
+    ms *= tier >= 3 ? 0.12 : tier >= 2 ? 0.2 : 0.34;
+  }
   return ms;
 }
 
