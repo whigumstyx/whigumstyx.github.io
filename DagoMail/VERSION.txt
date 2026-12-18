@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v107-swipe-calendar-clicks
+DagoMail build stamp: 2026-12-17-dagomail-v108-thunderbird-header

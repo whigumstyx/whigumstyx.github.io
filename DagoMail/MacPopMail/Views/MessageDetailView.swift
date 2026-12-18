@@ -4,6 +4,7 @@ import SwiftUI
 struct MessageDetailView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
+    @EnvironmentObject private var store: MailStore
 
     let message: MailMessage?
     var onReply: (MailMessage) -> Void
@@ -21,49 +22,13 @@ struct MessageDetailView: View {
         Group {
             if let message {
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(message.displaySubject)
-                                .font(appearance.headerFontSubject)
-                                .textSelection(.enabled)
-                            if let flag = message.flagColor {
-                                FlagGlyph(color: flag, pointSize: max(12, appearance.headerFontSize))
-                            }
-                            if message.hasViewableAttachments {
-                                Image(systemName: "paperclip")
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityLabel("Has attachments")
-                            }
-                            Spacer(minLength: 0)
-                        }
+                    thunderbirdHeader(for: message)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 16)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                        // Always-visible send/receive metadata (not tabbed — values were easy to miss).
-                        HStack(alignment: .top, spacing: 12) {
-                            ContactAvatarView(contact: nil, emailFallback: message.from, size: 44)
-                                .environmentObject(savedAddresses)
-                                .padding(.top, 2)
-
-                            VStack(alignment: .leading, spacing: 6) {
-                                headerField(label: "From", value: fromDisplay(for: message))
-                                headerField(label: "To", value: message.displayTo.isEmpty ? "—" : message.displayTo)
-                                let cc = message.cc.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !cc.isEmpty {
-                                    headerField(label: "Cc", value: cc)
-                                }
-                                headerField(
-                                    label: "Date",
-                                    value: message.date.formatted(date: .long, time: .shortened)
-                                )
-                            }
-                        }
-
-                        Divider()
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: 900, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Divider()
 
                     if message.hasHTML, let html = message.htmlBody {
                         HTMLMailView(
@@ -80,7 +45,7 @@ struct MessageDetailView: View {
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 24)
-                                .padding(.bottom, 16)
+                                .padding(.vertical, 16)
                                 .frame(maxWidth: 900, alignment: .leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -130,21 +95,86 @@ struct MessageDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func headerField(label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label)
-                .font(appearance.headerFontMeta.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading)
-            Text(value)
-                .font(appearance.headerFontMeta)
-                .foregroundStyle(.primary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    /// Thunderbird-style header: avatar + From / Subject / To / Reply-To, folder + time on the right.
+    private func thunderbirdHeader(for message: MailMessage) -> some View {
+        let replyTo = message.replyTo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let toLine = message.displayTo
+        let cc = message.cc.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return HStack(alignment: .top, spacing: 12) {
+            ContactAvatarView(contact: nil, emailFallback: message.from, size: 48)
+                .environmentObject(savedAddresses)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(fromDisplay(for: message))
+                    .font(appearance.headerFontMeta.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(message.displaySubject)
+                        .font(appearance.headerFontSubject)
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                    if let flag = message.flagColor {
+                        FlagGlyph(color: flag, pointSize: max(11, appearance.headerFontSize - 1))
+                    }
+                    if message.hasViewableAttachments {
+                        Image(systemName: "paperclip")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Has attachments")
+                    }
+                }
+
+                labeledMetaLine(label: "To", value: toLine.isEmpty ? "—" : toLine)
+
+                if !replyTo.isEmpty {
+                    labeledMetaLine(label: "Reply-To", value: replyTo)
+                }
+
+                if !cc.isEmpty {
+                    labeledMetaLine(label: "Cc", value: cc)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: message.folder.systemImage)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(folderLocationLabel(for: message))
+                        .font(appearance.headerFontMeta)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text(headerTime(for: message.date))
+                    .font(appearance.headerFontMeta)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+            .padding(.top, 2)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label): \(value)")
+        .accessibilityLabel(
+            "From \(fromDisplay(for: message)), subject \(message.displaySubject), to \(toLine.isEmpty ? "none" : toLine)"
+                + (replyTo.isEmpty ? "" : ", reply-to \(replyTo)")
+        )
+    }
+
+    private func labeledMetaLine(label: String, value: String) -> some View {
+        (Text("\(label): ")
+            .font(appearance.headerFontMeta.weight(.semibold))
+            .foregroundStyle(.primary)
+         + Text(value)
+            .font(appearance.headerFontMeta)
+            .foregroundStyle(.secondary))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func fromDisplay(for message: MailMessage) -> String {
@@ -152,6 +182,24 @@ struct MessageDetailView: View {
            !contact.displayName.isEmpty {
             return "\(contact.displayName) <\(contact.email)>"
         }
-        return message.from.isEmpty ? "—" : message.from
+        let trimmed = message.from.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "(Unknown sender)" : trimmed
+    }
+
+    private func folderLocationLabel(for message: MailMessage) -> String {
+        let folderName = store.displayName(for: message.folder)
+        let accountName = store.account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if accountName.isEmpty { return folderName }
+        return "\(folderName) - \(accountName)"
+    }
+
+    private func headerTime(for date: Date) -> String {
+        if Calendar.current.isDateInToday(date) {
+            return date.formatted(date: .omitted, time: .shortened)
+        }
+        if Calendar.current.isDateInYesterday(date) {
+            return "Yesterday \(date.formatted(date: .omitted, time: .shortened))"
+        }
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 }
