@@ -91,26 +91,20 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                // Email keeps Calendar/Browser tabs in the inbox column header.
-                if workspace != .email {
-                    topMenuBar
-                }
-                Group {
-                    switch workspace {
-                    case .email:
-                        HStack(spacing: 0) {
-                            mainSplit
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            linksRail
-                        }
-                    case .calendar:
-                        CalendarView()
+            Group {
+                switch workspace {
+                case .email:
+                    HStack(spacing: 0) {
+                        mainSplit
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    case .browser:
-                        BrowserView()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        linksRail
                     }
+                case .calendar:
+                    CalendarView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .browser:
+                    BrowserView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -120,7 +114,11 @@ struct ContentView: View {
             .navigationTitle(workspaceTitle)
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search mail")
             // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
-            .toolbar(id: "dagomail.main.v4") {
+            // Workspace tabs sit on the leading edge of the same toolbar row.
+            .toolbar(id: "dagomail.main.v5") {
+                ToolbarItem(id: "workspace-switcher", placement: .navigation) {
+                    workspaceTabs
+                }
                 MailToolbarPrimary(model: toolbarModel)
                 MailToolbarSecondary(model: toolbarModel)
             }
@@ -178,34 +176,14 @@ struct ContentView: View {
         }
     }
 
-    /// Workspace switcher for Calendar / Browser (Email hosts tabs in the inbox header).
-    private var topMenuBar: some View {
-        HStack(alignment: .center, spacing: 0) {
-            workspaceTabs
-                .padding(.leading, 8)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 40)
-        .background(appearance.themeTemplate.chromeBackground)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(appearance.themeTemplate.hairline)
-                .frame(height: 1)
-        }
-    }
-
-    /// Folder title + Email / Calendar / Browser tabs above the message list.
+    /// Folder title above the message list (workspace switcher lives in the toolbar).
     private var inboxColumnHeader: some View {
         HStack(alignment: .center, spacing: 10) {
             Label(store.displayName(for: folder), systemImage: folder.systemImage)
                 .font(.system(size: 14, weight: .semibold))
                 .lineLimit(1)
                 .help(store.displayName(for: folder))
-
-            Spacer(minLength: 8)
-
-            workspaceTabs
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -218,21 +196,22 @@ struct ContentView: View {
         }
     }
 
+    /// Email / Calendar / Browser — leading toolbar controls, sized up from the old header chips.
     private var workspaceTabs: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
             ForEach(AppWorkspace.allCases) { tab in
                 let active = workspace == tab
                 Button {
                     workspaceRaw = tab.rawValue
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         Image(systemName: tab.systemImage)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                         Text(tab.rawValue)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .lineLimit(1)
                     }
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .foregroundStyle(tabForeground(active: active))
                     .background(tabBackground(active: active))
