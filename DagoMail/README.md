@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v106-settings-tabs`
+3. Confirm `VERSION.txt` says `dagomail-v107-swipe-calendar-clicks`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -40,7 +40,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
-**Toolbar:** The inbox column header shows the current folder name plus **Email** | **Calendar** | **Browser** tabs. Mail actions live on the customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows From / To / Cc / Date under the subject. Swipe left on inbox rows for stacked Delete + Reply / Reply All / Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; right-click Add to Favorites / Duplicate Tab), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. Address bar autofills previously visited URLs.
+**Toolbar:** The inbox column header shows the current folder name plus **Email** | **Calendar** | **Browser** tabs. Mail actions live on the customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows From / To / Cc / Date under the subject. Swipe left on inbox rows for circular Reply / Reply All / Forward actions, with Delete under Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; right-click Add to Favorites / Duplicate Tab), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. Address bar autofills previously visited URLs.
 
 **Calendar:** Click a day in Month view or the mini calendar to select it (mini month follows). Thunderbird-style layout — **New Event** button, calendars list, mini month (bottom of left column), upcoming-events filter/table, Day/Week/Multiweek/Month grid with week numbers, and a **Tasks** right pane. New Event form matches Thunderbird (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees). Events and tasks are stored locally on this Mac.
 

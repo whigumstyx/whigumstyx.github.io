@@ -253,7 +253,9 @@ private struct SwipeableMessageRow: View {
     @State private var rowWidth: CGFloat = 320
 
     private var revealWidth: CGFloat {
-        min(112, max(88, rowWidth / 3))
+        // Reply | Reply All | Forward(+Delete under) — keep ≤ ~half the row.
+        let columns: CGFloat = showComposeActions ? 3 : 1
+        return min(max(rowWidth * 0.48, 150), columns * 58 + 20)
     }
 
     var body: some View {
@@ -293,54 +295,78 @@ private struct SwipeableMessageRow: View {
     }
 
     private var swipeActionPanel: some View {
-        VStack(spacing: 6) {
-            Button(action: onDelete) {
-                Label("Delete", systemImage: "trash.fill")
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.red))
-            }
-            .buttonStyle(.plain)
-            .help("Delete")
-
+        Group {
             if showComposeActions {
-                smallAction("arrowshape.turn.up.left", color: .blue, help: "Reply", action: onReply)
-                smallAction(
-                    "arrowshape.turn.up.left.2",
-                    color: Color(red: 0.62, green: 0.55, blue: 0.95),
-                    help: "Reply All",
-                    action: onReplyAll
+                HStack(alignment: .top, spacing: 6) {
+                    circularSwipeAction(
+                        title: "Reply",
+                        systemImage: "arrowshape.turn.up.left",
+                        tint: .primary,
+                        action: onReply
+                    )
+                    circularSwipeAction(
+                        title: "Reply All",
+                        systemImage: "arrowshape.turn.up.left.2",
+                        tint: .primary,
+                        action: onReplyAll
+                    )
+                    VStack(spacing: 8) {
+                        circularSwipeAction(
+                            title: "Forward",
+                            systemImage: "arrowshape.turn.up.right",
+                            tint: .primary,
+                            action: onForward
+                        )
+                        circularSwipeAction(
+                            title: "Delete",
+                            systemImage: "trash",
+                            tint: .red,
+                            action: onDelete
+                        )
+                    }
+                }
+            } else {
+                circularSwipeAction(
+                    title: "Delete",
+                    systemImage: "trash",
+                    tint: .red,
+                    action: onDelete
                 )
-                smallAction("arrowshape.turn.up.right", color: .cyan, help: "Forward", action: onForward)
             }
-
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .padding(.horizontal, 8)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color.primary.opacity(0.06))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .background(appearance.themeTemplate.listBackground.opacity(0.95))
     }
 
-    private func smallAction(
-        _ systemImage: String,
-        color: Color,
-        help: String,
+    private func circularSwipeAction(
+        title: String,
+        systemImage: String,
+        tint: Color,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(color))
+            VStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(tint)
+                    .frame(width: 34, height: 34)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(tint.opacity(0.85), lineWidth: 1.25)
+                    )
+                Text(title)
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(width: 52)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .help(title)
     }
 
     private var swipeGesture: some Gesture {

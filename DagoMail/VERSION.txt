@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v106-settings-tabs
+DagoMail build stamp: 2026-12-17-dagomail-v107-swipe-calendar-clicks
