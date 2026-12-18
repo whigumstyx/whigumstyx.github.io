@@ -942,6 +942,7 @@ function aimMark(parent, x, y, key) {
   const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
   tg.setAttribute("data-aim", key);
   tg.appendChild(el("title", {}, "Bring this card to the top center"));
+  tg.appendChild(el("rect", { x: -4, y: -2, width: 24, height: 20, rx: 4, fill: "#fffdf8", "fill-opacity": "0.01", stroke: "none" }));
   tg.appendChild(el("text", { x: 8, y: 12, "font-size": 15, "text-anchor": "middle", "font-family": "\"Segoe UI Symbol\",\"Apple Symbols\",\"Noto Sans Symbols 2\",sans-serif", fill: "#8a3b28", "pointer-events": "none" }, "⌖"));
   tg.addEventListener("pointerdown", e => e.stopPropagation());
   tg.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) bringCardToTop(key); });
@@ -951,10 +952,12 @@ function bringCardToTop(key) {
   if (!layout) return;
   const n = layout.nodes.find(nn => (nn.key || nn.id) === key);
   if (!n) return;
+  const top = vp.getBoundingClientRect().top + window.scrollY - 12;
+  window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   const r = vpSize();
-  const pad = 28;
+  const pad = 36;
   const k = state.view.k;
-  animateView({ k: k, x: r.width / 2 - (n.x + n.w / 2) * k, y: pad - n.y * k }, 700);
+  animateView({ k: k, x: r.width / 2 - (n.x + n.w / 2) * k, y: pad - n.y * k }, 1100);
 }
 function cardButton(parent, x, y, w, label, tip, fn) {
   const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
@@ -1837,7 +1840,7 @@ function animateView(to, ms, done) {
   if (flyFrame) cancelAnimationFrame(flyFrame);
   const step = now => {
     const t = Math.min(1, (now - t0) / ms);
-    const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     state.view = { k: from.k + (to.k - from.k) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
     state.yaw = (1 - e) * yaw;
     applyView();
