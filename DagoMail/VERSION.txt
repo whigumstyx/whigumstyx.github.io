@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v127-event-cancel-button
+DagoMail build stamp: 2026-12-18-dagomail-v128-double-click-new-event

@@ -225,7 +225,8 @@ struct CalendarView: View {
                                     : (inMonth ? Color.primary : Color.secondary.opacity(0.45))
                             )
                             .contentShape(Rectangle())
-                            .onTapGesture { calendarStore.selectDay(day) }
+                            .onTapGesture(count: 2) { beginNewEvent(on: day) }
+                            .onTapGesture(count: 1) { calendarStore.selectDay(day) }
                             .id("mini-\(monthID)-\(index)-\(cal.component(.day, from: day))")
                     } else {
                         Color.clear.frame(minHeight: 22)
@@ -559,11 +560,11 @@ struct CalendarView: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { calendarStore.selectDay(day) }
+            .onTapGesture(count: 2) { beginNewEvent(on: day) }
+            .onTapGesture(count: 1) { calendarStore.selectDay(day) }
             .contextMenu {
                 Button("New Event") {
-                    calendarStore.selectDay(day)
-                    beginNewEvent()
+                    beginNewEvent(on: day)
                 }
             }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -636,11 +637,11 @@ struct CalendarView: View {
                 .frame(width: 0.5)
         }
         .contentShape(Rectangle())
-        .onTapGesture { calendarStore.selectDay(day) }
+        .onTapGesture(count: 2) { beginNewEvent(on: day) }
+        .onTapGesture(count: 1) { calendarStore.selectDay(day) }
         .contextMenu {
             Button("New Event") {
-                calendarStore.selectDay(day)
-                beginNewEvent()
+                beginNewEvent(on: day)
             }
         }
     }
@@ -772,9 +773,14 @@ struct CalendarView: View {
 
     // MARK: - Actions / helpers
 
-    private func beginNewEvent() {
+    private func beginNewEvent(on day: Date? = nil) {
         editingEventID = nil
-        editorDay = calendarStore.selectedDate
+        if let day {
+            calendarStore.selectDay(day)
+            editorDay = day
+        } else {
+            editorDay = calendarStore.selectedDate
+        }
         showEditor = true
     }
 
