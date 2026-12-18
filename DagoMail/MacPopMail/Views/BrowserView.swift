@@ -914,6 +914,16 @@ final class BrowserSessionController: ObservableObject {
         persist()
     }
 
+    /// Opens `url` in a new page tab, selects it, and loads immediately when a bridge exists.
+    func openURLInNewTab(_ url: URL, select: Bool = true) {
+        let resolved = Self.resolveURL(from: url.absoluteString)
+        let hostTitle = resolved.host ?? "New Tab"
+        addTab(urlString: resolved.absoluteString, title: hostTitle, select: select)
+        if select, let id = tabs.last?.id {
+            bridge(for: id).webView?.load(URLRequest(url: resolved))
+        }
+    }
+
     /// Inserts a copy of the tab immediately to its right.
     func duplicateTab(_ id: UUID, select: Bool = true) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }

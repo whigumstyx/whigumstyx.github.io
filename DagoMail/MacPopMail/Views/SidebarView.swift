@@ -261,6 +261,7 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func customFolderRow(_ row: CustomFolderRow) -> some View {
+        let folder = row.folder.asFolder
         HStack(spacing: 4) {
             if row.hasChildren {
                 Button {
@@ -283,18 +284,19 @@ struct SidebarView: View {
                 Color.clear.frame(width: 12)
             }
 
-            folderLabel(row.folder.asFolder)
+            folderLabel(folder)
         }
         .padding(.leading, CGFloat(row.depth) * 10)
-        .tag(row.folder.asFolder)
-        .listRowBackground(folderDropBackground(for: row.folder.asFolder))
+        .tag(folder)
+        .badge(unreadBadge(for: folder))
+        .listRowBackground(folderDropBackground(for: folder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
             let ids = payloads.flatMap(\.messageIDs)
             guard !ids.isEmpty else { return false }
-            return onDropMessage(ids, row.folder.asFolder)
+            return onDropMessage(ids, folder)
         } isTargeted: { targeted in
-            dropTargetedFolder = targeted ? row.folder.asFolder : (
-                dropTargetedFolder == row.folder.asFolder ? nil : dropTargetedFolder
+            dropTargetedFolder = targeted ? folder : (
+                dropTargetedFolder == folder ? nil : dropTargetedFolder
             )
         }
         .contextMenu { customFolderMenu(row.folder) }
@@ -305,6 +307,7 @@ struct SidebarView: View {
         folderLabel(folder)
             .padding(.leading, CGFloat(depth) * 10)
             .tag(folder)
+            .badge(unreadBadge(for: folder))
             .listRowBackground(folderDropBackground(for: folder))
             .dropDestination(for: MailDragPayload.self) { payloads, _ in
                 let ids = payloads.flatMap(\.messageIDs)
@@ -315,6 +318,11 @@ struct SidebarView: View {
                     dropTargetedFolder == folder ? nil : dropTargetedFolder
                 )
             }
+    }
+
+    /// Native sidebar pill (hidden when zero), matching Apple Mail unread badges.
+    private func unreadBadge(for folder: MailFolder) -> Int {
+        counts[folder] ?? 0
     }
 
     @ViewBuilder
@@ -332,17 +340,9 @@ struct SidebarView: View {
     @ViewBuilder
     private func folderLabel(_ folder: MailFolder) -> some View {
         Label {
-            HStack {
-                Text(store.displayName(for: folder))
-                    .font(appearance.uiFont)
-                Spacer()
-                if let count = counts[folder], count > 0 {
-                    Text("\(count)")
-                        .font(appearance.uiFontCaption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-            }
+            Text(store.displayName(for: folder))
+                .font(appearance.uiFont)
+                .lineLimit(1)
         } icon: {
             Image(systemName: folder.systemImage)
                 // Italian / TRON: themed mailbox + folder icons; MacMail custom folders use secondary.

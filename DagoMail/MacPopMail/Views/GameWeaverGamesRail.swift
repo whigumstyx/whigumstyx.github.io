@@ -129,7 +129,11 @@ struct GameWeaverGamesRail: View {
         Button {
             selectedID = game.id
             if let url = game.siteURL {
-                NSWorkspace.shared.open(url)
+                NotificationCenter.default.post(
+                    name: .dagoMailOpenBrowserURL,
+                    object: nil,
+                    userInfo: ["url": url.absoluteString]
+                )
             }
         } label: {
             VStack(alignment: .center, spacing: 6) {

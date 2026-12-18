@@ -79,11 +79,33 @@ struct HTMLMailView: NSViewRepresentable {
         ) {
             if navigationAction.navigationType == .linkActivated,
                let url = navigationAction.request.url {
-                NSWorkspace.shared.open(url)
+                Self.openInDagoMailBrowser(url)
                 decisionHandler(.cancel)
                 return
             }
             decisionHandler(.allow)
+        }
+
+        /// http(s) / other browseable schemes → DagoMail Browser new tab; mail/tel stay with the system.
+        private static func openInDagoMailBrowser(_ url: URL) {
+            let scheme = (url.scheme ?? "").lowercased()
+            if scheme == "mailto" || scheme == "tel" || scheme == "sms" {
+                NSWorkspace.shared.open(url)
+                return
+            }
+            if scheme == "http" || scheme == "https" || scheme.isEmpty {
+                var absolute = url
+                if scheme.isEmpty, let https = URL(string: "https://\(url.absoluteString)") {
+                    absolute = https
+                }
+                NotificationCenter.default.post(
+                    name: .dagoMailOpenBrowserURL,
+                    object: nil,
+                    userInfo: ["url": absolute.absoluteString]
+                )
+                return
+            }
+            NSWorkspace.shared.open(url)
         }
     }
 }

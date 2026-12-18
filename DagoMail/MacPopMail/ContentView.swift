@@ -155,6 +155,19 @@ struct ContentView: View {
                 settingsTabHint = note.userInfo?["tab"] as? String
                 showSettings = true
             }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL)) { note in
+                let raw: String?
+                if let string = note.userInfo?["url"] as? String {
+                    raw = string
+                } else if let url = note.userInfo?["url"] as? URL {
+                    raw = url.absoluteString
+                } else {
+                    raw = nil
+                }
+                guard let raw, let url = URL(string: raw) else { return }
+                BrowserSessionController.shared.openURLInNewTab(url, select: true)
+                workspace = .browser
+            }
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
             }

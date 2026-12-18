@@ -11,4 +11,7 @@ extension Notification.Name {
     static let dagoMailImportMail = Notification.Name("com.whigumstyx.MacPopMail.importMail")
     /// Open Settings (sheet). Optional `userInfo["tab"]` raw value selects a settings sidebar tab.
     static let dagoMailOpenSettingsTab = Notification.Name("com.whigumstyx.MacPopMail.openSettingsTab")
+    /// Open a URL in the built-in Browser workspace as a new page tab and switch to it.
+    /// `userInfo["url"]` should be a `String` or `URL`.
+    static let dagoMailOpenBrowserURL = Notification.Name("com.whigumstyx.MacPopMail.openBrowserURL")
 }
