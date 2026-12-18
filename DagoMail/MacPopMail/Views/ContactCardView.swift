@@ -11,7 +11,12 @@ struct ContactCardView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var displayName: String = ""
+    @State private var phone: String = ""
+    @State private var company: String = ""
+    @State private var jobTitle: String = ""
+    @State private var notes: String = ""
     @State private var photoEditSession: ContactPhotoEditSession?
+    @State private var didLoadFields = false
 
     private var normalizedEmail: String {
         SavedAddressStore.normalize(MailAddressParsing.extract(email))
@@ -68,10 +73,21 @@ struct ContactCardView: View {
 
             Divider()
 
+            basicInfoFields
+
+            Divider()
+
             HStack {
                 if contact == nil {
                     Button("Add to Address Book") {
-                        savedAddresses.add(normalizedEmail, displayName: displayName)
+                        savedAddresses.add(
+                            normalizedEmail,
+                            displayName: displayName,
+                            phone: phone,
+                            company: company,
+                            jobTitle: jobTitle,
+                            notes: notes
+                        )
                     }
                     .keyboardShortcut(.defaultAction)
                 } else {
@@ -80,7 +96,11 @@ struct ContactCardView: View {
                             savedAddresses.update(
                                 id: contact.id,
                                 email: contact.email,
-                                displayName: displayName
+                                displayName: displayName,
+                                phone: phone,
+                                company: company,
+                                jobTitle: jobTitle,
+                                notes: notes
                             )
                         }
                     }
@@ -92,17 +112,9 @@ struct ContactCardView: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 360, idealWidth: 400)
+        .frame(minWidth: 400, idealWidth: 440)
         .onAppear {
-            if displayName.isEmpty {
-                if let name = contact?.displayName, !name.isEmpty {
-                    displayName = name
-                } else if !initialDisplayName.isEmpty {
-                    displayName = initialDisplayName
-                } else if let parsed = MailAddressParsing.displayName(from: email) {
-                    displayName = parsed
-                }
-            }
+            loadFieldsIfNeeded()
         }
         .sheet(item: $photoEditSession) { session in
             ContactPhotoEditorView(
@@ -116,6 +128,52 @@ struct ContactCardView: View {
                     photoEditSession = nil
                 }
             )
+        }
+    }
+
+    private var basicInfoFields: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Basic Information")
+                .font(.headline)
+
+            labeledField("Phone", text: $phone, prompt: "Phone number")
+            labeledField("Company", text: $company, prompt: "Company or organization")
+            labeledField("Job Title", text: $jobTitle, prompt: "Job title")
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Notes")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Notes", text: $notes, prompt: Text("Notes"), axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(3...6)
+            }
+        }
+    }
+
+    private func labeledField(_ title: String, text: Binding<String>, prompt: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField(prompt, text: text)
+                .textFieldStyle(.roundedBorder)
+        }
+    }
+
+    private func loadFieldsIfNeeded() {
+        guard !didLoadFields else { return }
+        didLoadFields = true
+        if let contact {
+            displayName = contact.displayName
+            phone = contact.phone
+            company = contact.company
+            jobTitle = contact.jobTitle
+            notes = contact.notes
+        } else if !initialDisplayName.isEmpty {
+            displayName = initialDisplayName
+        } else if let parsed = MailAddressParsing.displayName(from: email) {
+            displayName = parsed
         }
     }
 

@@ -18,6 +18,10 @@ struct SettingsView: View {
     @State private var editingContactID: UUID?
     @State private var editingAddressText = ""
     @State private var editingDisplayName = ""
+    @State private var editingPhone = ""
+    @State private var editingCompany = ""
+    @State private var editingJobTitle = ""
+    @State private var editingNotes = ""
     @State private var blacklistKind: BlacklistEntryKind = .email
     @State private var newBlacklistText = ""
     @State private var addressError: String?
@@ -456,21 +460,30 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder)
                     TextField("Email", text: $editingAddressText)
                         .textFieldStyle(.roundedBorder)
+                    TextField("Phone", text: $editingPhone)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Company", text: $editingCompany)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Job title", text: $editingJobTitle)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Notes", text: $editingNotes, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .lineLimit(2...4)
                     HStack(spacing: 8) {
                         Button("Save") {
                             savedAddresses.update(
                                 id: contact.id,
                                 email: editingAddressText,
-                                displayName: editingDisplayName
+                                displayName: editingDisplayName,
+                                phone: editingPhone,
+                                company: editingCompany,
+                                jobTitle: editingJobTitle,
+                                notes: editingNotes
                             )
-                            editingContactID = nil
-                            editingAddressText = ""
-                            editingDisplayName = ""
+                            clearContactEditing()
                         }
                         Button("Cancel") {
-                            editingContactID = nil
-                            editingAddressText = ""
-                            editingDisplayName = ""
+                            clearContactEditing()
                         }
                     }
                 }
@@ -484,16 +497,31 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
+                    if !contact.roleLine.isEmpty {
+                        Text(contact.roleLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if !contact.phone.isEmpty {
+                        Text(contact.phone)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
                 Spacer(minLength: 0)
                 Button("Edit") {
                     editingContactID = contact.id
                     editingAddressText = contact.email
                     editingDisplayName = contact.displayName
+                    editingPhone = contact.phone
+                    editingCompany = contact.company
+                    editingJobTitle = contact.jobTitle
+                    editingNotes = contact.notes
                 }
                 Button("Remove", role: .destructive) {
                     if editingContactID == contact.id {
-                        editingContactID = nil
+                        clearContactEditing()
                     }
                     savedAddresses.removeContact(id: contact.id)
                 }
@@ -894,6 +922,16 @@ struct SettingsView: View {
         .sheet(isPresented: $showBrowserFavoritesManager) {
             BrowserFavoritesManagerView(favorites: browserFavorites, showsDoneButton: true)
         }
+    }
+
+    private func clearContactEditing() {
+        editingContactID = nil
+        editingAddressText = ""
+        editingDisplayName = ""
+        editingPhone = ""
+        editingCompany = ""
+        editingJobTitle = ""
+        editingNotes = ""
     }
 
     private func addSavedAddress() {

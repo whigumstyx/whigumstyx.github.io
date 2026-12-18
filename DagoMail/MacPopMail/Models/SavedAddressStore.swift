@@ -3,30 +3,70 @@ import Combine
 import Foundation
 import SwiftUI
 
-/// One address-book entry (email + optional name/photo).
+/// One address-book entry (email + optional name/photo + basic info).
 struct SavedContact: Identifiable, Codable, Hashable {
     var id: UUID
     var email: String
     var displayName: String
     /// Relative filename under Application Support/DagoMail/ContactImages.
     var imageFileName: String?
+    var phone: String
+    var company: String
+    var jobTitle: String
+    var notes: String
 
     init(
         id: UUID = UUID(),
         email: String,
         displayName: String = "",
-        imageFileName: String? = nil
+        imageFileName: String? = nil,
+        phone: String = "",
+        company: String = "",
+        jobTitle: String = "",
+        notes: String = ""
     ) {
         self.id = id
         self.email = SavedAddressStore.normalize(email)
         self.displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         self.imageFileName = imageFileName
+        self.phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.company = company.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.jobTitle = jobTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, email, displayName, imageFileName, phone, company, jobTitle, notes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        email = try c.decode(String.self, forKey: .email)
+        displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? ""
+        imageFileName = try c.decodeIfPresent(String.self, forKey: .imageFileName)
+        phone = try c.decodeIfPresent(String.self, forKey: .phone) ?? ""
+        company = try c.decodeIfPresent(String.self, forKey: .company) ?? ""
+        jobTitle = try c.decodeIfPresent(String.self, forKey: .jobTitle) ?? ""
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
     }
 
     var label: String {
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { return email }
         return "\(name) <\(email)>"
+    }
+
+    /// "Job Title · Company" when either is set.
+    var roleLine: String {
+        let title = jobTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let org = company.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch (title.isEmpty, org.isEmpty) {
+        case (false, false): return "\(title) · \(org)"
+        case (false, true): return title
+        case (true, false): return org
+        case (true, true): return ""
+        }
     }
 
     var initials: String {
@@ -100,6 +140,9 @@ final class SavedAddressStore: ObservableObject {
             .filter {
                 $0.email.contains(needle)
                     || $0.displayName.lowercased().contains(needle)
+                    || $0.company.lowercased().contains(needle)
+                    || $0.jobTitle.lowercased().contains(needle)
+                    || $0.phone.lowercased().contains(needle)
             }
             .prefix(limit)
             .map { $0 }
@@ -125,20 +168,15 @@ final class SavedAddressStore: ObservableObject {
         contacts = next.sorted { $0.email < $1.email }
     }
 
-    func add(_ raw: String, displayName: String = "") {
-        let email = Self.normalize(MailAddressParsing.extract(raw))
-        guard Self.looksLikeEmail(email) else { return }
-        if let index = contacts.firstIndex(where: { $0.email == email }) {
-            if !displayName.isEmpty {
-                contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            return
-        }
-        contacts = (contacts + [SavedContact(email: email, displayName: displayName)])
-            .sorted { $0.email < $1.email }
-    }
-
-    func update(id: UUID, email newRaw: String, displayName: String) {
+    func update(
+        id: UUID,
+        email newRaw: String,
+        displayName: String,
+        phone: String = "",
+        company: String = "",
+        jobTitle: String = "",
+        notes: String = ""
+    ) {
         guard let index = contacts.firstIndex(where: { $0.id == id }) else { return }
         let newEmail = Self.normalize(MailAddressParsing.extract(newRaw))
         guard Self.looksLikeEmail(newEmail) else { return }
@@ -148,7 +186,56 @@ final class SavedAddressStore: ObservableObject {
         }
         contacts[index].email = newEmail
         contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        contacts[index].phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        contacts[index].company = company.trimmingCharacters(in: .whitespacesAndNewlines)
+        contacts[index].jobTitle = jobTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        contacts[index].notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         contacts = contacts.sorted { $0.email < $1.email }
+    }
+
+    /// Adds a contact with basic info fields (or fills empty fields on an existing email).
+    func add(
+        _ raw: String,
+        displayName: String = "",
+        phone: String = "",
+        company: String = "",
+        jobTitle: String = "",
+        notes: String = ""
+    ) {
+        let email = Self.normalize(MailAddressParsing.extract(raw))
+        guard Self.looksLikeEmail(email) else { return }
+        if let index = contacts.firstIndex(where: { $0.email == email }) {
+            if !displayName.isEmpty, contacts[index].displayName.isEmpty {
+                contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !phone.isEmpty, contacts[index].phone.isEmpty {
+                contacts[index].phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !company.isEmpty, contacts[index].company.isEmpty {
+                contacts[index].company = company.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !jobTitle.isEmpty, contacts[index].jobTitle.isEmpty {
+                contacts[index].jobTitle = jobTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !notes.isEmpty, contacts[index].notes.isEmpty {
+                contacts[index].notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            contacts = contacts
+            return
+        }
+        contacts = (
+            contacts + [
+                SavedContact(
+                    email: email,
+                    displayName: displayName,
+                    phone: phone,
+                    company: company,
+                    jobTitle: jobTitle,
+                    notes: notes
+                )
+            ]
+        )
+        .sorted { $0.email < $1.email }
     }
 
     /// Legacy API used by Settings email-only edit.
