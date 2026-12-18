@@ -33,10 +33,10 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
         ToolbarItem(id: "get-mail") {
             Menu {
                 GetMailMenuContent()
-            } primaryAction: {
-                Task { await model.mailService.checkMail() }
             } label: {
                 Label("Get Mail", systemImage: "envelope")
+            } primaryAction: {
+                Task { await model.mailService.checkMail() }
             }
             .disabled(model.mailService.isBusy)
             .help("Get New Mail — click to fetch, or choose an auto-check interval")

@@ -100,8 +100,6 @@ struct MailSideToolbar: View {
     private var getMailMenu: some View {
         Menu {
             GetMailMenuContent()
-        } primaryAction: {
-            Task { await model.mailService.checkMail() }
         } label: {
             Image(systemName: "envelope")
                 .font(.system(size: iconSize, weight: .medium))
@@ -115,6 +113,8 @@ struct MailSideToolbar: View {
                             .allowsHitTesting(false)
                     }
                 }
+        } primaryAction: {
+            Task { await model.mailService.checkMail() }
         }
         .menuStyle(.borderlessButton)
         .disabled(model.mailService.isBusy)
