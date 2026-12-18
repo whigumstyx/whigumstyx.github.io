@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v146-swipe-hstack-actions
+DagoMail build stamp: 2026-12-18-dagomail-v147-swipe-overlay-closed

@@ -232,11 +232,11 @@ struct MessageListView: View {
     }
 }
 
-/// Custom swipe reveal: Reply | Reply All | Forward | Delete in one row.
+/// Custom swipe reveal: Reply | Reply All | Forward | Delete.
 ///
-/// Content and actions sit side-by-side in an `HStack`; the stack offsets left by
-/// `revealWidth` when open. That keeps action buttons in real layout space (reliable hits)
-/// instead of painting them under an `.offset` message row.
+/// Closed rows are a normal full-width message only. Actions are inserted behind the
+/// message solely while that row is dragging or held open — never as a permanent
+/// side column (which made every mailbox row look permanently swiped).
 private struct SwipeableMessageRow<Preview: View>: View {
     let message: MailMessage
     let showUnreadDot: Bool
@@ -254,7 +254,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @State private var offset: CGFloat = 0
-    @State private var rowWidth: CGFloat = 320
+    @State private var isDragging = false
 
     private var revealWidth: CGFloat {
         if showComposeActions {
@@ -264,68 +264,70 @@ private struct SwipeableMessageRow<Preview: View>: View {
         return 52 + 16
     }
 
-    private var measuredWidth: CGFloat {
-        max(rowWidth, 1)
+    /// Actions exist in the tree only while this row is revealing/open.
+    private var showsActions: Bool {
+        isOpen || isDragging || offset < -1
+    }
+
+    /// When open, the slid message must not eat clicks meant for Reply/Delete.
+    private var messageBlocksActions: Bool {
+        isOpen || offset < -(revealWidth * 0.4)
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            HStack(spacing: 0) {
-                messageLane
-                    .frame(width: measuredWidth, alignment: .leading)
-                    // Drag only the message — never the action strip (that blocked button clicks).
-                    .draggable(dragPayload) {
-                        dragPreview()
-                    }
-
+        ZStack(alignment: .trailing) {
+            if showsActions {
                 swipeActionPanel
                     .frame(width: revealWidth)
                     .frame(maxHeight: .infinity)
+                    .allowsHitTesting(messageBlocksActions)
             }
-            .offset(x: offset)
+
+            messageLane
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { rowChrome }
+                .offset(x: clampedOffset)
+                .allowsHitTesting(!messageBlocksActions)
+                .draggable(dragPayload) {
+                    dragPreview()
+                }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .contentShape(Rectangle())
-        // Measure the List-proposed width (not the forced content width).
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
-            }
-        )
         .overlay {
             PassThroughSwipeMonitor(
                 revealWidth: revealWidth,
                 isOpen: isOpen,
                 onChanged: { translation in
+                    isDragging = true
                     offset = min(0, max(-revealWidth, translation))
                 },
                 onEnded: { translation, predicted in
+                    isDragging = false
                     finishSwipe(translation: translation, predicted: predicted)
                 }
             )
             .allowsHitTesting(false)
         }
-        .onPreferenceChange(RowWidthKey.self) { width in
-            if width > 1 {
-                rowWidth = width
-            }
+        .onAppear {
+            syncOffsetToOpenState(animated: false)
         }
-        .onChange(of: isOpen) { _, open in
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                offset = open ? -revealWidth : 0
-            }
+        .onChange(of: isOpen) { _, _ in
+            syncOffsetToOpenState(animated: true)
         }
-        .onChange(of: revealWidth) { _, width in
-            if isOpen {
-                offset = -width
-            }
+        .onChange(of: revealWidth) { _, _ in
+            syncOffsetToOpenState(animated: false)
         }
         .onChange(of: isSelected) { _, selected in
             if !selected && isOpen {
                 close()
             }
         }
+    }
+
+    private var clampedOffset: CGFloat {
+        min(0, max(-revealWidth, offset))
     }
 
     private var messageLane: some View {
@@ -337,20 +339,32 @@ private struct SwipeableMessageRow<Preview: View>: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            Rectangle()
-                .fill(
-                    isSelected
-                        ? appearance.themeTemplate.listRowSelection
-                        : (offset != 0 || isOpen
-                            ? appearance.themeTemplate.listBackground
-                            : Color.clear)
-                )
+    }
+
+    private var rowChrome: some View {
+        Rectangle()
+            .fill(
+                isSelected
+                    ? appearance.themeTemplate.listRowSelection
+                    : (showsActions
+                        ? appearance.themeTemplate.listBackground
+                        : Color.clear)
+            )
+    }
+
+    private func syncOffsetToOpenState(animated: Bool) {
+        let target: CGFloat = isOpen ? -revealWidth : 0
+        guard abs(offset - target) > 0.5 else { return }
+        if animated {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                offset = target
+            }
+        } else {
+            offset = target
         }
     }
 
     private func finishSwipe(translation: CGFloat, predicted: CGFloat) {
-        // Absolute offsets from the monitor (0 = closed, −revealWidth = open).
         let current = min(0, max(-revealWidth, translation))
         let projected = min(0, max(-revealWidth, predicted))
         let shouldOpen = projected < -(revealWidth * 0.45) || current < -(revealWidth * 0.45)
@@ -534,12 +548,5 @@ private struct MessageRowContent: View {
             return color
         }
         return .secondary
-    }
-}
-
-private struct RowWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 320
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
     }
 }
