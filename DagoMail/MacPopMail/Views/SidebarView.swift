@@ -52,12 +52,14 @@ struct SidebarView: View {
                             : appearance.accentColor
                     )
                     .padding(.leading, 12)
+                    .selectionDisabled()
                 }
             }
             .listStyle(.sidebar)
             .font(appearance.uiFont)
             .scrollContentBackground(.hidden)
             .background(appearance.sidebarBackground)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             fontControls
         }
@@ -277,18 +279,29 @@ struct SidebarView: View {
                         .font(.caption.weight(.semibold))
                         .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                         .foregroundStyle(.secondary)
-                        .frame(width: 12)
+                        .frame(width: 16, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             } else {
-                Color.clear.frame(width: 12)
+                Color.clear.frame(width: 16)
             }
 
-            folderLabel(folder)
+            Button {
+                selection = folder
+            } label: {
+                HStack(spacing: 0) {
+                    folderLabel(folder)
+                    Spacer(minLength: 0)
+                    unreadCountLabel(for: folder)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .padding(.leading, CGFloat(row.depth) * 10)
         .tag(folder)
-        .badge(unreadBadge(for: folder))
         .listRowBackground(folderDropBackground(for: folder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
             let ids = payloads.flatMap(\.messageIDs)
@@ -304,25 +317,44 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func folderRow(_ folder: MailFolder, depth: Int) -> some View {
-        folderLabel(folder)
-            .padding(.leading, CGFloat(depth) * 10)
-            .tag(folder)
-            .badge(unreadBadge(for: folder))
-            .listRowBackground(folderDropBackground(for: folder))
-            .dropDestination(for: MailDragPayload.self) { payloads, _ in
-                let ids = payloads.flatMap(\.messageIDs)
-                guard !ids.isEmpty else { return false }
-                return onDropMessage(ids, folder)
-            } isTargeted: { targeted in
-                dropTargetedFolder = targeted ? folder : (
-                    dropTargetedFolder == folder ? nil : dropTargetedFolder
-                )
+        Button {
+            selection = folder
+        } label: {
+            HStack(spacing: 0) {
+                folderLabel(folder)
+                Spacer(minLength: 0)
+                unreadCountLabel(for: folder)
             }
+            .padding(.leading, CGFloat(depth) * 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .tag(folder)
+        .listRowBackground(folderDropBackground(for: folder))
+        .dropDestination(for: MailDragPayload.self) { payloads, _ in
+            let ids = payloads.flatMap(\.messageIDs)
+            guard !ids.isEmpty else { return false }
+            return onDropMessage(ids, folder)
+        } isTargeted: { targeted in
+            dropTargetedFolder = targeted ? folder : (
+                dropTargetedFolder == folder ? nil : dropTargetedFolder
+            )
+        }
     }
 
-    /// Native sidebar pill (hidden when zero), matching Apple Mail unread badges.
-    private func unreadBadge(for folder: MailFolder) -> Int {
-        counts[folder] ?? 0
+    /// Trailing unread count (avoids List `.badge`, which can steal sidebar row clicks on macOS).
+    @ViewBuilder
+    private func unreadCountLabel(for folder: MailFolder) -> some View {
+        if let count = counts[folder], count > 0 {
+            Text("\(count)")
+                .font(appearance.uiFontCaption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Color.primary.opacity(0.12)))
+        }
     }
 
     @ViewBuilder
