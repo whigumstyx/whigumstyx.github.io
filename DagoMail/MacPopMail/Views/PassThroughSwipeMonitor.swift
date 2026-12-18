@@ -95,11 +95,23 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             return loc
         }
 
+        /// Trailing strip that holds Reply / Forward / Delete when the row is open.
+        private func isInActionStrip(_ loc: NSPoint) -> Bool {
+            guard revealWidth > 0, bounds.width > 0 else { return false }
+            return loc.x >= bounds.maxX - revealWidth - 2
+        }
+
         /// Returns `true` when the event should be discarded (swipe owns the gesture).
         private func handle(_ event: NSEvent) -> Bool {
             switch event.type {
             case .leftMouseDown:
                 guard let loc = locationInView(event), bounds.insetBy(dx: -4, dy: -4).contains(loc) else {
+                    return false
+                }
+                // Let action buttons receive clean clicks — don't start a swipe session on them.
+                if isOpen && isInActionStrip(loc) {
+                    tracking = false
+                    swiping = false
                     return false
                 }
                 tracking = true
@@ -117,6 +129,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 let absDx = abs(dx)
                 // Beat `.draggable`’s threshold: recognize left-swipe early.
                 let horizontal = absDx > 6 && absDx > abs(event.deltaY) * 1.15
+                // Closing an open row needs a clearer drag so button taps aren't eaten.
+                let openDrag = isOpen && absDx > 18
 
                 let dt = max(0.001, event.timestamp - lastEventTime)
                 velocityX = CGFloat((x - lastX) / dt)
@@ -124,7 +138,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 lastEventTime = event.timestamp
 
                 if !swiping {
-                    if (horizontal && dx < 0) || (isOpen && absDx > 4) {
+                    if (horizontal && dx < 0 && !isOpen) || openDrag {
                         swiping = true
                     } else if absDx > 6 && dx > 0 && !isOpen {
                         // Rightward drag — let `.draggable` / scroll own it.

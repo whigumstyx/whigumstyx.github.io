@@ -265,8 +265,22 @@ private struct SwipeableMessageRow: View {
         actionStripWidth
     }
 
+    /// Actions are interactive once the strip is mostly uncovered.
+    private var actionsInteractive: Bool {
+        isOpen || offset < -(revealWidth * 0.45)
+    }
+
     var body: some View {
         ZStack(alignment: .trailing) {
+            // Actions behind the message; become hittable when the row is slid open.
+            // (`.offset` does not shrink the front row’s hit box, so we disable it below.)
+            swipeActionPanel
+                .frame(width: revealWidth)
+                .frame(maxHeight: .infinity)
+                .opacity(offset < -4 || isOpen ? 1 : 0)
+                .allowsHitTesting(actionsInteractive)
+                .zIndex(0)
+
             // Text is non-hit-testable so List selection works; avatar stays clickable for contact card.
             MessageRowContent(
                 message: message,
@@ -278,13 +292,9 @@ private struct SwipeableMessageRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { rowChrome }
                 .offset(x: offset)
-
-            // Trailing actions sit above the row only while revealed so their buttons stay clickable.
-            swipeActionPanel
-                .frame(width: revealWidth)
-                .frame(maxHeight: .infinity)
-                .opacity(offset < -4 || isOpen ? 1 : 0)
-                .allowsHitTesting(isOpen || offset < -revealWidth * 0.5)
+                // Offset is visual-only: without this, the slid row still eats clicks on Reply/Delete.
+                .allowsHitTesting(!actionsInteractive)
+                .zIndex(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
@@ -299,7 +309,7 @@ private struct SwipeableMessageRow: View {
         .overlay {
             PassThroughSwipeMonitor(
                 revealWidth: revealWidth,
-                isOpen: isOpen,
+                isOpen: isOpen || actionsInteractive,
                 onChanged: { translation in
                     offset = translation
                 },

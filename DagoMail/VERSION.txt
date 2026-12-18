@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v144-contact-basic-info
+DagoMail build stamp: 2026-12-18-dagomail-v145-swipe-action-clicks
