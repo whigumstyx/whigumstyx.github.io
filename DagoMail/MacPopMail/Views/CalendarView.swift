@@ -194,24 +194,24 @@ struct CalendarView: View {
                         let isSelected = cal.isDate(day, inSameDayAs: calendarStore.selectedDate)
                         let isToday = cal.isDateInToday(day)
                         let inMonth = cal.isDate(day, equalTo: month, toGranularity: .month)
-                        Button {
-                            calendarStore.selectDay(day)
-                        } label: {
-                            Text("\(cal.component(.day, from: day))")
-                                .font(.system(size: 10, weight: isToday || isSelected ? .bold : .regular))
-                                .frame(maxWidth: .infinity, minHeight: 22)
-                                .background {
-                                    if isSelected {
-                                        Circle().fill(accentBlue.opacity(0.35))
-                                    } else if isToday {
-                                        Circle().strokeBorder(accentBlue, lineWidth: 1.5)
-                                    }
+                        Text("\(cal.component(.day, from: day))")
+                            .font(.system(size: 10, weight: isToday || isSelected ? .bold : .regular))
+                            .frame(maxWidth: .infinity, minHeight: 22)
+                            .background {
+                                if isSelected {
+                                    Circle().fill(accentBlue.opacity(0.35))
+                                } else if isToday {
+                                    Circle().strokeBorder(accentBlue, lineWidth: 1.5)
                                 }
-                                .foregroundStyle(inMonth ? Color.primary : Color.secondary.opacity(0.45))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .id("mini-\(monthID)-\(index)-\(cal.component(.day, from: day))")
+                            }
+                            .foregroundStyle(
+                                isSelected
+                                    ? accentBlue
+                                    : (inMonth ? Color.primary : Color.secondary.opacity(0.45))
+                            )
+                            .contentShape(Rectangle())
+                            .onTapGesture { calendarStore.selectDay(day) }
+                            .id("mini-\(monthID)-\(index)-\(cal.component(.day, from: day))")
                     } else {
                         Color.clear.frame(minHeight: 22)
                     }
@@ -403,12 +403,14 @@ struct CalendarView: View {
 
     private func monthGrid(weeks: Int, startingFromSelected: Bool = false) -> some View {
         let cal = Calendar.current
+        // Read selection at the grid level so day cells invalidate when it changes.
+        let selectedDay = calendarStore.selectedDate
         let anchor = startingFromSelected
-            ? calendarStore.selectedDate
+            ? selectedDay
             : CalendarStore.monthStart(for: calendarStore.visibleMonth)
         let days: [Date?]
         if startingFromSelected {
-            days = multiweekDays(containing: calendarStore.selectedDate, weekCount: weeks)
+            days = multiweekDays(containing: selectedDay, weekCount: weeks)
         } else {
             days = monthGridDays(for: anchor, padToSixWeeks: true)
         }
@@ -436,13 +438,15 @@ struct CalendarView: View {
                     weekNumberLabel(for: week.compactMap { $0 }.first)
                     ForEach(Array(week.enumerated()), id: \.offset) { colIndex, day in
                         monthDayCell(day)
-                            .id(day.map { "day-\($0.timeIntervalSince1970)" } ?? "empty-\(rowIndex)-\(colIndex)")
+                            .id(day.map { "day-\(cal.startOfDay(for: $0).timeIntervalSince1970)" } ?? "empty-\(rowIndex)-\(colIndex)")
                     }
                 }
             }
             Spacer(minLength: 0)
         }
+        // Stable across day selection (don't remount the grid when only selectedDate changes).
         .id("month-grid-\(gridID)")
+        .accessibilityIdentifier("calendar-selected-\(cal.startOfDay(for: selectedDay).timeIntervalSince1970)")
     }
 
     private func weekNumberLabel(for day: Date?) -> some View {
@@ -475,21 +479,23 @@ struct CalendarView: View {
             let isToday = cal.isDateInToday(day)
             let dayEvents = calendarStore.events(on: day)
 
-            Button {
-                calendarStore.selectDay(day)
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Spacer(minLength: 0)
-                        Text("\(cal.component(.day, from: day))")
-                            .font(.system(size: 12, weight: isToday || isSelected ? .bold : .semibold))
-                            .foregroundStyle(
-                                isToday
-                                    ? accentBlue
-                                    : (inMonth ? Color.primary : Color.secondary.opacity(0.4))
-                            )
-                    }
-                    ForEach(dayEvents.prefix(3)) { event in
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Spacer(minLength: 0)
+                    Text("\(cal.component(.day, from: day))")
+                        .font(.system(size: 12, weight: isToday || isSelected ? .bold : .semibold))
+                        .foregroundStyle(
+                            isSelected || isToday
+                                ? accentBlue
+                                : (inMonth ? Color.primary : Color.secondary.opacity(0.4))
+                        )
+                }
+                ForEach(dayEvents.prefix(3)) { event in
+                    Button {
+                        calendarStore.selectedEventID = event.id
+                        calendarStore.selectDay(day)
+                        beginEdit(event)
+                    } label: {
                         Text(event.title)
                             .font(.system(size: 10, weight: .medium))
                             .lineLimit(1)
@@ -502,36 +508,43 @@ struct CalendarView: View {
                             )
                             .foregroundStyle(.white)
                             .contentShape(Rectangle())
-                            .onTapGesture {
-                                calendarStore.selectedEventID = event.id
-                                calendarStore.selectDay(day)
-                                beginEdit(event)
-                            }
                     }
-                    if dayEvents.count > 3 {
-                        Text("+\(dayEvents.count - 3) more")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
+                    .buttonStyle(.plain)
                 }
-                .padding(5)
-                .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
-                .background(
-                    isSelected
-                        ? accentBlue.opacity(0.22)
-                        : Color.primary.opacity(0.001)
-                )
-                .overlay {
-                    Rectangle()
-                        .strokeBorder(
-                            isSelected ? accentBlue : (isToday ? accentBlue.opacity(0.7) : appearance.themeTemplate.hairline.opacity(0.75)),
-                            lineWidth: isSelected ? 2 : (isToday ? 1.5 : 0.5)
-                        )
+                if dayEvents.count > 3 {
+                    Text("+\(dayEvents.count - 3) more")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
+            .padding(5)
+            .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+            .background(
+                isSelected
+                    ? accentBlue.opacity(0.22)
+                    : Color.primary.opacity(0.001)
+            )
+            .overlay {
+                Rectangle()
+                    .strokeBorder(
+                        isSelected
+                            ? accentBlue
+                            : appearance.themeTemplate.hairline.opacity(0.75),
+                        lineWidth: isSelected ? 2 : 0.5
+                    )
+            }
+            // Today marker lives on the day number only — the blue cell outline tracks selection.
+            .overlay(alignment: .topLeading) {
+                if isToday && !isSelected {
+                    Circle()
+                        .strokeBorder(accentBlue.opacity(0.85), lineWidth: 1.25)
+                        .frame(width: 8, height: 8)
+                        .padding(4)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { calendarStore.selectDay(day) }
             .contextMenu {
                 Button("New Event") {
                     calendarStore.selectDay(day)
@@ -573,17 +586,17 @@ struct CalendarView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Text(dayHeader(day))
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isToday ? accentBlue : .primary)
+                .foregroundStyle(isSelected || isToday ? accentBlue : .primary)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                     isSelected
-                        ? appearance.themeTemplate.listRowSelection.opacity(0.45)
+                        ? accentBlue.opacity(0.22)
                         : appearance.themeTemplate.chromeBackground.opacity(0.35)
                 )
                 .overlay {
                     Rectangle()
-                        .strokeBorder(isToday ? accentBlue : Color.clear, lineWidth: 1.5)
+                        .strokeBorder(isSelected ? accentBlue : Color.clear, lineWidth: isSelected ? 2 : 0)
                 }
 
             ScrollView {

@@ -134,9 +134,15 @@ final class CalendarStore: ObservableObject {
 
     /// Select a day and keep the mini-month aligned to that date's month.
     func selectDay(_ date: Date) {
-        let day = Calendar.current.startOfDay(for: date)
-        selectedDate = day
-        visibleMonth = Self.monthStart(for: day)
+        let cal = Calendar.current
+        let day = cal.startOfDay(for: date)
+        if !cal.isDate(selectedDate, inSameDayAs: day) {
+            selectedDate = day
+        }
+        let month = Self.monthStart(for: day)
+        if !cal.isDate(visibleMonth, equalTo: month, toGranularity: .month) {
+            visibleMonth = month
+        }
     }
 
     func shiftVisibleMonth(by months: Int) {
