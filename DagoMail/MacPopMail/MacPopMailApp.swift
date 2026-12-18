@@ -75,29 +75,7 @@ struct MacPopMailApp: App {
                     MailToolbarActions.customize()
                 }
             }
-            CommandMenu("View") {
-                Button("Customize Toolbar…") {
-                    MailToolbarActions.customize()
-                }
-                Divider()
-                Button("Refresh Reno Forecast") {
-                    Task { await RenoWeatherService.shared.refresh() }
-                }
-                Divider()
-                ForEach(AppThemeTemplate.allCases) { theme in
-                    Button {
-                        AppearanceSettings.shared.themeTemplate = theme
-                    } label: {
-                        HStack {
-                            Text(theme.rawValue)
-                            if AppearanceSettings.shared.themeTemplate == theme {
-                                Spacer(minLength: 12)
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            }
+            DagoMailViewCommands(appearance: AppearanceSettings.shared)
             CommandMenu("Browser") {
                 Button("Clear History…") {
                     BrowserPrivacy.confirmClearHistoryFromMenu()
@@ -174,6 +152,30 @@ struct MacPopMailApp: App {
             .environmentObject(BrowserFavoritesStore.shared)
             .environmentObject(BrowserVisitHistoryStore.shared)
             .frame(width: 600, height: 860)
+        }
+    }
+}
+
+/// View menu with a live theme-template Picker (static Button checkmarks never update in Commands).
+private struct DagoMailViewCommands: Commands {
+    @ObservedObject var appearance: AppearanceSettings
+
+    var body: some Commands {
+        CommandMenu("View") {
+            Button("Customize Toolbar…") {
+                MailToolbarActions.customize()
+            }
+            Divider()
+            Button("Refresh Reno Forecast") {
+                Task { await RenoWeatherService.shared.refresh() }
+            }
+            Divider()
+            Picker("Theme Template", selection: $appearance.themeTemplate) {
+                ForEach(AppThemeTemplate.allCases) { theme in
+                    Text(theme.rawValue).tag(theme)
+                }
+            }
+            .pickerStyle(.inline)
         }
     }
 }

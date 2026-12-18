@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v111-mail-import
+DagoMail build stamp: 2026-12-17-dagomail-v112-theme-menu-check
