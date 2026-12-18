@@ -10,6 +10,7 @@ struct SettingsView: View {
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @EnvironmentObject private var blacklist: MailBlacklistStore
     @EnvironmentObject private var browserFavorites: BrowserFavoritesStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @FocusState private var focusedField: Field?
     @State private var selectedSignatureID: UUID?
     @State private var newAddressText = ""
@@ -26,6 +27,12 @@ struct SettingsView: View {
     @State private var photoEditSession: ContactPhotoEditSession?
     @State private var photoDropTargetID: UUID?
     @State private var selectedSettingsTab: SettingsTab = .appearance
+    @State private var newCalendarName = ""
+    @State private var newCalendarColorRGB: UInt32 = CalendarBook.pastelPalette[0]
+    @State private var calendarError: String?
+
+    /// Optional initial sidebar tab (e.g. `"calendars"` from the calendar sidebar link).
+    var initialTabRaw: String? = nil
 
     @State private var displayName: String
     @State private var emailAddress: String
@@ -63,6 +70,7 @@ struct SettingsView: View {
         case signatures
         case addressBook
         case blocked
+        case calendars
         case browser
         case signIn
         case microsoft
@@ -78,6 +86,7 @@ struct SettingsView: View {
             case .signatures: return "Email signatures"
             case .addressBook: return "Address book"
             case .blocked: return "Blocked senders"
+            case .calendars: return "Calendars"
             case .browser: return "Browser"
             case .signIn: return "Sign-in method"
             case .microsoft: return "Microsoft / Azure app"
@@ -93,6 +102,7 @@ struct SettingsView: View {
             case .signatures: return "signature"
             case .addressBook: return "person.crop.circle"
             case .blocked: return "hand.raised"
+            case .calendars: return "calendar"
             case .browser: return "globe"
             case .signIn: return "person.badge.key"
             case .microsoft: return "m.circle"
@@ -104,7 +114,7 @@ struct SettingsView: View {
 
         static func tabs(for authMethod: MailAuthMethod) -> [SettingsTab] {
             var tabs: [SettingsTab] = [
-                .appearance, .signatures, .addressBook, .blocked, .browser, .signIn
+                .appearance, .signatures, .addressBook, .blocked, .calendars, .browser, .signIn
             ]
             if authMethod == .microsoft {
                 tabs.append(.microsoft)
@@ -115,7 +125,11 @@ struct SettingsView: View {
         }
     }
 
-    init(settings: AccountSettings, onSave: @escaping (AccountSettings, String) throws -> Void) {
+    init(
+        settings: AccountSettings,
+        onSave: @escaping (AccountSettings, String) throws -> Void,
+        initialTabRaw: String? = nil
+    ) {
         _displayName = State(initialValue: settings.displayName)
         _emailAddress = State(initialValue: settings.emailAddress)
         _username = State(initialValue: settings.username)
@@ -133,6 +147,7 @@ struct SettingsView: View {
         _smtpPortText = State(initialValue: String(settings.smtpPort))
         _smtpUseTLS = State(initialValue: settings.smtpUseTLS)
         self.onSave = onSave
+        self.initialTabRaw = initialTabRaw
     }
 
     private var availableSettingsTabs: [SettingsTab] {
@@ -181,6 +196,7 @@ struct SettingsView: View {
             if selectedSignatureID == nil {
                 selectedSignatureID = signatures.defaultSignatureID ?? signatures.signatures.first?.id
             }
+            applyInitialSettingsTabIfNeeded()
             ensureValidSettingsTab()
             DispatchQueue.main.async {
                 focusedField = authMethod == .microsoft ? .clientId : .displayName
@@ -189,6 +205,16 @@ struct SettingsView: View {
         .onChange(of: authMethod) { _, _ in
             ensureValidSettingsTab()
         }
+        .onChange(of: initialTabRaw) { _, _ in
+            applyInitialSettingsTabIfNeeded()
+        }
+    }
+
+    private func applyInitialSettingsTabIfNeeded() {
+        guard let raw = initialTabRaw,
+              let tab = SettingsTab(rawValue: raw),
+              availableSettingsTabs.contains(tab) else { return }
+        selectedSettingsTab = tab
     }
 
     private var showsAccountFooter: Bool {
@@ -222,6 +248,8 @@ struct SettingsView: View {
             savedAddressesSection
         case .blocked:
             blacklistSection
+        case .calendars:
+            calendarsSection
         case .browser:
             browserFavoritesSection
         case .signIn:
@@ -668,6 +696,133 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var calendarsSection: some View {
+        fieldGroup("Calendars") {
+            Text("Create named calendars and assign a pastel color. Visibility toggles stay in the Calendar sidebar.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if calendarStore.calendars.isEmpty {
+                Text("No calendars yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(calendarStore.calendars) { book in
+                        calendarSettingsRow(book)
+                    }
+                }
+            }
+
+            Divider().padding(.vertical, 4)
+
+            Text("New calendar")
+                .font(.subheadline.weight(.semibold))
+
+            TextField("Name", text: $newCalendarName)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { addCalendarFromSettings() }
+
+            pastelColorPicker(selection: $newCalendarColorRGB)
+
+            HStack {
+                Button("Add Calendar") { addCalendarFromSettings() }
+                    .disabled(newCalendarName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer(minLength: 0)
+            }
+
+            if let calendarError {
+                Text(calendarError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func calendarSettingsRow(_ book: CalendarBook) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(book.color)
+                    .frame(width: 14, height: 14)
+                TextField(
+                    "Calendar name",
+                    text: Binding(
+                        get: { book.name },
+                        set: { calendarStore.renameCalendar(book.id, name: $0) }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+                Button("Remove", role: .destructive) {
+                    if !calendarStore.deleteCalendar(book.id) {
+                        calendarError = "Keep at least one calendar."
+                    } else {
+                        calendarError = nil
+                    }
+                }
+                .disabled(calendarStore.calendars.count <= 1)
+            }
+            pastelColorPicker(
+                selection: Binding(
+                    get: { book.colorRGB },
+                    set: { calendarStore.updateCalendarColor(book.id, colorRGB: $0) }
+                )
+            )
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+    }
+
+    private func pastelColorPicker(selection: Binding<UInt32>) -> some View {
+        HStack(spacing: 6) {
+            ForEach(CalendarBook.pastelPalette, id: \.self) { rgb in
+                let selected = selection.wrappedValue == rgb
+                Button {
+                    selection.wrappedValue = rgb
+                } label: {
+                    Circle()
+                        .fill(Color(
+                            red: Double((rgb >> 16) & 0xFF) / 255,
+                            green: Double((rgb >> 8) & 0xFF) / 255,
+                            blue: Double(rgb & 0xFF) / 255
+                        ))
+                        .frame(width: 22, height: 22)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(selected ? Color.primary : Color.clear, lineWidth: 2)
+                        }
+                        .overlay {
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.primary.opacity(0.85))
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .help(String(format: "#%06X", rgb))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func addCalendarFromSettings() {
+        let trimmed = newCalendarName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        _ = calendarStore.addCalendar(name: trimmed, colorRGB: newCalendarColorRGB)
+        newCalendarName = ""
+        // Advance pastel for the next add so consecutive calendars differ.
+        if let index = CalendarBook.pastelPalette.firstIndex(of: newCalendarColorRGB) {
+            newCalendarColorRGB = CalendarBook.pastelPalette[(index + 1) % CalendarBook.pastelPalette.count]
+        }
+        calendarError = nil
     }
 
     @ViewBuilder

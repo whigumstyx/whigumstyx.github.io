@@ -27,8 +27,8 @@ final class CalendarStore: ObservableObject {
         load()
         if calendars.isEmpty {
             calendars = [
-                CalendarBook(name: "Home", colorRGB: 0x3D6DB2),
-                CalendarBook(name: "Work", colorRGB: 0x00917A),
+                CalendarBook(name: "Home", colorRGB: CalendarBook.pastelPalette[0]),
+                CalendarBook(name: "Work", colorRGB: CalendarBook.pastelPalette[1]),
             ]
             save()
         }
@@ -195,7 +195,7 @@ final class CalendarStore: ObservableObject {
     ) -> CalendarEvent {
         let bookID = calendarID ?? calendars.first?.id ?? UUID()
         if calendars.first(where: { $0.id == bookID }) == nil, calendars.isEmpty {
-            calendars = [CalendarBook(id: bookID, name: "Home", colorRGB: 0x3D6DB2)]
+            calendars = [CalendarBook(id: bookID, name: "Home", colorRGB: CalendarBook.pastelPalette[0])]
         }
         let event = CalendarEvent(
             title: title.isEmpty ? "New Event" : title,
@@ -239,9 +239,44 @@ final class CalendarStore: ObservableObject {
         save()
     }
 
-    func addCalendar(name: String, colorRGB: UInt32) {
-        calendars.append(CalendarBook(name: name, colorRGB: colorRGB))
+    @discardableResult
+    func addCalendar(name: String, colorRGB: UInt32) -> CalendarBook {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let book = CalendarBook(
+            name: trimmed.isEmpty ? "Untitled Calendar" : trimmed,
+            colorRGB: colorRGB
+        )
+        calendars.append(book)
         save()
+        return book
+    }
+
+    func renameCalendar(_ id: UUID, name: String) {
+        guard let index = calendars.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        calendars[index].name = trimmed
+        save()
+    }
+
+    func updateCalendarColor(_ id: UUID, colorRGB: UInt32) {
+        guard let index = calendars.firstIndex(where: { $0.id == id }) else { return }
+        calendars[index].colorRGB = colorRGB
+        save()
+    }
+
+    /// Removes a calendar. Events move to the first remaining calendar. Refuses if it is the last one.
+    @discardableResult
+    func deleteCalendar(_ id: UUID) -> Bool {
+        guard calendars.count > 1,
+              let index = calendars.firstIndex(where: { $0.id == id }) else { return false }
+        let fallback = calendars.first(where: { $0.id != id })!.id
+        for eventIndex in events.indices where events[eventIndex].calendarID == id {
+            events[eventIndex].calendarID = fallback
+        }
+        calendars.remove(at: index)
+        save()
+        return true
     }
 
     private func load() {

@@ -133,6 +133,24 @@ struct CalendarView: View {
                 .buttonStyle(.plain)
             }
 
+            Button {
+                NotificationCenter.default.post(
+                    name: .dagoMailOpenSettingsTab,
+                    object: nil,
+                    userInfo: ["tab": "calendars"]
+                )
+            } label: {
+                Label("Create New Calendar…", systemImage: "folder.badge.plus")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(accentBlue)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open Settings → Calendars to name calendars and pick pastel colors")
+
             Spacer(minLength: 12)
 
             // Keep mini calendar at the bottom of the sidebar (current placement).

@@ -24,6 +24,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     @State private var showSettings = false
+    @State private var settingsTabHint: String?
     @State private var showAttachments = false
     @State private var searchText = ""
     @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
@@ -129,21 +130,30 @@ struct ContentView: View {
                     statusBar
                 }
             }
-            .sheet(isPresented: $showSettings) {
-                SettingsView(settings: store.account) { settings, password in
-                    try store.saveAccount(settings)
-                    if password.isEmpty {
-                        try KeychainStore.deletePassword()
-                    } else {
-                        try KeychainStore.savePassword(password)
-                    }
-                }
+            .sheet(isPresented: $showSettings, onDismiss: { settingsTabHint = nil }) {
+                SettingsView(
+                    settings: store.account,
+                    onSave: { settings, password in
+                        try store.saveAccount(settings)
+                        if password.isEmpty {
+                            try KeychainStore.deletePassword()
+                        } else {
+                            try KeychainStore.savePassword(password)
+                        }
+                    },
+                    initialTabRaw: settingsTabHint
+                )
                 .environmentObject(appearance)
                 .environmentObject(SignatureStore.shared)
                 .environmentObject(SavedAddressStore.shared)
                 .environmentObject(MailBlacklistStore.shared)
                 .environmentObject(BrowserFavoritesStore.shared)
                 .environmentObject(BrowserVisitHistoryStore.shared)
+                .environmentObject(CalendarStore.shared)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab)) { note in
+                settingsTabHint = note.userInfo?["tab"] as? String
+                showSettings = true
             }
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])

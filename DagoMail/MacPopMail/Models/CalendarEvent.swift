@@ -145,6 +145,22 @@ struct CalendarBook: Identifiable, Codable, Hashable {
         let b = Double(colorRGB & 0xFF) / 255
         return Color(red: r, green: g, blue: b)
     }
+
+    /// Soft pastel swatches for new/edited calendars.
+    static let pastelPalette: [UInt32] = [
+        0xA8D5E5, // soft blue
+        0xB8E0D2, // mint
+        0xF7C5CC, // blush
+        0xF9E4A8, // butter
+        0xD4C1EC, // lilac
+        0xF5C6AA, // peach
+        0xC5E1A5, // sage
+        0xFFCCBC, // coral
+        0xB3E5FC, // sky
+        0xE1BEE7, // lavender
+        0xDCEDC8, // pale lime
+        0xFFE0B2, // apricot
+    ]
 }
 
 enum CalendarViewMode: String, CaseIterable, Identifiable {

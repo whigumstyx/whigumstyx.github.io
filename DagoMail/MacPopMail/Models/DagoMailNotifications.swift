@@ -9,4 +9,6 @@ extension Notification.Name {
     static let dagoMailClearBrowserCache = Notification.Name("com.whigumstyx.MacPopMail.clearBrowserCache")
     /// Mailbox → Import Messages… (Apple Mail .eml/.emlx/.mbox and folders).
     static let dagoMailImportMail = Notification.Name("com.whigumstyx.MacPopMail.importMail")
+    /// Open Settings (sheet). Optional `userInfo["tab"]` raw value selects a settings sidebar tab.
+    static let dagoMailOpenSettingsTab = Notification.Name("com.whigumstyx.MacPopMail.openSettingsTab")
 }

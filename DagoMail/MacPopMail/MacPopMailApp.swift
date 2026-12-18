@@ -135,6 +135,7 @@ struct MacPopMailApp: App {
             .environmentObject(MailBlacklistStore.shared)
             .environmentObject(BrowserFavoritesStore.shared)
             .environmentObject(BrowserVisitHistoryStore.shared)
+            .environmentObject(CalendarStore.shared)
             .frame(width: 600, height: 860)
         }
     }
