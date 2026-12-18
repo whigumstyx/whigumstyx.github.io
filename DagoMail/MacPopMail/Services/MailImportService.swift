@@ -195,7 +195,7 @@ enum MailImportService {
                 ?? String(data: data, encoding: .isoLatin1) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        var lines = asString.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let lines = asString.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
         guard let first = lines.first else { throw CocoaError(.fileReadCorruptFile) }
         let lengthLine = first.trimmingCharacters(in: .whitespacesAndNewlines)
         if let byteCount = Int(lengthLine), byteCount > 0, data.count > lengthLine.utf8.count + 1 {

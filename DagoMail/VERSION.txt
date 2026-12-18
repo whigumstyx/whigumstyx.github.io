@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v131-inbox-row-clickable
+DagoMail build stamp: 2026-12-18-dagomail-v132-forecast-typecheck-fix
