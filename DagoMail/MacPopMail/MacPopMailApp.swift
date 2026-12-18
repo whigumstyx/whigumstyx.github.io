@@ -55,6 +55,10 @@ struct MacPopMailApp: App {
                     Task { await mailService.checkMail() }
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Import Messages…") {
+                    NotificationCenter.default.post(name: .dagoMailImportMail, object: nil)
+                }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("Send…") {
                     NotificationCenter.default.post(name: .dagoMailSend, object: nil)
                 }

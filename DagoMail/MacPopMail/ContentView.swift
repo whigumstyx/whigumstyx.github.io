@@ -160,6 +160,9 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
                 startSend()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportMail)) { _ in
+                Task { await mailService.importMail(destination: store.selectedFolder) }
+            }
             .onChange(of: store.focusedMessageID) { _, newValue in
                 guard let newValue else { return }
                 try? store.markRead(newValue, isRead: true)

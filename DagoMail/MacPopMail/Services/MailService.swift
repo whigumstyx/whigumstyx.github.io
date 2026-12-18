@@ -251,6 +251,42 @@ final class MailService: ObservableObject {
         statusMessage = "Draft saved."
     }
 
+    /// Import `.eml` / Apple Mail `.emlx` / `.mbox` (and folders) into the selected mailbox.
+    func importMail(destination: MailFolder? = nil) async {
+        guard !isBusy else { return }
+        let folder = destination ?? store.selectedFolder
+        guard let urls = MailImportService.presentOpenPanel(destination: folder), !urls.isEmpty else {
+            return
+        }
+
+        isBusy = true
+        statusMessage = "Importing mail…"
+        lastError = nil
+        defer { isBusy = false }
+
+        let known = store.knownRemoteUIDs()
+        let (messages, result) = MailImportService.importURLs(
+            urls,
+            into: folder,
+            destinationName: store.displayName(for: folder),
+            knownUIDLs: known
+        )
+        do {
+            if !messages.isEmpty {
+                try store.upsertMany(messages)
+                SavedAddressStore.shared.rememberSenders(from: messages)
+                store.selectedFolder = folder
+            }
+            statusMessage = result.summary
+            if result.imported == 0, result.failed > 0 {
+                lastError = "Could not read some of the selected mail files."
+            }
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = nil
+        }
+    }
+
     func move(_ id: UUID, to folder: MailFolder) throws {
         try store.move(id, to: folder)
         statusMessage = "Moved to \(store.displayName(for: folder))."

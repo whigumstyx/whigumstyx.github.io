@@ -17,7 +17,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 1. Fresh zip (named **DagoMail**): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v110-inbox-contact-photos`
+3. Confirm `VERSION.txt` says `dagomail-v111-mail-import`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -33,6 +33,8 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 **Drag & drop:** Multi-select messages (⌘/⇧ click), then drag onto a mailbox/folder in the sidebar. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Delete key moves selected messages to Trash.
 
 **Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
+
+**Import mail:** **Mailbox → Import Messages…** (⇧⌘I) opens files or folders from other mail apps. Supports Apple Mail **`.eml`**, **`.emlx`**, and **`.mbox`** exports (including Export Mailbox packages), plus generic `.eml` / `.mbox` from Thunderbird and similar. Messages go into the currently selected mailbox; duplicates (same Message-ID) are skipped.
 
 **Address book & blocking:** Compose **To** autofills from the address book (learned when you send). Settings → **Address book** edits name, email, and contact photo. Inbox rows show Apple Mail–style contact photos to the left of each message (photos from the address book when set). Drag an image onto the round avatar in Settings to replace it, then pan/resize into the circle before saving. Settings → **Blocked senders** blocks individual addresses or whole domains; matching mail is moved to **Trash** on download.
 
