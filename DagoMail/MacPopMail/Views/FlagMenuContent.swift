@@ -2,27 +2,38 @@ import AppKit
 import SwiftUI
 
 /// Shared Flag menu: colors + Clear Flag + Toggle Flag (Apple Mail style).
-/// Uses pre-colored bitmap NSImages so menu / list / toolbar tint never recolors them.
+/// Uses a `Picker` so macOS menus show a native checkmark on the current color
+/// (custom trailing `Image(systemName: "checkmark")` inside `Button` labels is stripped).
 struct FlagMenuContent: View {
     let current: MessageFlagColor?
     var onSet: (MessageFlagColor?) -> Void
     var onToggle: () -> Void
+    /// When true, Toggle Flag gets ⇧⌘L (menu bar Flag menu).
+    var toggleKeyboardShortcut: Bool = false
+
+    private var selection: Binding<MessageFlagColor?> {
+        Binding(
+            get: { current },
+            set: { onSet($0) }
+        )
+    }
 
     var body: some View {
-        ForEach(MessageFlagColor.allCases) { color in
-            Button {
-                onSet(color)
-            } label: {
-                HStack {
-                    Image(nsImage: color.flagGlyphImage(pointSize: 13))
+        Picker(selection: selection) {
+            ForEach(MessageFlagColor.allCases) { color in
+                Label {
                     Text(color.title)
-                    if current == color {
-                        Spacer(minLength: 12)
-                        Image(systemName: "checkmark")
-                    }
+                } icon: {
+                    Image(nsImage: color.flagGlyphImage(pointSize: 13))
+                        .renderingMode(.original)
                 }
+                .tag(Optional(color))
             }
+        } label: {
+            EmptyView()
         }
+        .pickerStyle(.inline)
+        .labelsHidden()
 
         Divider()
 
@@ -31,8 +42,15 @@ struct FlagMenuContent: View {
         }
         .disabled(current == nil)
 
-        Button("Toggle Flag") {
-            onToggle()
+        if toggleKeyboardShortcut {
+            Button("Toggle Flag") {
+                onToggle()
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+        } else {
+            Button("Toggle Flag") {
+                onToggle()
+            }
         }
     }
 }

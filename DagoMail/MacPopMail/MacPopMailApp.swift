@@ -86,35 +86,19 @@ struct MacPopMailApp: App {
             }
             CommandMenu("Flag") {
                 let hasSelection = store.selectedMessageID != nil
-                let current = store.selectedMessage?.flagColor
-                ForEach(MessageFlagColor.allCases) { color in
-                    Button {
+                FlagMenuContent(
+                    current: store.selectedMessage?.flagColor,
+                    onSet: { color in
                         guard let id = store.selectedMessageID else { return }
                         try? mailService.setFlag(id, color: color)
-                    } label: {
-                        HStack {
-                            Image(nsImage: color.menuFlagImage)
-                            Text(color.title)
-                            if current == color {
-                                Spacer(minLength: 12)
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    .disabled(!hasSelection)
-                }
-                Divider()
-                Button("Clear Flag") {
-                    guard let id = store.selectedMessageID else { return }
-                    try? mailService.setFlag(id, color: nil)
-                }
-                .disabled(!hasSelection || store.selectedMessage?.flagColor == nil)
-                Button("Toggle Flag") {
-                    guard let id = store.selectedMessageID else { return }
-                    try? mailService.toggleFlag(id)
-                }
+                    },
+                    onToggle: {
+                        guard let id = store.selectedMessageID else { return }
+                        try? mailService.toggleFlag(id)
+                    },
+                    toggleKeyboardShortcut: true
+                )
                 .disabled(!hasSelection)
-                .keyboardShortcut("l", modifiers: [.command, .shift])
             }
         }
 
