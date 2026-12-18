@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v105-contact-photo-crop
+DagoMail build stamp: 2026-12-17-dagomail-v106-settings-tabs

@@ -25,6 +25,7 @@ struct SettingsView: View {
     @State private var browserPrivacyNote: String?
     @State private var photoEditSession: ContactPhotoEditSession?
     @State private var photoDropTargetID: UUID?
+    @State private var selectedSettingsTab: SettingsTab = .appearance
 
     @State private var displayName: String
     @State private var emailAddress: String
@@ -57,6 +58,63 @@ struct SettingsView: View {
         case popHost, popPort, imapHost, imapPort, smtpHost, smtpPort
     }
 
+    private enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
+        case appearance
+        case signatures
+        case addressBook
+        case blocked
+        case browser
+        case signIn
+        case microsoft
+        case identity
+        case receive
+        case smtp
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .appearance: return "Appearance"
+            case .signatures: return "Email signatures"
+            case .addressBook: return "Address book"
+            case .blocked: return "Blocked senders"
+            case .browser: return "Browser"
+            case .signIn: return "Sign-in method"
+            case .microsoft: return "Microsoft / Azure app"
+            case .identity: return "Identity"
+            case .receive: return "Receive mail"
+            case .smtp: return "SMTP (Send)"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .appearance: return "paintpalette"
+            case .signatures: return "signature"
+            case .addressBook: return "person.crop.circle"
+            case .blocked: return "hand.raised"
+            case .browser: return "globe"
+            case .signIn: return "person.badge.key"
+            case .microsoft: return "m.circle"
+            case .identity: return "person.text.rectangle"
+            case .receive: return "tray.and.arrow.down"
+            case .smtp: return "paperplane"
+            }
+        }
+
+        static func tabs(for authMethod: MailAuthMethod) -> [SettingsTab] {
+            var tabs: [SettingsTab] = [
+                .appearance, .signatures, .addressBook, .blocked, .browser, .signIn
+            ]
+            if authMethod == .microsoft {
+                tabs.append(.microsoft)
+            } else {
+                tabs.append(contentsOf: [.identity, .receive, .smtp])
+            }
+            return tabs
+        }
+    }
+
     init(settings: AccountSettings, onSave: @escaping (AccountSettings, String) throws -> Void) {
         _displayName = State(initialValue: settings.displayName)
         _emailAddress = State(initialValue: settings.emailAddress)
@@ -77,80 +135,43 @@ struct SettingsView: View {
         self.onSave = onSave
     }
 
+    private var availableSettingsTabs: [SettingsTab] {
+        SettingsTab.tabs(for: authMethod)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    fieldGroup("Appearance") {
-                        Picker("Theme template", selection: $appearance.themeTemplate) {
-                            ForEach(AppThemeTemplate.allCases) { theme in
-                                Text(theme.rawValue).tag(theme)
-                            }
-                        }
-                        .pickerStyle(.segmented)
+            HStack(spacing: 0) {
+                settingsTabList
+                    .frame(width: 196)
+                    .frame(maxHeight: .infinity)
+                    .background(Color(nsColor: .controlBackgroundColor))
 
-                        Text(appearance.themeTemplate.settingsBlurb)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                Divider()
 
-                        Text("Mailbox, header (subject/From/To/Date), and reading fonts are at the bottom of the mailbox sidebar.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        settingsTabContent
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    signaturesSection
-                    savedAddressesSection
-                    blacklistSection
-                    browserFavoritesSection
-
-                    fieldGroup("Sign-in method") {
-                        Picker("Auth", selection: $authMethod) {
-                            ForEach(MailAuthMethod.allCases) { method in
-                                Text(method.rawValue).tag(method)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        Text(authMethod == .microsoft
-                             ? "Microsoft 365 / Outlook via OAuth + Graph (required — password IMAP is blocked by Microsoft)."
-                             : "Classic username/password for POP or IMAP + SMTP.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    if showsAccountFooter {
+                        Divider()
+                        settingsAccountFooter
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(nsColor: .windowBackgroundColor))
                     }
-
-                    if authMethod == .microsoft {
-                        microsoftSection
-                    } else {
-                        passwordIdentitySection
-                        passwordReceiveSection
-                        passwordSMTPSection
-                    }
-
-                    if let saveError {
-                        Text(saveError)
-                            .foregroundStyle(.red)
-                            .font(.callout)
-                    }
-                    if let statusNote {
-                        Text(statusNote)
-                            .foregroundStyle(.secondary)
-                            .font(.callout)
-                    }
-
-                    Text("Secrets stay in the macOS Keychain. Never commit passwords or tokens.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 540, idealWidth: 600, minHeight: 720)
+        .frame(minWidth: 720, idealWidth: 780, minHeight: 560)
         .onAppear {
             if !didLoadSecrets {
                 didLoadSecrets = true
@@ -160,9 +181,126 @@ struct SettingsView: View {
             if selectedSignatureID == nil {
                 selectedSignatureID = signatures.defaultSignatureID ?? signatures.signatures.first?.id
             }
+            ensureValidSettingsTab()
             DispatchQueue.main.async {
                 focusedField = authMethod == .microsoft ? .clientId : .displayName
             }
+        }
+        .onChange(of: authMethod) { _, _ in
+            ensureValidSettingsTab()
+        }
+    }
+
+    private var showsAccountFooter: Bool {
+        switch selectedSettingsTab {
+        case .signIn, .microsoft, .identity, .receive, .smtp:
+            return true
+        default:
+            return saveError != nil || statusNote != nil
+        }
+    }
+
+    private var settingsTabList: some View {
+        List(selection: $selectedSettingsTab) {
+            ForEach(availableSettingsTabs) { tab in
+                Label(tab.title, systemImage: tab.systemImage)
+                    .tag(tab)
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder
+    private var settingsTabContent: some View {
+        switch selectedSettingsTab {
+        case .appearance:
+            appearanceSection
+        case .signatures:
+            signaturesSection
+        case .addressBook:
+            savedAddressesSection
+        case .blocked:
+            blacklistSection
+        case .browser:
+            browserFavoritesSection
+        case .signIn:
+            signInMethodSection
+        case .microsoft:
+            microsoftSection
+        case .identity:
+            passwordIdentitySection
+        case .receive:
+            passwordReceiveSection
+        case .smtp:
+            passwordSMTPSection
+        }
+    }
+
+    private var settingsAccountFooter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let saveError {
+                Text(saveError)
+                    .foregroundStyle(.red)
+                    .font(.callout)
+            }
+            if let statusNote {
+                Text(statusNote)
+                    .foregroundStyle(.secondary)
+                    .font(.callout)
+            }
+            Text("Secrets stay in the macOS Keychain. Never commit passwords or tokens.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func ensureValidSettingsTab() {
+        let tabs = availableSettingsTabs
+        if !tabs.contains(selectedSettingsTab) {
+            selectedSettingsTab = tabs.contains(.signIn) ? .signIn : (tabs.first ?? .appearance)
+        }
+    }
+
+    @ViewBuilder
+    private var appearanceSection: some View {
+        fieldGroup("Appearance") {
+            Picker("Theme template", selection: $appearance.themeTemplate) {
+                ForEach(AppThemeTemplate.allCases) { theme in
+                    Text(theme.rawValue).tag(theme)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(appearance.themeTemplate.settingsBlurb)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Mailbox, header (subject/From/To/Date), and reading fonts are at the bottom of the mailbox sidebar.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private var signInMethodSection: some View {
+        fieldGroup("Sign-in method") {
+            Picker("Auth", selection: $authMethod) {
+                ForEach(MailAuthMethod.allCases) { method in
+                    Text(method.rawValue).tag(method)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(authMethod == .microsoft
+                 ? "Microsoft 365 / Outlook via OAuth + Graph (required — password IMAP is blocked by Microsoft)."
+                 : "Classic username/password for POP or IMAP + SMTP.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -774,10 +912,11 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func fieldGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // Title lives in the settings tab list; keep content only inside the pane.
+        VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
