@@ -82,9 +82,8 @@ struct MessageListView: View {
                         }
                     )
                     .tag(message.id)
-                    // Zero insets so List’s native selection doesn’t ring a card-shaped hole.
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    // Selection fill lives on the sliding row content so blue moves with the swipe.
+                    // Tight insets; selection fill is the rounded chrome on the sliding row.
+                    .listRowInsets(EdgeInsets(top: 1, leading: 2, bottom: 1, trailing: 2))
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
                     .contextMenu {
@@ -232,11 +231,25 @@ struct MessageListView: View {
     }
 }
 
+/// Applies `.draggable` only while the row is closed so DnD doesn’t eat later swipes.
+private struct MessageRowDragModifier<Preview: View>: ViewModifier {
+    let enabled: Bool
+    let payload: MailDragPayload
+    @ViewBuilder var preview: () -> Preview
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.draggable(payload, preview: { preview() })
+        } else {
+            content
+        }
+    }
+}
+
 /// Custom swipe reveal: Reply | Reply All | Forward | Delete.
 ///
-/// Closed rows are a normal full-width message only. Actions are inserted behind the
-/// message solely while that row is dragging or held open — never as a permanent
-/// side column (which made every mailbox row look permanently swiped).
+/// Closed rows are a normal full-width message only. Actions stay mounted (opacity) so
+/// the swipe monitor isn’t remounted mid-gesture; they only accept hits while revealing.
 private struct SwipeableMessageRow<Preview: View>: View {
     let message: MailMessage
     let showUnreadDot: Bool
@@ -276,22 +289,27 @@ private struct SwipeableMessageRow<Preview: View>: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            if showsActions {
-                swipeActionPanel
-                    .frame(width: revealWidth)
-                    .frame(maxHeight: .infinity)
-                    .allowsHitTesting(messageBlocksActions)
-            }
+            // Keep the panel mounted so opening/closing doesn’t remount the swipe monitor.
+            swipeActionPanel
+                .frame(width: revealWidth)
+                .frame(maxHeight: .infinity)
+                .opacity(showsActions ? 1 : 0)
+                .allowsHitTesting(showsActions && messageBlocksActions)
 
             messageLane
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { rowChrome }
                 .offset(x: clampedOffset)
                 .allowsHitTesting(!messageBlocksActions)
-                .draggable(dragPayload) {
-                    dragPreview()
-                }
+                // Drag-and-drop fights horizontal swipe — only enable while fully closed.
+                .modifier(MessageRowDragModifier(
+                    enabled: !isOpen && !isDragging && offset > -1,
+                    payload: dragPayload,
+                    preview: dragPreview
+                ))
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .contentShape(Rectangle())
@@ -313,7 +331,10 @@ private struct SwipeableMessageRow<Preview: View>: View {
         .onAppear {
             syncOffsetToOpenState(animated: false)
         }
-        .onChange(of: isOpen) { _, _ in
+        .onChange(of: isOpen) { _, open in
+            if !open {
+                isDragging = false
+            }
             syncOffsetToOpenState(animated: true)
         }
         .onChange(of: revealWidth) { _, _ in
@@ -342,7 +363,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 
     private var rowChrome: some View {
-        Rectangle()
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(
                 isSelected
                     ? appearance.themeTemplate.listRowSelection

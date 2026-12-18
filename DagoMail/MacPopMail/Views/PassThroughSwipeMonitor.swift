@@ -7,7 +7,9 @@ import SwiftUI
 /// Once a left-swipe is recognized, subsequent drag/up events are **consumed** (`nil`)
 /// so row `.draggable` / List drag-and-drop cannot steal the gesture.
 ///
-/// Only one row may own an in-flight swipe (`active`), avoiding stacked per-row monitors fighting.
+/// Only one row may own an in-flight swipe (`active`). Active is claimed only after the
+/// swipe is recognized (not on every mouse-down), and stale owners are cleared aggressively
+/// so a missed mouse-up cannot permanently disable sliding.
 struct PassThroughSwipeMonitor: NSViewRepresentable {
     var revealWidth: CGFloat
     var isOpen: Bool
@@ -28,6 +30,11 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         nsView.isOpen = isOpen
         nsView.onChanged = onChanged
         nsView.onEnded = onEnded
+        // SwiftUI may keep the representable alive without re-entering the window;
+        // ensure the local monitor is present whenever we have a window.
+        if nsView.window != nil {
+            nsView.ensureMonitorInstalled()
+        }
     }
 
     final class SwipeMonitorView: NSView {
@@ -53,7 +60,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
         override func layout() {
             super.layout()
-            if bounds.width < 1 || bounds.height < 1, let superview {
+            // Stay sized to the SwiftUI host even if preference layout is late.
+            if let superview, bounds.width < 2 || bounds.height < 2 || frame != superview.bounds {
                 frame = superview.bounds
             }
         }
@@ -61,7 +69,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
-                installMonitor()
+                ensureMonitorInstalled()
             } else {
                 removeMonitor()
             }
@@ -71,32 +79,54 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             removeMonitor()
         }
 
+        func ensureMonitorInstalled() {
+            if monitor == nil {
+                installMonitor()
+            }
+        }
+
         private func installMonitor() {
-            removeMonitor()
+            removeMonitor(clearActiveIfOwned: false)
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
                 guard let self else { return event }
                 return self.handle(event) ? nil : event
             }
         }
 
-        private func removeMonitor() {
+        private func removeMonitor(clearActiveIfOwned: Bool = true) {
             if let monitor {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil
             }
-            if Self.active === self {
+            if clearActiveIfOwned, Self.active === self {
                 Self.active = nil
             }
             tracking = false
             swiping = false
         }
 
+        private func clearStaleActiveIfNeeded() {
+            guard let active = Self.active else { return }
+            // Deallocated, detached, or finished tracking without a clean mouse-up.
+            if active.window == nil || (!active.tracking && !active.swiping) {
+                if active === self {
+                    Self.active = nil
+                } else if active.window == nil || (!active.tracking && !active.swiping) {
+                    Self.active = nil
+                }
+            }
+        }
+
         private func locationInView(_ event: NSEvent) -> NSPoint? {
-            guard window != nil, bounds.width > 8, bounds.height > 8 else { return nil }
+            guard window != nil else { return nil }
+            if bounds.width < 2 || bounds.height < 2, let superview {
+                frame = superview.bounds
+            }
+            guard bounds.width > 4, bounds.height > 4 else { return nil }
             let loc = convert(event.locationInWindow, from: nil)
-            let pad: CGFloat = 2
+            let pad: CGFloat = 4
             let area = bounds.insetBy(dx: -pad, dy: -pad)
-            guard area.contains(loc) || (tracking && Self.active === self) else { return nil }
+            guard area.contains(loc) || (tracking && (Self.active === self || swiping)) else { return nil }
             return loc
         }
 
@@ -105,11 +135,44 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             return loc.x >= bounds.maxX - revealWidth
         }
 
+        private func endTracking(wasSwiping: Bool, event: NSEvent) {
+            let dx = event.locationInWindow.x - startX
+            tracking = false
+            swiping = false
+            if Self.active === self {
+                Self.active = nil
+            }
+            guard wasSwiping else { return }
+            let absolute: CGFloat
+            if isOpen {
+                absolute = min(0, max(-revealWidth, -revealWidth + dx))
+            } else {
+                absolute = min(0, max(-revealWidth, dx))
+            }
+            let predictedDelta = dx + velocityX * 0.12
+            let predicted: CGFloat
+            if isOpen {
+                predicted = min(0, max(-revealWidth, -revealWidth + predictedDelta))
+            } else {
+                predicted = min(0, max(-revealWidth, predictedDelta))
+            }
+            onEnded?(absolute, predicted)
+        }
+
         /// Returns `true` when the event should be discarded (swipe owns the gesture).
         private func handle(_ event: NSEvent) -> Bool {
             switch event.type {
             case .leftMouseDown:
-                guard let loc = locationInView(event) else { return false }
+                clearStaleActiveIfNeeded()
+                guard let loc = locationInView(event) else {
+                    // Global cleanup: any mouse-down outside a tracking row ends a stale owner.
+                    if Self.active === self {
+                        tracking = false
+                        swiping = false
+                        Self.active = nil
+                    }
+                    return false
+                }
                 // Action buttons must get unmodified clicks.
                 if isOpen && isInActionStrip(loc) {
                     tracking = false
@@ -117,11 +180,11 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     if Self.active === self { Self.active = nil }
                     return false
                 }
-                // Another row already owns a drag.
-                if let active = Self.active, active !== self, active.tracking {
+                // Another row already owns a recognized swipe.
+                if let active = Self.active, active !== self, active.swiping {
                     return false
                 }
-                Self.active = self
+                // Candidate only — do not claim `active` until a horizontal swipe is confirmed.
                 tracking = true
                 swiping = false
                 startX = event.locationInWindow.x
@@ -131,7 +194,12 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 return false
 
             case .leftMouseDragged:
-                guard Self.active === self, tracking else { return false }
+                guard tracking else { return false }
+                if let active = Self.active, active !== self, active.swiping {
+                    tracking = false
+                    return false
+                }
+
                 let x = event.locationInWindow.x
                 let dx = x - startX
                 let absDx = abs(dx)
@@ -146,9 +214,9 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 if !swiping {
                     if (!isOpen && horizontal && dx < 0) || openCloseDrag {
                         swiping = true
+                        Self.active = self
                     } else if !isOpen && absDx > 8 && dx > 0 {
                         tracking = false
-                        Self.active = nil
                         return false
                     } else {
                         return false
@@ -166,30 +234,14 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 return true
 
             case .leftMouseUp:
-                guard Self.active === self, tracking else { return false }
-                let dx = event.locationInWindow.x - startX
-                let wasSwiping = swiping
-                tracking = false
-                swiping = false
-                Self.active = nil
-                if wasSwiping {
-                    // Pass absolute offset (same space as onChanged), not raw delta.
-                    let absolute: CGFloat
-                    if isOpen {
-                        absolute = min(0, max(-revealWidth, -revealWidth + dx))
-                    } else {
-                        absolute = min(0, max(-revealWidth, dx))
-                    }
-                    let predictedDelta = dx + velocityX * 0.12
-                    let predicted: CGFloat
-                    if isOpen {
-                        predicted = min(0, max(-revealWidth, -revealWidth + predictedDelta))
-                    } else {
-                        predicted = min(0, max(-revealWidth, predictedDelta))
-                    }
-                    onEnded?(absolute, predicted)
+                // Always release if we were tracking / the active swiper (missed-up recovery).
+                if Self.active === self || tracking {
+                    let swiped = swiping
+                    endTracking(wasSwiping: swiped, event: event)
+                    return swiped
                 }
-                return wasSwiping
+                clearStaleActiveIfNeeded()
+                return false
 
             default:
                 return false
