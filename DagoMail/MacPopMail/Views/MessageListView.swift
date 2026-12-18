@@ -49,6 +49,7 @@ struct MessageListView: View {
                         message: message,
                         showUnreadDot: folder == .inbox,
                         showComposeActions: folder != .drafts,
+                        isSelected: selectedIDs.contains(message.id),
                         isOpen: openSwipeID == message.id,
                         onOpenChange: { open in
                             openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
@@ -77,7 +78,8 @@ struct MessageListView: View {
                     )
                     .tag(message.id)
                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
-                    .listRowBackground(rowBackground(for: message.id))
+                    // Selection fill lives on the sliding row content so blue moves with the swipe.
+                    .listRowBackground(Color.clear)
                     .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
                     .draggable(dragPayload(for: message)) {
                         dragPreview(for: message)
@@ -135,18 +137,6 @@ struct MessageListView: View {
             return Array(selectedIDs)
         }
         return [id]
-    }
-
-    @ViewBuilder
-    private func rowBackground(for id: UUID) -> some View {
-        if selectedIDs.contains(id) {
-            // Full-bleed fill — no inset padding (that made selected rows look like a
-            // blue frame around a shifted dark content card).
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(appearance.themeTemplate.listRowSelection)
-        } else {
-            Color.clear
-        }
     }
 
     @ViewBuilder
@@ -244,6 +234,7 @@ private struct SwipeableMessageRow: View {
     let message: MailMessage
     let showUnreadDot: Bool
     let showComposeActions: Bool
+    let isSelected: Bool
     let isOpen: Bool
     var onOpenChange: (Bool) -> Void
     var onDelete: () -> Void
@@ -282,10 +273,15 @@ private struct SwipeableMessageRow: View {
                 .padding(.trailing, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
-                    // Opaque while sliding so selection chrome / next-row text don't show through.
-                    if offset != 0 || isOpen {
-                        appearance.themeTemplate.listBackground
-                    }
+                    // Selection (and opaque cover while sliding) rides with the email content.
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(
+                            isSelected
+                                ? appearance.themeTemplate.listRowSelection
+                                : (offset != 0 || isOpen
+                                    ? appearance.themeTemplate.listBackground
+                                    : Color.clear)
+                        )
                 }
                 .offset(x: offset)
                 .gesture(swipeGesture)
