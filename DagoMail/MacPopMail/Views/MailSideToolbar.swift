@@ -54,9 +54,7 @@ struct MailSideToolbar: View {
 
     @ViewBuilder
     private var actionCluster: some View {
-        toolbarButton("envelope", help: "Get New Mail", disabled: model.mailService.isBusy) {
-            Task { await model.mailService.checkMail() }
-        }
+        getMailMenu
         toolbarButton("square.and.pencil", help: "New Message", action: model.onCompose)
         toolbarButton("paperplane.fill", help: "Send", action: model.onSend)
 
@@ -97,6 +95,31 @@ struct MailSideToolbar: View {
             .overlay(hairline)
             .frame(height: 22)
             .padding(.horizontal, 4)
+    }
+
+    private var getMailMenu: some View {
+        Menu {
+            GetMailMenuContent()
+        } primaryAction: {
+            Task { await model.mailService.checkMail() }
+        } label: {
+            Image(systemName: "envelope")
+                .font(.system(size: iconSize, weight: .medium))
+                .frame(width: buttonSide, height: buttonSide)
+                .contentShape(Rectangle())
+                .overlay {
+                    if isTron {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .strokeBorder(AppThemeTemplate.tronLine, lineWidth: 1)
+                            .padding(3)
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
+        .menuStyle(.borderlessButton)
+        .disabled(model.mailService.isBusy)
+        .help("Get New Mail — click to fetch, or choose an auto-check interval")
+        .opacity(model.mailService.isBusy ? 0.35 : 1)
     }
 
     private var flagMenu: some View {

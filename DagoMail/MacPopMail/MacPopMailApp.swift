@@ -55,6 +55,9 @@ struct MacPopMailApp: App {
                     Task { await mailService.checkMail() }
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+                Menu("Check for New Messages") {
+                    GetMailMenuContent()
+                }
                 Button("Import Messages…") {
                     NotificationCenter.default.post(name: .dagoMailImportMail, object: nil)
                 }

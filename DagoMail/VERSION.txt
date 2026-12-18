@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v138-unread-badge-browser-links
+DagoMail build stamp: 2026-12-18-dagomail-v139-get-mail-auto-check

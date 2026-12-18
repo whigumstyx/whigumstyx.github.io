@@ -31,13 +31,15 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
     var body: some CustomizableToolbarContent {
         // Sidebar toggle comes from NavigationSplitView — do not add a second one.
         ToolbarItem(id: "get-mail") {
-            Button {
+            Menu {
+                GetMailMenuContent()
+            } primaryAction: {
                 Task { await model.mailService.checkMail() }
             } label: {
                 Label("Get Mail", systemImage: "envelope")
             }
             .disabled(model.mailService.isBusy)
-            .help("Get New Mail")
+            .help("Get New Mail — click to fetch, or choose an auto-check interval")
         }
 
         ToolbarItem(id: "new-message") {

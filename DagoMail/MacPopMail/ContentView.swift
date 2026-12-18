@@ -28,6 +28,8 @@ struct ContentView: View {
     @State private var showAttachments = false
     @State private var searchText = ""
     @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
+    /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
+    @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
     /// Fixed mailbox column — NavigationSplitView was auto-hiding it when selecting messages.
     @State private var mailboxColumnWidth: CGFloat = 220
     @State private var mailboxResizeOrigin: CGFloat?
@@ -170,6 +172,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
+            }
+            .task(id: mailCheckIntervalMinutes) {
+                await runAutoMailCheckLoop()
             }
             .onAppear {
                 if let toolbar = NSApp.keyWindow?.toolbar {
@@ -426,6 +431,22 @@ struct ContentView: View {
     private func presentCompose(_ mode: ComposeMode) {
         let sessionID = ComposeSessionStore.shared.register(mode)
         openWindow(id: "compose", value: sessionID)
+    }
+
+    /// Periodic Get Mail while an interval > 0 is selected in the Get Mail menu.
+    private func runAutoMailCheckLoop() async {
+        let minutes = mailCheckIntervalMinutes
+        guard minutes > 0 else { return }
+        let nanos = UInt64(minutes) * 60 * 1_000_000_000
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(nanoseconds: nanos)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await mailService.checkMail()
+        }
     }
 
     private func startCompose() {
