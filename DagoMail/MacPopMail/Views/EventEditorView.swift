@@ -172,6 +172,15 @@ struct EventEditorView: View {
             .tint(.red)
             .foregroundStyle(.red)
 
+            Button(action: closeEditor) {
+                Label("Cancel", systemImage: "xmark")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .keyboardShortcut(.cancelAction)
+
             Spacer(minLength: 0)
         }
     }

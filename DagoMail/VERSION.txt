@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v126-create-new-tab-chip
+DagoMail build stamp: 2026-12-18-dagomail-v127-event-cancel-button
