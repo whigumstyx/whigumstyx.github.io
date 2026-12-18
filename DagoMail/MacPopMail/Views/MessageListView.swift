@@ -255,99 +255,98 @@ private struct SwipeableMessageRow: View {
     @State private var offset: CGFloat = 0
     @State private var rowWidth: CGFloat = 320
 
+    /// Width of the action strip — must be large enough that Reply isn't left under the row.
+    private var actionStripWidth: CGFloat {
+        if showComposeActions {
+            // 4×52pt buttons + 3×6pt gaps + 16pt padding
+            return 4 * 52 + 3 * 6 + 16
+        }
+        return 52 + 16
+    }
+
     private var revealWidth: CGFloat {
-        // Reply | Reply All | Forward | Delete — keep ≤ ~half the row.
-        let columns: CGFloat = showComposeActions ? 4 : 1
-        return min(max(rowWidth * 0.55, 160), columns * 56 + 20)
+        // Slide the full action strip so Reply is completely uncovered.
+        actionStripWidth
     }
 
     var body: some View {
-        // Layout width comes only from the message row. Actions sit in the trailing
-        // background so they never push avatar/text sideways when a row is selected.
-        MessageRowContent(message: message, showUnreadDot: showUnreadDot)
-            .padding(.vertical, 2)
-            .padding(.trailing, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                // Opaque cover only while swiping, so List selection can paint evenly at rest.
-                if offset != 0 || isOpen {
-                    appearance.themeTemplate.listBackground
+        ZStack(alignment: .trailing) {
+            swipeActionPanel
+                .frame(width: revealWidth)
+                .frame(maxHeight: .infinity)
+                .opacity(offset < 0 || isOpen ? 1 : 0)
+                .allowsHitTesting(isOpen)
+
+            MessageRowContent(message: message, showUnreadDot: showUnreadDot)
+                .padding(.vertical, 2)
+                .padding(.trailing, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    // Opaque while sliding so selection chrome / next-row text don't show through.
+                    if offset != 0 || isOpen {
+                        appearance.themeTemplate.listBackground
+                    }
                 }
-            }
-            .offset(x: offset)
-            .background(alignment: .trailing) {
-                swipeActionPanel
-                    .frame(width: revealWidth)
-                    .frame(maxHeight: .infinity)
-                    .opacity(offset < 0 || isOpen ? 1 : 0)
-                    .allowsHitTesting(isOpen)
-            }
-            .clipped()
-            .contentShape(Rectangle())
-            .gesture(swipeGesture)
-            .onTapGesture {
-                if isOpen { close() }
-            }
-            .background(
-                GeometryReader { geo in
-                    Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
+                .offset(x: offset)
+                .gesture(swipeGesture)
+                .onTapGesture {
+                    if isOpen { close() }
                 }
-            )
-            .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
-            .onChange(of: isOpen) { _, open in
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                    offset = open ? -revealWidth : 0
-                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .contentShape(Rectangle())
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
             }
-            .onChange(of: revealWidth) { _, width in
-                if isOpen {
-                    offset = -width
-                }
+        )
+        .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
+        .onChange(of: isOpen) { _, open in
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                offset = open ? -revealWidth : 0
             }
+        }
+        .onChange(of: revealWidth) { _, width in
+            if isOpen {
+                offset = -width
+            }
+        }
     }
 
     private var swipeActionPanel: some View {
-        Group {
+        HStack(alignment: .center, spacing: showComposeActions ? 6 : 0) {
             if showComposeActions {
-                HStack(alignment: .center, spacing: 4) {
-                    circularSwipeAction(
-                        title: "Reply",
-                        systemImage: "arrowshape.turn.up.left",
-                        tint: .primary,
-                        action: onReply
-                    )
-                    circularSwipeAction(
-                        title: "Reply All",
-                        systemImage: "arrowshape.turn.up.left.2",
-                        tint: .primary,
-                        action: onReplyAll
-                    )
-                    circularSwipeAction(
-                        title: "Forward",
-                        systemImage: "arrowshape.turn.up.right",
-                        tint: .primary,
-                        action: onForward
-                    )
-                    circularSwipeAction(
-                        title: "Delete",
-                        systemImage: "trash",
-                        tint: .red,
-                        action: onDelete
-                    )
-                }
-            } else {
                 circularSwipeAction(
-                    title: "Delete",
-                    systemImage: "trash",
-                    tint: .red,
-                    action: onDelete
+                    title: "Reply",
+                    systemImage: "arrowshape.turn.up.left",
+                    tint: .primary,
+                    action: onReply
+                )
+                circularSwipeAction(
+                    title: "Reply All",
+                    systemImage: "arrowshape.turn.up.left.2",
+                    tint: .primary,
+                    action: onReplyAll
+                )
+                circularSwipeAction(
+                    title: "Forward",
+                    systemImage: "arrowshape.turn.up.right",
+                    tint: .primary,
+                    action: onForward
                 )
             }
+            circularSwipeAction(
+                title: "Delete",
+                systemImage: "trash",
+                tint: .red,
+                action: onDelete
+            )
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background(appearance.themeTemplate.listBackground.opacity(0.95))
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .background(appearance.themeTemplate.listBackground)
     }
 
     private func circularSwipeAction(
@@ -357,7 +356,7 @@ private struct SwipeableMessageRow: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 Image(systemName: systemImage)
                     .font(.system(size: 14, weight: .regular))
                     .foregroundStyle(tint)
@@ -370,9 +369,9 @@ private struct SwipeableMessageRow: View {
                     .font(.system(size: 10, weight: .regular))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.75)
             }
-            .frame(width: 50)
+            .frame(width: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

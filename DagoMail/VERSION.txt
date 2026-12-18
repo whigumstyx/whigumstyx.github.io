@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v116-inbox-row-format
+DagoMail build stamp: 2026-12-18-dagomail-v117-swipe-reveal-reply
