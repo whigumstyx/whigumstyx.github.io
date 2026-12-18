@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct MessageListView: View {
@@ -408,22 +409,33 @@ private struct MessageRowContent: View {
     let message: MailMessage
     let showUnreadDot: Bool
 
+    private var avatarEmail: String {
+        showsSenderAsHeadline ? message.from : message.to
+    }
+
+    private var avatarContact: SavedContact? {
+        savedAddresses.contact(forEmail: avatarEmail)
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            ZStack(alignment: .topLeading) {
+        // Apple Mail–style: contact photo/monogram to the left of the message text.
+        HStack(alignment: .center, spacing: 10) {
+            ZStack(alignment: .topTrailing) {
                 ContactAvatarView(
-                    contact: nil,
-                    emailFallback: showsSenderAsHeadline ? message.from : message.to,
-                    size: 28
+                    contact: avatarContact,
+                    emailFallback: avatarEmail,
+                    size: 40
                 )
                 .environmentObject(savedAddresses)
                 if showUnreadDot && !message.isRead {
                     Circle()
                         .fill(Color.blue)
-                        .frame(width: 8, height: 8)
-                        .offset(x: 20, y: -2)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().strokeBorder(Color(nsColor: .textBackgroundColor), lineWidth: 1.5))
+                        .offset(x: 2, y: -2)
                 }
             }
+            .frame(width: 40, height: 40)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
@@ -455,6 +467,7 @@ private struct MessageRowContent: View {
                     .lineLimit(2)
             }
         }
+        .padding(.leading, 2)
         .contentShape(Rectangle())
     }
 

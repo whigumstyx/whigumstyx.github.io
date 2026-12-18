@@ -74,6 +74,7 @@ final class MailService: ObservableObject {
             }
             let blocked = MailBlacklistStore.shared.apply(to: &imported)
             try store.upsertMany(imported)
+            SavedAddressStore.shared.rememberSenders(from: imported)
             let proto = account.receiveProtocol.rawValue
             if imported.isEmpty {
                 statusMessage = "Up to date — no new \(proto) messages."
@@ -114,6 +115,7 @@ final class MailService: ObservableObject {
             )
             let blocked = MailBlacklistStore.shared.apply(to: &imported)
             try store.upsertMany(imported)
+            SavedAddressStore.shared.rememberSenders(from: imported)
 
             // Upgrade older Graph downloads (HTML body / attachments).
             statusMessage = "Updating Microsoft messages…"

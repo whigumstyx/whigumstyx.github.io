@@ -202,12 +202,26 @@ final class SavedAddressStore: ObservableObject {
         return NSImage(contentsOf: url)
     }
 
-    /// First-run helper: learn recipients from previously sent mail.
+    /// First-run helper: learn recipients from sent mail and senders from inbox.
     func seedIfEmpty(from messages: [MailMessage]) {
         guard contacts.isEmpty else { return }
-        for message in messages where message.folder == .sent {
-            remember(from: message.to)
-            remember(from: message.cc)
+        for message in messages {
+            switch message.folder {
+            case .sent, .drafts:
+                remember(from: message.to)
+                remember(from: message.cc)
+            case .inbox, .spam, .trash, .custom:
+                remember(from: message.from)
+                remember(from: message.replyTo)
+            }
+        }
+    }
+
+    /// Learn senders from newly downloaded mail so address-book photos can match inbox rows.
+    func rememberSenders(from messages: [MailMessage]) {
+        for message in messages {
+            remember(from: message.from)
+            remember(from: message.replyTo)
         }
     }
 
@@ -289,7 +303,7 @@ final class SavedAddressStore: ObservableObject {
     }
 }
 
-/// Circular contact avatar (photo or initials).
+/// Circular contact avatar (address-book photo, initials, or person silhouette).
 struct ContactAvatarView: View {
     let contact: SavedContact?
     var emailFallback: String = ""
@@ -302,30 +316,40 @@ struct ContactAvatarView: View {
         return savedAddresses.contact(forEmail: emailFallback)
     }
 
+    private var photo: NSImage? {
+        if let contact = resolved {
+            return savedAddresses.loadImage(for: contact)
+        }
+        return savedAddresses.image(forEmail: emailFallback)
+    }
+
     var body: some View {
         let contact = resolved
+        let photo = self.photo
         ZStack {
             Circle()
                 .fill(Color.primary.opacity(0.12))
-            if let contact, let image = savedAddresses.loadImage(for: contact) {
-                Image(nsImage: image)
+            if let photo, photo.isValid {
+                Image(nsImage: photo)
                     .resizable()
+                    .interpolation(.high)
                     .scaledToFill()
-            } else {
-                Text(contact?.initials ?? initials(from: emailFallback))
-                    .font(.system(size: max(9, size * 0.36), weight: .semibold))
+                    .frame(width: size, height: size)
+                    .clipped()
+            } else if let initials = contact?.initials, !initials.isEmpty {
+                Text(initials)
+                    .font(.system(size: max(10, size * 0.34), weight: .semibold))
                     .foregroundStyle(.secondary)
+            } else {
+                Image(systemName: "person.fill")
+                    .font(.system(size: max(12, size * 0.42), weight: .medium))
+                    .foregroundStyle(.secondary.opacity(0.85))
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+        .id("avatar-\(contact?.id.uuidString ?? emailFallback)-\(contact?.imageFileName ?? "none")")
         .accessibilityHidden(true)
-    }
-
-    private func initials(from email: String) -> String {
-        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let first = trimmed.first else { return "?" }
-        return String(first).uppercased()
     }
 }
