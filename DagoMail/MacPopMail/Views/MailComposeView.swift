@@ -45,6 +45,10 @@ struct MailComposeView: View {
     @State private var selectedSignatureID: UUID?
     @State private var didApplyDefaultSignature = false
     @State private var isFileDropTargeted = false
+    /// Height of the new-message editor when a quoted original is shown (reply/forward).
+    /// Window growth goes to the original pane; drag the separator to change this.
+    @State private var composeBodyHeight: CGFloat = 200
+    @State private var composeBodyHeightDragStart: CGFloat?
 
     let mode: ComposeMode
     let accountEmail: String
@@ -179,11 +183,16 @@ struct MailComposeView: View {
             ComposeFormatBar(bridge: editorBridge, textSize: CGFloat(appearance.bodyFontSize))
             Divider()
 
-            ComposeRichTextEditor(
-                attributedText: $attributedBody,
-                bridge: editorBridge,
-                fontSize: CGFloat(appearance.bodyFontSize)
-            )
+            if let quotedSource {
+                // Reply/forward: fixed compose height (drag separator) + flexible original pane
+                // (window bottom stretch reveals more of the previous email).
+                composeWithQuotedSplit(quotedSource)
+            } else {
+                ComposeRichTextEditor(
+                    attributedText: $attributedBody,
+                    bridge: editorBridge,
+                    fontSize: CGFloat(appearance.bodyFontSize)
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 8)
                 .padding(.top, 4)
@@ -191,19 +200,14 @@ struct MailComposeView: View {
                 .onChange(of: attributedBody.string) { _, newValue in
                     messageText = newValue
                 }
-                // Quote under the editor; attachments sit at the bottom like the reader.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        if let quotedSource {
-                            originalMessagePane(quotedSource)
-                        }
-                        if !pendingAttachments.isEmpty {
-                            AttachmentsPanel(attachments: pendingAttachments) { attachment in
-                                pendingAttachments.removeAll { $0.id == attachment.id }
-                            }
+                    if !pendingAttachments.isEmpty {
+                        AttachmentsPanel(attachments: pendingAttachments) { attachment in
+                            pendingAttachments.removeAll { $0.id == attachment.id }
                         }
                     }
                 }
+            }
         }
         .frame(minWidth: 560, minHeight: 420)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -337,9 +341,99 @@ struct MailComposeView: View {
         return ComposeRichTextHTML.attributed(fromPlain: message.body, fontSize: size)
     }
 
+    /// Editor + drag handle + original message. Compose height is sticky; leftover
+    /// vertical space (including window growth) goes to the quoted pane.
+    private func composeWithQuotedSplit(_ message: MailMessage) -> some View {
+        VStack(spacing: 0) {
+            GeometryReader { geo in
+                let minCompose: CGFloat = 96
+                let minQuote: CGFloat = 140
+                let handleHeight: CGFloat = 10
+                let maxCompose = max(minCompose, geo.size.height - minQuote - handleHeight)
+                let clampedCompose = min(max(composeBodyHeight, minCompose), maxCompose)
+
+                VStack(spacing: 0) {
+                    ComposeRichTextEditor(
+                        attributedText: $attributedBody,
+                        bridge: editorBridge,
+                        fontSize: CGFloat(appearance.bodyFontSize)
+                    )
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .frame(height: clampedCompose, alignment: .top)
+                    .clipped()
+                    .onChange(of: attributedBody.string) { _, newValue in
+                        messageText = newValue
+                    }
+
+                    composeQuoteResizeHandle(maxCompose: maxCompose, minCompose: minCompose)
+                        .frame(height: handleHeight)
+
+                    originalMessagePane(message)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                .onAppear {
+                    composeBodyHeight = min(max(composeBodyHeight, minCompose), maxCompose)
+                }
+                .onChange(of: maxCompose) { _, newMax in
+                    if composeBodyHeight > newMax {
+                        composeBodyHeight = newMax
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if !pendingAttachments.isEmpty {
+                AttachmentsPanel(attachments: pendingAttachments) { attachment in
+                    pendingAttachments.removeAll { $0.id == attachment.id }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func composeQuoteResizeHandle(maxCompose: CGFloat, minCompose: CGFloat) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(height: 1)
+                .frame(maxWidth: .infinity)
+            Color.clear
+                .contentShape(Rectangle())
+                .onHover { hovering in
+                    if hovering {
+                        NSCursor.resizeUpDown.push()
+                    } else {
+                        NSCursor.pop()
+                    }
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 1)
+                        .onChanged { value in
+                            if composeBodyHeightDragStart == nil {
+                                composeBodyHeightDragStart = composeBodyHeight
+                            }
+                            let start = composeBodyHeightDragStart ?? composeBodyHeight
+                            composeBodyHeight = min(
+                                max(start + value.translation.height, minCompose),
+                                maxCompose
+                            )
+                        }
+                        .onEnded { _ in
+                            composeBodyHeightDragStart = nil
+                        }
+                )
+                .help("Drag to resize the new message")
+        }
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
     private func originalMessagePane(_ message: MailMessage) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
             // Match received-mail header typography (Header font setting).
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -404,9 +498,9 @@ struct MailComposeView: View {
                     }
                 }
             }
-            .frame(minHeight: 160, idealHeight: 220, maxHeight: 280)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.92))
     }
 
