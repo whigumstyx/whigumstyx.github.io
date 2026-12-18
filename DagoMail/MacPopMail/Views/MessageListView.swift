@@ -294,8 +294,9 @@ private struct SwipeableMessageRow: View {
                 Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
             }
         )
-        // Pass-through monitor: watches horizontal drags without stealing List clicks.
-        .background {
+        // Pass-through monitor: watches left-swipes without stealing List clicks;
+        // once recognized it consumes drag events so `.draggable` cannot cancel the swipe.
+        .overlay {
             PassThroughSwipeMonitor(
                 revealWidth: revealWidth,
                 isOpen: isOpen,
@@ -306,6 +307,7 @@ private struct SwipeableMessageRow: View {
                     finishSwipe(translation: translation, predicted: predicted)
                 }
             )
+            .allowsHitTesting(false)
         }
         .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
         .onChange(of: isOpen) { _, open in

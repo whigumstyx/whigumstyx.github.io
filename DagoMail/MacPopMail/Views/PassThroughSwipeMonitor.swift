@@ -3,6 +3,9 @@ import SwiftUI
 
 /// Observes horizontal mouse drags inside its bounds without becoming the hit target,
 /// so SwiftUI `List` selection clicks still reach the row.
+///
+/// Once a left-swipe is recognized, subsequent drag/up events are **consumed** (`nil`)
+/// so row `.draggable` / List drag-and-drop cannot steal the gesture.
 struct PassThroughSwipeMonitor: NSViewRepresentable {
     var revealWidth: CGFloat
     var isOpen: Bool
@@ -45,6 +48,14 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         /// Never claim hits — clicks fall through to the SwiftUI List row.
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        override func layout() {
+            super.layout()
+            // Keep a real layout size even though we never accept hits.
+            if bounds.width < 1 || bounds.height < 1, let superview {
+                frame = superview.bounds
+            }
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
@@ -61,8 +72,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         private func installMonitor() {
             removeMonitor()
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
-                self?.handle(event)
-                return event
+                guard let self else { return event }
+                return self.handle(event) ? nil : event
             }
         }
 
@@ -76,33 +87,36 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         }
 
         private func locationInView(_ event: NSEvent) -> NSPoint? {
-            guard let window else { return nil }
+            guard window != nil else { return nil }
             let loc = convert(event.locationInWindow, from: nil)
-            // Expand slightly so fast drags near the edge still count.
-            let pad: CGFloat = 2
+            let pad: CGFloat = 4
             let area = bounds.insetBy(dx: -pad, dy: -pad)
             guard area.contains(loc) || tracking else { return nil }
-            _ = window
             return loc
         }
 
-        private func handle(_ event: NSEvent) {
+        /// Returns `true` when the event should be discarded (swipe owns the gesture).
+        private func handle(_ event: NSEvent) -> Bool {
             switch event.type {
             case .leftMouseDown:
-                guard let loc = locationInView(event), bounds.insetBy(dx: -2, dy: -2).contains(loc) else { return }
+                guard let loc = locationInView(event), bounds.insetBy(dx: -4, dy: -4).contains(loc) else {
+                    return false
+                }
                 tracking = true
                 swiping = false
                 startX = event.locationInWindow.x
                 lastX = startX
                 lastEventTime = event.timestamp
                 velocityX = 0
+                return false
 
             case .leftMouseDragged:
-                guard tracking else { return }
+                guard tracking else { return false }
                 let x = event.locationInWindow.x
                 let dx = x - startX
                 let absDx = abs(dx)
-                let horizontal = absDx > 14 && absDx > abs(event.deltaY) * 1.35
+                // Beat `.draggable`’s threshold: recognize left-swipe early.
+                let horizontal = absDx > 6 && absDx > abs(event.deltaY) * 1.15
 
                 let dt = max(0.001, event.timestamp - lastEventTime)
                 velocityX = CGFloat((x - lastX) / dt)
@@ -110,10 +124,14 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 lastEventTime = event.timestamp
 
                 if !swiping {
-                    if horizontal || (isOpen && absDx > 8) {
+                    if (horizontal && dx < 0) || (isOpen && absDx > 4) {
                         swiping = true
+                    } else if absDx > 6 && dx > 0 && !isOpen {
+                        // Rightward drag — let `.draggable` / scroll own it.
+                        tracking = false
+                        return false
                     } else {
-                        return
+                        return false
                     }
                 }
 
@@ -126,9 +144,10 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     }
                     onChanged?(translation)
                 }
+                return true
 
             case .leftMouseUp:
-                guard tracking else { return }
+                guard tracking else { return false }
                 let x = event.locationInWindow.x
                 let dx = x - startX
                 let wasSwiping = swiping
@@ -138,9 +157,10 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     let predicted = dx + velocityX * 0.12
                     onEnded?(dx, predicted)
                 }
+                return wasSwiping
 
             default:
-                break
+                return false
             }
         }
     }
