@@ -111,7 +111,8 @@ struct ContentView: View {
             .tint(appearance.accentColor)
             .background(appearance.windowBackground)
             .preferredColorScheme(appearance.preferredColorScheme)
-            .navigationTitle(workspaceTitle)
+            // Title omitted — workspace name already appears in the leading tab switcher.
+            .navigationTitle("")
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search mail")
             // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
             // Workspace tabs sit on the leading edge of the same toolbar row.
@@ -168,14 +169,6 @@ struct ContentView: View {
                 try? store.markRead(newValue, isRead: true)
                 Task { await mailService.ensureAttachments(for: newValue) }
             }
-        }
-    }
-
-    private var workspaceTitle: String {
-        switch workspace {
-        case .email: return store.displayName(for: folder)
-        case .calendar: return "Calendar"
-        case .browser: return "Browser"
         }
     }
 

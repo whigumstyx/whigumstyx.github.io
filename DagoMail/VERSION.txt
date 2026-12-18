@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v124-active-tab-fill
+DagoMail build stamp: 2026-12-18-dagomail-v125-hide-workspace-nav-title
