@@ -516,7 +516,7 @@ struct SettingsView: View {
                 }
             }
         } label: {
-            ContactAvatarView(contact: contact, size: 36)
+            ContactAvatarView(contact: contact, size: 36, showsContactMenu: false)
                 .environmentObject(savedAddresses)
                 .overlay {
                     if photoDropTargetID == contact.id {

@@ -308,8 +308,13 @@ struct ContactAvatarView: View {
     let contact: SavedContact?
     var emailFallback: String = ""
     var size: CGFloat = 28
+    /// When false, skips the contact-card context menu (e.g. nested in another Menu).
+    var showsContactMenu: Bool = true
+    /// Optional left-click (inbox row selection, etc.).
+    var onTap: (() -> Void)? = nil
 
     @EnvironmentObject private var savedAddresses: SavedAddressStore
+    @State private var showContactCard = false
 
     /// Apple-icon-like continuous corner radius (~22% of side).
     private var cornerRadius: CGFloat { size * 0.22 }
@@ -323,6 +328,20 @@ struct ContactAvatarView: View {
         return savedAddresses.contact(forEmail: emailFallback)
     }
 
+    private var cardEmail: String {
+        if let email = resolved?.email, !email.isEmpty { return email }
+        return SavedAddressStore.normalize(MailAddressParsing.extract(emailFallback))
+    }
+
+    private var cardNameHint: String {
+        if let name = resolved?.displayName, !name.isEmpty { return name }
+        return MailAddressParsing.displayName(from: emailFallback) ?? ""
+    }
+
+    private var canOpenCard: Bool {
+        showsContactMenu && !cardEmail.isEmpty
+    }
+
     private var photo: NSImage? {
         if let contact = resolved {
             return savedAddresses.loadImage(for: contact)
@@ -333,6 +352,39 @@ struct ContactAvatarView: View {
     var body: some View {
         let contact = resolved
         let photo = self.photo
+        avatarGlyph(contact: contact, photo: photo)
+            .frame(width: size, height: size)
+            .clipShape(avatarShape)
+            .overlay(avatarShape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+            .contentShape(avatarShape)
+            .id("avatar-\(contact?.id.uuidString ?? emailFallback)-\(contact?.imageFileName ?? "none")")
+            .accessibilityLabel(accessibilityName)
+            .accessibilityAddTraits(.isButton)
+            .onTapGesture {
+                onTap?()
+            }
+            .contextMenu {
+                if canOpenCard {
+                    Button("View Contact Card") {
+                        showContactCard = true
+                    }
+                }
+            }
+            .sheet(isPresented: $showContactCard) {
+                ContactCardView(email: cardEmail, initialDisplayName: cardNameHint)
+                    .environmentObject(savedAddresses)
+            }
+            .help(canOpenCard ? "Right-click for contact card" : "")
+    }
+
+    private var accessibilityName: String {
+        if let name = resolved?.displayName, !name.isEmpty { return name }
+        if !cardEmail.isEmpty { return cardEmail }
+        return "Contact"
+    }
+
+    @ViewBuilder
+    private func avatarGlyph(contact: SavedContact?, photo: NSImage?) -> some View {
         ZStack {
             avatarShape
                 .fill(Color.primary.opacity(0.12))
@@ -347,16 +399,22 @@ struct ContactAvatarView: View {
                 Text(initials)
                     .font(.system(size: max(10, size * 0.34), weight: .semibold))
                     .foregroundStyle(.secondary)
+            } else if !cardEmail.isEmpty {
+                Text(fallbackInitials(from: cardEmail))
+                    .font(.system(size: max(10, size * 0.34), weight: .semibold))
+                    .foregroundStyle(.secondary)
             } else {
                 Image(systemName: "person.fill")
                     .font(.system(size: max(12, size * 0.42), weight: .medium))
                     .foregroundStyle(.secondary.opacity(0.85))
             }
         }
-        .frame(width: size, height: size)
-        .clipShape(avatarShape)
-        .overlay(avatarShape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
-        .id("avatar-\(contact?.id.uuidString ?? emailFallback)-\(contact?.imageFileName ?? "none")")
-        .accessibilityHidden(true)
+    }
+
+    private func fallbackInitials(from email: String) -> String {
+        let local = email.split(separator: "@").first.map(String.init) ?? email
+        let parts = local.split { $0 == "." || $0 == "_" || $0 == "-" || $0 == " " }
+        let letters = parts.prefix(2).compactMap { $0.first.map(String.init) }
+        return letters.joined().uppercased()
     }
 }

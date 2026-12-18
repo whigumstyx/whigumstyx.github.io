@@ -54,6 +54,9 @@ struct MessageListView: View {
                         onOpenChange: { open in
                             openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
                         },
+                        onSelectRow: {
+                            selectedIDs = [message.id]
+                        },
                         onDelete: {
                             let ids = actionIDs(containing: message.id)
                             if folder == .trash {
@@ -238,6 +241,7 @@ private struct SwipeableMessageRow: View {
     let isSelected: Bool
     let isOpen: Bool
     var onOpenChange: (Bool) -> Void
+    var onSelectRow: () -> Void
     var onDelete: () -> Void
     var onReply: () -> Void
     var onReplyAll: () -> Void
@@ -263,14 +267,17 @@ private struct SwipeableMessageRow: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            // Content never claims hits — List selection needs the full row (not just the padding edges).
-            MessageRowContent(message: message, showUnreadDot: showUnreadDot)
+            // Text is non-hit-testable so List selection works; avatar stays clickable for contact card.
+            MessageRowContent(
+                message: message,
+                showUnreadDot: showUnreadDot,
+                onSelectRow: onSelectRow
+            )
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { rowChrome }
                 .offset(x: offset)
-                .allowsHitTesting(false)
 
             // Trailing actions sit above the row only while revealed so their buttons stay clickable.
             swipeActionPanel
@@ -422,6 +429,7 @@ private struct MessageRowContent: View {
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     let message: MailMessage
     let showUnreadDot: Bool
+    var onSelectRow: () -> Void = {}
 
     private var avatarEmail: String {
         showsSenderAsHeadline ? message.from : message.to
@@ -438,7 +446,8 @@ private struct MessageRowContent: View {
                 ContactAvatarView(
                     contact: avatarContact,
                     emailFallback: avatarEmail,
-                    size: 40
+                    size: 40,
+                    onTap: onSelectRow
                 )
                 .environmentObject(savedAddresses)
                 if showUnreadDot && !message.isRead {
@@ -447,10 +456,10 @@ private struct MessageRowContent: View {
                         .frame(width: 9, height: 9)
                         .overlay(Circle().strokeBorder(Color(nsColor: .textBackgroundColor), lineWidth: 1.5))
                         .offset(x: 2, y: -2)
+                        .allowsHitTesting(false)
                 }
             }
             .frame(width: 40, height: 40)
-            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -483,9 +492,10 @@ private struct MessageRowContent: View {
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Let List selection receive clicks on the text; avatar keeps its own hits for the card menu.
+            .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
     }
 
     private var showsSenderAsHeadline: Bool {

@@ -102,7 +102,11 @@ struct MessageDetailView: View {
         let cc = message.cc.trimmingCharacters(in: .whitespacesAndNewlines)
 
         return HStack(alignment: .top, spacing: 12) {
-            ContactAvatarView(contact: nil, emailFallback: message.from, size: 48)
+            ContactAvatarView(
+                contact: savedAddresses.contact(forEmail: message.from),
+                emailFallback: message.from,
+                size: 48
+            )
                 .environmentObject(savedAddresses)
                 .padding(.top, 2)
 

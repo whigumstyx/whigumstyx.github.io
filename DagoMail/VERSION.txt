@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v136-calendar-repeat-occurrences
+DagoMail build stamp: 2026-12-18-dagomail-v137-avatar-contact-card
