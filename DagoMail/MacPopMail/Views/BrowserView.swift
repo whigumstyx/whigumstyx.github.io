@@ -61,9 +61,17 @@ struct BrowserView: View {
         .onChange(of: session.selectedTabID) { _, _ in
             syncAddressFromActiveTab()
             activeBridge.refreshNavigationState()
+            if isActiveTabBlank {
+                focusAddressBarSelectingAll()
+            }
         }
         .onChange(of: activeBridge.pageURL) { _, url in
             guard let url else { return }
+            if Self.isBlankURL(url.absoluteString) {
+                addressText = ""
+                session.updateActiveTab(url: BrowserSessionController.blankURL, title: activeBridge.pageTitle)
+                return
+            }
             addressText = url.absoluteString
             session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
             visitHistory.record(urlString: url.absoluteString, title: activeBridge.pageTitle)
@@ -382,7 +390,7 @@ struct BrowserView: View {
         return Button {
             session.addBlankTab()
             addressText = ""
-            addressFocused = true
+            focusAddressBarSelectingAll()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "plus")
@@ -724,11 +732,53 @@ struct BrowserView: View {
         }
     }
 
+    private var isActiveTabBlank: Bool {
+        let raw = activeBridge.pageURL?.absoluteString
+            ?? session.activeTab?.urlString
+            ?? ""
+        return Self.isBlankURL(raw)
+    }
+
+    private static func isBlankURL(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed == BrowserSessionController.blankURL
+    }
+
+    /// Focus the omnibox and select its contents so typing replaces the address immediately.
+    private func focusAddressBarSelectingAll() {
+        addressFocused = true
+        showAddressSuggestions = true
+        // WebView / tab swap often steals first responder; re-assert after layout.
+        DispatchQueue.main.async {
+            self.addressFocused = true
+            self.selectAllInAddressField()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                self.addressFocused = true
+                self.selectAllInAddressField()
+            }
+        }
+    }
+
+    private func selectAllInAddressField() {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        if let text = window.firstResponder as? NSText {
+            text.selectAll(nil)
+            return
+        }
+        if let field = window.firstResponder as? NSTextField {
+            field.selectText(nil)
+            return
+        }
+        if let editor = window.fieldEditor(false, for: nil) {
+            editor.selectAll(nil)
+        }
+    }
+
     private func syncAddressFromActiveTab() {
         let raw = activeBridge.pageURL?.absoluteString
             ?? session.activeTab?.urlString
             ?? ""
-        if raw.isEmpty || raw == BrowserSessionController.blankURL {
+        if Self.isBlankURL(raw) {
             addressText = ""
         } else {
             addressText = raw
