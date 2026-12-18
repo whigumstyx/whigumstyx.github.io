@@ -283,11 +283,12 @@ private struct SwipeableMessageRow: View {
                                     : Color.clear)
                         )
                 }
+                .contentShape(Rectangle())
                 .offset(x: offset)
-                .gesture(swipeGesture)
-                .onTapGesture {
-                    if isOpen { close() }
-                }
+                // simultaneous so List selection clicks still work; exclusive .gesture ate taps.
+                .simultaneousGesture(swipeGesture)
+                // Only intercept taps when open (closing the swipe); otherwise List must receive them.
+                .modifier(SwipeOpenTapCloser(isOpen: isOpen, close: close))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
@@ -375,9 +376,12 @@ private struct SwipeableMessageRow: View {
     }
 
     private var swipeGesture: some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 18)
             .onChanged { value in
                 let translation = value.translation.width
+                let vertical = abs(value.translation.height)
+                // Ignore mostly-vertical drags so scrolling / clicks aren't captured.
+                guard abs(translation) > vertical else { return }
                 if translation < 0 {
                     offset = max(-revealWidth, translation)
                 } else if isOpen {
@@ -385,7 +389,15 @@ private struct SwipeableMessageRow: View {
                 }
             }
             .onEnded { value in
-                let shouldOpen = value.translation.width < -(revealWidth * 0.35)
+                let translation = value.translation.width
+                let vertical = abs(value.translation.height)
+                guard abs(translation) > vertical || isOpen else {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        offset = isOpen ? -revealWidth : 0
+                    }
+                    return
+                }
+                let shouldOpen = translation < -(revealWidth * 0.35)
                     || value.predictedEndTranslation.width < -(revealWidth * 0.5)
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                     if shouldOpen {
@@ -403,6 +415,21 @@ private struct SwipeableMessageRow: View {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
             offset = 0
             onOpenChange(false)
+        }
+    }
+}
+
+/// Adds a close-on-tap only while the swipe strip is open, so closed rows stay List-selectable.
+private struct SwipeOpenTapCloser: ViewModifier {
+    let isOpen: Bool
+    let close: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isOpen {
+            content.onTapGesture(perform: close)
+        } else {
+            content
         }
     }
 }
