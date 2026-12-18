@@ -170,12 +170,14 @@ struct MessageListView: View {
                 )
             }
 
-            Menu("Flag") {
+            Menu {
                 FlagMenuContent(
                     current: message.flagColor,
                     onSet: { onSetFlag(message.id, $0) },
                     onToggle: { onToggleFlag(message.id) }
                 )
+            } label: {
+                Label("Flag", systemImage: "flag")
             }
 
             Divider()

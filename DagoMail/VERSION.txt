@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-17-dagomail-v113-swipe-delete-inline
+DagoMail build stamp: 2026-12-17-dagomail-v114-flag-menu-icon
