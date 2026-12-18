@@ -358,35 +358,56 @@ struct BrowserView: View {
     // MARK: - Page tabs
 
     private var pageTabBar: some View {
-        HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: -12) {
-                    ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
-                        pageTabChip(tab, index: index)
-                            .zIndex(tabStackZIndex(for: tab, index: index))
-                    }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: -12) {
+                ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
+                    pageTabChip(tab, index: index)
+                        .zIndex(tabStackZIndex(for: tab, index: index))
                 }
-                .padding(.leading, 10)
-                .padding(.trailing, 18)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
+                // Always sits just right of the last open tab.
+                createNewTabChip
+                    .zIndex(0.5)
             }
-
-            Button {
-                session.addBlankTab()
-                addressText = ""
-                addressFocused = true
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("New blank tab")
-            .padding(.trailing, 8)
+            .padding(.leading, 10)
+            .padding(.trailing, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
         }
         .background(appearance.themeTemplate.chromeBackground.opacity(0.92))
+    }
+
+    /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
+    private var createNewTabChip: some View {
+        let shape = FolderTabShape(cornerRadius: 7, slant: 14)
+        return Button {
+            session.addBlankTab()
+            addressText = ""
+            addressFocused = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.secondary)
+                Text("Create New Tab")
+                    .font(.system(size: 11, weight: .regular))
+                    .lineLimit(1)
+                    .foregroundStyle(Color.primary.opacity(0.85))
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 22)
+            .padding(.vertical, 7)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground.opacity(0.92))
+                shape
+                    .stroke(appearance.themeTemplate.hairline.opacity(0.9), lineWidth: 1)
+                    .shadow(color: Color.black.opacity(0.22), radius: 2, x: 1.5, y: 1.5)
+            }
+        }
+        .help("New blank tab")
     }
 
     private func tabStackZIndex(for tab: BrowserTabItem, index: Int) -> Double {
