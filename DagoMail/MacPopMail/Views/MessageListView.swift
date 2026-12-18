@@ -77,7 +77,8 @@ struct MessageListView: View {
                         }
                     )
                     .tag(message.id)
-                    .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
+                    // Zero insets so List’s native selection doesn’t ring a card-shaped hole.
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     // Selection fill lives on the sliding row content so blue moves with the swipe.
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
@@ -262,33 +263,21 @@ private struct SwipeableMessageRow: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
+            // Content never claims hits — List selection needs the full row (not just the padding edges).
+            MessageRowContent(message: message, showUnreadDot: showUnreadDot)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { rowChrome }
+                .offset(x: offset)
+                .allowsHitTesting(false)
+
+            // Trailing actions sit above the row only while revealed so their buttons stay clickable.
             swipeActionPanel
                 .frame(width: revealWidth)
                 .frame(maxHeight: .infinity)
-                .opacity(offset < 0 || isOpen ? 1 : 0)
-                .allowsHitTesting(isOpen)
-
-            MessageRowContent(message: message, showUnreadDot: showUnreadDot)
-                .padding(.vertical, 2)
-                .padding(.trailing, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    // Selection (and opaque cover while sliding) rides with the email content.
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(
-                            isSelected
-                                ? appearance.themeTemplate.listRowSelection
-                                : (offset != 0 || isOpen
-                                    ? appearance.themeTemplate.listBackground
-                                    : Color.clear)
-                        )
-                }
-                .contentShape(Rectangle())
-                .offset(x: offset)
-                // simultaneous so List selection clicks still work; exclusive .gesture ate taps.
-                .simultaneousGesture(swipeGesture)
-                // Only intercept taps when open (closing the swipe); otherwise List must receive them.
-                .modifier(SwipeOpenTapCloser(isOpen: isOpen, close: close))
+                .opacity(offset < -4 || isOpen ? 1 : 0)
+                .allowsHitTesting(isOpen || offset < -revealWidth * 0.5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
@@ -298,6 +287,19 @@ private struct SwipeableMessageRow: View {
                 Color.clear.preference(key: RowWidthKey.self, value: geo.size.width)
             }
         )
+        // Pass-through monitor: watches horizontal drags without stealing List clicks.
+        .background {
+            PassThroughSwipeMonitor(
+                revealWidth: revealWidth,
+                isOpen: isOpen,
+                onChanged: { translation in
+                    offset = translation
+                },
+                onEnded: { translation, predicted in
+                    finishSwipe(translation: translation, predicted: predicted)
+                }
+            )
+        }
         .onPreferenceChange(RowWidthKey.self) { rowWidth = $0 }
         .onChange(of: isOpen) { _, open in
             withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
@@ -307,6 +309,38 @@ private struct SwipeableMessageRow: View {
         .onChange(of: revealWidth) { _, width in
             if isOpen {
                 offset = -width
+            }
+        }
+        .onChange(of: isSelected) { _, selected in
+            // Clicking another / this row via List should tuck the strip away.
+            if selected && isOpen {
+                close()
+            }
+        }
+    }
+
+    private var rowChrome: some View {
+        // Sharp full-bleed fill (no rounded “card”) so it matches List selection, not a pill inside blue.
+        Rectangle()
+            .fill(
+                isSelected
+                    ? appearance.themeTemplate.listRowSelection
+                    : (offset != 0 || isOpen
+                        ? appearance.themeTemplate.listBackground
+                        : Color.clear)
+            )
+    }
+
+    private func finishSwipe(translation: CGFloat, predicted: CGFloat) {
+        let shouldOpen = translation < -(revealWidth * 0.35)
+            || predicted < -(revealWidth * 0.5)
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            if shouldOpen {
+                offset = -revealWidth
+                onOpenChange(true)
+            } else {
+                offset = 0
+                onOpenChange(false)
             }
         }
     }
@@ -375,61 +409,10 @@ private struct SwipeableMessageRow: View {
         .help(title)
     }
 
-    private var swipeGesture: some Gesture {
-        DragGesture(minimumDistance: 18)
-            .onChanged { value in
-                let translation = value.translation.width
-                let vertical = abs(value.translation.height)
-                // Ignore mostly-vertical drags so scrolling / clicks aren't captured.
-                guard abs(translation) > vertical else { return }
-                if translation < 0 {
-                    offset = max(-revealWidth, translation)
-                } else if isOpen {
-                    offset = min(0, -revealWidth + translation)
-                }
-            }
-            .onEnded { value in
-                let translation = value.translation.width
-                let vertical = abs(value.translation.height)
-                guard abs(translation) > vertical || isOpen else {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        offset = isOpen ? -revealWidth : 0
-                    }
-                    return
-                }
-                let shouldOpen = translation < -(revealWidth * 0.35)
-                    || value.predictedEndTranslation.width < -(revealWidth * 0.5)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                    if shouldOpen {
-                        offset = -revealWidth
-                        onOpenChange(true)
-                    } else {
-                        offset = 0
-                        onOpenChange(false)
-                    }
-                }
-            }
-    }
-
     private func close() {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
             offset = 0
             onOpenChange(false)
-        }
-    }
-}
-
-/// Adds a close-on-tap only while the swipe strip is open, so closed rows stay List-selectable.
-private struct SwipeOpenTapCloser: ViewModifier {
-    let isOpen: Bool
-    let close: () -> Void
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isOpen {
-            content.onTapGesture(perform: close)
-        } else {
-            content
         }
     }
 }
