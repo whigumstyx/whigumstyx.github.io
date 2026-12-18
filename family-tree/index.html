@@ -876,7 +876,6 @@ function renderNode(n, hitset) {
     rc.addEventListener("click", () => { if (moved < 6 && PIDX[r.id]) select(r.id); });
     g.appendChild(rc);
   }
-  g.appendChild(dishFill(n));
   if (!chip) g.appendChild(el("rect", { x: 0, y: 4, width: 5, height: n.h - 8, rx: 2, fill: GENC[(n.gen - 1) % 6], "pointer-events": "none" }));
   const photo = "";
   const col = rightCol(!!photo);
