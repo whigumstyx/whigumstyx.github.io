@@ -124,8 +124,9 @@ final class AppearanceSettings: ObservableObject {
         font(named: headerFontName, size: headerFontSize + 2, weight: .semibold)
     }
 
+    /// From / To / Reply-To / Cc — same point size as the subject line.
     var headerFontMeta: Font {
-        font(named: headerFontName, size: max(10, headerFontSize - 1))
+        font(named: headerFontName, size: headerFontSize + 2)
     }
 
     var bodyCSSFamily: String {
