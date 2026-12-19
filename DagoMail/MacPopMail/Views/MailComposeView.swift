@@ -361,7 +361,8 @@ struct MailComposeView: View {
             ],
             documentAttributes: nil
            ) {
-            return ComposeRichTextHTML.normalized(parsed, fontSize: size)
+            // Keep HTML font sizes / faces from the quoted message when present.
+            return parsed
         }
         return ComposeRichTextHTML.attributed(fromPlain: message.body, fontSize: size)
     }

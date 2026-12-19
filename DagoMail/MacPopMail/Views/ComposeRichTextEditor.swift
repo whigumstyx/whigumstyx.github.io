@@ -33,7 +33,7 @@ enum ComposeFormatAction {
 @MainActor
 final class ComposeEditorBridge: ObservableObject {
     weak var textView: NSTextView?
-    /// Compose keeps one body size across chrome and editor.
+    /// Default size for new typing when the caret has no richer font yet.
     var baseFontSize: CGFloat = 14
 
     private var defaultFont: NSFont {
@@ -44,30 +44,14 @@ final class ComposeEditorBridge: ObservableObject {
         textView?.window?.makeFirstResponder(textView)
     }
 
-    /// Rewrite every run to `baseFontSize` while keeping bold/italic family traits.
-    func normalizeFontSizes(in textView: NSTextView) {
-        guard let storage = textView.textStorage, storage.length > 0 else {
-            textView.font = defaultFont
+    /// Ensure typing attributes have a font; do not rewrite existing runs.
+    func ensureTypingFont(in textView: NSTextView) {
+        if textView.typingAttributes[.font] == nil {
             textView.typingAttributes[.font] = defaultFont
-            return
         }
-        let full = NSRange(location: 0, length: storage.length)
-        storage.beginEditing()
-        storage.enumerateAttribute(.font, in: full, options: []) { value, range, _ in
-            let current = (value as? NSFont) ?? defaultFont
-            guard abs(current.pointSize - baseFontSize) > 0.25 else { return }
-            let next = NSFont(descriptor: current.fontDescriptor, size: baseFontSize) ?? defaultFont
-            storage.addAttribute(.font, value: next, range: range)
+        if textView.font == nil {
+            textView.font = defaultFont
         }
-        storage.endEditing()
-        textView.font = defaultFont
-        var typing = textView.typingAttributes
-        if let current = typing[.font] as? NSFont {
-            typing[.font] = NSFont(descriptor: current.fontDescriptor, size: baseFontSize) ?? defaultFont
-        } else {
-            typing[.font] = defaultFont
-        }
-        textView.typingAttributes = typing
     }
 
     func apply(_ action: ComposeFormatAction) {
@@ -250,20 +234,21 @@ final class ComposeEditorBridge: ObservableObject {
     }
 
     private func changeFontSize(in textView: NSTextView, to size: CGFloat) {
-        // Compose UI keeps one size — ignore per-run size changes and normalize.
-        baseFontSize = size
-        normalizeFontSizes(in: textView)
+        let clamped = max(8, min(size, 72))
+        baseFontSize = clamped
         let range = textView.selectedRange()
         if range.length == 0 {
             let current = textView.typingAttributes[.font] as? NSFont ?? defaultFont
-            textView.typingAttributes[.font] = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
+            let next = NSFont(descriptor: current.fontDescriptor, size: clamped) ?? NSFont.systemFont(ofSize: clamped)
+            textView.typingAttributes[.font] = next
+            textView.font = next
             return
         }
         guard let storage = textView.textStorage else { return }
         storage.beginEditing()
         storage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
             let current = (value as? NSFont) ?? defaultFont
-            let next = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
+            let next = NSFont(descriptor: current.fontDescriptor, size: clamped) ?? NSFont.systemFont(ofSize: clamped)
             storage.addAttribute(.font, value: next, range: subrange)
         }
         storage.endEditing()
@@ -547,7 +532,7 @@ final class ComposeBodyTextView: NSTextView {
 struct ComposeRichTextEditor: NSViewRepresentable {
     @Binding var attributedText: NSAttributedString
     @ObservedObject var bridge: ComposeEditorBridge
-    /// Single body size for the whole compose surface.
+    /// Default body size for new typing (selection can still use other sizes).
     var fontSize: CGFloat = 14
     /// Finder drops / file pastes become MIME attachments instead of path text.
     var onAttachFiles: (([URL]) -> Void)?
@@ -571,7 +556,7 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         textView.allowsUndo = true
         textView.isEditable = true
         textView.isSelectable = true
-        textView.importsGraphics = false
+        textView.importsGraphics = true
         textView.usesFontPanel = true
         textView.usesRuler = false
         textView.isAutomaticQuoteSubstitutionEnabled = true
@@ -599,7 +584,6 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         bridge.baseFontSize = fontSize
         if attributedText.length > 0 {
             textView.textStorage?.setAttributedString(attributedText)
-            bridge.normalizeFontSizes(in: textView)
         }
 
         scroll.documentView = textView
@@ -610,30 +594,24 @@ struct ComposeRichTextEditor: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? ComposeBodyTextView else { return }
-        bridge.baseFontSize = fontSize
+        // Only seed the default when the bridge has no richer size from the format bar yet.
+        if abs(bridge.baseFontSize - fontSize) < 0.25 || textView.string.isEmpty {
+            bridge.baseFontSize = fontSize
+        }
         bridge.textView = textView
         textView.onAttachFiles = onAttachFiles
         context.coordinator.parent = self
         context.coordinator.bridge = bridge
+        bridge.ensureTypingFont(in: textView)
 
         if !context.coordinator.isEditing,
            !textView.attributedString().isEqual(to: attributedText) {
             let selected = textView.selectedRange()
             textView.textStorage?.setAttributedString(attributedText)
-            bridge.normalizeFontSizes(in: textView)
             let maxLen = textView.string.utf16.count
             let location = min(selected.location, maxLen)
             let length = min(selected.length, max(0, maxLen - location))
             textView.setSelectedRange(NSRange(location: location, length: length))
-        } else {
-            // Keep typing attributes locked to the shared body size.
-            let current = textView.typingAttributes[.font] as? NSFont
-            if current == nil || abs((current?.pointSize ?? 0) - fontSize) > 0.25 {
-                let base = current.flatMap { NSFont(descriptor: $0.fontDescriptor, size: fontSize) }
-                    ?? NSFont.systemFont(ofSize: fontSize)
-                textView.typingAttributes[.font] = base
-                textView.font = NSFont.systemFont(ofSize: fontSize)
-            }
         }
     }
 
@@ -740,161 +718,224 @@ enum ComposeRichTextHTML {
 /// Thunderbird/Mail-style formatting toolbar above the compose editor.
 struct ComposeFormatBar: View {
     @ObservedObject var bridge: ComposeEditorBridge
-    /// Shared body size so chrome and editor stay consistent.
+    /// Chrome label size (not the editor run size).
     var textSize: CGFloat = 14
     /// Optional: also queue the GIF as a real MIME attachment when inserting from Giphy.
     var onAttachGIF: ((MailAttachment) -> Void)? = nil
     @State private var fontFamily = "System"
+    @State private var selectedFontSize: CGFloat = 14
     @State private var showEmojiPicker = false
     @State private var showGiphyPicker = false
+    @State private var didSeedFontSize = false
 
-    private let families = ["System", "Helvetica", "Helvetica Neue", "Arial", "Times New Roman", "Georgia", "Menlo", "Courier New"]
-    private let buttonSide: CGFloat = 36
-    private let iconSize: CGFloat = 18
+    private let families = [
+        "System", "Helvetica", "Helvetica Neue", "Arial", "Arial Black",
+        "Times New Roman", "Georgia", "Palatino", "Menlo", "Courier New",
+        "Verdana", "Trebuchet MS", "Impact"
+    ]
+    private let fontSizes: [CGFloat] = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72]
+    private let buttonSide: CGFloat = 32
+    private let iconSize: CGFloat = 15
 
     var body: some View {
-        HStack(spacing: 6) {
-            formatButton("bold", help: "Bold") { bridge.apply(.bold) }
-            formatButton("italic", help: "Italic") { bridge.apply(.italic) }
-            formatButton("underline", help: "Underline") { bridge.apply(.underline) }
-            formatButton("strikethrough", help: "Strikethrough") { bridge.apply(.strikethrough) }
-
-            barDivider
-
-            formatButton("character.superscript", help: "Superscript") { bridge.apply(.superscript) }
-            formatButton("character.subscript", help: "Subscript") { bridge.apply(.subscriptText) }
-            Button {
-                bridge.apply(.unscript)
-            } label: {
-                Text("Xₙ")
-                    .font(.system(size: textSize, weight: .semibold))
-                    .frame(width: buttonSide, height: buttonSide)
-            }
-            .help("Remove super/subscript")
-
-            barDivider
-
-            formatButton("list.bullet", help: "Bulleted list") { bridge.apply(.bulletList) }
-            formatButton("list.number", help: "Numbered list") { bridge.apply(.numberedList) }
-            formatButton("decrease.indent", help: "Decrease indent") { bridge.apply(.decreaseIndent) }
-            formatButton("increase.indent", help: "Increase indent") { bridge.apply(.increaseIndent) }
-
-            barDivider
-
-            formatButton("text.alignleft", help: "Align left") { bridge.apply(.alignLeft) }
-            formatButton("text.aligncenter", help: "Align center") { bridge.apply(.alignCenter) }
-            formatButton("text.alignright", help: "Align right") { bridge.apply(.alignRight) }
-            formatButton("text.justify", help: "Justify") { bridge.apply(.alignJustify) }
-
-            barDivider
-
-            Menu {
-                Button("2×2") { bridge.apply(.insertTable(rows: 2, columns: 2)) }
-                Button("3×3") { bridge.apply(.insertTable(rows: 3, columns: 3)) }
-                Button("4×4") { bridge.apply(.insertTable(rows: 4, columns: 4)) }
-                Divider()
-                Button("3×2") { bridge.apply(.insertTable(rows: 3, columns: 2)) }
-                Button("2×3") { bridge.apply(.insertTable(rows: 2, columns: 3)) }
-                Button("5×3") { bridge.apply(.insertTable(rows: 5, columns: 3)) }
-                Button("4×5") { bridge.apply(.insertTable(rows: 4, columns: 5)) }
-            } label: {
-                Image(systemName: "tablecells")
-                    .font(.system(size: iconSize, weight: .semibold))
-                    .frame(width: buttonSide, height: buttonSide)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .help("Insert table")
-
-            Button {
-                showEmojiPicker.toggle()
-            } label: {
-                Image(systemName: "face.smiling")
-                    .font(.system(size: iconSize, weight: .semibold))
-                    .frame(width: buttonSide, height: buttonSide)
-                    .contentShape(Rectangle())
-            }
-            .help("Insert emoji")
-            .popover(isPresented: $showEmojiPicker, arrowEdge: .bottom) {
-                ComposeEmojiPicker { emoji in
-                    bridge.insertEmoji(emoji)
-                    showEmojiPicker = false
+        VStack(alignment: .leading, spacing: 6) {
+            // Font + size first so the controls the user asked for are always visible.
+            HStack(spacing: 6) {
+                Picker("Font", selection: $fontFamily) {
+                    ForEach(families, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
                 }
+                .labelsHidden()
+                .font(.system(size: textSize))
+                .controlSize(.regular)
+                .frame(minWidth: 140, idealWidth: 168, maxWidth: 200)
+                .help("Font family")
+                .onChange(of: fontFamily) { _, name in
+                    bridge.apply(.fontFamily(name))
+                }
+
+                Picker("Size", selection: $selectedFontSize) {
+                    ForEach(fontSizes, id: \.self) { size in
+                        Text("\(Int(size))").tag(size)
+                    }
+                }
+                .labelsHidden()
+                .font(.system(size: textSize))
+                .controlSize(.regular)
+                .frame(width: 64)
+                .help("Font size")
+                .onChange(of: selectedFontSize) { _, size in
+                    bridge.apply(.fontSize(size))
+                }
+
+                Button {
+                    stepFontSize(-1)
+                } label: {
+                    Image(systemName: "textformat.size.smaller")
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .frame(width: buttonSide, height: buttonSide)
+                }
+                .help("Smaller")
+
+                Button {
+                    stepFontSize(1)
+                } label: {
+                    Image(systemName: "textformat.size.larger")
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .frame(width: buttonSide, height: buttonSide)
+                }
+                .help("Larger")
+
+                barDivider
+
+                formatButton("bold", help: "Bold") { bridge.apply(.bold) }
+                formatButton("italic", help: "Italic") { bridge.apply(.italic) }
+                formatButton("underline", help: "Underline") { bridge.apply(.underline) }
+                formatButton("strikethrough", help: "Strikethrough") { bridge.apply(.strikethrough) }
+
+                barDivider
+
+                formatButton("character.superscript", help: "Superscript") { bridge.apply(.superscript) }
+                formatButton("character.subscript", help: "Subscript") { bridge.apply(.subscriptText) }
+                Button {
+                    bridge.apply(.unscript)
+                } label: {
+                    Text("Xₙ")
+                        .font(.system(size: textSize - 1, weight: .semibold))
+                        .frame(width: buttonSide, height: buttonSide)
+                }
+                .help("Remove super/subscript")
+
+                barDivider
+
+                formatButton("link", help: "Insert link") { bridge.apply(.insertLink) }
+                formatButton("paintpalette", help: "Text color") { bridge.apply(.textColor) }
+                formatButton("paintbrush.pointed", help: "Highlight") { bridge.apply(.highlight) }
+                formatButton("eraser", help: "Clear formatting") { bridge.apply(.clearFormatting) }
+
+                Spacer(minLength: 0)
             }
 
-            Button {
-                showGiphyPicker.toggle()
-            } label: {
-                Text("GIF")
-                    .font(.system(size: textSize - 1, weight: .bold))
-                    .frame(width: buttonSide + 4, height: buttonSide)
-                    .contentShape(Rectangle())
-            }
-            .help("Insert GIF from Giphy")
-            .popover(isPresented: $showGiphyPicker, arrowEdge: .bottom) {
-                ComposeGiphyPicker { data, gif in
-                    bridge.insertGIFData(data)
-                    let safeTitle = gif.title
-                        .replacingOccurrences(of: "/", with: "-")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let filename = (safeTitle.isEmpty ? "giphy" : String(safeTitle.prefix(40))) + ".gif"
-                    onAttachGIF?(
-                        MailAttachment(
-                            filename: filename,
-                            mimeType: "image/gif",
-                            byteCount: data.count,
-                            isInline: false,
-                            contentBase64: data.base64EncodedString()
+            HStack(spacing: 6) {
+                formatButton("list.bullet", help: "Bulleted list") { bridge.apply(.bulletList) }
+                formatButton("list.number", help: "Numbered list") { bridge.apply(.numberedList) }
+                formatButton("decrease.indent", help: "Decrease indent") { bridge.apply(.decreaseIndent) }
+                formatButton("increase.indent", help: "Increase indent") { bridge.apply(.increaseIndent) }
+
+                barDivider
+
+                formatButton("text.alignleft", help: "Align left") { bridge.apply(.alignLeft) }
+                formatButton("text.aligncenter", help: "Align center") { bridge.apply(.alignCenter) }
+                formatButton("text.alignright", help: "Align right") { bridge.apply(.alignRight) }
+                formatButton("text.justify", help: "Justify") { bridge.apply(.alignJustify) }
+
+                barDivider
+
+                Menu {
+                    Button("2×2") { bridge.apply(.insertTable(rows: 2, columns: 2)) }
+                    Button("3×3") { bridge.apply(.insertTable(rows: 3, columns: 3)) }
+                    Button("4×4") { bridge.apply(.insertTable(rows: 4, columns: 4)) }
+                    Divider()
+                    Button("3×2") { bridge.apply(.insertTable(rows: 3, columns: 2)) }
+                    Button("2×3") { bridge.apply(.insertTable(rows: 2, columns: 3)) }
+                    Button("5×3") { bridge.apply(.insertTable(rows: 5, columns: 3)) }
+                    Button("4×5") { bridge.apply(.insertTable(rows: 4, columns: 5)) }
+                } label: {
+                    Image(systemName: "tablecells")
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .frame(width: buttonSide, height: buttonSide)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .help("Insert table")
+
+                Button {
+                    showEmojiPicker.toggle()
+                } label: {
+                    Image(systemName: "face.smiling")
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .frame(width: buttonSide, height: buttonSide)
+                        .contentShape(Rectangle())
+                }
+                .help("Insert emoji")
+                .popover(isPresented: $showEmojiPicker, arrowEdge: .bottom) {
+                    ComposeEmojiPicker { emoji in
+                        bridge.insertEmoji(emoji)
+                        showEmojiPicker = false
+                    }
+                }
+
+                Button {
+                    showGiphyPicker.toggle()
+                } label: {
+                    Text("GIF")
+                        .font(.system(size: textSize - 2, weight: .bold))
+                        .frame(width: buttonSide + 4, height: buttonSide)
+                        .contentShape(Rectangle())
+                }
+                .help("Insert GIF from Giphy")
+                .popover(isPresented: $showGiphyPicker, arrowEdge: .bottom) {
+                    ComposeGiphyPicker { data, gif in
+                        bridge.insertGIFData(data)
+                        let safeTitle = gif.title
+                            .replacingOccurrences(of: "/", with: "-")
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        let filename = (safeTitle.isEmpty ? "giphy" : String(safeTitle.prefix(40))) + ".gif"
+                        onAttachGIF?(
+                            MailAttachment(
+                                filename: filename,
+                                mimeType: "image/gif",
+                                byteCount: data.count,
+                                isInline: false,
+                                contentBase64: data.base64EncodedString()
+                            )
                         )
-                    )
-                    showGiphyPicker = false
+                        showGiphyPicker = false
+                    }
                 }
-            }
 
-            barDivider
-
-            Picker("Font", selection: $fontFamily) {
-                ForEach(families, id: \.self) { name in
-                    Text(name).tag(name)
+                Button {
+                    NSFontPanel.shared.orderFront(nil)
+                    bridge.focus()
+                } label: {
+                    Image(systemName: "textformat")
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .frame(width: buttonSide, height: buttonSide)
                 }
-            }
-            .labelsHidden()
-            .font(.system(size: textSize))
-            .controlSize(.large)
-            .frame(minWidth: 150, idealWidth: 170)
-            .onChange(of: fontFamily) { _, name in
-                bridge.apply(.fontFamily(name))
-            }
+                .help("Show Fonts panel")
 
-            Menu {
-                Button("Text Color…") { bridge.apply(.textColor) }
-                Button("Highlight") { bridge.apply(.highlight) }
-                Button("Insert Link…") { bridge.apply(.insertLink) }
-                Divider()
-                Button("Clear Formatting") { bridge.apply(.clearFormatting) }
-            } label: {
-                Label("Advanced", systemImage: "ellipsis.circle")
-                    .font(.system(size: textSize, weight: .medium))
-                    .labelStyle(.titleAndIcon)
-                    .frame(height: buttonSide)
+                Spacer(minLength: 0)
             }
-            .menuStyle(.borderlessButton)
-            .frame(minWidth: 110)
-
-            Spacer(minLength: 0)
         }
         .font(.system(size: textSize))
         .buttonStyle(.borderless)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(minHeight: 52)
+        .frame(minHeight: 76)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.7))
+        .onAppear {
+            guard !didSeedFontSize else { return }
+            selectedFontSize = nearestFontSize(bridge.baseFontSize)
+            didSeedFontSize = true
+        }
+    }
+
+    private func nearestFontSize(_ value: CGFloat) -> CGFloat {
+        fontSizes.min(by: { abs($0 - value) < abs($1 - value) }) ?? 14
+    }
+
+    private func stepFontSize(_ delta: Int) {
+        let current = nearestFontSize(selectedFontSize)
+        guard let idx = fontSizes.firstIndex(of: current) else { return }
+        let nextIdx = min(fontSizes.count - 1, max(0, idx + delta))
+        selectedFontSize = fontSizes[nextIdx]
     }
 
     private var barDivider: some View {
         Divider()
-            .frame(height: 28)
-            .padding(.horizontal, 4)
+            .frame(height: 24)
+            .padding(.horizontal, 2)
     }
 
     private func formatButton(_ systemImage: String, help: String, action: @escaping () -> Void) -> some View {
