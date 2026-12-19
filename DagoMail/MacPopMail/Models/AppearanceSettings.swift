@@ -99,6 +99,11 @@ final class AppearanceSettings: ObservableObject {
         font(named: bodyFontName, size: bodyFontSize)
     }
 
+    /// One point smaller than the reading/compose body font (e.g. suggestion email under name).
+    var bodyFontSmaller: Font {
+        font(named: bodyFontName, size: max(10, bodyFontSize - 1))
+    }
+
     var uiFont: Font {
         font(named: uiFontName, size: uiFontSize)
     }

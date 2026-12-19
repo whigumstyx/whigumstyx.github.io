@@ -6,9 +6,16 @@ struct RecipientAddressField: View {
     @Binding var text: String
     @ObservedObject var addressBook: SavedAddressStore
     var font: Font = .body
+    /// Email line under the contact name — one size smaller when provided.
+    var emailFont: Font?
 
+    @EnvironmentObject private var appearance: AppearanceSettings
     @State private var showSuggestions = false
     @FocusState private var isFocused: Bool
+
+    private var suggestionEmailFont: Font {
+        emailFont ?? appearance.bodyFontSmaller
+    }
 
     private var currentToken: String {
         Self.tokenBeingEdited(in: text)
@@ -64,7 +71,7 @@ struct RecipientAddressField: View {
                                             .font(font.weight(.medium))
                                     }
                                     Text(suggestion.email)
-                                        .font(.caption)
+                                        .font(suggestionEmailFont)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)

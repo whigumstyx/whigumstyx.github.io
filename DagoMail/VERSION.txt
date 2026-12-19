@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v170-unread-dot-top-left
+DagoMail build stamp: 2026-12-19-dagomail-v171-compose-suggestion-email-size
