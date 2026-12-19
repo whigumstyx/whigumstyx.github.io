@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v178-body-textview-init
+DagoMail build stamp: 2026-12-19-dagomail-v179-nil-unwrap-harden

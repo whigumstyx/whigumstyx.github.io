@@ -122,7 +122,7 @@ enum ForecastPalette {
                 )
             }
         }
-        let last = stops.last!.1
+        let last = stops.last?.1 ?? (1, 31 / 255, 106 / 255)
         return Color(red: last.0, green: last.1, blue: last.2)
     }
 }
@@ -158,7 +158,10 @@ final class RenoWeatherService: ObservableObject {
         lastError = nil
         defer { isLoading = false }
 
-        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
+        guard var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast") else {
+            lastError = "Bad weather URL"
+            return
+        }
         components.queryItems = [
             URLQueryItem(name: "latitude", value: String(latitude)),
             URLQueryItem(name: "longitude", value: String(longitude)),

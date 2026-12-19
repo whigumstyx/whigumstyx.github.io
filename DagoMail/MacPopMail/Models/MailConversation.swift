@@ -7,6 +7,7 @@ struct MailConversation: Identifiable, Hashable {
     /// Oldest → newest.
     var messages: [MailMessage]
 
+    /// Newest message in the chain (`group` never emits empty `messages`).
     var latest: MailMessage { messages[messages.count - 1] }
     var count: Int { messages.count }
     var hasUnread: Bool { messages.contains { !$0.isRead } }
@@ -16,7 +17,13 @@ struct MailConversation: Identifiable, Hashable {
     static func group(_ messages: [MailMessage]) -> [MailConversation] {
         guard !messages.isEmpty else { return [] }
 
-        var parent = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0.id) })
+        // Avoid Dictionary(uniqueKeysWithValues:) — duplicate message IDs in store
+        // would trap. Last write wins if duplicates exist.
+        var parent: [UUID: UUID] = [:]
+        parent.reserveCapacity(messages.count)
+        for message in messages {
+            parent[message.id] = message.id
+        }
 
         func find(_ id: UUID) -> UUID {
             var current = id
@@ -96,7 +103,8 @@ struct MailConversation: Identifiable, Hashable {
             grouped[find(message.id), default: []].append(message)
         }
 
-        return grouped.values.map { members in
+        return grouped.values.compactMap { members -> MailConversation? in
+            guard !members.isEmpty else { return nil }
             let sorted = members.sorted { $0.date < $1.date }
             let finalKey: String
             if let cid = sorted.first(where: { !$0.conversationId.isEmpty })?.conversationId {

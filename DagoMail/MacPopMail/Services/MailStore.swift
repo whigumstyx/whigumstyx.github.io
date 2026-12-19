@@ -39,7 +39,9 @@ final class MailStore: ObservableObject {
     }()
 
     private var rootURL: URL {
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
         return appSupport.appendingPathComponent("MacPopMail", isDirectory: true)
     }
 

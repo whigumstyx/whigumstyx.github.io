@@ -81,8 +81,9 @@ struct AddressBookView: View {
             if first.rangeOfCharacter(from: .letters) != nil { return first }
             return "#"
         }
-        return grouped.keys.sorted().map { key in
-            (key, grouped[key]!.sorted {
+        return grouped.keys.sorted().compactMap { key in
+            guard let contacts = grouped[key] else { return nil }
+            return (key, contacts.sorted {
                 $0.sortName.localizedCaseInsensitiveCompare($1.sortName) == .orderedAscending
             })
         }

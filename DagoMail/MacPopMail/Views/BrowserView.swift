@@ -1223,9 +1223,15 @@ final class BrowserSessionController: ObservableObject {
            let url = URL(string: "https://\(trimmed)") {
             return url
         }
-        var components = URLComponents(string: "https://duckduckgo.com/")!
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "duckduckgo.com"
+        components.path = "/"
         components.queryItems = [URLQueryItem(name: "q", value: trimmed)]
-        return components.url ?? URL(string: homeURL)!
+        if let url = components.url {
+            return url
+        }
+        return URL(string: homeURL) ?? URL(string: "https://duckduckgo.com/") ?? URL(fileURLWithPath: "/")
     }
 
     private func persist() {

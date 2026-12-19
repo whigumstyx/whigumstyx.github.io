@@ -146,7 +146,7 @@ struct ContentView: View {
             // Keep mail item IDs present in every workspace so saved customizations
             // never call indexOfID on missing items (SwiftUI EXC_BREAKPOINT freeze).
             // Workspace tabs sit on the leading edge of the same toolbar row.
-            .toolbar(id: "dagomail.main.v7") {
+            .toolbar(id: "dagomail.main.v8") {
                 ToolbarItem(id: "workspace-switcher", placement: .navigation) {
                     workspaceTabs
                 }

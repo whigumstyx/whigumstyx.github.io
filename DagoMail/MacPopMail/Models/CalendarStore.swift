@@ -272,8 +272,8 @@ final class CalendarStore: ObservableObject {
     @discardableResult
     func deleteCalendar(_ id: UUID) -> Bool {
         guard calendars.count > 1,
-              let index = calendars.firstIndex(where: { $0.id == id }) else { return false }
-        let fallback = calendars.first(where: { $0.id != id })!.id
+              let index = calendars.firstIndex(where: { $0.id == id }),
+              let fallback = calendars.first(where: { $0.id != id })?.id else { return false }
         for eventIndex in events.indices where events[eventIndex].calendarID == id {
             events[eventIndex].calendarID = fallback
         }

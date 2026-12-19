@@ -70,7 +70,8 @@ final class ComposeEditorBridge: ObservableObject {
         case .superscript:
             textView.superscript(nil)
         case .subscriptText:
-            textView.subscript(nil)
+            // `subscript` is a Swift keyword — call the NSTextView action via backticks.
+            textView.`subscript`(nil)
         case .unscript:
             textView.unscript(nil)
         case .alignLeft:
@@ -538,10 +539,25 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
 
-        // Explicit frame/textContainer init — parameterless NSTextView() is not
-        // inherited once ComposeBodyTextView overrides designated initializers
-        // (Swift then reports "Missing argument for parameter 'coder'").
-        let textView = ComposeBodyTextView(frame: .zero, textContainer: nil)
+        // Build the full text system explicitly. Passing `textContainer: nil` (or a
+        // parameterless NSTextView init) is fragile once NSTextView is subclassed —
+        // some AppKit paths force-unwrap a missing storage/container at first paint.
+        let textStorage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        textStorage.addLayoutManager(layoutManager)
+        let containerWidth = max(scroll.contentSize.width, 1)
+        let textContainer = NSTextContainer(size: NSSize(
+            width: containerWidth,
+            height: CGFloat.greatestFiniteMagnitude
+        ))
+        textContainer.widthTracksTextView = true
+        textContainer.containerSize = NSSize(
+            width: containerWidth,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        layoutManager.addTextContainer(textContainer)
+
+        let textView = ComposeBodyTextView(frame: .zero, textContainer: textContainer)
         textView.delegate = context.coordinator
         textView.onAttachFiles = onAttachFiles
         textView.isRichText = true
@@ -567,15 +583,11 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.containerSize = NSSize(
-            width: scroll.contentSize.width,
-            height: CGFloat.greatestFiniteMagnitude
-        )
+        textView.autoresizingMask = [.width]
         textView.string = ""
         bridge.baseFontSize = fontSize
         if attributedText.length > 0 {
-            textView.textStorage?.setAttributedString(attributedText)
+            textStorage.setAttributedString(attributedText)
         }
 
         scroll.documentView = textView

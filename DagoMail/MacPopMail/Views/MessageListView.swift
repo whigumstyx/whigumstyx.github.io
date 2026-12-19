@@ -42,7 +42,12 @@ struct MessageListView: View {
     }
 
     private var threadMembersByLatestID: [UUID: [UUID]] {
-        Dictionary(uniqueKeysWithValues: visibleConversations.map { ($0.latest.id, $0.messageIDs) })
+        var map: [UUID: [UUID]] = [:]
+        map.reserveCapacity(visibleConversations.count)
+        for conversation in visibleConversations {
+            map[conversation.latest.id] = conversation.messageIDs
+        }
+        return map
     }
 
     var body: some View {
