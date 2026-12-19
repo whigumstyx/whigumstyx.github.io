@@ -21,33 +21,24 @@ struct MessageListView: View {
     var onForward: (MailMessage) -> Void
 
     @State private var openSwipeID: UUID?
+    /// Cached so we don’t re-run conversation grouping on every body access.
+    @State private var visibleConversations: [MailConversation] = []
+    @State private var threadMembersByLatestID: [UUID: [UUID]] = [:]
 
-    /// One row per reply chain (latest message on top).
-    private var visibleConversations: [MailConversation] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let source: [MailMessage]
-        if query.isEmpty {
-            source = messages
-        } else {
-            let needle = query.lowercased()
-            source = messages.filter { message in
-                message.from.lowercased().contains(needle)
-                    || message.to.lowercased().contains(needle)
-                    || message.cc.lowercased().contains(needle)
-                    || message.displaySubject.lowercased().contains(needle)
-                    || message.preview.lowercased().contains(needle)
-            }
+    /// Cheap revision token — do not Equatable-compare full messages (HTML bodies).
+    private var messagesFingerprint: Int {
+        var hasher = Hasher()
+        hasher.combine(folder.id)
+        hasher.combine(searchText)
+        hasher.combine(messages.count)
+        for message in messages {
+            hasher.combine(message.id)
+            hasher.combine(message.isRead)
+            hasher.combine(message.flagColor)
+            hasher.combine(message.date.timeIntervalSinceReferenceDate)
+            hasher.combine(message.subject)
         }
-        return MailConversation.group(source)
-    }
-
-    private var threadMembersByLatestID: [UUID: [UUID]] {
-        var map: [UUID: [UUID]] = [:]
-        map.reserveCapacity(visibleConversations.count)
-        for conversation in visibleConversations {
-            map[conversation.latest.id] = conversation.messageIDs
-        }
-        return map
+        return hasher.finalize()
     }
 
     var body: some View {
@@ -123,12 +114,17 @@ struct MessageListView: View {
         // Title comes from ContentView’s NavigationStack (avoids a second title area).
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .onAppear { rebuildConversations() }
+        .onChange(of: folder) { _, _ in
+            openSwipeID = nil
+            rebuildConversations()
+        }
+        .onChange(of: messagesFingerprint) { _, _ in
+            rebuildConversations()
+        }
         .onChange(of: selectedIDs) { _, newValue in
             store.selectedMessageIDs = newValue
             store.reconcileFocusedSelection()
-            openSwipeID = nil
-        }
-        .onChange(of: folder) { _, _ in
             openSwipeID = nil
         }
         .onDeleteCommand {
@@ -159,6 +155,31 @@ struct MessageListView: View {
             Label(message.displaySubject, systemImage: "envelope")
                 .padding(8)
         }
+    }
+
+    private func rebuildConversations() {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source: [MailMessage]
+        if query.isEmpty {
+            source = messages
+        } else {
+            let needle = query.lowercased()
+            source = messages.filter { message in
+                message.from.lowercased().contains(needle)
+                    || message.to.lowercased().contains(needle)
+                    || message.cc.lowercased().contains(needle)
+                    || message.displaySubject.lowercased().contains(needle)
+                    || message.preview.lowercased().contains(needle)
+            }
+        }
+        let grouped = MailConversation.group(source)
+        visibleConversations = grouped
+        var map: [UUID: [UUID]] = [:]
+        map.reserveCapacity(grouped.count)
+        for conversation in grouped {
+            map[conversation.latest.id] = conversation.messageIDs
+        }
+        threadMembersByLatestID = map
     }
 
     /// All messages in the conversation represented by this list row.

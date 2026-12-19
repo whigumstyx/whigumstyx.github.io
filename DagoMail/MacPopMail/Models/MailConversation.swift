@@ -77,7 +77,8 @@ struct MailConversation: Identifiable, Hashable {
             }
         }
 
-        // 3) Fallback: same folder + normalized subject + overlapping participants
+        // 3) Fallback: same folder + normalized subject + overlapping participants.
+        // Use an email→message index (O(n·p)) — pairwise O(n²) hung launch on large mailboxes.
         var subjectBuckets: [String: [MailMessage]] = [:]
         for message in messages {
             let subject = message.normalizedThreadSubject
@@ -86,13 +87,13 @@ struct MailConversation: Identifiable, Hashable {
             subjectBuckets[key, default: []].append(message)
         }
         for bucket in subjectBuckets.values where bucket.count > 1 {
-            for i in 0..<bucket.count {
-                for j in (i + 1)..<bucket.count {
-                    let a = bucket[i]
-                    let b = bucket[j]
-                    // Require shared participants so unrelated identical subjects stay separate.
-                    if !a.participantEmails.isDisjoint(with: b.participantEmails) {
-                        union(a.id, b.id)
+            var byEmail: [String: UUID] = [:]
+            for message in bucket {
+                for email in message.participantEmails {
+                    if let existing = byEmail[email] {
+                        union(existing, message.id)
+                    } else {
+                        byEmail[email] = message.id
                     }
                 }
             }

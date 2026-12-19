@@ -351,23 +351,33 @@ final class SavedAddressStore: ObservableObject {
     }
 
     func remember(from header: String) {
-        let parts = MailAddressParsing.split(header)
-        guard !parts.isEmpty else { return }
         var next = contacts
+        guard ingest(header: header, into: &next) else { return }
+        contacts = next.sorted { $0.email < $1.email }
+    }
+
+    /// Mutates `contacts` in place; returns whether anything changed.
+    @discardableResult
+    private func ingest(header: String, into contacts: inout [SavedContact]) -> Bool {
+        let parts = MailAddressParsing.split(header)
+        guard !parts.isEmpty else { return false }
+        var changed = false
         for part in parts {
             let email = Self.normalize(MailAddressParsing.extract(part))
             guard Self.looksLikeEmail(email) else { continue }
-            if let index = next.firstIndex(where: { $0.email == email }) {
-                if next[index].displayName.isEmpty,
+            if let index = contacts.firstIndex(where: { $0.email == email }) {
+                if contacts[index].displayName.isEmpty,
                    let name = MailAddressParsing.displayName(from: part) {
-                    next[index].displayName = name
+                    contacts[index].displayName = name
+                    changed = true
                 }
             } else {
                 let name = MailAddressParsing.displayName(from: part) ?? ""
-                next.append(SavedContact(email: email, displayName: name))
+                contacts.append(SavedContact(email: email, displayName: name))
+                changed = true
             }
         }
-        contacts = next.sorted { $0.email < $1.email }
+        return changed
     }
 
     func update(
@@ -557,26 +567,35 @@ final class SavedAddressStore: ObservableObject {
     }
 
     /// First-run helper: learn recipients from sent mail and senders from inbox.
+    /// Batches into one sort + one UserDefaults write (per-message remember hung launch).
     func seedIfEmpty(from messages: [MailMessage]) {
-        guard contacts.isEmpty else { return }
+        guard contacts.isEmpty, !messages.isEmpty else { return }
+        var next: [SavedContact] = []
         for message in messages {
             switch message.folder {
             case .sent, .drafts:
-                remember(from: message.to)
-                remember(from: message.cc)
+                ingest(header: message.to, into: &next)
+                ingest(header: message.cc, into: &next)
             case .inbox, .spam, .trash, .custom:
-                remember(from: message.from)
-                remember(from: message.replyTo)
+                ingest(header: message.from, into: &next)
+                ingest(header: message.replyTo, into: &next)
             }
         }
+        guard !next.isEmpty else { return }
+        contacts = next.sorted { $0.email < $1.email }
     }
 
     /// Learn senders from newly downloaded mail so address-book photos can match inbox rows.
     func rememberSenders(from messages: [MailMessage]) {
+        guard !messages.isEmpty else { return }
+        var next = contacts
+        var changed = false
         for message in messages {
-            remember(from: message.from)
-            remember(from: message.replyTo)
+            if ingest(header: message.from, into: &next) { changed = true }
+            if ingest(header: message.replyTo, into: &next) { changed = true }
         }
+        guard changed else { return }
+        contacts = next.sorted { $0.email < $1.email }
     }
 
     private func persist() {

@@ -45,7 +45,11 @@ struct MacPopMailApp: App {
                 .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 1100, minHeight: 600)
                 .onAppear {
-                    SavedAddressStore.shared.seedIfEmpty(from: store.messages)
+                    // Defer off the first frame so the window can open before contact seeding.
+                    let messages = store.messages
+                    Task { @MainActor in
+                        SavedAddressStore.shared.seedIfEmpty(from: messages)
+                    }
                 }
         }
         .commands {

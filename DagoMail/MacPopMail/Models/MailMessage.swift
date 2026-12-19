@@ -170,12 +170,18 @@ struct MailMessage: Identifiable, Codable, Hashable {
         Self.normalizeThreadSubject(subject)
     }
 
+    /// Compiled once — recreating NSRegularExpression per message pegged CPU at launch.
+    private static let replyPrefixRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"^(?i)((re|fw|fwd|aw|sv|vs|antw|antwort)\s*(\[\d+\])?\s*:)\s*"#
+    )
+
     static func normalizeThreadSubject(_ subject: String) -> String {
         var value = subject.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = #"^(?i)((re|fw|fwd|aw|sv|vs|antw|antwort)\s*(\[\d+\])?\s*:)\s*"#
-        while let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
-              let range = Range(match.range, in: value) {
+        guard let regex = replyPrefixRegex else { return value.lowercased() }
+        while true {
+            let nsRange = NSRange(value.startIndex..., in: value)
+            guard let match = regex.firstMatch(in: value, range: nsRange),
+                  let range = Range(match.range, in: value) else { break }
             value = String(value[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return value.lowercased()
