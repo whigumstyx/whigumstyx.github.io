@@ -16,10 +16,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v191/DagoMail-v191.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v192/DagoMail-v192.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v191-multi-account`
+3. Confirm `VERSION.txt` says `dagomail-v192-full-weekday-names`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.

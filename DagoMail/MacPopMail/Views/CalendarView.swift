@@ -495,7 +495,7 @@ struct CalendarView: View {
         } else {
             days = monthGridDays(for: anchor, padToSixWeeks: true)
         }
-        let weekdaySymbols = cal.shortWeekdaySymbols
+        let weekdaySymbols = cal.weekdaySymbols
         let rows = days.chunked(into: 7)
         // Keep identity stable across day selection so cells stay clickable.
         let gridID = "\(cal.component(.year, from: anchor))-\(cal.component(.month, from: anchor))-\(weeks)"
@@ -508,6 +508,8 @@ struct CalendarView: View {
                     Text(symbol)
                         .font(appearance.calendarWeekdayFont)
                         .foregroundStyle(accentBlue)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -905,7 +907,7 @@ struct CalendarView: View {
 
     private func dayHeader(_ date: Date) -> String {
         let fmt = DateFormatter()
-        fmt.dateFormat = "EEE M/d"
+        fmt.dateFormat = "EEEE M/d"
         return fmt.string(from: date)
     }
 
