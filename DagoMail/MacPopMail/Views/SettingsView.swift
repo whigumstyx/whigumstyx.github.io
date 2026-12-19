@@ -4,6 +4,10 @@ import UniformTypeIdentifiers
 
 /// Account settings editor (flat @State fields for reliable macOS text input).
 struct SettingsView: View {
+    /// Preferred sheet / Settings-window size. Keep wide enough for the sidebar + detail split.
+    static let preferredWidth: CGFloat = 820
+    static let preferredHeight: CGFloat = 640
+
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var signatures: SignatureStore
@@ -189,8 +193,17 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 720, idealWidth: 780, minHeight: 560)
+        // Explicit size so the macOS Settings scene / sheet cannot shrink below the split.
+        .frame(
+            minWidth: Self.preferredWidth,
+            idealWidth: Self.preferredWidth,
+            maxWidth: .infinity,
+            minHeight: Self.preferredHeight,
+            idealHeight: Self.preferredHeight,
+            maxHeight: .infinity
+        )
         .onAppear {
             if !didLoadSecrets {
                 didLoadSecrets = true

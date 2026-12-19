@@ -178,6 +178,7 @@ struct ContentView: View {
                 .environmentObject(BrowserFavoritesStore.shared)
                 .environmentObject(BrowserVisitHistoryStore.shared)
                 .environmentObject(CalendarStore.shared)
+                .frame(width: SettingsView.preferredWidth, height: SettingsView.preferredHeight)
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab)) { note in
                 settingsTabHint = note.userInfo?["tab"] as? String

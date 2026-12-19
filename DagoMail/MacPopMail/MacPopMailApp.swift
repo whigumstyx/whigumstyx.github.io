@@ -139,7 +139,8 @@ struct MacPopMailApp: App {
             .environmentObject(BrowserFavoritesStore.shared)
             .environmentObject(BrowserVisitHistoryStore.shared)
             .environmentObject(CalendarStore.shared)
-            .frame(width: 600, height: 860)
+            // Must match SettingsView’s preferred size — a narrower fixed frame clips the split.
+            .frame(width: SettingsView.preferredWidth, height: SettingsView.preferredHeight)
         }
     }
 }
