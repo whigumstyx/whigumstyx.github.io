@@ -20,12 +20,7 @@ struct SettingsView: View {
     @State private var newAddressText = ""
     @State private var newContactName = ""
     @State private var editingContactID: UUID?
-    @State private var editingAddressText = ""
-    @State private var editingDisplayName = ""
-    @State private var editingPhone = ""
-    @State private var editingCompany = ""
-    @State private var editingJobTitle = ""
-    @State private var editingNotes = ""
+    @State private var editingDraft = ContactInfoDraft.blank()
     @State private var blacklistKind: BlacklistEntryKind = .email
     @State private var newBlacklistText = ""
     @State private var addressError: String?
@@ -509,31 +504,18 @@ struct SettingsView: View {
             contactAvatarButton(contact)
 
             if editingContactID == contact.id {
-                VStack(alignment: .leading, spacing: 6) {
-                    TextField("Display name", text: $editingDisplayName)
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Display name", text: $editingDraft.displayName)
                         .textFieldStyle(.roundedBorder)
-                    TextField("Email", text: $editingAddressText)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Phone", text: $editingPhone)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Company", text: $editingCompany)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Job title", text: $editingJobTitle)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Notes", text: $editingNotes, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                        .lineLimit(2...4)
+                    ContactInfoFieldsView(
+                        draft: $editingDraft,
+                        isEditing: true,
+                        showsEmailField: true,
+                        showsNameField: false
+                    )
                     HStack(spacing: 8) {
                         Button("Save") {
-                            savedAddresses.update(
-                                id: contact.id,
-                                email: editingAddressText,
-                                displayName: editingDisplayName,
-                                phone: editingPhone,
-                                company: editingCompany,
-                                jobTitle: editingJobTitle,
-                                notes: editingNotes
-                            )
+                            savedAddresses.replace(editingDraft.applying(to: contact))
                             clearContactEditing()
                         }
                         Button("Cancel") {
@@ -556,8 +538,14 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    if !contact.phone.isEmpty {
-                        Text(contact.phone)
+                    if !contact.primaryPhoneNumber.isEmpty {
+                        Text(contact.primaryPhoneNumber)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    if let home = contact.addresses.first(where: { $0.label == .home && !$0.isBlank }) {
+                        Text(home.formattedMultiline)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
@@ -566,12 +554,7 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
                 Button("Edit") {
                     editingContactID = contact.id
-                    editingAddressText = contact.email
-                    editingDisplayName = contact.displayName
-                    editingPhone = contact.phone
-                    editingCompany = contact.company
-                    editingJobTitle = contact.jobTitle
-                    editingNotes = contact.notes
+                    editingDraft = ContactInfoDraft.from(contact)
                 }
                 Button("Remove", role: .destructive) {
                     if editingContactID == contact.id {
@@ -926,12 +909,7 @@ struct SettingsView: View {
 
     private func clearContactEditing() {
         editingContactID = nil
-        editingAddressText = ""
-        editingDisplayName = ""
-        editingPhone = ""
-        editingCompany = ""
-        editingJobTitle = ""
-        editingNotes = ""
+        editingDraft = ContactInfoDraft.blank()
     }
 
     private func addSavedAddress() {

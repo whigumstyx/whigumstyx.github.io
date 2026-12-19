@@ -10,11 +10,7 @@ struct ContactCardView: View {
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var displayName: String = ""
-    @State private var phone: String = ""
-    @State private var company: String = ""
-    @State private var jobTitle: String = ""
-    @State private var notes: String = ""
+    @State private var draft = ContactInfoDraft.blank()
     @State private var photoEditSession: ContactPhotoEditSession?
     @State private var didLoadFields = false
 
@@ -39,7 +35,7 @@ struct ContactCardView: View {
                 .environmentObject(savedAddresses)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    TextField("Display name", text: $displayName)
+                    TextField("Display name", text: $draft.displayName)
                         .textFieldStyle(.roundedBorder)
                         .font(.title3.weight(.semibold))
                     Text(normalizedEmail)
@@ -74,35 +70,41 @@ struct ContactCardView: View {
 
             Divider()
 
-            basicInfoFields
+            ScrollView {
+                ContactInfoFieldsView(
+                    draft: $draft,
+                    isEditing: true,
+                    showsEmailField: false,
+                    showsNameField: false
+                )
+            }
+            .frame(maxHeight: 420)
 
             Divider()
 
             HStack {
                 if contact == nil {
                     Button("Add to Address Book") {
+                        draft.email = normalizedEmail
                         savedAddresses.add(
                             normalizedEmail,
-                            displayName: displayName,
-                            phone: phone,
-                            company: company,
-                            jobTitle: jobTitle,
-                            notes: notes
+                            displayName: draft.displayName,
+                            company: draft.company,
+                            jobTitle: draft.jobTitle,
+                            notes: draft.notes,
+                            isCompany: draft.isCompany,
+                            homepageURL: draft.homepageURL,
+                            phones: draft.compactedPhones(),
+                            addresses: draft.compactedAddresses(),
+                            instantMessages: draft.compactedIMs()
                         )
                     }
                     .keyboardShortcut(.defaultAction)
                 } else {
                     Button("Save") {
                         if let contact {
-                            savedAddresses.update(
-                                id: contact.id,
-                                email: contact.email,
-                                displayName: displayName,
-                                phone: phone,
-                                company: company,
-                                jobTitle: jobTitle,
-                                notes: notes
-                            )
+                            draft.email = contact.email
+                            savedAddresses.replace(draft.applying(to: contact))
                         }
                     }
                     .keyboardShortcut(.defaultAction)
@@ -113,7 +115,7 @@ struct ContactCardView: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 400, idealWidth: 440)
+        .frame(minWidth: 440, idealWidth: 480)
         .onAppear {
             loadFieldsIfNeeded()
         }
@@ -132,49 +134,19 @@ struct ContactCardView: View {
         }
     }
 
-    private var basicInfoFields: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Basic Information")
-                .font(.headline)
-
-            labeledField("Phone", text: $phone, prompt: "Phone number")
-            labeledField("Company", text: $company, prompt: "Company or organization")
-            labeledField("Job Title", text: $jobTitle, prompt: "Job title")
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Notes")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                TextField("Notes", text: $notes, prompt: Text("Notes"), axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(3...6)
-            }
-        }
-    }
-
-    private func labeledField(_ title: String, text: Binding<String>, prompt: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            TextField(prompt, text: text)
-                .textFieldStyle(.roundedBorder)
-        }
-    }
-
     private func loadFieldsIfNeeded() {
         guard !didLoadFields else { return }
         didLoadFields = true
         if let contact {
-            displayName = contact.displayName
-            phone = contact.phone
-            company = contact.company
-            jobTitle = contact.jobTitle
-            notes = contact.notes
-        } else if !initialDisplayName.isEmpty {
-            displayName = initialDisplayName
-        } else if let parsed = MailAddressParsing.displayName(from: email) {
-            displayName = parsed
+            draft = ContactInfoDraft.from(contact)
+        } else {
+            draft = ContactInfoDraft.blank()
+            draft.email = normalizedEmail
+            if !initialDisplayName.isEmpty {
+                draft.displayName = initialDisplayName
+            } else if let parsed = MailAddressParsing.displayName(from: email) {
+                draft.displayName = parsed
+            }
         }
     }
 

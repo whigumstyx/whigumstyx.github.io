@@ -3,17 +3,127 @@ import Combine
 import Foundation
 import SwiftUI
 
-/// One address-book entry (email + optional name/photo + basic info).
+// MARK: - Contacts-style field types (Apple Contacts layout)
+
+enum ContactPhoneLabel: String, Codable, CaseIterable, Identifiable, Hashable {
+    case home, mobile, work, main, homeFax, workFax, pager, other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: return "home"
+        case .mobile: return "mobile"
+        case .work: return "work"
+        case .main: return "main"
+        case .homeFax: return "home fax"
+        case .workFax: return "work fax"
+        case .pager: return "pager"
+        case .other: return "other"
+        }
+    }
+}
+
+struct ContactPhoneEntry: Identifiable, Codable, Hashable {
+    var id: UUID
+    var label: ContactPhoneLabel
+    var number: String
+
+    init(id: UUID = UUID(), label: ContactPhoneLabel = .mobile, number: String = "") {
+        self.id = id
+        self.label = label
+        self.number = number.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var isBlank: Bool { number.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+enum ContactAddressLabel: String, Codable, CaseIterable, Identifiable, Hashable {
+    case home, work, other
+
+    var id: String { rawValue }
+    var title: String { rawValue }
+}
+
+struct ContactPostalAddress: Identifiable, Codable, Hashable {
+    var id: UUID
+    var label: ContactAddressLabel
+    var street: String
+    /// Combined “City State ZIP” line (Apple Contacts style).
+    var cityStateZIP: String
+    var country: String
+
+    init(
+        id: UUID = UUID(),
+        label: ContactAddressLabel = .home,
+        street: String = "",
+        cityStateZIP: String = "",
+        country: String = ""
+    ) {
+        self.id = id
+        self.label = label
+        self.street = street.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.cityStateZIP = cityStateZIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.country = country.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var isBlank: Bool {
+        street.isEmpty && cityStateZIP.isEmpty && country.isEmpty
+    }
+
+    var formattedMultiline: String {
+        [street, cityStateZIP, country].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}
+
+enum ContactIMService: String, Codable, CaseIterable, Identifiable, Hashable {
+    case jabber = "Jabber"
+    case aim = "AIM"
+    case icq = "ICQ"
+    case msn = "MSN"
+    case yahoo = "Yahoo"
+    case skype = "Skype"
+    case facebook = "Facebook"
+    case gaduGadu = "Gadu-Gadu"
+    case googleTalk = "Google Talk"
+    case qq = "QQ"
+    case other = "Other"
+
+    var id: String { rawValue }
+}
+
+struct ContactInstantMessage: Identifiable, Codable, Hashable {
+    var id: UUID
+    var username: String
+    var service: ContactIMService
+
+    init(id: UUID = UUID(), username: String = "", service: ContactIMService = .jabber) {
+        self.id = id
+        self.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.service = service
+    }
+
+    var isBlank: Bool { username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// One address-book entry (email + optional name/photo + Contacts-style info).
 struct SavedContact: Identifiable, Codable, Hashable {
     var id: UUID
     var email: String
     var displayName: String
     /// Relative filename under Application Support/DagoMail/ContactImages.
     var imageFileName: String?
+    /// Legacy single phone (kept in sync with `phones` for older data / callers).
     var phone: String
     var company: String
     var jobTitle: String
     var notes: String
+    /// When true, the card is treated as a company (Apple Contacts “Company” checkbox).
+    var isCompany: Bool
+    var homepageURL: String
+    var phones: [ContactPhoneEntry]
+    var addresses: [ContactPostalAddress]
+    var instantMessages: [ContactInstantMessage]
 
     init(
         id: UUID = UUID(),
@@ -23,20 +133,36 @@ struct SavedContact: Identifiable, Codable, Hashable {
         phone: String = "",
         company: String = "",
         jobTitle: String = "",
-        notes: String = ""
+        notes: String = "",
+        isCompany: Bool = false,
+        homepageURL: String = "",
+        phones: [ContactPhoneEntry] = [],
+        addresses: [ContactPostalAddress] = [],
+        instantMessages: [ContactInstantMessage] = []
     ) {
         self.id = id
         self.email = SavedAddressStore.normalize(email)
         self.displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         self.imageFileName = imageFileName
-        self.phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
         self.company = company.trimmingCharacters(in: .whitespacesAndNewlines)
         self.jobTitle = jobTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         self.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.isCompany = isCompany
+        self.homepageURL = homepageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        var nextPhones = phones
+        let legacyPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        if nextPhones.isEmpty, !legacyPhone.isEmpty {
+            nextPhones = [ContactPhoneEntry(label: .mobile, number: legacyPhone)]
+        }
+        self.phones = nextPhones
+        self.addresses = addresses
+        self.instantMessages = instantMessages
+        self.phone = nextPhones.first(where: { !$0.isBlank })?.number ?? legacyPhone
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, email, displayName, imageFileName, phone, company, jobTitle, notes
+        case isCompany, homepageURL, phones, addresses, instantMessages
     }
 
     init(from decoder: Decoder) throws {
@@ -45,10 +171,47 @@ struct SavedContact: Identifiable, Codable, Hashable {
         email = try c.decode(String.self, forKey: .email)
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? ""
         imageFileName = try c.decodeIfPresent(String.self, forKey: .imageFileName)
-        phone = try c.decodeIfPresent(String.self, forKey: .phone) ?? ""
+        let legacyPhone = try c.decodeIfPresent(String.self, forKey: .phone) ?? ""
         company = try c.decodeIfPresent(String.self, forKey: .company) ?? ""
         jobTitle = try c.decodeIfPresent(String.self, forKey: .jobTitle) ?? ""
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        isCompany = try c.decodeIfPresent(Bool.self, forKey: .isCompany) ?? false
+        homepageURL = try c.decodeIfPresent(String.self, forKey: .homepageURL) ?? ""
+        var decodedPhones = try c.decodeIfPresent([ContactPhoneEntry].self, forKey: .phones) ?? []
+        if decodedPhones.isEmpty, !legacyPhone.isEmpty {
+            decodedPhones = [ContactPhoneEntry(label: .mobile, number: legacyPhone)]
+        }
+        phones = decodedPhones
+        phone = decodedPhones.first(where: { !$0.isBlank })?.number ?? legacyPhone
+        addresses = try c.decodeIfPresent([ContactPostalAddress].self, forKey: .addresses) ?? []
+        instantMessages = try c.decodeIfPresent([ContactInstantMessage].self, forKey: .instantMessages) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(email, forKey: .email)
+        try c.encode(displayName, forKey: .displayName)
+        try c.encodeIfPresent(imageFileName, forKey: .imageFileName)
+        try c.encode(primaryPhoneNumber, forKey: .phone)
+        try c.encode(company, forKey: .company)
+        try c.encode(jobTitle, forKey: .jobTitle)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(isCompany, forKey: .isCompany)
+        try c.encode(homepageURL, forKey: .homepageURL)
+        try c.encode(phones, forKey: .phones)
+        try c.encode(addresses, forKey: .addresses)
+        try c.encode(instantMessages, forKey: .instantMessages)
+    }
+
+    /// First non-empty phone number (Call button / legacy `phone`).
+    var primaryPhoneNumber: String {
+        phones.first(where: { !$0.isBlank })?.number
+            ?? phone.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    mutating func syncLegacyPhone() {
+        phone = primaryPhoneNumber
     }
 
     var label: String {
@@ -75,6 +238,15 @@ struct SavedContact: Identifiable, Codable, Hashable {
         let parts = source.split(whereSeparator: { $0 == " " || $0 == "@" || $0 == "." || $0 == "<" })
         let letters = parts.prefix(2).compactMap { $0.first.map(String.init) }
         return letters.joined().uppercased()
+    }
+
+    var searchableBlob: String {
+        let phoneBits = phones.map(\.number).joined(separator: " ")
+        let addressBits = addresses.map { [$0.street, $0.cityStateZIP, $0.country].joined(separator: " ") }.joined(separator: " ")
+        let imBits = instantMessages.map(\.username).joined(separator: " ")
+        return [email, displayName, company, jobTitle, phoneBits, homepageURL, addressBits, imBits, notes]
+            .joined(separator: " ")
+            .lowercased()
     }
 }
 
@@ -137,13 +309,7 @@ final class SavedAddressStore: ObservableObject {
             return Array(sorted.prefix(limit))
         }
         return sorted
-            .filter {
-                $0.email.contains(needle)
-                    || $0.displayName.lowercased().contains(needle)
-                    || $0.company.lowercased().contains(needle)
-                    || $0.jobTitle.lowercased().contains(needle)
-                    || $0.phone.lowercased().contains(needle)
-            }
+            .filter { $0.searchableBlob.contains(needle) }
             .prefix(limit)
             .map { $0 }
     }
@@ -175,7 +341,12 @@ final class SavedAddressStore: ObservableObject {
         phone: String = "",
         company: String = "",
         jobTitle: String = "",
-        notes: String = ""
+        notes: String = "",
+        isCompany: Bool? = nil,
+        homepageURL: String? = nil,
+        phones: [ContactPhoneEntry]? = nil,
+        addresses: [ContactPostalAddress]? = nil,
+        instantMessages: [ContactInstantMessage]? = nil
     ) {
         guard let index = contacts.firstIndex(where: { $0.id == id }) else { return }
         let newEmail = Self.normalize(MailAddressParsing.extract(newRaw))
@@ -186,10 +357,44 @@ final class SavedAddressStore: ObservableObject {
         }
         contacts[index].email = newEmail
         contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        contacts[index].phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
         contacts[index].company = company.trimmingCharacters(in: .whitespacesAndNewlines)
         contacts[index].jobTitle = jobTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         contacts[index].notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let isCompany { contacts[index].isCompany = isCompany }
+        if let homepageURL {
+            contacts[index].homepageURL = homepageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let phones {
+            contacts[index].phones = phones
+        } else {
+            let trimmedPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedPhone.isEmpty {
+                if contacts[index].phones.isEmpty {
+                    contacts[index].phones = [ContactPhoneEntry(label: .mobile, number: trimmedPhone)]
+                } else {
+                    contacts[index].phones[0].number = trimmedPhone
+                }
+            }
+        }
+        if let addresses { contacts[index].addresses = addresses }
+        if let instantMessages { contacts[index].instantMessages = instantMessages }
+        contacts[index].syncLegacyPhone()
+        contacts = contacts.sorted { $0.email < $1.email }
+    }
+
+    /// Replace a contact with a full Contacts-style record (keeps image file name).
+    func replace(_ contact: SavedContact) {
+        guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
+        let newEmail = Self.normalize(MailAddressParsing.extract(contact.email))
+        guard Self.looksLikeEmail(newEmail) else { return }
+        if contacts.contains(where: { $0.id != contact.id && $0.email == newEmail }) {
+            return
+        }
+        var next = contact
+        next.email = newEmail
+        next.imageFileName = contacts[index].imageFileName
+        next.syncLegacyPhone()
+        contacts[index] = next
         contacts = contacts.sorted { $0.email < $1.email }
     }
 
@@ -200,7 +405,12 @@ final class SavedAddressStore: ObservableObject {
         phone: String = "",
         company: String = "",
         jobTitle: String = "",
-        notes: String = ""
+        notes: String = "",
+        isCompany: Bool = false,
+        homepageURL: String = "",
+        phones: [ContactPhoneEntry] = [],
+        addresses: [ContactPostalAddress] = [],
+        instantMessages: [ContactInstantMessage] = []
     ) {
         let email = Self.normalize(MailAddressParsing.extract(raw))
         guard Self.looksLikeEmail(email) else { return }
@@ -208,8 +418,13 @@ final class SavedAddressStore: ObservableObject {
             if !displayName.isEmpty, contacts[index].displayName.isEmpty {
                 contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            if !phone.isEmpty, contacts[index].phone.isEmpty {
-                contacts[index].phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+            if contacts[index].phones.allSatisfy(\.isBlank) {
+                if !phones.isEmpty {
+                    contacts[index].phones = phones
+                } else if !trimmedPhone.isEmpty {
+                    contacts[index].phones = [ContactPhoneEntry(label: .mobile, number: trimmedPhone)]
+                }
             }
             if !company.isEmpty, contacts[index].company.isEmpty {
                 contacts[index].company = company.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -220,6 +435,17 @@ final class SavedAddressStore: ObservableObject {
             if !notes.isEmpty, contacts[index].notes.isEmpty {
                 contacts[index].notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
             }
+            if !homepageURL.isEmpty, contacts[index].homepageURL.isEmpty {
+                contacts[index].homepageURL = homepageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if contacts[index].addresses.allSatisfy(\.isBlank), !addresses.isEmpty {
+                contacts[index].addresses = addresses
+            }
+            if contacts[index].instantMessages.allSatisfy(\.isBlank), !instantMessages.isEmpty {
+                contacts[index].instantMessages = instantMessages
+            }
+            contacts[index].isCompany = contacts[index].isCompany || isCompany
+            contacts[index].syncLegacyPhone()
             contacts = contacts
             return
         }
@@ -231,7 +457,12 @@ final class SavedAddressStore: ObservableObject {
                     phone: phone,
                     company: company,
                     jobTitle: jobTitle,
-                    notes: notes
+                    notes: notes,
+                    isCompany: isCompany,
+                    homepageURL: homepageURL,
+                    phones: phones,
+                    addresses: addresses,
+                    instantMessages: instantMessages
                 )
             ]
         )

@@ -45,13 +45,8 @@ struct AddressBookView: View {
         nonmutating set { rosterColumnWidthStorage = Double(newValue) }
     }
 
-    /// Editable fields while in Edit mode (or add sheet).
-    @State private var editName = ""
-    @State private var editEmail = ""
-    @State private var editPhone = ""
-    @State private var editCompany = ""
-    @State private var editJobTitle = ""
-    @State private var editNotes = ""
+    /// Editable Contacts-style draft while in Edit mode (or add sheet).
+    @State private var editDraft = ContactInfoDraft.blank()
 
     private var selectionAccent: Color {
         appearance.themeTemplate.listRowSelection
@@ -72,11 +67,7 @@ struct AddressBookView: View {
         }
         if !needle.isEmpty {
             list = list.filter {
-                $0.sortName.lowercased().contains(needle)
-                    || $0.email.contains(needle)
-                    || $0.company.lowercased().contains(needle)
-                    || $0.jobTitle.lowercased().contains(needle)
-                    || $0.phone.lowercased().contains(needle)
+                $0.sortName.lowercased().contains(needle) || $0.searchableBlob.contains(needle)
             }
         }
         return list.sorted {
@@ -420,7 +411,7 @@ struct AddressBookView: View {
             }
 
             if isEditing {
-                TextField("Name", text: $editName)
+                TextField("Name", text: $editDraft.displayName)
                     .textFieldStyle(.roundedBorder)
                     .font(appearance.headerFontFrom)
                     .multilineTextAlignment(.center)
@@ -435,35 +426,34 @@ struct AddressBookView: View {
                 actionButtons(for: contact)
             }
 
-            VStack(spacing: 10) {
-                if isEditing {
-                    editField(label: "email", text: $editEmail, icon: "envelope")
-                    editField(label: "phone", text: $editPhone, icon: "phone")
-                    editField(label: "company", text: $editCompany, icon: "building.2")
-                    editField(label: "title", text: $editJobTitle, icon: "briefcase")
-                    editNotesField
-                } else {
-                    infoRow(label: "email", value: contact.email, icon: "envelope")
-                    if !contact.phone.isEmpty {
-                        infoRow(label: "phone", value: contact.phone, icon: "phone")
-                    }
-                    if !contact.company.isEmpty {
-                        infoRow(label: "company", value: contact.company, icon: "building.2")
-                    }
-                    if !contact.jobTitle.isEmpty {
-                        infoRow(label: "title", value: contact.jobTitle, icon: "briefcase")
-                    }
-                    if !contact.notes.isEmpty {
-                        infoRow(label: "notes", value: contact.notes, icon: "note.text")
-                    }
-                }
-            }
+            ContactInfoFieldsView(
+                draft: $editDraft,
+                isEditing: isEditing,
+                accent: selectionAccent,
+                showsEmailField: true,
+                showsNameField: false
+            )
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color(nsColor: .controlBackgroundColor).opacity(0.55))
             )
+            .onAppear {
+                if !isEditing {
+                    editDraft = ContactInfoDraft.from(contact)
+                }
+            }
+            .onChange(of: contact.id) { _, _ in
+                if !isEditing {
+                    editDraft = ContactInfoDraft.from(contact)
+                }
+            }
+            .onChange(of: isEditing) { _, editing in
+                if !editing {
+                    editDraft = ContactInfoDraft.from(contact)
+                }
+            }
 
             if !isEditing {
                 Button {
@@ -502,9 +492,9 @@ struct AddressBookView: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(contact.email, forType: .string)
             }
-            if !contact.phone.isEmpty {
+            if !contact.primaryPhoneNumber.isEmpty {
                 circularAction(title: "Call", systemImage: "phone.fill") {
-                    let digits = contact.phone.filter { $0.isNumber || $0 == "+" }
+                    let digits = contact.primaryPhoneNumber.filter { $0.isNumber || $0 == "+" }
                     if let url = URL(string: "tel:\(digits)") {
                         NSWorkspace.shared.open(url)
                     }
@@ -530,89 +520,36 @@ struct AddressBookView: View {
         .buttonStyle(.plain)
     }
 
-    private func infoRow(label: String, value: String, icon: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(appearance.uiFontCaption)
-                    .foregroundStyle(selectionAccent.opacity(0.9))
-                Text(value)
-                    .font(appearance.bodyFont)
-                    .textSelection(.enabled)
-                    .foregroundStyle(.primary)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: icon)
-                .font(appearance.uiFont.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private func editField(label: String, text: Binding<String>, icon: String) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(appearance.uiFontCaption)
-                    .foregroundStyle(selectionAccent.opacity(0.9))
-                TextField(label.capitalized, text: text)
-                    .textFieldStyle(.plain)
-                    .font(appearance.bodyFont)
-            }
-            Image(systemName: icon)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var editNotesField: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("notes")
-                .font(appearance.uiFontCaption)
-                .foregroundStyle(selectionAccent.opacity(0.9))
-            TextEditor(text: $editNotes)
-                .font(appearance.bodyFont)
-                .frame(minHeight: 72, maxHeight: 120)
-        }
-        .padding(.vertical, 4)
-    }
-
     // MARK: - Add sheet
 
     private var addContactSheet: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("New Contact")
-                .font(.title2.weight(.semibold))
-            TextField("Name", text: $editName)
-                .textFieldStyle(.roundedBorder)
-            TextField("Email", text: $editEmail)
-                .textFieldStyle(.roundedBorder)
-            TextField("Phone", text: $editPhone)
-                .textFieldStyle(.roundedBorder)
-            TextField("Company", text: $editCompany)
-                .textFieldStyle(.roundedBorder)
-            TextField("Job title", text: $editJobTitle)
-                .textFieldStyle(.roundedBorder)
-            TextEditor(text: $editNotes)
-                .font(.body)
-                .frame(height: 80)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Color.secondary.opacity(0.35))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("New Contact")
+                    .font(.title2.weight(.semibold))
+                TextField("Name", text: $editDraft.displayName)
+                    .textFieldStyle(.roundedBorder)
+                ContactInfoFieldsView(
+                    draft: $editDraft,
+                    isEditing: true,
+                    accent: selectionAccent,
+                    showsEmailField: true,
+                    showsNameField: false
                 )
-            HStack {
-                Spacer(minLength: 0)
-                Button("Cancel") { showAddSheet = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Add") {
-                    commitNewContact()
+                HStack {
+                    Spacer(minLength: 0)
+                    Button("Cancel") { showAddSheet = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Add") {
+                        commitNewContact()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!SavedAddressStore.looksLikeEmail(SavedAddressStore.normalize(editDraft.email)))
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!SavedAddressStore.looksLikeEmail(SavedAddressStore.normalize(editEmail)))
             }
+            .padding(22)
         }
-        .padding(22)
-        .frame(width: 420)
+        .frame(width: 480, height: 560)
     }
 
     // MARK: - Actions
@@ -626,41 +563,30 @@ struct AddressBookView: View {
 
     private func loadEditFields() {
         guard let contact = selectedContact else {
-            editName = ""
-            editEmail = ""
-            editPhone = ""
-            editCompany = ""
-            editJobTitle = ""
-            editNotes = ""
+            editDraft = ContactInfoDraft.blank()
             return
         }
-        editName = contact.displayName
-        editEmail = contact.email
-        editPhone = contact.phone
-        editCompany = contact.company
-        editJobTitle = contact.jobTitle
-        editNotes = contact.notes
+        editDraft = ContactInfoDraft.from(contact)
     }
 
     private func beginAdd() {
-        editName = ""
-        editEmail = ""
-        editPhone = ""
-        editCompany = ""
-        editJobTitle = ""
-        editNotes = ""
+        editDraft = ContactInfoDraft.blank()
         showAddSheet = true
     }
 
     private func commitNewContact() {
-        let email = editEmail
+        let email = editDraft.email
         savedAddresses.add(
             email,
-            displayName: editName,
-            phone: editPhone,
-            company: editCompany,
-            jobTitle: editJobTitle,
-            notes: editNotes
+            displayName: editDraft.displayName,
+            company: editDraft.company,
+            jobTitle: editDraft.jobTitle,
+            notes: editDraft.notes,
+            isCompany: editDraft.isCompany,
+            homepageURL: editDraft.homepageURL,
+            phones: editDraft.compactedPhones(),
+            addresses: editDraft.compactedAddresses(),
+            instantMessages: editDraft.compactedIMs()
         )
         showAddSheet = false
         let normalized = SavedAddressStore.normalize(MailAddressParsing.extract(email))
@@ -668,17 +594,10 @@ struct AddressBookView: View {
     }
 
     private func saveEdits(for contact: SavedContact) {
-        savedAddresses.update(
-            id: contact.id,
-            email: editEmail,
-            displayName: editName,
-            phone: editPhone,
-            company: editCompany,
-            jobTitle: editJobTitle,
-            notes: editNotes
-        )
+        let next = editDraft.applying(to: contact)
+        savedAddresses.replace(next)
         isEditing = false
-        let normalized = SavedAddressStore.normalize(MailAddressParsing.extract(editEmail))
+        let normalized = SavedAddressStore.normalize(MailAddressParsing.extract(editDraft.email))
         selectedContactID = savedAddresses.contacts.first { $0.email == normalized }?.id ?? contact.id
     }
 
