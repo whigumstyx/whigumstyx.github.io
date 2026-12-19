@@ -69,10 +69,15 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
 
     /// Sign-in with a hard timeout so Settings never spins indefinitely.
     @MainActor
-    func signIn(clientId: String, tenant: String, timeoutSeconds: TimeInterval = 180) async throws -> (email: String, displayName: String) {
+    func signIn(
+        clientId: String,
+        tenant: String,
+        accountID: UUID,
+        timeoutSeconds: TimeInterval = 180
+    ) async throws -> (email: String, displayName: String) {
         try await withThrowingTaskGroup(of: (email: String, displayName: String).self) { group in
             group.addTask { @MainActor in
-                try await self.performSignIn(clientId: clientId, tenant: tenant)
+                try await self.performSignIn(clientId: clientId, tenant: tenant, accountID: accountID)
             }
             group.addTask { @MainActor in
                 try await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
@@ -91,7 +96,11 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
     }
 
     @MainActor
-    private func performSignIn(clientId: String, tenant: String) async throws -> (email: String, displayName: String) {
+    private func performSignIn(
+        clientId: String,
+        tenant: String,
+        accountID: UUID
+    ) async throws -> (email: String, displayName: String) {
         let trimmedId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedId.isEmpty else { throw OAuthError.missingClientId }
 
@@ -167,33 +176,38 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
             code: code,
             verifier: verifier,
             clientId: trimmedId,
-            tenant: tenantPath
+            tenant: tenantPath,
+            accountID: accountID
         )
 
         let profile = try await GraphMailClient.fetchProfile(
-            accessToken: try await validAccessToken(clientId: trimmedId, tenant: tenantPath)
+            accessToken: try await validAccessToken(
+                clientId: trimmedId,
+                tenant: tenantPath,
+                accountID: accountID
+            )
         )
         return profile
     }
 
-    func signOut() throws {
-        try KeychainStore.deleteMicrosoftTokens()
+    func signOut(accountID: UUID) throws {
+        try KeychainStore.deleteMicrosoftTokens(accountID: accountID)
     }
 
     @MainActor
-    func validAccessToken(clientId: String, tenant: String) async throws -> String {
+    func validAccessToken(clientId: String, tenant: String, accountID: UUID) async throws -> String {
         let trimmedId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedId.isEmpty else { throw OAuthError.missingClientId }
 
-        let existingAccess = try KeychainStore.loadMicrosoftAccessToken()
-        let existingExpiry = try KeychainStore.loadMicrosoftExpiry()
+        let existingAccess = try KeychainStore.loadMicrosoftAccessToken(accountID: accountID)
+        let existingExpiry = try KeychainStore.loadMicrosoftExpiry(accountID: accountID)
         if let access = existingAccess,
            let expiry = existingExpiry,
            expiry > Date().addingTimeInterval(60) {
             return access
         }
 
-        guard let refresh = try KeychainStore.loadMicrosoftRefreshToken(), !refresh.isEmpty else {
+        guard let refresh = try KeychainStore.loadMicrosoftRefreshToken(accountID: accountID), !refresh.isEmpty else {
             throw OAuthError.missingRefresh
         }
 
@@ -201,8 +215,13 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
             ? "common"
             : tenant.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        try await refreshTokens(refreshToken: refresh, clientId: trimmedId, tenant: tenantPath)
-        guard let access = try KeychainStore.loadMicrosoftAccessToken() else {
+        try await refreshTokens(
+            refreshToken: refresh,
+            clientId: trimmedId,
+            tenant: tenantPath,
+            accountID: accountID
+        )
+        guard let access = try KeychainStore.loadMicrosoftAccessToken(accountID: accountID) else {
             throw OAuthError.missingRefresh
         }
         return access
@@ -222,7 +241,13 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
 
     // MARK: - Token HTTP
 
-    private func exchangeCode(code: String, verifier: String, clientId: String, tenant: String) async throws {
+    private func exchangeCode(
+        code: String,
+        verifier: String,
+        clientId: String,
+        tenant: String,
+        accountID: UUID
+    ) async throws {
         var request = URLRequest(url: URL(string: "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0/token")!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -235,10 +260,15 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
             "code_verifier": verifier
         ]
         request.httpBody = Self.formURLEncoded(body).data(using: .utf8)
-        try await storeTokens(from: request)
+        try await storeTokens(from: request, accountID: accountID)
     }
 
-    private func refreshTokens(refreshToken: String, clientId: String, tenant: String) async throws {
+    private func refreshTokens(
+        refreshToken: String,
+        clientId: String,
+        tenant: String,
+        accountID: UUID
+    ) async throws {
         var request = URLRequest(url: URL(string: "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0/token")!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -249,10 +279,10 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
             "grant_type": "refresh_token"
         ]
         request.httpBody = Self.formURLEncoded(body).data(using: .utf8)
-        try await storeTokens(from: request)
+        try await storeTokens(from: request, accountID: accountID)
     }
 
-    private func storeTokens(from request: URLRequest) async throws {
+    private func storeTokens(from request: URLRequest, accountID: UUID) async throws {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw OAuthError.token("No HTTP response")
@@ -270,11 +300,16 @@ final class MicrosoftOAuthClient: NSObject, ASWebAuthenticationPresentationConte
         guard let access = json["access_token"] as? String else {
             throw OAuthError.token("Missing access_token")
         }
-        let previousRefresh = try KeychainStore.loadMicrosoftRefreshToken()
+        let previousRefresh = try KeychainStore.loadMicrosoftRefreshToken(accountID: accountID)
         let refresh = (json["refresh_token"] as? String) ?? previousRefresh ?? ""
         let expiresIn = (json["expires_in"] as? Double) ?? (json["expires_in"] as? Int).map(Double.init) ?? 3600
         let expiry = Date().addingTimeInterval(expiresIn)
-        try KeychainStore.saveMicrosoftTokens(access: access, refresh: refresh, expiresAt: expiry)
+        try KeychainStore.saveMicrosoftTokens(
+            access: access,
+            refresh: refresh,
+            expiresAt: expiry,
+            accountID: accountID
+        )
     }
 
     private static func code(from url: URL, expectedState: String) throws -> String {

@@ -23,7 +23,8 @@ enum MailAuthMethod: String, CaseIterable, Identifiable, Codable, Hashable {
     var id: String { rawValue }
 }
 
-struct AccountSettings: Codable, Equatable {
+struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
+    var id: UUID
     var displayName: String
     var emailAddress: String
     var username: String
@@ -50,7 +51,9 @@ struct AccountSettings: Codable, Equatable {
     var smtpPort: Int
     var smtpUseTLS: Bool
 
+    /// Placeholder / unconfigured account. Prefer `makeEmpty()` when adding a new row.
     static let empty = AccountSettings(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
         displayName: "",
         emailAddress: "",
         username: "",
@@ -68,6 +71,23 @@ struct AccountSettings: Codable, Equatable {
         smtpPort: 587,
         smtpUseTLS: true
     )
+
+    static func makeEmpty() -> AccountSettings {
+        var account = empty
+        account.id = UUID()
+        return account
+    }
+
+    var listLabel: String {
+        let email = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !email.isEmpty, !name.isEmpty, name.caseInsensitiveCompare(email) != .orderedSame {
+            return "\(name) — \(email)"
+        }
+        if !email.isEmpty { return email }
+        if !name.isEmpty { return name }
+        return "Untitled account"
+    }
 
     var isConfigured: Bool {
         switch authMethod {
@@ -92,6 +112,7 @@ struct AccountSettings: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case id
         case displayName, emailAddress, username
         case authMethod, microsoftClientId, microsoftTenant
         case receiveProtocol
@@ -101,6 +122,7 @@ struct AccountSettings: Codable, Equatable {
     }
 
     init(
+        id: UUID = UUID(),
         displayName: String,
         emailAddress: String,
         username: String,
@@ -118,6 +140,7 @@ struct AccountSettings: Codable, Equatable {
         smtpPort: Int,
         smtpUseTLS: Bool
     ) {
+        self.id = id
         self.displayName = displayName
         self.emailAddress = emailAddress
         self.username = username
@@ -138,6 +161,7 @@ struct AccountSettings: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? ""
         emailAddress = try c.decodeIfPresent(String.self, forKey: .emailAddress) ?? ""
         username = try c.decodeIfPresent(String.self, forKey: .username) ?? ""
@@ -158,6 +182,7 @@ struct AccountSettings: Codable, Equatable {
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
         try c.encode(displayName, forKey: .displayName)
         try c.encode(emailAddress, forKey: .emailAddress)
         try c.encode(username, forKey: .username)
@@ -175,4 +200,10 @@ struct AccountSettings: Codable, Equatable {
         try c.encode(smtpPort, forKey: .smtpPort)
         try c.encode(smtpUseTLS, forKey: .smtpUseTLS)
     }
+}
+
+/// On-disk multi-account file (`accounts.json`).
+struct AccountsFile: Codable, Equatable {
+    var accounts: [AccountSettings]
+    var defaultAccountID: UUID?
 }

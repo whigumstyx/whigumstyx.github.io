@@ -4,13 +4,21 @@ import Foundation
 final class MailStore: ObservableObject {
     @Published private(set) var messages: [MailMessage] = []
     @Published private(set) var customFolders: [CustomMailFolder] = []
-    @Published var account: AccountSettings = .empty
+    /// All configured mail accounts. Get Mail checks every configured account.
+    @Published private(set) var accounts: [AccountSettings] = []
+    /// Account used for new compose / send when a message has no `accountID`.
+    @Published private(set) var defaultAccountID: UUID?
     /// Shared with the Folder menu and sidebar.
     @Published var selectedFolder: MailFolder = .inbox
     /// Multi-select in the message list (⌘/⇧ click).
     @Published var selectedMessageIDs: Set<UUID> = []
     /// Message shown in the reading pane (kept when multi-selecting if still selected).
     @Published var focusedMessageID: UUID?
+
+    /// Default / primary account (compose + legacy call sites).
+    var account: AccountSettings {
+        account(for: defaultAccountID) ?? accounts.first ?? .empty
+    }
 
     /// Primary selection used by menus/toolbars that act on one message when needed.
     var selectedMessageID: UUID? {
@@ -53,6 +61,10 @@ final class MailStore: ObservableObject {
         rootURL.appendingPathComponent("account.json")
     }
 
+    private var accountsURL: URL {
+        rootURL.appendingPathComponent("accounts.json")
+    }
+
     private var customFoldersURL: URL {
         rootURL.appendingPathComponent("custom-folders.json")
     }
@@ -62,16 +74,18 @@ final class MailStore: ObservableObject {
         MailFolder.systemCases + customFolders.map(\.asFolder)
     }
 
+    func account(for id: UUID?) -> AccountSettings? {
+        guard let id else { return nil }
+        return accounts.first { $0.id == id }
+    }
+
     func load() {
         try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: messagesURL),
            let decoded = try? decoder.decode([MailMessage].self, from: data) {
             messages = decoded.sorted { $0.date > $1.date }
         }
-        if let data = try? Data(contentsOf: accountURL),
-           let decoded = try? decoder.decode(AccountSettings.self, from: data) {
-            account = decoded
-        }
+        loadAccounts()
         if let data = try? Data(contentsOf: customFoldersURL),
            let decoded = try? decoder.decode([CustomMailFolder].self, from: data) {
             customFolders = decoded.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -79,9 +93,50 @@ final class MailStore: ObservableObject {
         pruneOrphanCustomFolderSelection()
     }
 
+    /// Upsert one account (by `id`) and persist.
     func saveAccount(_ settings: AccountSettings) throws {
-        account = settings
-        try persistAccount()
+        if let index = accounts.firstIndex(where: { $0.id == settings.id }) {
+            accounts[index] = settings
+        } else {
+            accounts.append(settings)
+        }
+        if defaultAccountID == nil || !accounts.contains(where: { $0.id == defaultAccountID }) {
+            defaultAccountID = settings.id
+        }
+        try persistAccounts()
+    }
+
+    @discardableResult
+    func addAccount() throws -> AccountSettings {
+        let created = AccountSettings.makeEmpty()
+        accounts.append(created)
+        if defaultAccountID == nil {
+            defaultAccountID = created.id
+        }
+        try persistAccounts()
+        return created
+    }
+
+    func deleteAccount(_ id: UUID) throws {
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        accounts.removeAll { $0.id == id }
+        try? KeychainStore.deletePassword(accountID: id)
+        try? KeychainStore.deleteMicrosoftTokens(accountID: id)
+        if defaultAccountID == id {
+            defaultAccountID = accounts.first?.id
+        }
+        if accounts.isEmpty {
+            let placeholder = AccountSettings.makeEmpty()
+            accounts = [placeholder]
+            defaultAccountID = placeholder.id
+        }
+        try persistAccounts()
+    }
+
+    func setDefaultAccount(_ id: UUID) throws {
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        defaultAccountID = id
+        try persistAccounts()
     }
 
     func messages(in folder: MailFolder) -> [MailMessage] {
@@ -161,15 +216,33 @@ final class MailStore: ObservableObject {
         Set(messages.compactMap(\.popUIDL))
     }
 
+    /// Remote IDs already stored for one account (plus legacy untagged messages for the default account).
+    func knownRemoteUIDs(for accountID: UUID) -> Set<String> {
+        let treatUntaggedAsThisAccount =
+            defaultAccountID == accountID
+            || (defaultAccountID == nil && accounts.first?.id == accountID)
+        return Set(messages.compactMap { message -> String? in
+            guard let uid = message.popUIDL else { return nil }
+            if message.accountID == accountID { return uid }
+            if message.accountID == nil, treatUntaggedAsThisAccount { return uid }
+            return nil
+        })
+    }
+
     @discardableResult
     func upsert(_ message: MailMessage) throws -> MailMessage {
         if let index = messages.firstIndex(where: { $0.id == message.id }) {
             messages[index] = message
         } else if let uidl = message.popUIDL,
-                  let index = messages.firstIndex(where: { $0.popUIDL == uidl }) {
+                  let index = messages.firstIndex(where: {
+                      $0.popUIDL == uidl && Self.sameAccount($0.accountID, message.accountID)
+                  }) {
             var merged = message
             merged.id = messages[index].id
             merged.isRead = messages[index].isRead
+            if merged.accountID == nil {
+                merged.accountID = messages[index].accountID
+            }
             messages[index] = merged
         } else {
             messages.insert(message, at: 0)
@@ -271,16 +344,67 @@ final class MailStore: ObservableObject {
         try persistMessages()
     }
 
+    private static func sameAccount(_ a: UUID?, _ b: UUID?) -> Bool {
+        switch (a, b) {
+        case (nil, nil):
+            return true
+        case let (x?, y?):
+            return x == y
+        default:
+            // Allow matching a newly tagged download against a legacy untagged copy.
+            return a == nil || b == nil
+        }
+    }
+
+    private func loadAccounts() {
+        if let data = try? Data(contentsOf: accountsURL),
+           let decoded = try? decoder.decode(AccountsFile.self, from: data),
+           !decoded.accounts.isEmpty {
+            accounts = decoded.accounts
+            if let preferred = decoded.defaultAccountID,
+               accounts.contains(where: { $0.id == preferred }) {
+                defaultAccountID = preferred
+            } else {
+                defaultAccountID = accounts.first?.id
+            }
+            return
+        }
+
+        // Migrate legacy single-account file.
+        if let data = try? Data(contentsOf: accountURL),
+           let decoded = try? decoder.decode(AccountSettings.self, from: data) {
+            var migrated = decoded
+            if migrated.id == AccountSettings.empty.id {
+                migrated.id = UUID()
+            }
+            accounts = [migrated]
+            defaultAccountID = migrated.id
+            KeychainStore.migrateLegacySecrets(to: migrated.id)
+            try? persistAccounts()
+            return
+        }
+
+        let placeholder = AccountSettings.makeEmpty()
+        accounts = [placeholder]
+        defaultAccountID = placeholder.id
+    }
+
     private func persistMessages() throws {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let data = try encoder.encode(messages)
         try data.write(to: messagesURL, options: .atomic)
     }
 
-    private func persistAccount() throws {
+    private func persistAccounts() throws {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
-        let data = try encoder.encode(account)
-        try data.write(to: accountURL, options: .atomic)
+        let payload = AccountsFile(accounts: accounts, defaultAccountID: defaultAccountID)
+        let data = try encoder.encode(payload)
+        try data.write(to: accountsURL, options: .atomic)
+        // Keep a best-effort legacy mirror so older tooling still sees something.
+        if let primary = accounts.first(where: { $0.id == defaultAccountID }) ?? accounts.first {
+            let legacy = try encoder.encode(primary)
+            try legacy.write(to: accountURL, options: .atomic)
+        }
     }
 
     private func persistCustomFolders() throws {

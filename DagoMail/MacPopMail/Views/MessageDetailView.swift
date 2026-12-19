@@ -256,9 +256,12 @@ struct MessageDetailView: View {
 
     private func folderLocationLabel(for message: MailMessage) -> String {
         let folderName = store.displayName(for: message.folder)
-        let accountName = store.account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if accountName.isEmpty { return folderName }
-        return "\(folderName) - \(accountName)"
+        let linked = store.account(for: message.accountID) ?? store.account
+        let accountName = linked.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let accountEmail = linked.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = accountName.isEmpty ? accountEmail : accountName
+        if label.isEmpty { return folderName }
+        return "\(folderName) - \(label)"
     }
 
     private func headerTime(for date: Date) -> String {

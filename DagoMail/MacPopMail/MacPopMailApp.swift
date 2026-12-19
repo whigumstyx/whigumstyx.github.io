@@ -128,14 +128,27 @@ struct MacPopMailApp: App {
         .windowResizability(.contentMinSize)
 
         Settings {
-            SettingsView(settings: store.account) { settings, password in
-                try store.saveAccount(settings)
-                if password.isEmpty {
-                    try KeychainStore.deletePassword()
-                } else {
-                    try KeychainStore.savePassword(password)
+            SettingsView(
+                accounts: store.accounts,
+                defaultAccountID: store.defaultAccountID,
+                onSave: { settings, password in
+                    try store.saveAccount(settings)
+                    if password.isEmpty {
+                        try KeychainStore.deletePassword(accountID: settings.id)
+                    } else {
+                        try KeychainStore.savePassword(password, accountID: settings.id)
+                    }
+                },
+                onAddAccount: {
+                    try store.addAccount()
+                },
+                onDeleteAccount: { id in
+                    try store.deleteAccount(id)
+                },
+                onSetDefaultAccount: { id in
+                    try store.setDefaultAccount(id)
                 }
-            }
+            )
             .environmentObject(AppearanceSettings.shared)
             .environmentObject(SignatureStore.shared)
             .environmentObject(SavedAddressStore.shared)

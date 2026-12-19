@@ -161,14 +161,24 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showSettings, onDismiss: { settingsTabHint = nil }) {
                 SettingsView(
-                    settings: store.account,
+                    accounts: store.accounts,
+                    defaultAccountID: store.defaultAccountID,
                     onSave: { settings, password in
                         try store.saveAccount(settings)
                         if password.isEmpty {
-                            try KeychainStore.deletePassword()
+                            try KeychainStore.deletePassword(accountID: settings.id)
                         } else {
-                            try KeychainStore.savePassword(password)
+                            try KeychainStore.savePassword(password, accountID: settings.id)
                         }
+                    },
+                    onAddAccount: {
+                        try store.addAccount()
+                    },
+                    onDeleteAccount: { id in
+                        try store.deleteAccount(id)
+                    },
+                    onSetDefaultAccount: { id in
+                        try store.setDefaultAccount(id)
                     },
                     initialTabRaw: settingsTabHint
                 )

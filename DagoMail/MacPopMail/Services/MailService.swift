@@ -12,22 +12,31 @@ final class MailService: ObservableObject {
         self.store = store
     }
 
+    /// Checks every configured account and merges new mail into the shared mailbox.
     func checkMail() async {
         guard !isBusy else { return }
-        let account = store.account
 
-        if account.authMethod == .microsoft {
-            await checkMailMicrosoft(account)
-            return
+        let targets = store.accounts.filter { account in
+            switch account.authMethod {
+            case .microsoft:
+                return account.isConfigured
+                    && KeychainStore.hasMicrosoftRefreshToken(accountID: account.id)
+            case .password:
+                return account.isConfigured && !looksLikeMicrosoftHost(account)
+            }
         }
 
-        guard account.isConfigured else {
-            lastError = "Configure your account in Settings first (receive + SMTP)."
-            return
-        }
-
-        if looksLikeMicrosoftHost(account) {
-            lastError = "Microsoft / Outlook hosts need Settings → Sign-in method → Microsoft 365 → Sign in with Microsoft. Password POP/IMAP is blocked by Microsoft."
+        guard !targets.isEmpty else {
+            if store.accounts.contains(where: { looksLikeMicrosoftHost($0) && $0.authMethod == .password }) {
+                lastError = "Microsoft / Outlook hosts need Settings → Sign-in method → Microsoft 365 → Sign in with Microsoft. Password POP/IMAP is blocked by Microsoft."
+            } else if store.accounts.contains(where: {
+                $0.authMethod == .microsoft && $0.isConfigured
+                    && !KeychainStore.hasMicrosoftRefreshToken(accountID: $0.id)
+            }) {
+                lastError = "Sign in with Microsoft in Settings for each Microsoft account."
+            } else {
+                lastError = "Configure at least one account in Settings first (receive + SMTP)."
+            }
             return
         }
 
@@ -35,123 +44,155 @@ final class MailService: ObservableObject {
         lastError = nil
         defer { isBusy = false }
 
-        do {
-            guard let password = try KeychainStore.loadPassword(), !password.isEmpty else {
-                lastError = "No password in Keychain. Save it in Settings."
-                statusMessage = nil
-                return
-            }
+        var totalImported = 0
+        var totalBlocked = 0
+        var totalRefreshed = 0
+        var checked = 0
+        var failures: [String] = []
 
-            let known = store.knownRemoteUIDs()
-            let fetched: [POP3FetchedMessage]
+        for account in targets {
+            let label = account.emailAddress.isEmpty ? account.listLabel : account.emailAddress
+            statusMessage = "Checking \(label)…"
+            do {
+                let result = try await checkOneAccount(account)
+                totalImported += result.imported
+                totalBlocked += result.blocked
+                totalRefreshed += result.refreshed
+                checked += 1
+            } catch {
+                failures.append("\(label): \(error.localizedDescription)")
+            }
+        }
 
-            switch account.receiveProtocol {
-            case .pop3:
-                statusMessage = "Connecting to POP3…"
-                fetched = try await POP3Client.fetchNewMessages(
-                    host: account.popHost,
-                    port: account.popPort,
-                    useTLS: account.popUseTLS,
-                    username: account.username,
-                    password: password,
-                    knownUIDLs: known
-                )
-            case .imap:
-                statusMessage = "Connecting to IMAP…"
-                fetched = try await IMAPClient.fetchNewMessages(
-                    host: account.imapHost,
-                    port: account.imapPort,
-                    useTLS: account.imapUseTLS,
-                    username: account.username,
-                    password: password,
-                    knownUIDs: known
-                )
-            }
-
-            var imported: [MailMessage] = []
-            for item in fetched {
-                imported.append(RFC822Parser.parse(item.raw, folder: .inbox, uidl: item.uidl))
-            }
-            let blocked = MailBlacklistStore.shared.apply(to: &imported)
-            try store.upsertMany(imported)
-            SavedAddressStore.shared.rememberSenders(from: imported)
-            let proto = account.receiveProtocol.rawValue
-            if imported.isEmpty {
-                statusMessage = "Up to date — no new \(proto) messages."
-            } else if blocked > 0 {
-                statusMessage = "Downloaded \(imported.count) via \(proto) (\(blocked) blocked → Trash)."
-            } else {
-                statusMessage = "Downloaded \(imported.count) new message\(imported.count == 1 ? "" : "s") via \(proto)."
-            }
-        } catch {
-            lastError = error.localizedDescription
+        if checked == 0 {
+            lastError = failures.first ?? "Could not check mail."
             statusMessage = nil
+            return
+        }
+
+        if !failures.isEmpty {
+            lastError = failures.joined(separator: " · ")
+        }
+
+        let accountWord = checked == 1 ? "account" : "accounts"
+        if totalImported == 0 && totalRefreshed == 0 {
+            statusMessage = "Up to date — checked \(checked) \(accountWord)."
+        } else if totalRefreshed == 0 && totalBlocked == 0 {
+            statusMessage = "Downloaded \(totalImported) new message\(totalImported == 1 ? "" : "s") from \(checked) \(accountWord)."
+        } else if totalRefreshed == 0 {
+            statusMessage = "Downloaded \(totalImported) (\(totalBlocked) blocked → Trash) from \(checked) \(accountWord)."
+        } else if totalImported == 0 {
+            statusMessage = "Updated \(totalRefreshed) message\(totalRefreshed == 1 ? "" : "s") across \(checked) \(accountWord)."
+        } else if totalBlocked == 0 {
+            statusMessage = "Downloaded \(totalImported) new, updated \(totalRefreshed) from \(checked) \(accountWord)."
+        } else {
+            statusMessage = "Downloaded \(totalImported) (\(totalBlocked) blocked), updated \(totalRefreshed) from \(checked) \(accountWord)."
         }
     }
 
-    private func checkMailMicrosoft(_ account: AccountSettings) async {
+    private struct CheckResult {
+        var imported: Int
+        var blocked: Int
+        var refreshed: Int
+    }
+
+    private func checkOneAccount(_ account: AccountSettings) async throws -> CheckResult {
+        if account.authMethod == .microsoft {
+            return try await checkMailMicrosoft(account)
+        }
+        return try await checkMailPassword(account)
+    }
+
+    private func checkMailPassword(_ account: AccountSettings) async throws -> CheckResult {
+        guard let password = try KeychainStore.loadPassword(accountID: account.id), !password.isEmpty else {
+            throw MailServiceError.missingPassword
+        }
+
+        let known = store.knownRemoteUIDs(for: account.id)
+        let fetched: [POP3FetchedMessage]
+
+        switch account.receiveProtocol {
+        case .pop3:
+            fetched = try await POP3Client.fetchNewMessages(
+                host: account.popHost,
+                port: account.popPort,
+                useTLS: account.popUseTLS,
+                username: account.username,
+                password: password,
+                knownUIDLs: known
+            )
+        case .imap:
+            fetched = try await IMAPClient.fetchNewMessages(
+                host: account.imapHost,
+                port: account.imapPort,
+                useTLS: account.imapUseTLS,
+                username: account.username,
+                password: password,
+                knownUIDs: known
+            )
+        }
+
+        var imported: [MailMessage] = []
+        for item in fetched {
+            var message = RFC822Parser.parse(item.raw, folder: .inbox, uidl: item.uidl)
+            message.accountID = account.id
+            imported.append(message)
+        }
+        let blocked = MailBlacklistStore.shared.apply(to: &imported)
+        try store.upsertMany(imported)
+        SavedAddressStore.shared.rememberSenders(from: imported)
+        return CheckResult(imported: imported.count, blocked: blocked, refreshed: 0)
+    }
+
+    private func checkMailMicrosoft(_ account: AccountSettings) async throws -> CheckResult {
         guard !account.microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            lastError = "Add your Azure Application (client) ID in Settings, then Sign in with Microsoft."
-            return
+            throw MailServiceError.missingMicrosoftClientID
         }
-        guard KeychainStore.hasMicrosoftRefreshToken() else {
-            lastError = "Sign in with Microsoft in Settings first."
-            return
+        guard KeychainStore.hasMicrosoftRefreshToken(accountID: account.id) else {
+            throw MailServiceError.missingMicrosoftSignIn
         }
 
-        isBusy = true
-        statusMessage = "Fetching Inbox from Microsoft Graph…"
-        lastError = nil
-        defer { isBusy = false }
+        let token = try await MicrosoftOAuthClient.shared.validAccessToken(
+            clientId: account.microsoftClientId,
+            tenant: account.microsoftTenant,
+            accountID: account.id
+        )
+        var imported = try await GraphMailClient.fetchNewInboxMessages(
+            accessToken: token,
+            knownIDs: store.knownRemoteUIDs(for: account.id),
+            accountID: account.id
+        )
+        let blocked = MailBlacklistStore.shared.apply(to: &imported)
+        try store.upsertMany(imported)
+        SavedAddressStore.shared.rememberSenders(from: imported)
 
-        do {
-            let token = try await MicrosoftOAuthClient.shared.validAccessToken(
-                clientId: account.microsoftClientId,
-                tenant: account.microsoftTenant
-            )
-            var imported = try await GraphMailClient.fetchNewInboxMessages(
-                accessToken: token,
-                knownIDs: store.knownRemoteUIDs()
-            )
-            let blocked = MailBlacklistStore.shared.apply(to: &imported)
-            try store.upsertMany(imported)
-            SavedAddressStore.shared.rememberSenders(from: imported)
-
-            // Upgrade older Graph downloads (HTML body / attachments).
-            statusMessage = "Updating Microsoft messages…"
-            let staleGraph = store.messages.filter {
-                guard $0.popUIDL?.hasPrefix("graph:") == true else { return false }
-                return !$0.hasHTML
-                    || $0.needsAttachmentRefresh
-                    || $0.to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let staleGraph = store.messages.filter {
+            guard $0.accountID == account.id || ($0.accountID == nil && $0.popUIDL?.hasPrefix("graph:") == true) else {
+                return false
             }
-            let refreshed = try await GraphMailClient.refreshPlainGraphMessages(
-                accessToken: token,
-                messages: staleGraph
-            )
-            try store.upsertMany(refreshed)
-
-            if imported.isEmpty && refreshed.isEmpty {
-                statusMessage = "Up to date — no new Microsoft messages."
-            } else if imported.isEmpty {
-                statusMessage = "Updated \(refreshed.count) message\(refreshed.count == 1 ? "" : "s")."
-            } else if refreshed.isEmpty && blocked == 0 {
-                statusMessage = "Downloaded \(imported.count) new Microsoft message\(imported.count == 1 ? "" : "s")."
-            } else if refreshed.isEmpty {
-                statusMessage = "Downloaded \(imported.count) Microsoft (\(blocked) blocked → Trash)."
-            } else if blocked == 0 {
-                statusMessage = "Downloaded \(imported.count) new, updated \(refreshed.count)."
-            } else {
-                statusMessage = "Downloaded \(imported.count) (\(blocked) blocked → Trash), updated \(refreshed.count)."
-            }
-        } catch {
-            lastError = error.localizedDescription
-            statusMessage = nil
+            guard $0.popUIDL?.hasPrefix("graph:") == true else { return false }
+            return !$0.hasHTML
+                || $0.needsAttachmentRefresh
+                || $0.to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+        let refreshed = try await GraphMailClient.refreshPlainGraphMessages(
+            accessToken: token,
+            messages: staleGraph
+        )
+        let tagged = refreshed.map { message -> MailMessage in
+            var copy = message
+            if copy.accountID == nil {
+                copy.accountID = account.id
+            }
+            return copy
+        }
+        try store.upsertMany(tagged)
+
+        return CheckResult(imported: imported.count, blocked: blocked, refreshed: tagged.count)
     }
 
     func send(_ draft: MailMessage) async -> Bool {
-        let account = store.account
+        let account = store.account(for: draft.accountID) ?? store.account
 
         if account.authMethod == .microsoft {
             return await sendMicrosoft(draft, account: account)
@@ -168,7 +209,7 @@ final class MailService: ObservableObject {
         defer { isBusy = false }
 
         do {
-            guard let password = try KeychainStore.loadPassword(), !password.isEmpty else {
+            guard let password = try KeychainStore.loadPassword(accountID: account.id), !password.isEmpty else {
                 lastError = "No password in Keychain. Save it in Settings."
                 statusMessage = nil
                 return false
@@ -194,6 +235,7 @@ final class MailService: ObservableObject {
             sent.from = account.emailAddress
             sent.date = Date()
             sent.isRead = true
+            sent.accountID = account.id
             try store.upsert(sent)
             statusMessage = "Message sent."
             return true
@@ -205,7 +247,7 @@ final class MailService: ObservableObject {
     }
 
     private func sendMicrosoft(_ draft: MailMessage, account: AccountSettings) async -> Bool {
-        guard KeychainStore.hasMicrosoftRefreshToken() else {
+        guard KeychainStore.hasMicrosoftRefreshToken(accountID: account.id) else {
             lastError = "Sign in with Microsoft in Settings first."
             return false
         }
@@ -218,7 +260,8 @@ final class MailService: ObservableObject {
         do {
             let token = try await MicrosoftOAuthClient.shared.validAccessToken(
                 clientId: account.microsoftClientId,
-                tenant: account.microsoftTenant
+                tenant: account.microsoftTenant,
+                accountID: account.id
             )
             try await GraphMailClient.sendMail(
                 accessToken: token,
@@ -234,6 +277,7 @@ final class MailService: ObservableObject {
             sent.from = account.emailAddress
             sent.date = Date()
             sent.isRead = true
+            sent.accountID = account.id
             try store.upsert(sent)
             statusMessage = "Message sent via Microsoft."
             return true
@@ -247,6 +291,9 @@ final class MailService: ObservableObject {
     func saveDraft(_ draft: MailMessage) throws {
         var copy = draft
         copy.folder = .drafts
+        if copy.accountID == nil {
+            copy.accountID = store.account.id
+        }
         try store.replaceDraft(copy)
         statusMessage = "Draft saved."
     }
@@ -270,12 +317,20 @@ final class MailService: ObservableObject {
         defer { isBusy = false }
 
         let known = store.knownRemoteUIDs()
-        let (messages, result) = MailImportService.importURLs(
+        var (messages, result) = MailImportService.importURLs(
             urls,
             into: folder,
             destinationName: store.displayName(for: folder),
             knownUIDLs: known
         )
+        let defaultID = store.account.id
+        messages = messages.map { message in
+            var copy = message
+            if copy.accountID == nil {
+                copy.accountID = defaultID
+            }
+            return copy
+        }
         do {
             if !messages.isEmpty {
                 try store.upsertMany(messages)
@@ -335,14 +390,15 @@ final class MailService: ObservableObject {
               message.needsAttachmentRefresh,
               let remote = message.popUIDL,
               remote.hasPrefix("graph:") else { return }
-        let account = store.account
+        let account = store.account(for: message.accountID) ?? store.account
         guard account.authMethod == .microsoft,
-              KeychainStore.hasMicrosoftRefreshToken() else { return }
+              KeychainStore.hasMicrosoftRefreshToken(accountID: account.id) else { return }
 
         do {
             let token = try await MicrosoftOAuthClient.shared.validAccessToken(
                 clientId: account.microsoftClientId,
-                tenant: account.microsoftTenant
+                tenant: account.microsoftTenant,
+                accountID: account.id
             )
             let refreshed = try await GraphMailClient.refreshPlainGraphMessages(
                 accessToken: token,
@@ -350,7 +406,14 @@ final class MailService: ObservableObject {
                 limit: 1
             )
             if !refreshed.isEmpty {
-                try store.upsertMany(refreshed)
+                let tagged = refreshed.map { item -> MailMessage in
+                    var copy = item
+                    if copy.accountID == nil {
+                        copy.accountID = account.id
+                    }
+                    return copy
+                }
+                try store.upsertMany(tagged)
             } else if var marked = store.messages.first(where: { $0.id == id }) {
                 // Nothing returned — avoid retrying forever on open.
                 marked.attachmentsProbed = true
@@ -376,6 +439,23 @@ final class MailService: ObservableObject {
                 || host.contains("outlook.com")
                 || host.contains("hotmail.com")
                 || host.contains("live.com")
+        }
+    }
+}
+
+enum MailServiceError: LocalizedError {
+    case missingPassword
+    case missingMicrosoftClientID
+    case missingMicrosoftSignIn
+
+    var errorDescription: String? {
+        switch self {
+        case .missingPassword:
+            return "No password in Keychain. Save it in Settings."
+        case .missingMicrosoftClientID:
+            return "Add your Azure Application (client) ID in Settings, then Sign in with Microsoft."
+        case .missingMicrosoftSignIn:
+            return "Sign in with Microsoft in Settings first."
         }
     }
 }

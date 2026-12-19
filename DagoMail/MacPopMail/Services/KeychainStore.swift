@@ -3,57 +3,118 @@ import Security
 
 enum KeychainStore {
     private static let service = "com.whigumstyx.MacPopMail"
+    /// Legacy single-account keys (pre multi-account). Still read as fallback / migration source.
     private static let passwordAccount = "mail-password"
     private static let msAccessAccount = "ms-access-token"
     private static let msRefreshAccount = "ms-refresh-token"
     private static let msExpiryAccount = "ms-token-expiry"
     private static let giphyAPIKeyAccount = "giphy-api-key"
 
+    private static func passwordKey(_ accountID: UUID) -> String {
+        "mail-password-\(accountID.uuidString)"
+    }
+
+    private static func msAccessKey(_ accountID: UUID) -> String {
+        "ms-access-token-\(accountID.uuidString)"
+    }
+
+    private static func msRefreshKey(_ accountID: UUID) -> String {
+        "ms-refresh-token-\(accountID.uuidString)"
+    }
+
+    private static func msExpiryKey(_ accountID: UUID) -> String {
+        "ms-token-expiry-\(accountID.uuidString)"
+    }
+
     // MARK: - Password (POP/IMAP/SMTP basic auth)
 
-    static func savePassword(_ password: String) throws {
-        try save(password, account: passwordAccount)
+    static func savePassword(_ password: String, accountID: UUID) throws {
+        try save(password, account: passwordKey(accountID))
     }
 
-    static func loadPassword() throws -> String? {
-        try load(account: passwordAccount)
+    static func loadPassword(accountID: UUID) throws -> String? {
+        if let scoped = try load(account: passwordKey(accountID)), !scoped.isEmpty {
+            return scoped
+        }
+        return try load(account: passwordAccount)
     }
 
-    static func deletePassword() throws {
-        try delete(account: passwordAccount)
+    static func deletePassword(accountID: UUID) throws {
+        try delete(account: passwordKey(accountID))
+    }
+
+    /// Copy legacy global password into a scoped account key when present.
+    static func migrateLegacyPassword(to accountID: UUID) {
+        guard let legacy = try? load(account: passwordAccount), !legacy.isEmpty else { return }
+        if let existing = try? load(account: passwordKey(accountID)), !existing.isEmpty { return }
+        try? savePassword(legacy, accountID: accountID)
     }
 
     // MARK: - Microsoft OAuth tokens
 
-    static func saveMicrosoftTokens(access: String, refresh: String, expiresAt: Date) throws {
-        try save(access, account: msAccessAccount)
-        try save(refresh, account: msRefreshAccount)
-        try save(String(expiresAt.timeIntervalSince1970), account: msExpiryAccount)
+    static func saveMicrosoftTokens(
+        access: String,
+        refresh: String,
+        expiresAt: Date,
+        accountID: UUID
+    ) throws {
+        try save(access, account: msAccessKey(accountID))
+        try save(refresh, account: msRefreshKey(accountID))
+        try save(String(expiresAt.timeIntervalSince1970), account: msExpiryKey(accountID))
     }
 
-    static func loadMicrosoftAccessToken() throws -> String? {
-        try load(account: msAccessAccount)
-    }
-
-    static func loadMicrosoftRefreshToken() throws -> String? {
-        try load(account: msRefreshAccount)
-    }
-
-    static func loadMicrosoftExpiry() throws -> Date? {
-        guard let raw = try load(account: msExpiryAccount), let value = TimeInterval(raw) else {
-            return nil
+    static func loadMicrosoftAccessToken(accountID: UUID) throws -> String? {
+        if let scoped = try load(account: msAccessKey(accountID)), !scoped.isEmpty {
+            return scoped
         }
+        return try load(account: msAccessAccount)
+    }
+
+    static func loadMicrosoftRefreshToken(accountID: UUID) throws -> String? {
+        if let scoped = try load(account: msRefreshKey(accountID)), !scoped.isEmpty {
+            return scoped
+        }
+        return try load(account: msRefreshAccount)
+    }
+
+    static func loadMicrosoftExpiry(accountID: UUID) throws -> Date? {
+        let raw: String?
+        if let scoped = try load(account: msExpiryKey(accountID)), !scoped.isEmpty {
+            raw = scoped
+        } else {
+            raw = try load(account: msExpiryAccount)
+        }
+        guard let raw, let value = TimeInterval(raw) else { return nil }
         return Date(timeIntervalSince1970: value)
     }
 
-    static func deleteMicrosoftTokens() throws {
-        try delete(account: msAccessAccount)
-        try delete(account: msRefreshAccount)
-        try delete(account: msExpiryAccount)
+    static func deleteMicrosoftTokens(accountID: UUID) throws {
+        try delete(account: msAccessKey(accountID))
+        try delete(account: msRefreshKey(accountID))
+        try delete(account: msExpiryKey(accountID))
     }
 
-    static func hasMicrosoftRefreshToken() -> Bool {
-        (try? loadMicrosoftRefreshToken())?.isEmpty == false
+    static func hasMicrosoftRefreshToken(accountID: UUID) -> Bool {
+        (try? loadMicrosoftRefreshToken(accountID: accountID))?.isEmpty == false
+    }
+
+    /// Copy legacy global Microsoft tokens into a scoped account key when present.
+    static func migrateLegacyMicrosoftTokens(to accountID: UUID) {
+        guard let refresh = try? load(account: msRefreshAccount), !refresh.isEmpty else { return }
+        if let existing = try? load(account: msRefreshKey(accountID)), !existing.isEmpty { return }
+        let access = (try? load(account: msAccessAccount)) ?? ""
+        let expiryRaw = (try? load(account: msExpiryAccount)).flatMap(TimeInterval.init) ?? Date().timeIntervalSince1970
+        try? saveMicrosoftTokens(
+            access: access,
+            refresh: refresh,
+            expiresAt: Date(timeIntervalSince1970: expiryRaw),
+            accountID: accountID
+        )
+    }
+
+    static func migrateLegacySecrets(to accountID: UUID) {
+        migrateLegacyPassword(to: accountID)
+        migrateLegacyMicrosoftTokens(to: accountID)
     }
 
     // MARK: - Giphy API key

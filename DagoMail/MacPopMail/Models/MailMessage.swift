@@ -40,6 +40,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var references: String
     /// Microsoft Graph `conversationId` when available.
     var conversationId: String
+    /// Which configured account downloaded or sent this message (nil = legacy / unknown).
+    var accountID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -64,7 +66,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
         rfcMessageID: String = "",
         inReplyTo: String = "",
         references: String = "",
-        conversationId: String = ""
+        conversationId: String = "",
+        accountID: UUID? = nil
     ) {
         self.id = id
         self.folder = folder
@@ -89,11 +92,12 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.inReplyTo = Self.normalizeMessageID(inReplyTo)
         self.references = references.trimmingCharacters(in: .whitespacesAndNewlines)
         self.conversationId = conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.accountID = accountID
     }
 
     enum CodingKeys: String, CodingKey {
         case id, folder, from, to, cc, replyTo, listId, listUnsubscribe, mailingListHint, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
-        case rfcMessageID, inReplyTo, references, conversationId
+        case rfcMessageID, inReplyTo, references, conversationId, accountID
     }
 
     init(from decoder: Decoder) throws {
@@ -127,6 +131,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         inReplyTo = Self.normalizeMessageID(try c.decodeIfPresent(String.self, forKey: .inReplyTo) ?? "")
         references = try c.decodeIfPresent(String.self, forKey: .references) ?? ""
         conversationId = try c.decodeIfPresent(String.self, forKey: .conversationId) ?? ""
+        accountID = try c.decodeIfPresent(UUID.self, forKey: .accountID)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -155,6 +160,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encode(inReplyTo, forKey: .inReplyTo)
         try c.encode(references, forKey: .references)
         try c.encode(conversationId, forKey: .conversationId)
+        try c.encodeIfPresent(accountID, forKey: .accountID)
     }
 
     static func normalizeMessageID(_ raw: String) -> String {

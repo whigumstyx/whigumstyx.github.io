@@ -16,17 +16,17 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v190/DagoMail-v190.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v191/DagoMail-v191.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v190-org-contact-merge`
+3. Confirm `VERSION.txt` says `dagomail-v191-multi-account`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
 
 **Folders:** Create custom folders under **Folders → New Folder…** in the sidebar (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes** and **Folders** with the chevrons; nested folders expand the same way.
 
-**Settings:** Account Settings uses a left tab list — one tab per heading (Appearance, Email signatures, Address book, Blocked senders, Browser, Sign-in method, plus Microsoft or Identity / Receive / SMTP).
+**Settings:** Uses a left tab list — Appearance, Email signatures, Address book, Blocked senders, Calendars, Browser, **Accounts** (add/edit/remove; Get Mail checks all), Sign-in method, plus Microsoft or Identity / Receive / SMTP for the account you’re editing.
 
 **Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white).
 
@@ -128,7 +128,7 @@ That almost always means Azure never redirected back to the app.
 - Work tenants may require **admin consent** for Mail.Read / Mail.Send
 - You must create your own Azure client ID (not shipped in the repo)
 - HTML viewing + remote/inline images for Graph mail; file attachment download UI still limited
-- Single account
+- Multi-account: Get Mail checks every configured account into one mailbox; pick a default for sending
 
 ## Security
 

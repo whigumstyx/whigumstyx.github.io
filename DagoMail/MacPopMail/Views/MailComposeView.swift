@@ -10,9 +10,12 @@ struct ComposeWindowRoot: View {
     @EnvironmentObject private var mailService: MailService
 
     var body: some View {
+        let mode = ComposeSessionStore.shared.resolve(sessionID)
+        let sending = Self.sendingAccount(for: mode, store: store)
         MailComposeView(
-            mode: ComposeSessionStore.shared.resolve(sessionID),
-            accountEmail: store.account.emailAddress,
+            mode: mode,
+            accountEmail: sending.emailAddress,
+            accountID: sending.id,
             onSend: { draft in
                 await mailService.send(draft)
             },
@@ -22,6 +25,15 @@ struct ComposeWindowRoot: View {
         )
         .onDisappear {
             ComposeSessionStore.shared.remove(sessionID)
+        }
+    }
+
+    private static func sendingAccount(for mode: ComposeMode, store: MailStore) -> AccountSettings {
+        switch mode {
+        case .new:
+            return store.account
+        case .draft(let message), .reply(let message), .replyAll(let message), .forward(let message):
+            return store.account(for: message.accountID) ?? store.account
         }
     }
 }
@@ -59,6 +71,7 @@ struct MailComposeView: View {
 
     let mode: ComposeMode
     let accountEmail: String
+    let accountID: UUID
     var onSend: (MailMessage) async -> Bool
     var onSaveDraft: (MailMessage) throws -> Void
 
@@ -72,16 +85,18 @@ struct MailComposeView: View {
     init(
         mode: ComposeMode,
         accountEmail: String,
+        accountID: UUID,
         onSend: @escaping (MailMessage) async -> Bool,
         onSaveDraft: @escaping (MailMessage) throws -> Void
     ) {
         self.mode = mode
-        self.accountEmail = accountEmail
         self.onSend = onSend
         self.onSaveDraft = onSaveDraft
 
         switch mode {
         case .new:
+            self.accountEmail = accountEmail
+            self.accountID = accountID
             _draftID = State(initialValue: UUID())
             _toAddress = State(initialValue: "")
             _subjectText = State(initialValue: "")
@@ -90,6 +105,8 @@ struct MailComposeView: View {
             _pendingAttachments = State(initialValue: [])
             _quotedSource = State(initialValue: nil)
         case .draft(let existing):
+            self.accountID = existing.accountID ?? accountID
+            self.accountEmail = accountEmail
             let plain = existing.body
             _draftID = State(initialValue: existing.id)
             _toAddress = State(initialValue: existing.to)
@@ -99,6 +116,8 @@ struct MailComposeView: View {
             _pendingAttachments = State(initialValue: existing.viewableAttachments)
             _quotedSource = State(initialValue: nil)
         case .reply(let message):
+            self.accountID = message.accountID ?? accountID
+            self.accountEmail = accountEmail
             _draftID = State(initialValue: UUID())
             _toAddress = State(initialValue: Self.extractAddress(message.from))
             _subjectText = State(initialValue: Self.replySubject(message.subject))
@@ -107,6 +126,8 @@ struct MailComposeView: View {
             _pendingAttachments = State(initialValue: [])
             _quotedSource = State(initialValue: message)
         case .replyAll(let message):
+            self.accountID = message.accountID ?? accountID
+            self.accountEmail = accountEmail
             _draftID = State(initialValue: UUID())
             _toAddress = State(initialValue: Self.replyAllRecipients(for: message, accountEmail: accountEmail))
             _subjectText = State(initialValue: Self.replySubject(message.subject))
@@ -115,6 +136,8 @@ struct MailComposeView: View {
             _pendingAttachments = State(initialValue: [])
             _quotedSource = State(initialValue: message)
         case .forward(let message):
+            self.accountID = message.accountID ?? accountID
+            self.accountEmail = accountEmail
             _draftID = State(initialValue: UUID())
             _toAddress = State(initialValue: "")
             _subjectText = State(initialValue: Self.forwardSubject(message.subject))
@@ -599,7 +622,8 @@ struct MailComposeView: View {
             isRead: true,
             attachments: pendingAttachments,
             remoteHasAttachments: !pendingAttachments.isEmpty,
-            attachmentsProbed: true
+            attachmentsProbed: true,
+            accountID: accountID
         )
     }
 

@@ -39,6 +39,9 @@ struct SettingsView: View {
     /// Optional initial sidebar tab (e.g. `"calendars"` from the calendar sidebar link).
     var initialTabRaw: String? = nil
 
+    @State private var accountList: [AccountSettings]
+    @State private var defaultAccountID: UUID?
+    @State private var editingAccountID: UUID
     @State private var displayName: String
     @State private var emailAddress: String
     @State private var username: String
@@ -63,6 +66,9 @@ struct SettingsView: View {
     @State private var didLoadSecrets = false
 
     var onSave: (AccountSettings, String) throws -> Void
+    var onAddAccount: () throws -> AccountSettings
+    var onDeleteAccount: (UUID) throws -> Void
+    var onSetDefaultAccount: (UUID) throws -> Void
 
     private enum Field: Hashable {
         case displayName, email, username, password
@@ -77,6 +83,7 @@ struct SettingsView: View {
         case blocked
         case calendars
         case browser
+        case accounts
         case signIn
         case microsoft
         case identity
@@ -93,6 +100,7 @@ struct SettingsView: View {
             case .blocked: return "Blocked senders"
             case .calendars: return "Calendars"
             case .browser: return "Browser"
+            case .accounts: return "Accounts"
             case .signIn: return "Sign-in method"
             case .microsoft: return "Microsoft / Azure app"
             case .identity: return "Identity"
@@ -109,6 +117,7 @@ struct SettingsView: View {
             case .blocked: return "hand.raised"
             case .calendars: return "calendar"
             case .browser: return "globe"
+            case .accounts: return "person.2"
             case .signIn: return "person.badge.key"
             case .microsoft: return "m.circle"
             case .identity: return "person.text.rectangle"
@@ -119,7 +128,8 @@ struct SettingsView: View {
 
         static func tabs(for authMethod: MailAuthMethod) -> [SettingsTab] {
             var tabs: [SettingsTab] = [
-                .appearance, .signatures, .addressBook, .blocked, .calendars, .browser, .signIn
+                .appearance, .signatures, .addressBook, .blocked, .calendars, .browser,
+                .accounts, .signIn
             ]
             if authMethod == .microsoft {
                 tabs.append(.microsoft)
@@ -131,28 +141,59 @@ struct SettingsView: View {
     }
 
     init(
+        accounts: [AccountSettings],
+        defaultAccountID: UUID?,
+        onSave: @escaping (AccountSettings, String) throws -> Void,
+        onAddAccount: @escaping () throws -> AccountSettings,
+        onDeleteAccount: @escaping (UUID) throws -> Void,
+        onSetDefaultAccount: @escaping (UUID) throws -> Void,
+        initialTabRaw: String? = nil
+    ) {
+        let list = accounts.isEmpty ? [AccountSettings.makeEmpty()] : accounts
+        let preferredID = defaultAccountID.flatMap { id in list.contains(where: { $0.id == id }) ? id : nil }
+            ?? list.first!.id
+        let selected = list.first(where: { $0.id == preferredID }) ?? list[0]
+        _accountList = State(initialValue: list)
+        _defaultAccountID = State(initialValue: preferredID)
+        _editingAccountID = State(initialValue: selected.id)
+        _displayName = State(initialValue: selected.displayName)
+        _emailAddress = State(initialValue: selected.emailAddress)
+        _username = State(initialValue: selected.username)
+        _authMethod = State(initialValue: selected.authMethod)
+        _microsoftClientId = State(initialValue: selected.microsoftClientId)
+        _microsoftTenant = State(initialValue: selected.microsoftTenant)
+        _receiveProtocol = State(initialValue: selected.receiveProtocol)
+        _popHost = State(initialValue: selected.popHost)
+        _popPortText = State(initialValue: String(selected.popPort))
+        _popUseTLS = State(initialValue: selected.popUseTLS)
+        _imapHost = State(initialValue: selected.imapHost)
+        _imapPortText = State(initialValue: String(selected.imapPort))
+        _imapUseTLS = State(initialValue: selected.imapUseTLS)
+        _smtpHost = State(initialValue: selected.smtpHost)
+        _smtpPortText = State(initialValue: String(selected.smtpPort))
+        _smtpUseTLS = State(initialValue: selected.smtpUseTLS)
+        self.onSave = onSave
+        self.onAddAccount = onAddAccount
+        self.onDeleteAccount = onDeleteAccount
+        self.onSetDefaultAccount = onSetDefaultAccount
+        self.initialTabRaw = initialTabRaw
+    }
+
+    /// Convenience for single-account call sites during transition.
+    init(
         settings: AccountSettings,
         onSave: @escaping (AccountSettings, String) throws -> Void,
         initialTabRaw: String? = nil
     ) {
-        _displayName = State(initialValue: settings.displayName)
-        _emailAddress = State(initialValue: settings.emailAddress)
-        _username = State(initialValue: settings.username)
-        _authMethod = State(initialValue: settings.authMethod)
-        _microsoftClientId = State(initialValue: settings.microsoftClientId)
-        _microsoftTenant = State(initialValue: settings.microsoftTenant)
-        _receiveProtocol = State(initialValue: settings.receiveProtocol)
-        _popHost = State(initialValue: settings.popHost)
-        _popPortText = State(initialValue: String(settings.popPort))
-        _popUseTLS = State(initialValue: settings.popUseTLS)
-        _imapHost = State(initialValue: settings.imapHost)
-        _imapPortText = State(initialValue: String(settings.imapPort))
-        _imapUseTLS = State(initialValue: settings.imapUseTLS)
-        _smtpHost = State(initialValue: settings.smtpHost)
-        _smtpPortText = State(initialValue: String(settings.smtpPort))
-        _smtpUseTLS = State(initialValue: settings.smtpUseTLS)
-        self.onSave = onSave
-        self.initialTabRaw = initialTabRaw
+        self.init(
+            accounts: [settings],
+            defaultAccountID: settings.id,
+            onSave: onSave,
+            onAddAccount: { AccountSettings.makeEmpty() },
+            onDeleteAccount: { _ in },
+            onSetDefaultAccount: { _ in },
+            initialTabRaw: initialTabRaw
+        )
     }
 
     private var availableSettingsTabs: [SettingsTab] {
@@ -204,8 +245,7 @@ struct SettingsView: View {
         .onAppear {
             if !didLoadSecrets {
                 didLoadSecrets = true
-                password = (try? KeychainStore.loadPassword()) ?? ""
-                microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken()
+                loadSecretsForEditingAccount()
             }
             if selectedSignatureID == nil {
                 selectedSignatureID = signatures.defaultSignatureID ?? signatures.signatures.first?.id
@@ -233,7 +273,7 @@ struct SettingsView: View {
 
     private var showsAccountFooter: Bool {
         switch selectedSettingsTab {
-        case .signIn, .microsoft, .identity, .receive, .smtp:
+        case .accounts, .signIn, .microsoft, .identity, .receive, .smtp:
             return true
         default:
             return saveError != nil || statusNote != nil
@@ -266,6 +306,8 @@ struct SettingsView: View {
             calendarsSection
         case .browser:
             browserFavoritesSection
+        case .accounts:
+            accountsSection
         case .signIn:
             signInMethodSection
         case .microsoft:
@@ -276,6 +318,75 @@ struct SettingsView: View {
             passwordReceiveSection
         case .smtp:
             passwordSMTPSection
+        }
+    }
+
+    @ViewBuilder
+    private var accountsSection: some View {
+        fieldGroup("Accounts") {
+            Text("Get Mail checks every configured account and shows all messages together. Pick which account new messages send from below.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ForEach(accountList) { account in
+                HStack(spacing: 10) {
+                    Button {
+                        selectAccount(account.id)
+                    } label: {
+                        HStack {
+                            Image(systemName: editingAccountID == account.id ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(editingAccountID == account.id ? Color.accentColor : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(account.listLabel)
+                                    .font(.body)
+                                if defaultAccountID == account.id {
+                                    Text("Default for new mail")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if defaultAccountID != account.id {
+                        Button("Default") {
+                            do {
+                                try onSetDefaultAccount(account.id)
+                                defaultAccountID = account.id
+                                statusNote = "New mail will send from \(account.listLabel)."
+                                saveError = nil
+                            } catch {
+                                saveError = error.localizedDescription
+                            }
+                        }
+                        .controlSize(.small)
+                    }
+
+                    Button(role: .destructive) {
+                        deleteAccount(account.id)
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .controlSize(.small)
+                    .disabled(accountList.count <= 1)
+                    .help(accountList.count <= 1 ? "Keep at least one account" : "Remove account")
+                }
+                .padding(.vertical, 4)
+            }
+
+            HStack {
+                Button("Add account") {
+                    addAccount()
+                }
+                Spacer()
+                Text("\(accountList.count) account\(accountList.count == 1 ? "" : "s")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -958,8 +1069,14 @@ struct SettingsView: View {
 
     private var header: some View {
         HStack {
-            Text("Account Settings")
+            Text("Settings")
                 .font(.headline)
+            if accountList.count > 1 {
+                Text("· editing \(accountList.first(where: { $0.id == editingAccountID })?.listLabel ?? "account")")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Spacer()
             Button("Cancel") { dismiss() }
                 .keyboardShortcut(.cancelAction)
@@ -969,6 +1086,74 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
+    }
+
+    private func loadSecretsForEditingAccount() {
+        password = (try? KeychainStore.loadPassword(accountID: editingAccountID)) ?? ""
+        microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken(accountID: editingAccountID)
+    }
+
+    private func applyAccountFields(_ settings: AccountSettings) {
+        editingAccountID = settings.id
+        displayName = settings.displayName
+        emailAddress = settings.emailAddress
+        username = settings.username
+        authMethod = settings.authMethod
+        microsoftClientId = settings.microsoftClientId
+        microsoftTenant = settings.microsoftTenant
+        receiveProtocol = settings.receiveProtocol
+        popHost = settings.popHost
+        popPortText = String(settings.popPort)
+        popUseTLS = settings.popUseTLS
+        imapHost = settings.imapHost
+        imapPortText = String(settings.imapPort)
+        imapUseTLS = settings.imapUseTLS
+        smtpHost = settings.smtpHost
+        smtpPortText = String(settings.smtpPort)
+        smtpUseTLS = settings.smtpUseTLS
+        loadSecretsForEditingAccount()
+        ensureValidSettingsTab()
+    }
+
+    private func selectAccount(_ id: UUID) {
+        guard let account = accountList.first(where: { $0.id == id }) else { return }
+        applyAccountFields(account)
+        statusNote = nil
+        saveError = nil
+    }
+
+    private func addAccount() {
+        do {
+            let created = try onAddAccount()
+            accountList.append(created)
+            if defaultAccountID == nil {
+                defaultAccountID = created.id
+            }
+            applyAccountFields(created)
+            selectedSettingsTab = .signIn
+            statusNote = "New account added — configure it, then Save."
+            saveError = nil
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    private func deleteAccount(_ id: UUID) {
+        guard accountList.count > 1 else { return }
+        do {
+            try onDeleteAccount(id)
+            accountList.removeAll { $0.id == id }
+            if defaultAccountID == id {
+                defaultAccountID = accountList.first?.id
+            }
+            if editingAccountID == id, let next = accountList.first {
+                applyAccountFields(next)
+            }
+            statusNote = "Account removed."
+            saveError = nil
+        } catch {
+            saveError = error.localizedDescription
+        }
     }
 
     @ViewBuilder
@@ -997,7 +1182,7 @@ struct SettingsView: View {
 
                 if microsoftSignedIn {
                     Button("Sign out") {
-                        try? MicrosoftOAuthClient.shared.signOut()
+                        try? MicrosoftOAuthClient.shared.signOut(accountID: editingAccountID)
                         microsoftSignedIn = false
                         statusNote = "Signed out of Microsoft."
                     }
@@ -1124,7 +1309,8 @@ struct SettingsView: View {
         do {
             let profile = try await MicrosoftOAuthClient.shared.signIn(
                 clientId: microsoftClientId,
-                tenant: microsoftTenant
+                tenant: microsoftTenant,
+                accountID: editingAccountID
             )
             emailAddress = profile.email
             username = profile.email
@@ -1135,7 +1321,7 @@ struct SettingsView: View {
             statusNote = "Signed in. Click Save, then Check Mail."
         } catch {
             saveError = error.localizedDescription
-            microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken()
+            microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken(accountID: editingAccountID)
         }
     }
 
@@ -1148,11 +1334,12 @@ struct SettingsView: View {
                 saveError = "Azure Application (client) ID is required for Microsoft sign-in."
                 return
             }
-            if !KeychainStore.hasMicrosoftRefreshToken() {
+            if !KeychainStore.hasMicrosoftRefreshToken(accountID: editingAccountID) {
                 saveError = "Sign in with Microsoft before saving."
                 return
             }
             let settings = AccountSettings(
+                id: editingAccountID,
                 displayName: displayName,
                 emailAddress: emailAddress.trimmingCharacters(in: .whitespacesAndNewlines),
                 username: username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1176,6 +1363,11 @@ struct SettingsView: View {
             )
             do {
                 try onSave(settings, "")
+                if let index = accountList.firstIndex(where: { $0.id == settings.id }) {
+                    accountList[index] = settings
+                } else {
+                    accountList.append(settings)
+                }
                 dismiss()
             } catch {
                 saveError = error.localizedDescription
@@ -1201,6 +1393,7 @@ struct SettingsView: View {
         }
 
         let settings = AccountSettings(
+            id: editingAccountID,
             displayName: displayName,
             emailAddress: emailAddress.trimmingCharacters(in: .whitespacesAndNewlines),
             username: username.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1221,6 +1414,11 @@ struct SettingsView: View {
 
         do {
             try onSave(settings, password)
+            if let index = accountList.firstIndex(where: { $0.id == settings.id }) {
+                accountList[index] = settings
+            } else {
+                accountList.append(settings)
+            }
             dismiss()
         } catch {
             saveError = error.localizedDescription

@@ -44,6 +44,7 @@ enum GraphMailClient {
     static func fetchNewInboxMessages(
         accessToken: String,
         knownIDs: Set<String>,
+        accountID: UUID? = nil,
         top: Int = 50
     ) async throws -> [MailMessage] {
         let values = try await listInbox(accessToken: accessToken, top: top)
@@ -52,7 +53,7 @@ enum GraphMailClient {
             guard let id = item["id"] as? String else { continue }
             let remote = "graph:\(id)"
             if knownIDs.contains(remote) || knownIDs.contains(id) { continue }
-            if let message = try await makeMailMessage(from: item, accessToken: accessToken) {
+            if let message = try await makeMailMessage(from: item, accessToken: accessToken, accountID: accountID) {
                 messages.append(message)
             }
         }
@@ -81,6 +82,7 @@ enum GraphMailClient {
                     merged.folder = message.folder
                     merged.isRead = message.isRead
                     merged.flagColor = message.flagColor
+                    merged.accountID = message.accountID ?? refreshed.accountID
                     // Keep prior attachments if a re-fetch returned none.
                     if merged.attachments.isEmpty, !message.attachments.isEmpty {
                         merged.attachments = message.attachments
@@ -209,10 +211,14 @@ enum GraphMailClient {
         guard let item = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw GraphError.decoding
         }
-        return try await makeMailMessage(from: item, accessToken: accessToken)
+        return try await makeMailMessage(from: item, accessToken: accessToken, accountID: nil)
     }
 
-    private static func makeMailMessage(from item: [String: Any], accessToken: String) async throws -> MailMessage? {
+    private static func makeMailMessage(
+        from item: [String: Any],
+        accessToken: String,
+        accountID: UUID?
+    ) async throws -> MailMessage? {
         guard let id = item["id"] as? String else { return nil }
         let remote = "graph:\(id)"
         let subject = item["subject"] as? String ?? ""
@@ -273,7 +279,8 @@ enum GraphMailClient {
             rfcMessageID: internetMessageId,
             inReplyTo: listMeta.inReplyTo,
             references: listMeta.references,
-            conversationId: conversationId
+            conversationId: conversationId,
+            accountID: accountID
         )
     }
 
