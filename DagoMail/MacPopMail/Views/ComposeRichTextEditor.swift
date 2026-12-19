@@ -405,12 +405,86 @@ final class ComposeEditorBridge: ObservableObject {
     }
 }
 
+/// NSTextView that turns Finder file drops/pastes into real MIME attachments
+/// instead of inserting bare file paths (“file roots”) into the body.
+final class ComposeBodyTextView: NSTextView {
+    var onAttachFiles: (([URL]) -> Void)?
+
+    override func awakeFromNib() {
+        super.awakeFromNib()
+        registerForFileDrags()
+    }
+
+    override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
+        super.init(frame: frameRect, textContainer: container)
+        registerForFileDrags()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        registerForFileDrags()
+    }
+
+    private func registerForFileDrags() {
+        registerForDraggedTypes([.fileURL])
+    }
+
+    private func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [
+            .urlReadingFileURLsOnly: true
+        ]
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+        return urls.filter(\.isFileURL)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if !fileURLs(from: sender.draggingPasteboard).isEmpty {
+            return .copy
+        }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if !fileURLs(from: sender.draggingPasteboard).isEmpty {
+            return .copy
+        }
+        return super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if !fileURLs(from: sender.draggingPasteboard).isEmpty {
+            return true
+        }
+        return super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = fileURLs(from: sender.draggingPasteboard)
+        if !urls.isEmpty {
+            onAttachFiles?(urls)
+            return true
+        }
+        return super.performDragOperation(sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        let urls = fileURLs(from: .general)
+        if !urls.isEmpty {
+            onAttachFiles?(urls)
+            return
+        }
+        super.paste(sender)
+    }
+}
+
 /// NSTextView-backed rich body editor for compose.
 struct ComposeRichTextEditor: NSViewRepresentable {
     @Binding var attributedText: NSAttributedString
     @ObservedObject var bridge: ComposeEditorBridge
     /// Single body size for the whole compose surface.
     var fontSize: CGFloat = 14
+    /// Finder drops / file pastes become MIME attachments instead of path text.
+    var onAttachFiles: (([URL]) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -424,8 +498,9 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
 
-        let textView = NSTextView()
+        let textView = ComposeBodyTextView()
         textView.delegate = context.coordinator
+        textView.onAttachFiles = onAttachFiles
         textView.isRichText = true
         textView.allowsUndo = true
         textView.isEditable = true
@@ -468,9 +543,10 @@ struct ComposeRichTextEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        guard let textView = scrollView.documentView as? NSTextView else { return }
+        guard let textView = scrollView.documentView as? ComposeBodyTextView else { return }
         bridge.baseFontSize = fontSize
         bridge.textView = textView
+        textView.onAttachFiles = onAttachFiles
         context.coordinator.parent = self
         context.coordinator.bridge = bridge
 

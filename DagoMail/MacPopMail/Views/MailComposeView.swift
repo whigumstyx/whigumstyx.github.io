@@ -198,7 +198,10 @@ struct MailComposeView: View {
                 ComposeRichTextEditor(
                     attributedText: $attributedBody,
                     bridge: editorBridge,
-                    fontSize: CGFloat(appearance.bodyFontSize)
+                    fontSize: CGFloat(appearance.bodyFontSize),
+                    onAttachFiles: { urls in
+                        _ = importAttachmentURLs(urls)
+                    }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 8)
@@ -372,7 +375,10 @@ struct MailComposeView: View {
                     ComposeRichTextEditor(
                         attributedText: $attributedBody,
                         bridge: editorBridge,
-                        fontSize: CGFloat(appearance.bodyFontSize)
+                        fontSize: CGFloat(appearance.bodyFontSize),
+                        onAttachFiles: { urls in
+                            _ = importAttachmentURLs(urls)
+                        }
                     )
                     .padding(.horizontal, 8)
                     .padding(.top, 4)
@@ -546,6 +552,9 @@ struct MailComposeView: View {
     }
 
     private func makeMessage(folder: MailFolder) -> MailMessage {
+        // If paths already leaked into the body (older drops), promote them to real attachments.
+        reclaimFilePathsFromBody()
+
         let replyPlain = attributedBody.string
         let replyHTML = ComposeRichTextHTML.html(from: attributedBody)
         let quote: String?
@@ -585,6 +594,67 @@ struct MailComposeView: View {
             remoteHasAttachments: !pendingAttachments.isEmpty,
             attachmentsProbed: true
         )
+    }
+
+    /// Convert any `file://` / absolute path tokens left in the body into MIME attachments
+    /// and remove those tokens so they are not sent as plain-text “file roots”.
+    private func reclaimFilePathsFromBody() {
+        let plain = attributedBody.string as NSString
+        guard plain.length > 0 else { return }
+
+        var urls: [URL] = []
+        var ranges: [NSRange] = []
+
+        // file://… links
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            detector.enumerateMatches(
+                in: plain as String,
+                options: [],
+                range: NSRange(location: 0, length: plain.length)
+            ) { match, _, _ in
+                guard let match, let url = match.url, url.isFileURL else { return }
+                urls.append(url)
+                ranges.append(match.range)
+            }
+        }
+
+        // Absolute POSIX paths that exist on disk (common NSTextView drop leftover).
+        let pathPattern = #"(?m)(^|\s)(/Users/[^\s]+|/Volumes/[^\s]+|/private/[^\s]+)"#
+        if let regex = try? NSRegularExpression(pattern: pathPattern) {
+            regex.enumerateMatches(
+                in: plain as String,
+                options: [],
+                range: NSRange(location: 0, length: plain.length)
+            ) { match, _, _ in
+                guard let match, match.numberOfRanges >= 3,
+                      let pathRange = Range(match.range(at: 2), in: plain as String) else { return }
+                let path = String((plain as String)[pathRange])
+                let url = URL(fileURLWithPath: path)
+                var isDir: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir),
+                      !isDir.boolValue else { return }
+                urls.append(url)
+                ranges.append(match.range(at: 2))
+            }
+        }
+
+        guard !urls.isEmpty else { return }
+        _ = importAttachmentURLs(urls)
+
+        let mutable = NSMutableAttributedString(attributedString: attributedBody)
+        for range in ranges.sorted(by: { $0.location > $1.location }) {
+            guard NSMaxRange(range) <= mutable.length else { continue }
+            mutable.replaceCharacters(in: range, with: "")
+        }
+        // Collapse leftover blank lines from removed paths.
+        let cleaned = mutable.string
+            .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        attributedBody = ComposeRichTextHTML.attributed(
+            fromPlain: cleaned,
+            fontSize: CGFloat(appearance.bodyFontSize)
+        )
+        messageText = attributedBody.string
     }
 
     private func addAttachments() {

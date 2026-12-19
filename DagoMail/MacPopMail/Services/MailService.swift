@@ -186,7 +186,7 @@ final class MailService: ObservableObject {
                 body: draft.body,
                 htmlBody: draft.htmlBody,
                 displayName: account.displayName,
-                attachments: draft.viewableAttachments
+                attachments: Self.outboundAttachments(from: draft)
             )
 
             var sent = draft
@@ -226,7 +226,7 @@ final class MailService: ObservableObject {
                 body: draft.body,
                 htmlBody: draft.htmlBody,
                 to: draft.to,
-                attachments: draft.viewableAttachments
+                attachments: Self.outboundAttachments(from: draft)
             )
 
             var sent = draft
@@ -249,6 +249,11 @@ final class MailService: ObservableObject {
         copy.folder = .drafts
         try store.replaceDraft(copy)
         statusMessage = "Draft saved."
+    }
+
+    /// Real file parts for SMTP / Graph — every attachment with payload bytes (not path text).
+    private static func outboundAttachments(from draft: MailMessage) -> [MailAttachment] {
+        draft.attachments.filter { !$0.contentBase64.isEmpty }
     }
 
     /// Import `.eml` / Apple Mail `.emlx` / `.mbox` (and folders) into the selected mailbox.
