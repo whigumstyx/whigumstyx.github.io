@@ -429,15 +429,14 @@ struct BrowserView: View {
     // MARK: - Page tabs
 
     private var pageTabBar: some View {
-        let tabCount = session.tabs.count
-        return ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: -18) {
                 ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
-                    pageTabChip(tab, index: index, tabCount: tabCount)
+                    pageTabChip(tab, index: index)
                         .zIndex(tabStackZIndex(for: tab, index: index))
                 }
-                // Always sits just right of the last open tab (darkest plate in the stack).
-                createNewTabChip(stackIndex: tabCount, tabCount: max(tabCount, 1))
+                // Always sits just right of the last open tab.
+                createNewTabChip
                     .zIndex(0.5)
             }
             .padding(.leading, 10)
@@ -445,13 +444,13 @@ struct BrowserView: View {
             .padding(.top, 10)
             .padding(.bottom, 6)
         }
-        .background(folderTabRailBackground)
+        .background(appearance.themeTemplate.chromeBackground.opacity(0.92))
         .overlay(alignment: .bottom) {
             // Soft “slot” shadow under the overlapping folder tabs.
             LinearGradient(
                 colors: [
-                    Color.black.opacity(0.28),
-                    Color.black.opacity(0.06),
+                    Color.black.opacity(0.22),
+                    Color.black.opacity(0.05),
                     Color.clear
                 ],
                 startPoint: .top,
@@ -462,48 +461,9 @@ struct BrowserView: View {
         }
     }
 
-    private var folderTabRailBackground: Color {
-        // Muted olive-gray strip so the light→dark folder fills read clearly.
-        Color(red: 0.42, green: 0.45, blue: 0.40)
-    }
-
-    /// File-folder fill: leftmost / selected lightest → trailing darkest (matches reference stack).
-    private func folderTabFill(
-        index: Int,
-        tabCount: Int,
-        selected: Bool,
-        reorderTargeted: Bool
-    ) -> Color {
-        if reorderTargeted {
-            return Color.accentColor.opacity(0.28)
-        }
-        if selected {
-            // Lightest plate in the stack (like tab “A” in the reference).
-            return Color(red: 0.94, green: 0.95, blue: 0.90)
-        }
-        let t = min(1, max(0, Double(index) / Double(max(tabCount - 1, 1))))
-        // Cool olive-gray ramp similar to the reference (light → charcoal).
-        let light = (r: 0.78, g: 0.80, b: 0.74)
-        let dark = (r: 0.16, g: 0.18, b: 0.16)
-        let r = light.r + (dark.r - light.r) * t
-        let g = light.g + (dark.g - light.g) * t
-        let b = light.b + (dark.b - light.b) * t
-        return Color(red: r, green: g, blue: b)
-    }
-
-    private func folderTabLabelColor(fillIndex: Int, tabCount: Int, selected: Bool) -> Color {
-        if selected { return Color(white: 0.18) }
-        let t = tabCount <= 1 ? 0.0 : Double(fillIndex) / Double(max(tabCount - 1, 1))
-        return t > 0.45 ? Color.white.opacity(0.92) : Color(white: 0.18).opacity(0.88)
-    }
-
     /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
-    private func createNewTabChip(stackIndex: Int, tabCount: Int) -> some View {
+    private var createNewTabChip: some View {
         let shape = FolderTabShape(cornerRadius: 8, swoosh: 16)
-        let fill = tabReorderDropAtEnd
-            ? Color.accentColor.opacity(0.28)
-            : folderTabFill(index: stackIndex, tabCount: tabCount + 1, selected: false, reorderTargeted: false)
-        let label = folderTabLabelColor(fillIndex: stackIndex, tabCount: tabCount + 1, selected: false)
         return Button {
             pendingAddressBarSelectAll = true
             session.addHomeTab()
@@ -513,11 +473,11 @@ struct BrowserView: View {
             HStack(spacing: 6) {
                 Image(systemName: "plus")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(label)
+                    .foregroundStyle(Color.secondary)
                 Text("Create New Tab")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11, weight: .regular))
                     .lineLimit(1)
-                    .foregroundStyle(label)
+                    .foregroundStyle(Color.primary.opacity(0.85))
             }
             .padding(.leading, 14)
             .padding(.trailing, 26)
@@ -527,15 +487,18 @@ struct BrowserView: View {
         .buttonStyle(.plain)
         .background {
             ZStack {
-                shape
-                    .fill(fill)
-                    .shadow(color: Color.black.opacity(0.45), radius: 3.5, x: 3, y: 1.5)
+                shape.fill(
+                    tabReorderDropAtEnd
+                        ? Color.accentColor.opacity(0.18)
+                        : appearance.themeTemplate.chromeBackground.opacity(0.92)
+                )
+                .shadow(color: Color.black.opacity(0.28), radius: 3, x: 2.5, y: 1.5)
                 shape
                     .stroke(
                         tabReorderDropAtEnd
                             ? Color.accentColor.opacity(0.95)
-                            : Color.black.opacity(0.22),
-                        lineWidth: tabReorderDropAtEnd ? 1.5 : 0.75
+                            : appearance.themeTemplate.hairline.opacity(0.9),
+                        lineWidth: tabReorderDropAtEnd ? 1.5 : 1
                     )
             }
         }
@@ -559,24 +522,29 @@ struct BrowserView: View {
         return Double(session.tabs.count - index)
     }
 
-    private func pageTabChip(_ tab: BrowserTabItem, index: Int, tabCount: Int) -> some View {
+    private func pageTabChip(_ tab: BrowserTabItem, index: Int) -> some View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
         let shape = FolderTabShape(cornerRadius: 8, swoosh: 16)
+        let stroke = selected
+            ? appearance.accentColor.opacity(0.95)
+            : appearance.themeTemplate.hairline.opacity(0.9)
         let titleMaxWidth: CGFloat = tab.isPinned ? 72 : 140
         let reorderTargeted = tabReorderDropID == tab.id
-        let fillColor = folderTabFill(
-            index: index,
-            tabCount: tabCount,
-            selected: selected,
-            reorderTargeted: reorderTargeted
-        )
-        let labelColor = folderTabLabelColor(fillIndex: index, tabCount: tabCount, selected: selected)
+        // Prior chrome colors: inactive matches the rail; selected is a light translucent plate.
+        let fillColor: Color = {
+            if reorderTargeted {
+                return Color.accentColor.opacity(0.18)
+            }
+            if selected {
+                return Color(red: 0.96, green: 0.95, blue: 0.92).opacity(0.28)
+            }
+            return appearance.themeTemplate.chromeBackground.opacity(0.92)
+        }()
         let borderColor: Color = {
             if reorderTargeted { return Color.accentColor.opacity(0.95) }
-            if selected { return Color.black.opacity(0.18) }
-            return Color.black.opacity(0.22)
+            return stroke
         }()
 
         return HStack(spacing: 6) {
@@ -586,10 +554,10 @@ struct BrowserView: View {
                 HStack(spacing: 6) {
                     Image(systemName: tab.isPinned ? "pin.fill" : "globe")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(selected ? Color.accentColor : labelColor.opacity(0.9))
+                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                     Text(tab.displayTitle)
-                        .font(.system(size: 11, weight: selected ? .bold : .semibold))
-                        .foregroundStyle(labelColor)
+                        .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
                         .frame(maxWidth: titleMaxWidth, alignment: .leading)
                 }
@@ -605,7 +573,7 @@ struct BrowserView: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(labelColor.opacity(0.75))
+                        .foregroundStyle(.secondary)
                         .frame(width: 16, height: 16)
                         .contentShape(Rectangle())
                 }
@@ -621,13 +589,13 @@ struct BrowserView: View {
                 shape
                     .fill(fillColor)
                     .shadow(
-                        color: Color.black.opacity(selected ? 0.5 : 0.4),
-                        radius: selected ? 4 : 3.5,
-                        x: 3,
+                        color: Color.black.opacity(selected ? 0.35 : 0.28),
+                        radius: selected ? 3.5 : 3,
+                        x: 2.5,
                         y: 1.5
                     )
                 shape
-                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.25 : 0.75)
+                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.5 : 1)
             }
         }
         .contentShape(shape)
