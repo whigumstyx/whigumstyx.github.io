@@ -135,6 +135,16 @@ final class AppearanceSettings: ObservableObject {
         font(named: headerFontName, size: headerFontSize)
     }
 
+    /// Calendar month/year title — two points above weekday headers.
+    var calendarMonthTitleFont: Font {
+        font(named: headerFontName, size: headerFontSize, weight: .semibold)
+    }
+
+    /// Calendar Sun–Sat column headers — two points below the month title.
+    var calendarWeekdayFont: Font {
+        font(named: headerFontName, size: max(10, headerFontSize - 2), weight: .semibold)
+    }
+
     var bodyCSSFamily: String {
         if bodyFontName == "System" || bodyFontName.isEmpty {
             return #"-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif"#

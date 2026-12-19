@@ -126,7 +126,7 @@ struct CalendarView: View {
                 beginNewEvent()
             } label: {
                 Label("New Event", systemImage: "plus")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(appearance.uiFont.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
@@ -137,7 +137,7 @@ struct CalendarView: View {
             .padding(.bottom, 10)
 
             Text("Calendars")
-                .font(.system(size: 11, weight: .semibold))
+                .font(appearance.uiFontCaption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
@@ -153,7 +153,7 @@ struct CalendarView: View {
                             .fill(book.color)
                             .frame(width: 8, height: 8)
                         Text(book.name)
-                            .font(.system(size: 12))
+                            .font(appearance.uiFont)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -173,7 +173,7 @@ struct CalendarView: View {
                 )
             } label: {
                 Label("Create New Calendar…", systemImage: "folder.badge.plus")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(appearance.uiFontCaption.weight(.medium))
                     .foregroundStyle(accentBlue)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
@@ -185,9 +185,19 @@ struct CalendarView: View {
 
             Spacer(minLength: 12)
 
+            FontControlsPanel(
+                appearance: appearance,
+                storageKey: "dagomail.calendar.fontControlsExpanded",
+                mailboxTitle: "Sidebar font",
+                headerTitle: "Month font",
+                readingTitle: "Event font",
+                defaultExpanded: false
+            )
+
             // Keep mini calendar at the bottom of the sidebar (current placement).
             miniMonth
                 .padding(.horizontal, 10)
+                .padding(.top, 8)
                 .padding(.bottom, 12)
         }
     }
@@ -412,11 +422,11 @@ struct CalendarView: View {
             .buttonStyle(.borderless)
 
             Text(periodTitle)
-                .font(.system(size: 18, weight: .semibold))
+                .font(appearance.calendarMonthTitleFont)
                 .foregroundStyle(monthTitleOrange)
 
             Text(calendarWeekRangeLabel)
-                .font(.system(size: 11))
+                .font(appearance.uiFontCaption)
                 .foregroundStyle(.secondary)
 
             Spacer(minLength: 8)
@@ -428,7 +438,7 @@ struct CalendarView: View {
                         calendarStore.viewMode = mode
                     } label: {
                         Text(mode.rawValue)
-                            .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                            .font(appearance.uiFontCaption.weight(selected ? .semibold : .regular))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(selected ? accentBlue.opacity(0.22) : Color.clear)
@@ -491,7 +501,7 @@ struct CalendarView: View {
                     .frame(width: 36)
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(appearance.calendarWeekdayFont)
                         .foregroundStyle(accentBlue)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -549,7 +559,7 @@ struct CalendarView: View {
                 HStack {
                     Spacer(minLength: 0)
                     Text("\(cal.component(.day, from: day))")
-                        .font(.system(size: 12, weight: isToday || isSelected ? .bold : .semibold))
+                        .font(appearance.calendarWeekdayFont.weight(isToday || isSelected ? .bold : .semibold))
                         .foregroundStyle(
                             isSelected || isToday
                                 ? accentBlue
@@ -563,7 +573,7 @@ struct CalendarView: View {
                         beginEdit(event)
                     } label: {
                         Text(event.title)
-                            .font(.system(size: 10, weight: .medium))
+                            .font(appearance.bodyFont.weight(.medium))
                             .lineLimit(1)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
@@ -579,7 +589,7 @@ struct CalendarView: View {
                 }
                 if dayEvents.count > 3 {
                     Text("+\(dayEvents.count - 3) more")
-                        .font(.system(size: 9))
+                        .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -651,7 +661,7 @@ struct CalendarView: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             Text(dayHeader(day))
-                .font(.system(size: 11, weight: .semibold))
+                .font(appearance.calendarWeekdayFont)
                 .foregroundStyle(isSelected || isToday ? accentBlue : .primary)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -669,7 +679,7 @@ struct CalendarView: View {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     if events.isEmpty {
                         Text("No events")
-                            .font(.caption)
+                            .font(appearance.uiFontCaption)
                             .foregroundStyle(.secondary)
                             .padding(8)
                     }
@@ -708,14 +718,14 @@ struct CalendarView: View {
                     .frame(width: 4)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(event.title)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(appearance.bodyFont.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(eventTimeLabel(event))
-                        .font(.caption2)
+                        .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)
                     if !event.location.isEmpty {
                         Text(event.location)
-                            .font(.caption2)
+                            .font(appearance.uiFontCaption)
                             .foregroundStyle(.secondary)
                     }
                 }
