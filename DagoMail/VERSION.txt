@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v184-event-editor-month-font
+DagoMail build stamp: 2026-12-19-dagomail-v185-browser-url-above-favorites

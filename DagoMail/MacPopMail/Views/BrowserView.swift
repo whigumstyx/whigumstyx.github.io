@@ -47,11 +47,11 @@ struct BrowserView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            navigationBar
+            Divider().overlay(appearance.themeTemplate.hairline)
             favoritesBar
             Divider().overlay(appearance.themeTemplate.hairline)
             pageTabBar
-            Divider().overlay(appearance.themeTemplate.hairline)
-            navigationBar
             Divider().overlay(appearance.themeTemplate.hairline)
             webStack
         }
