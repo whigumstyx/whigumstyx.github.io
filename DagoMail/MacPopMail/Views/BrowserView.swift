@@ -606,26 +606,36 @@ struct BrowserView: View {
         navigate(to: visit.urlString)
     }
 
+    /// Back / Forward / Reload / Home — 1.5× the prior control size.
+    private static let navChromeSymbolPoints: CGFloat = 19.5
+    private static let navChromeHitSize: CGFloat = 42
+
     private var navigationBar: some View {
         let bridge = activeBridge
         return HStack(alignment: .top, spacing: 8) {
             Button { bridge.goBack() } label: {
                 Image(systemName: "chevron.backward")
-                    .frame(width: 28, height: 28)
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
             }
             .disabled(!bridge.canGoBack)
             .help("Back")
 
             Button { bridge.goForward() } label: {
                 Image(systemName: "chevron.forward")
-                    .frame(width: 28, height: 28)
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
             }
             .disabled(!bridge.canGoForward)
             .help("Forward")
 
             Button { bridge.reload() } label: {
                 Image(systemName: bridge.isLoading ? "xmark" : "arrow.clockwise")
-                    .frame(width: 28, height: 28)
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
             }
             .help(bridge.isLoading ? "Stop" : "Reload")
 
@@ -633,7 +643,9 @@ struct BrowserView: View {
                 navigate(to: BrowserSessionController.homeURL)
             } label: {
                 Image(systemName: "house")
-                    .frame(width: 28, height: 28)
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
             }
             .help("Home")
 
