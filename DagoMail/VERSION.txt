@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v185-browser-url-above-favorites
+DagoMail build stamp: 2026-12-19-dagomail-v186-folder-tab-swoosh

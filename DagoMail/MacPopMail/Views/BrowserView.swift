@@ -429,27 +429,81 @@ struct BrowserView: View {
     // MARK: - Page tabs
 
     private var pageTabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: -12) {
+        let tabCount = session.tabs.count
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: -18) {
                 ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
-                    pageTabChip(tab, index: index)
+                    pageTabChip(tab, index: index, tabCount: tabCount)
                         .zIndex(tabStackZIndex(for: tab, index: index))
                 }
-                // Always sits just right of the last open tab.
-                createNewTabChip
+                // Always sits just right of the last open tab (darkest plate in the stack).
+                createNewTabChip(stackIndex: tabCount, tabCount: max(tabCount, 1))
                     .zIndex(0.5)
             }
             .padding(.leading, 10)
-            .padding(.trailing, 18)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
+            .padding(.trailing, 22)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
         }
-        .background(appearance.themeTemplate.chromeBackground.opacity(0.92))
+        .background(folderTabRailBackground)
+        .overlay(alignment: .bottom) {
+            // Soft “slot” shadow under the overlapping folder tabs.
+            LinearGradient(
+                colors: [
+                    Color.black.opacity(0.28),
+                    Color.black.opacity(0.06),
+                    Color.clear
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 6)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var folderTabRailBackground: Color {
+        // Muted olive-gray strip so the light→dark folder fills read clearly.
+        Color(red: 0.42, green: 0.45, blue: 0.40)
+    }
+
+    /// File-folder fill: leftmost / selected lightest → trailing darkest (matches reference stack).
+    private func folderTabFill(
+        index: Int,
+        tabCount: Int,
+        selected: Bool,
+        reorderTargeted: Bool
+    ) -> Color {
+        if reorderTargeted {
+            return Color.accentColor.opacity(0.28)
+        }
+        if selected {
+            // Lightest plate in the stack (like tab “A” in the reference).
+            return Color(red: 0.94, green: 0.95, blue: 0.90)
+        }
+        let t = min(1, max(0, Double(index) / Double(max(tabCount - 1, 1))))
+        // Cool olive-gray ramp similar to the reference (light → charcoal).
+        let light = (r: 0.78, g: 0.80, b: 0.74)
+        let dark = (r: 0.16, g: 0.18, b: 0.16)
+        let r = light.r + (dark.r - light.r) * t
+        let g = light.g + (dark.g - light.g) * t
+        let b = light.b + (dark.b - light.b) * t
+        return Color(red: r, green: g, blue: b)
+    }
+
+    private func folderTabLabelColor(fillIndex: Int, tabCount: Int, selected: Bool) -> Color {
+        if selected { return Color(white: 0.18) }
+        let t = tabCount <= 1 ? 0.0 : Double(fillIndex) / Double(max(tabCount - 1, 1))
+        return t > 0.45 ? Color.white.opacity(0.92) : Color(white: 0.18).opacity(0.88)
     }
 
     /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
-    private var createNewTabChip: some View {
-        let shape = FolderTabShape(cornerRadius: 7, slant: 14)
+    private func createNewTabChip(stackIndex: Int, tabCount: Int) -> some View {
+        let shape = FolderTabShape(cornerRadius: 8, swoosh: 16)
+        let fill = tabReorderDropAtEnd
+            ? Color.accentColor.opacity(0.28)
+            : folderTabFill(index: stackIndex, tabCount: tabCount + 1, selected: false, reorderTargeted: false)
+        let label = folderTabLabelColor(fillIndex: stackIndex, tabCount: tabCount + 1, selected: false)
         return Button {
             pendingAddressBarSelectAll = true
             session.addHomeTab()
@@ -459,33 +513,30 @@ struct BrowserView: View {
             HStack(spacing: 6) {
                 Image(systemName: "plus")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(label)
                 Text("Create New Tab")
-                    .font(.system(size: 11, weight: .regular))
+                    .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
-                    .foregroundStyle(Color.primary.opacity(0.85))
+                    .foregroundStyle(label)
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 22)
-            .padding(.vertical, 7)
+            .padding(.leading, 14)
+            .padding(.trailing, 26)
+            .padding(.vertical, 8)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .background {
             ZStack {
-                shape.fill(
-                    tabReorderDropAtEnd
-                        ? Color.accentColor.opacity(0.18)
-                        : appearance.themeTemplate.chromeBackground.opacity(0.92)
-                )
+                shape
+                    .fill(fill)
+                    .shadow(color: Color.black.opacity(0.45), radius: 3.5, x: 3, y: 1.5)
                 shape
                     .stroke(
                         tabReorderDropAtEnd
                             ? Color.accentColor.opacity(0.95)
-                            : appearance.themeTemplate.hairline.opacity(0.9),
-                        lineWidth: tabReorderDropAtEnd ? 1.5 : 1
+                            : Color.black.opacity(0.22),
+                        lineWidth: tabReorderDropAtEnd ? 1.5 : 0.75
                     )
-                    .shadow(color: Color.black.opacity(0.22), radius: 2, x: 1.5, y: 1.5)
             }
         }
         .onDrop(
@@ -508,28 +559,24 @@ struct BrowserView: View {
         return Double(session.tabs.count - index)
     }
 
-    private func pageTabChip(_ tab: BrowserTabItem, index: Int) -> some View {
+    private func pageTabChip(_ tab: BrowserTabItem, index: Int, tabCount: Int) -> some View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
-        let shape = FolderTabShape(cornerRadius: 7, slant: 14)
-        let stroke = selected
-            ? appearance.accentColor.opacity(0.95)
-            : appearance.themeTemplate.hairline.opacity(0.9)
+        let shape = FolderTabShape(cornerRadius: 8, swoosh: 16)
         let titleMaxWidth: CGFloat = tab.isPinned ? 72 : 140
         let reorderTargeted = tabReorderDropID == tab.id
-        let fillColor: Color = {
-            if reorderTargeted {
-                return Color.accentColor.opacity(0.18)
-            }
-            if selected {
-                return Color(red: 0.96, green: 0.95, blue: 0.92).opacity(0.28)
-            }
-            return appearance.themeTemplate.chromeBackground.opacity(0.92)
-        }()
+        let fillColor = folderTabFill(
+            index: index,
+            tabCount: tabCount,
+            selected: selected,
+            reorderTargeted: reorderTargeted
+        )
+        let labelColor = folderTabLabelColor(fillIndex: index, tabCount: tabCount, selected: selected)
         let borderColor: Color = {
             if reorderTargeted { return Color.accentColor.opacity(0.95) }
-            return stroke
+            if selected { return Color.black.opacity(0.18) }
+            return Color.black.opacity(0.22)
         }()
 
         return HStack(spacing: 6) {
@@ -539,9 +586,10 @@ struct BrowserView: View {
                 HStack(spacing: 6) {
                     Image(systemName: tab.isPinned ? "pin.fill" : "globe")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(selected ? Color.accentColor : labelColor.opacity(0.9))
                     Text(tab.displayTitle)
-                        .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                        .font(.system(size: 11, weight: selected ? .bold : .semibold))
+                        .foregroundStyle(labelColor)
                         .lineLimit(1)
                         .frame(maxWidth: titleMaxWidth, alignment: .leading)
                 }
@@ -557,7 +605,7 @@ struct BrowserView: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(labelColor.opacity(0.75))
                         .frame(width: 16, height: 16)
                         .contentShape(Rectangle())
                 }
@@ -565,22 +613,21 @@ struct BrowserView: View {
                 .help("Close tab")
             }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, tab.isPinned ? 18 : 22)
-        .padding(.vertical, 7)
+        .padding(.leading, 14)
+        .padding(.trailing, tab.isPinned ? 22 : 28)
+        .padding(.vertical, 8)
         .background {
             ZStack {
-                // Chrome-matched fill on inactive tabs so their strokes don't show
-                // through the active tab; active gets an off-white translucent plate.
-                shape.fill(fillColor)
                 shape
-                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.5 : 1)
+                    .fill(fillColor)
                     .shadow(
-                        color: Color.black.opacity(selected ? 0.35 : 0.22),
-                        radius: selected ? 3 : 2,
-                        x: 1.5,
+                        color: Color.black.opacity(selected ? 0.5 : 0.4),
+                        radius: selected ? 4 : 3.5,
+                        x: 3,
                         y: 1.5
                     )
+                shape
+                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.25 : 0.75)
             }
         }
         .contentShape(shape)
@@ -906,29 +953,40 @@ struct BrowserView: View {
 
 // MARK: - Folder tab outline
 
-/// File-folder tab silhouette: rounded top corners + diagonal right edge.
-/// Drawn as a stroke only so tabs stay outline + shadow (no fill).
+/// File-folder tab: rounded top corners + concave right “swoosh” into the baseline
+/// (matches overlapping index-card tabs).
 private struct FolderTabShape: Shape {
-    var cornerRadius: CGFloat = 7
-    var slant: CGFloat = 14
+    var cornerRadius: CGFloat = 8
+    /// Width of the bottom-right flare that tucks under the next tab.
+    var swoosh: CGFloat = 16
 
     func path(in rect: CGRect) -> Path {
-        let r = min(cornerRadius, rect.height / 2, max(0, (rect.width - slant) / 2))
-        let topRightX = max(r, rect.maxX - slant)
+        let swooshW = min(max(swoosh, 8), rect.width * 0.4)
+        let r = min(cornerRadius, rect.height / 2.5, max(0, (rect.width - swooshW) / 2))
+        let bodyRight = rect.maxX - swooshW
+        let swooshStartY = rect.maxY - swooshW * 0.95
+
         var path = Path()
-        // Bottom-left → up the left edge → rounded top-left → top → rounded top-right → diagonal → bottom.
+        // Bottom-left → left edge → rounded top-left → top → rounded top-right
+        // → down body → concave swoosh into baseline → close.
         path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
         path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
         path.addQuadCurve(
             to: CGPoint(x: rect.minX + r, y: rect.minY),
             control: CGPoint(x: rect.minX, y: rect.minY)
         )
-        path.addLine(to: CGPoint(x: topRightX - r, y: rect.minY))
+        path.addLine(to: CGPoint(x: bodyRight - r, y: rect.minY))
         path.addQuadCurve(
-            to: CGPoint(x: topRightX, y: rect.minY + r),
-            control: CGPoint(x: topRightX, y: rect.minY)
+            to: CGPoint(x: bodyRight, y: rect.minY + r),
+            control: CGPoint(x: bodyRight, y: rect.minY)
         )
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: bodyRight, y: swooshStartY))
+        // Concave ski-jump: vertical edge flares right into the baseline.
+        path.addCurve(
+            to: CGPoint(x: rect.maxX, y: rect.maxY),
+            control1: CGPoint(x: bodyRight, y: rect.maxY - swooshW * 0.28),
+            control2: CGPoint(x: rect.maxX - swooshW * 0.22, y: rect.maxY)
+        )
         path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
         path.closeSubpath()
         return path
