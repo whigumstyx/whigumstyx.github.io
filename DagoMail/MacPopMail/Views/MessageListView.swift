@@ -582,10 +582,17 @@ private struct MessageRowContent: View {
         threadHasUnread || !message.isRead
     }
 
+    /// Matches SidebarView folder icon tint (accent / themed secondary).
+    private var mailboxIconBlue: Color {
+        appearance.themeTemplate.tintsMailboxIcons
+            ? appearance.secondaryAccent
+            : appearance.accentColor
+    }
+
     var body: some View {
         // Apple Mail–style: contact photo/monogram to the left of the message text.
         HStack(alignment: .center, spacing: 10) {
-            ZStack(alignment: .topTrailing) {
+            ZStack(alignment: .topLeading) {
                 ContactAvatarView(
                     contact: avatarContact,
                     emailFallback: avatarEmail,
@@ -594,12 +601,14 @@ private struct MessageRowContent: View {
                 )
                 .environmentObject(savedAddresses)
                 if showsUnread {
+                    // Same tint as sidebar mailbox / folder SF Symbols; 2× prior 9pt size.
                     Circle()
-                        .fill(Color.blue)
-                        .frame(width: 9, height: 9)
+                        .fill(mailboxIconBlue)
+                        .frame(width: 18, height: 18)
                         .overlay(Circle().strokeBorder(Color(nsColor: .textBackgroundColor), lineWidth: 1.5))
-                        .offset(x: 2, y: -2)
+                        .offset(x: -2, y: -2)
                         .allowsHitTesting(false)
+                        .accessibilityLabel("Unread")
                 }
             }
             .frame(width: 40, height: 40)
