@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// Built-in web browser workspace with multiple page tabs.
@@ -11,11 +12,18 @@ struct BrowserView: View {
     @State private var addressText = ""
     @State private var showFavoritesManager = false
     @State private var favoritesDropTargeted = false
+    /// Tab under a reorder drop (insert before this tab).
+    @State private var tabReorderDropID: UUID?
+    /// Dropping onto the trailing “Create New Tab” chip → move to end.
+    @State private var tabReorderDropAtEnd = false
     @State private var confirmClearHistory = false
     @State private var confirmClearCache = false
     @State private var privacyStatus: String?
     @State private var showAddressSuggestions = false
     @FocusState private var addressFocused: Bool
+
+    /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
+    private static let tabDragPrefix = "dagomail.tab:"
 
     private var addressSuggestions: [BrowserVisit] {
         guard showAddressSuggestions, addressFocused else { return [] }
@@ -341,11 +349,69 @@ struct BrowserView: View {
     private func dropStringsOntoFavorites(_ strings: [String]) -> Bool {
         var added = false
         for raw in strings {
+            // Ignore in-app tab-reorder payloads.
+            if raw.hasPrefix(Self.tabDragPrefix) { continue }
             if addFavorite(urlString: raw) {
                 added = true
             }
         }
         return added
+    }
+
+    private static func tabDragPayload(for id: UUID) -> String {
+        tabDragPrefix + id.uuidString
+    }
+
+    private static func tabID(fromDragPayload raw: String) -> UUID? {
+        guard raw.hasPrefix(tabDragPrefix) else { return nil }
+        return UUID(uuidString: String(raw.dropFirst(tabDragPrefix.count)))
+    }
+
+    private func makeTabDragProvider(for tab: BrowserTabItem, url: URL?) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let payload = Self.tabDragPayload(for: tab.id)
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.plainText.identifier,
+            visibility: .all
+        ) { completion in
+            completion(payload.data(using: .utf8), nil)
+            return nil
+        }
+        if let url {
+            provider.registerObject(url as NSURL, visibility: .all)
+        }
+        return provider
+    }
+
+    private func handleTabReorderDrop(
+        providers: [NSItemProvider],
+        before targetID: UUID?
+    ) -> Bool {
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+        }) else { return false }
+
+        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+            let raw: String?
+            if let string = item as? String {
+                raw = string
+            } else if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let data = item as? NSData {
+                raw = String(data: data as Data, encoding: .utf8)
+            } else {
+                raw = nil
+            }
+            guard let raw,
+                  let id = Self.tabID(fromDragPayload: raw.trimmingCharacters(in: .whitespacesAndNewlines))
+            else { return }
+            DispatchQueue.main.async {
+                session.moveTab(id, before: targetID)
+                tabReorderDropID = nil
+                tabReorderDropAtEnd = false
+            }
+        }
+        return true
     }
 
     /// Accepts full URLs or hostnames for favorites (not bare search queries).
@@ -409,13 +475,31 @@ struct BrowserView: View {
         .buttonStyle(.plain)
         .background {
             ZStack {
-                shape.fill(appearance.themeTemplate.chromeBackground.opacity(0.92))
+                shape.fill(
+                    tabReorderDropAtEnd
+                        ? Color.accentColor.opacity(0.18)
+                        : appearance.themeTemplate.chromeBackground.opacity(0.92)
+                )
                 shape
-                    .stroke(appearance.themeTemplate.hairline.opacity(0.9), lineWidth: 1)
+                    .stroke(
+                        tabReorderDropAtEnd
+                            ? Color.accentColor.opacity(0.95)
+                            : appearance.themeTemplate.hairline.opacity(0.9),
+                        lineWidth: tabReorderDropAtEnd ? 1.5 : 1
+                    )
                     .shadow(color: Color.black.opacity(0.22), radius: 2, x: 1.5, y: 1.5)
             }
         }
-        .help("New blank tab")
+        .onDrop(
+            of: [.plainText, .text, .utf8PlainText],
+            isTargeted: Binding(
+                get: { tabReorderDropAtEnd },
+                set: { tabReorderDropAtEnd = $0 }
+            )
+        ) { providers in
+            handleTabReorderDrop(providers: providers, before: nil)
+        }
+        .help("New blank tab — drop a tab here to move it to the end")
     }
 
     private func tabStackZIndex(for tab: BrowserTabItem, index: Int) -> Double {
@@ -435,6 +519,20 @@ struct BrowserView: View {
             ? appearance.accentColor.opacity(0.95)
             : appearance.themeTemplate.hairline.opacity(0.9)
         let titleMaxWidth: CGFloat = tab.isPinned ? 72 : 140
+        let reorderTargeted = tabReorderDropID == tab.id
+        let fillColor: Color = {
+            if reorderTargeted {
+                return Color.accentColor.opacity(0.18)
+            }
+            if selected {
+                return Color(red: 0.96, green: 0.95, blue: 0.92).opacity(0.28)
+            }
+            return appearance.themeTemplate.chromeBackground.opacity(0.92)
+        }()
+        let borderColor: Color = {
+            if reorderTargeted { return Color.accentColor.opacity(0.95) }
+            return stroke
+        }()
 
         return HStack(spacing: 6) {
             Button {
@@ -476,13 +574,9 @@ struct BrowserView: View {
             ZStack {
                 // Chrome-matched fill on inactive tabs so their strokes don't show
                 // through the active tab; active gets an off-white translucent plate.
-                shape.fill(
-                    selected
-                        ? Color(red: 0.96, green: 0.95, blue: 0.92).opacity(0.28)
-                        : appearance.themeTemplate.chromeBackground.opacity(0.92)
-                )
+                shape.fill(fillColor)
                 shape
-                    .stroke(stroke, lineWidth: selected ? 1.5 : 1)
+                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.5 : 1)
                     .shadow(
                         color: Color.black.opacity(selected ? 0.35 : 0.22),
                         radius: selected ? 3 : 2,
@@ -492,8 +586,30 @@ struct BrowserView: View {
             }
         }
         .contentShape(shape)
-        .help(tab.isPinned ? "Pinned — \(tab.displayTitle)" : tab.displayTitle)
-        .modifier(OptionalURLDragModifier(url: tabURL))
+        .help(
+            tab.isPinned
+                ? "Pinned — \(tab.displayTitle). Drag to rearrange."
+                : "\(tab.displayTitle). Drag to rearrange."
+        )
+        .onDrag {
+            makeTabDragProvider(for: tab, url: tabURL)
+        }
+        .onDrop(
+            of: [.plainText, .text, .utf8PlainText],
+            isTargeted: Binding(
+                get: { tabReorderDropID == tab.id },
+                set: { targeted in
+                    if targeted {
+                        tabReorderDropID = tab.id
+                        tabReorderDropAtEnd = false
+                    } else if tabReorderDropID == tab.id {
+                        tabReorderDropID = nil
+                    }
+                }
+            )
+        ) { providers in
+            handleTabReorderDrop(providers: providers, before: tab.id)
+        }
         .contextMenu {
             pageTabContextMenu(tab, tabURL: tabURL, alreadyFavorite: alreadyFavorite)
         }
@@ -1048,6 +1164,31 @@ final class BrowserSessionController: ObservableObject {
         // Pinned block stays contiguous on the left; unpinned start immediately after.
         let insertAt = tabs.firstIndex(where: { !$0.isPinned }) ?? tabs.count
         tabs.insert(tab, at: insertAt)
+        persist()
+    }
+
+    /// Moves `id` in front of `before` (or to the end when `before` is nil).
+    /// Dropping onto a pinned/unpinned neighbor adopts that pin state (Chrome-like).
+    func moveTab(_ id: UUID, before targetID: UUID?) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if let targetID, targetID == id { return }
+
+        var tab = tabs.remove(at: from)
+        if let targetID, let target = tabs.first(where: { $0.id == targetID }) {
+            tab.isPinned = target.isPinned
+        } else {
+            // Trailing drop (Create New Tab chip) → end of unpinned strip.
+            tab.isPinned = false
+        }
+
+        let insertAt: Int
+        if let targetID, let to = tabs.firstIndex(where: { $0.id == targetID }) {
+            insertAt = to
+        } else {
+            insertAt = tabs.count
+        }
+        tabs.insert(tab, at: min(insertAt, tabs.count))
+        tabs = Self.orderedWithPinnedFirst(tabs)
         persist()
     }
 
