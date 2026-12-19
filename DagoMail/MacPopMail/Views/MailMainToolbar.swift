@@ -6,6 +6,9 @@ struct MailToolbarModel {
     var store: MailStore
     var mailService: MailService
     var appearance: AppearanceSettings
+    /// When false (Address Book / Calendar / Browser), mail actions stay in the
+    /// toolbar for stable customization IDs but are disabled.
+    var mailActionsEnabled: Bool
     var canReply: Bool
     var hasSelection: Bool
     var selectedMessage: MailMessage?
@@ -21,6 +24,9 @@ struct MailToolbarModel {
     var onShowSettings: () -> Void
     var onPrint: () -> Void
     var onMove: (MailFolder) -> Void
+
+    var canUseSelection: Bool { mailActionsEnabled && hasSelection }
+    var canUseReply: Bool { mailActionsEnabled && canReply }
 }
 
 /// First half of the customizable toolbar (≤10 items).
@@ -38,7 +44,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
             } primaryAction: {
                 Task { await model.mailService.checkMail() }
             }
-            .disabled(model.mailService.isBusy)
+            .disabled(!model.mailActionsEnabled || model.mailService.isBusy)
             .help("Get New Mail — click to fetch, or choose an auto-check interval")
         }
 
@@ -46,6 +52,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
             Button(action: model.onCompose) {
                 Label("New Message", systemImage: "square.and.pencil")
             }
+            .disabled(!model.mailActionsEnabled)
             .help("Compose a new message")
         }
 
@@ -53,6 +60,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
             Button(action: model.onSend) {
                 Label("Send", systemImage: "paperplane.fill")
             }
+            .disabled(!model.mailActionsEnabled)
             .help("Write and send a message")
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
@@ -61,7 +69,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
             Button(action: model.onReply) {
                 Label("Reply", systemImage: "arrowshape.turn.up.left")
             }
-            .disabled(!model.canReply)
+            .disabled(!model.canUseReply)
             .help("Reply")
         }
 
@@ -69,7 +77,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
             Button(action: model.onReplyAll) {
                 Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
             }
-            .disabled(!model.canReply)
+            .disabled(!model.canUseReply)
             .help("Reply All")
         }
 
@@ -77,7 +85,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
             Button(action: model.onForward) {
                 Label("Forward", systemImage: "arrowshape.turn.up.right")
             }
-            .disabled(!model.canReply)
+            .disabled(!model.canUseReply)
             .help("Forward")
         }
 
@@ -86,7 +94,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
                 Label("Delete", systemImage: "trash")
                     .foregroundStyle(.red)
             }
-            .disabled(!model.hasSelection)
+            .disabled(!model.canUseSelection)
             .help("Move to Trash")
         }
 
@@ -94,7 +102,7 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
             Button(action: model.onJunk) {
                 Label("Junk", systemImage: "xmark.bin")
             }
-            .disabled(!model.hasSelection || model.selectedMessage?.folder == .spam)
+            .disabled(!model.canUseSelection || model.selectedMessage?.folder == .spam)
             .help("Mark as Junk")
         }
 
@@ -103,26 +111,21 @@ struct MailToolbarPrimary: CustomizableToolbarContent {
                 FlagMenuContent(
                     current: model.selectedMessage?.flagColor,
                     onSet: { color in
-                        guard let id = model.store.selectedMessageID else { return }
+                        guard model.mailActionsEnabled,
+                              let id = model.store.selectedMessageID else { return }
                         try? model.mailService.setFlag(id, color: color)
                     },
                     onToggle: {
-                        guard let id = model.store.selectedMessageID else { return }
+                        guard model.mailActionsEnabled,
+                              let id = model.store.selectedMessageID else { return }
                         try? model.mailService.toggleFlag(id)
                     }
                 )
             } label: {
-                if let flag = model.selectedMessage?.flagColor {
-                    Label {
-                        Text("Flag")
-                    } icon: {
-                        Image(nsImage: flag.menuFlagImage)
-                    }
-                } else {
-                    Label("Flag", systemImage: "flag")
-                }
+                // Keep icon stable so toolbar customization does not rebuild item identity.
+                Label("Flag", systemImage: "flag")
             }
-            .disabled(!model.hasSelection)
+            .disabled(!model.canUseSelection)
             .help("Flag")
         }
     }
@@ -137,7 +140,7 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             Button(action: model.onShowAttachments) {
                 Label("Attachments", systemImage: "paperclip")
             }
-            .disabled(!(model.selectedMessage?.hasViewableAttachments ?? false))
+            .disabled(!model.mailActionsEnabled || !(model.selectedMessage?.hasViewableAttachments ?? false))
             .help("View attachments")
         }
 
@@ -149,7 +152,7 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             } label: {
                 Label("Unread", systemImage: "envelope.badge")
             }
-            .disabled(!model.hasSelection || model.selectedMessage?.isRead == false)
+            .disabled(!model.canUseSelection || model.selectedMessage?.isRead == false)
             .help("Mark as Unread")
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
@@ -162,7 +165,7 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             } label: {
                 Label("Read", systemImage: "envelope.open")
             }
-            .disabled(!model.hasSelection || model.selectedMessage?.isRead == true)
+            .disabled(!model.canUseSelection || model.selectedMessage?.isRead == true)
             .help("Mark as Read")
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
@@ -171,7 +174,7 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             Button(action: model.onPrint) {
                 Label("Print", systemImage: "printer")
             }
-            .disabled(!model.hasSelection)
+            .disabled(!model.canUseSelection)
             .help("Print")
         }
         .defaultCustomization(.hidden, options: .alwaysAvailable)
@@ -212,10 +215,12 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
 enum MailToolbarActions {
     /// Opens the system Customize Toolbar sheet for the key window.
     static func customize() {
-        guard let toolbar = NSApp.keyWindow?.toolbar ?? NSApp.mainWindow?.toolbar else { return }
-        toolbar.allowsUserCustomization = true
-        toolbar.autosavesConfiguration = true
-        toolbar.displayMode = .iconOnly
-        toolbar.runCustomizationPalette(nil)
+        // Wait a beat so we are not inside SwiftUI's toolbar commit / transaction.
+        DispatchQueue.main.async {
+            guard let toolbar = NSApp.keyWindow?.toolbar ?? NSApp.mainWindow?.toolbar else { return }
+            // Only open the palette — do not flip autosave/customization flags here.
+            // Mutating those while applyItemCustomizations runs freezes with EXC_BREAKPOINT.
+            toolbar.runCustomizationPalette(nil)
+        }
     }
 }

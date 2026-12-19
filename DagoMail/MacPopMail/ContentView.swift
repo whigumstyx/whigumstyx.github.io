@@ -90,6 +90,7 @@ struct ContentView: View {
             store: store,
             mailService: mailService,
             appearance: appearance,
+            mailActionsEnabled: workspace == .email,
             canReply: canReply,
             hasSelection: hasSelection,
             selectedMessage: selectedMessage,
@@ -142,15 +143,15 @@ struct ContentView: View {
             .navigationTitle("")
             .searchable(text: $searchText, placement: .toolbar, prompt: workspace.searchPrompt)
             // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
+            // Keep mail item IDs present in every workspace so saved customizations
+            // never call indexOfID on missing items (SwiftUI EXC_BREAKPOINT freeze).
             // Workspace tabs sit on the leading edge of the same toolbar row.
-            .toolbar(id: "dagomail.main.v6") {
+            .toolbar(id: "dagomail.main.v7") {
                 ToolbarItem(id: "workspace-switcher", placement: .navigation) {
                     workspaceTabs
                 }
-                if workspace == .email {
-                    MailToolbarPrimary(model: toolbarModel)
-                    MailToolbarSecondary(model: toolbarModel)
-                }
+                MailToolbarPrimary(model: toolbarModel)
+                MailToolbarSecondary(model: toolbarModel)
             }
             .toolbarRole(.editor)
             .safeAreaInset(edge: .bottom) {
@@ -204,10 +205,9 @@ struct ContentView: View {
                 await runAutoMailCheckLoop()
             }
             .onAppear {
-                if let toolbar = NSApp.keyWindow?.toolbar {
-                    toolbar.allowsUserCustomization = true
-                    toolbar.autosavesConfiguration = true
-                }
+                // Do not mutate NSToolbar here — touching allowsUserCustomization /
+                // autosavesConfiguration during SwiftUI applyItemCustomizations
+                // (e.g. right after Customize Toolbar…) causes EXC_BREAKPOINT freezes.
                 if store.selectedMessageIDs.isEmpty,
                    let first = store.messages(in: folder).first?.id {
                     store.selectMessages([first], focusing: first)
