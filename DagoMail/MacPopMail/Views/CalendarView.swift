@@ -421,12 +421,14 @@ struct CalendarView: View {
             }
             .buttonStyle(.borderless)
 
-            Text(periodTitle)
+            // Always tracks the selected day (Month / Week / Day / Multiweek).
+            Text(fullDateTitle(calendarStore.selectedDate))
                 .font(appearance.calendarSelectedDateFont)
                 .foregroundStyle(monthTitleOrange)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                .help(periodTitle)
+                .help(fullDateTitle(calendarStore.selectedDate))
+                .id(Calendar.current.startOfDay(for: calendarStore.selectedDate).timeIntervalSince1970)
 
             Text(calendarWeekRangeLabel)
                 .font(appearance.uiFontCaption)
@@ -862,31 +864,6 @@ struct CalendarView: View {
             calendarStore.shiftSelected(by: 7 * direction, component: .day)
         case .day:
             calendarStore.shiftSelected(by: direction, component: .day)
-        }
-    }
-
-    private var periodTitle: String {
-        switch calendarStore.viewMode {
-        case .month, .day:
-            // e.g. Monday, December 7, 2026 — follows the selected day (circle #2).
-            return fullDateTitle(calendarStore.selectedDate)
-        case .multiweek, .week:
-            let days = weekDays(containing: calendarStore.selectedDate)
-            guard let first = days.first else { return fullDateTitle(calendarStore.selectedDate) }
-            if calendarStore.viewMode == .multiweek {
-                let span = multiweekDays(containing: calendarStore.selectedDate, weekCount: 2).compactMap { $0 }
-                if let start = span.first, let end = span.last {
-                    let fmt = DateFormatter()
-                    fmt.dateFormat = "MMM d"
-                    return "\(fmt.string(from: start)) – \(fmt.string(from: end))"
-                }
-            }
-            let fmt = DateFormatter()
-            fmt.dateFormat = "MMM d"
-            if let last = days.last {
-                return "\(fmt.string(from: first)) – \(fmt.string(from: last))"
-            }
-            return fmt.string(from: first)
         }
     }
 
