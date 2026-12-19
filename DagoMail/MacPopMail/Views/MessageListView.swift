@@ -314,6 +314,10 @@ private struct MessageRowDragModifier<Preview: View>: ViewModifier {
     }
 }
 
+/// Settle open/close — ease in and out (finger-follow stays un-eased while dragging).
+/// File-level: generic `SwipeableMessageRow` cannot hold static stored properties.
+private let swipeRowSettleAnimation = Animation.easeInOut(duration: 0.34)
+
 /// Custom swipe reveal: Reply | Reply All | Forward | Delete.
 ///
 /// Closed rows are a normal full-width message only. Actions stay mounted (opacity) so
@@ -338,9 +342,6 @@ private struct SwipeableMessageRow<Preview: View>: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @State private var offset: CGFloat = 0
     @State private var isDragging = false
-
-    /// Settle open/close — ease in and out (finger-follow stays un-eased while dragging).
-    private static let settleAnimation = Animation.easeInOut(duration: 0.34)
 
     private var revealWidth: CGFloat {
         if showComposeActions {
@@ -460,7 +461,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
         let target: CGFloat = isOpen ? -revealWidth : 0
         guard abs(offset - target) > 0.5 else { return }
         if animated {
-            withAnimation(Self.settleAnimation) {
+            withAnimation(swipeRowSettleAnimation) {
                 offset = target
             }
         } else {
@@ -472,7 +473,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
         let current = min(0, max(-revealWidth, translation))
         let projected = min(0, max(-revealWidth, predicted))
         let shouldOpen = projected < -(revealWidth * 0.45) || current < -(revealWidth * 0.45)
-        withAnimation(Self.settleAnimation) {
+        withAnimation(swipeRowSettleAnimation) {
             if shouldOpen {
                 offset = -revealWidth
                 onOpenChange(true)
@@ -550,7 +551,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 
     private func close() {
-        withAnimation(Self.settleAnimation) {
+        withAnimation(swipeRowSettleAnimation) {
             offset = 0
             onOpenChange(false)
         }

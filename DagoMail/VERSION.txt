@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v175-toolbar-freeze
+DagoMail build stamp: 2026-12-19-dagomail-v176-swipe-static-fix
