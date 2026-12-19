@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v181-launch-hang
+DagoMail build stamp: 2026-12-19-dagomail-v182-calendar-full-date

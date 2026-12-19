@@ -422,8 +422,11 @@ struct CalendarView: View {
             .buttonStyle(.borderless)
 
             Text(periodTitle)
-                .font(appearance.calendarMonthTitleFont)
+                .font(appearance.calendarSelectedDateFont)
                 .foregroundStyle(monthTitleOrange)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .help(periodTitle)
 
             Text(calendarWeekRangeLabel)
                 .font(appearance.uiFontCaption)
@@ -607,7 +610,7 @@ struct CalendarView: View {
                         isSelected
                             ? accentBlue
                             : appearance.themeTemplate.hairline.opacity(0.75),
-                        lineWidth: isSelected ? 2 : 0.5
+                        lineWidth: isSelected ? 1 : 0.5
                     )
             }
             // Today marker lives on the day number only — the blue cell outline tracks selection.
@@ -672,7 +675,7 @@ struct CalendarView: View {
                 )
                 .overlay {
                     Rectangle()
-                        .strokeBorder(isSelected ? accentBlue : Color.clear, lineWidth: isSelected ? 2 : 0)
+                        .strokeBorder(isSelected ? accentBlue : Color.clear, lineWidth: isSelected ? 1 : 0)
                 }
 
             ScrollView {
@@ -864,11 +867,12 @@ struct CalendarView: View {
 
     private var periodTitle: String {
         switch calendarStore.viewMode {
-        case .month:
-            return monthTitle(calendarStore.visibleMonth)
+        case .month, .day:
+            // e.g. Monday, December 7, 2026 — follows the selected day (circle #2).
+            return fullDateTitle(calendarStore.selectedDate)
         case .multiweek, .week:
             let days = weekDays(containing: calendarStore.selectedDate)
-            guard let first = days.first else { return monthTitle(calendarStore.selectedDate) }
+            guard let first = days.first else { return fullDateTitle(calendarStore.selectedDate) }
             if calendarStore.viewMode == .multiweek {
                 let span = multiweekDays(containing: calendarStore.selectedDate, weekCount: 2).compactMap { $0 }
                 if let start = span.first, let end = span.last {
@@ -883,10 +887,6 @@ struct CalendarView: View {
                 return "\(fmt.string(from: first)) – \(fmt.string(from: last))"
             }
             return fmt.string(from: first)
-        case .day:
-            let fmt = DateFormatter()
-            fmt.dateStyle = .full
-            return fmt.string(from: calendarStore.selectedDate)
         }
     }
 
@@ -916,6 +916,13 @@ struct CalendarView: View {
     private func monthTitle(_ date: Date) -> String {
         let fmt = DateFormatter()
         fmt.dateFormat = "MMMM yyyy"
+        return fmt.string(from: date)
+    }
+
+    /// Weekday + full month day year, e.g. "Monday, December 7, 2026".
+    private func fullDateTitle(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "EEEE, MMMM d, yyyy"
         return fmt.string(from: date)
     }
 

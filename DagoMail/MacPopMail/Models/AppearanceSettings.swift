@@ -141,14 +141,19 @@ final class AppearanceSettings: ObservableObject {
         font(named: headerFontName, size: headerFontSize)
     }
 
-    /// Calendar month/year title — two points above weekday headers.
+    /// Base calendar “Month font” from the sidebar Fonts panel.
     var calendarMonthTitleFont: Font {
         font(named: headerFontName, size: headerFontSize, weight: .semibold)
     }
 
-    /// Calendar Sun–Sat column headers — two points below the month title.
+    /// Selected-day chrome title (“Monday, December 7, 2026”) — two points above Month font.
+    var calendarSelectedDateFont: Font {
+        font(named: headerFontName, size: headerFontSize + 2, weight: .semibold)
+    }
+
+    /// Sun–Sat headers and day numbers — one point above Month font.
     var calendarWeekdayFont: Font {
-        font(named: headerFontName, size: max(10, headerFontSize - 2), weight: .semibold)
+        font(named: headerFontName, size: headerFontSize + 1, weight: .semibold)
     }
 
     var bodyCSSFamily: String {
