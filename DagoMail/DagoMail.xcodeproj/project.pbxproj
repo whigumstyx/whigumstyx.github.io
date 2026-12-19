@@ -49,6 +49,7 @@
 		2C2A683A04E04111AF31E6A2 /* PassThroughSwipeMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC29 /* PassThroughSwipeMonitor.swift */; };
 		2C2A683A04E04111AF31E6A3 /* ContactCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC2A /* ContactCardView.swift */; };
 		2C2A683A04E04111AF31E6A4 /* GetMailMenuContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC2B /* GetMailMenuContent.swift */; };
+		2C2A683A04E04111AF31E6A5 /* AddressBookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC2C /* AddressBookView.swift */; };
 		2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */; };
 		2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */; };
 		2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */; };
@@ -115,6 +116,7 @@
 		A2B3C4D5E6F74899AABBCC29 /* PassThroughSwipeMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassThroughSwipeMonitor.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC2A /* ContactCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactCardView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC2B /* GetMailMenuContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GetMailMenuContent.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC2C /* AddressBookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressBookView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenoWeatherService.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightSideRail.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarEvent.swift; sourceTree = "<group>"; };
@@ -244,6 +246,7 @@
 				A2B3C4D5E6F74899AABBCC28 /* ForecastCardFx.swift */,
 				A2B3C4D5E6F74899AABBCC29 /* PassThroughSwipeMonitor.swift */,
 				A2B3C4D5E6F74899AABBCC2A /* ContactCardView.swift */,
+				A2B3C4D5E6F74899AABBCC2C /* AddressBookView.swift */,
 				A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */,
 				A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */,
 				A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */,
@@ -376,6 +379,7 @@
 				2C2A683A04E04111AF31E6A1 /* ForecastCardFx.swift in Sources */,
 				2C2A683A04E04111AF31E6A2 /* PassThroughSwipeMonitor.swift in Sources */,
 				2C2A683A04E04111AF31E6A3 /* ContactCardView.swift in Sources */,
+				2C2A683A04E04111AF31E6A5 /* AddressBookView.swift in Sources */,
 				2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */,
 				2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */,
 				2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */,

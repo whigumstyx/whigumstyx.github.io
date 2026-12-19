@@ -33,7 +33,8 @@ struct ContactCardView: View {
                     contact: contact,
                     emailFallback: normalizedEmail,
                     size: 72,
-                    showsContactMenu: false
+                    showsContactMenu: false,
+                    allowsPhotoDrop: contact != nil
                 )
                 .environmentObject(savedAddresses)
 

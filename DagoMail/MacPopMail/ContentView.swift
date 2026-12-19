@@ -3,6 +3,7 @@ import SwiftUI
 
 private enum AppWorkspace: String, CaseIterable, Identifiable {
     case email = "Email"
+    case contacts = "Address Book"
     case calendar = "Calendar"
     case browser = "Browser"
 
@@ -11,8 +12,18 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .email: return "envelope.fill"
+        case .contacts: return "person.crop.rectangle.fill"
         case .calendar: return "calendar"
         case .browser: return "globe"
+        }
+    }
+
+    var searchPrompt: String {
+        switch self {
+        case .email: return "Search mail"
+        case .contacts: return "Search contacts"
+        case .calendar: return "Search calendar"
+        case .browser: return "Search"
         }
     }
 }
@@ -102,6 +113,9 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         linksRail
                     }
+                case .contacts:
+                    AddressBookView(searchText: searchText)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .calendar:
                     CalendarView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -116,15 +130,17 @@ struct ContentView: View {
             .preferredColorScheme(appearance.preferredColorScheme)
             // Title omitted — workspace name already appears in the leading tab switcher.
             .navigationTitle("")
-            .searchable(text: $searchText, placement: .toolbar, prompt: "Search mail")
+            .searchable(text: $searchText, placement: .toolbar, prompt: workspace.searchPrompt)
             // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
             // Workspace tabs sit on the leading edge of the same toolbar row.
-            .toolbar(id: "dagomail.main.v5") {
+            .toolbar(id: "dagomail.main.v6") {
                 ToolbarItem(id: "workspace-switcher", placement: .navigation) {
                     workspaceTabs
                 }
-                MailToolbarPrimary(model: toolbarModel)
-                MailToolbarSecondary(model: toolbarModel)
+                if workspace == .email {
+                    MailToolbarPrimary(model: toolbarModel)
+                    MailToolbarSecondary(model: toolbarModel)
+                }
             }
             .toolbarRole(.editor)
             .safeAreaInset(edge: .bottom) {
@@ -196,6 +212,9 @@ struct ContentView: View {
                 guard let newValue else { return }
                 try? store.markRead(newValue, isRead: true)
                 Task { await mailService.ensureAttachments(for: newValue) }
+            }
+            .onChange(of: workspaceRaw) { _, _ in
+                searchText = ""
             }
         }
     }

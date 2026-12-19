@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Session for editing / replacing a contact photo inside a squircle mask.
 struct ContactPhotoEditSession: Identifiable {
@@ -7,6 +8,65 @@ struct ContactPhotoEditSession: Identifiable {
     let contactID: UUID
     let image: NSImage
     let title: String
+}
+
+/// Shared loader for Finder / pasteboard images dropped onto contact avatars.
+enum ContactImageDrop {
+    static let contentTypes: [UTType] = [.fileURL, .image, .png, .jpeg, .tiff, .heic]
+
+    static func loadImage(from providers: [NSItemProvider], completion: @escaping (NSImage?) -> Void) {
+        guard let provider = providers.first else {
+            completion(nil)
+            return
+        }
+
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let image: NSImage?
+                if let url = item as? URL {
+                    image = imageFromFileURL(url)
+                } else if let data = item as? Data,
+                          let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    image = imageFromFileURL(url)
+                } else {
+                    image = nil
+                }
+                DispatchQueue.main.async { completion(image) }
+            }
+            return
+        }
+
+        if provider.canLoadObject(ofClass: NSImage.self) {
+            provider.loadObject(ofClass: NSImage.self) { object, _ in
+                let image = object as? NSImage
+                DispatchQueue.main.async {
+                    completion(image?.isValid == true ? image : nil)
+                }
+            }
+            return
+        }
+
+        let imageTypes = [UTType.image, .png, .jpeg, .tiff, .heic].map(\.identifier)
+        guard let type = imageTypes.first(where: { provider.hasItemConformingToTypeIdentifier($0) }) else {
+            completion(nil)
+            return
+        }
+        provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+            let image = data.flatMap { NSImage(data: $0) }
+            DispatchQueue.main.async {
+                completion(image?.isValid == true ? image : nil)
+            }
+        }
+    }
+
+    static func imageFromFileURL(_ url: URL) -> NSImage? {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let image = NSImage(contentsOf: url), image.isValid else { return nil }
+        return image
+    }
 }
 
 /// Drag to pan and scale to fit a photo into the rounded-square avatar mask, then save.

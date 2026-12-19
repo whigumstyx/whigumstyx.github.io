@@ -397,11 +397,15 @@ struct ContactAvatarView: View {
     var size: CGFloat = 28
     /// When false, skips the contact-card context menu (e.g. nested in another Menu).
     var showsContactMenu: Bool = true
+    /// When true and a saved contact is resolved, Finder images can be dropped to replace the photo.
+    var allowsPhotoDrop: Bool = false
     /// Optional left-click (inbox row selection, etc.).
     var onTap: (() -> Void)? = nil
 
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @State private var showContactCard = false
+    @State private var photoDropTargeted = false
+    @State private var photoEditSession: ContactPhotoEditSession?
 
     /// Apple-icon-like continuous corner radius (~22% of side).
     private var cornerRadius: CGFloat { size * 0.22 }
@@ -429,6 +433,10 @@ struct ContactAvatarView: View {
         showsContactMenu && !cardEmail.isEmpty
     }
 
+    private var canAcceptPhotoDrop: Bool {
+        allowsPhotoDrop && resolved != nil
+    }
+
     private var photo: NSImage? {
         if let contact = resolved {
             return savedAddresses.loadImage(for: contact)
@@ -443,6 +451,13 @@ struct ContactAvatarView: View {
             .frame(width: size, height: size)
             .clipShape(avatarShape)
             .overlay(avatarShape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+            .overlay {
+                if photoDropTargeted && canAcceptPhotoDrop {
+                    avatarShape
+                        .strokeBorder(Color.accentColor, lineWidth: 2.5)
+                        .background(avatarShape.fill(Color.accentColor.opacity(0.18)))
+                }
+            }
             .contentShape(avatarShape)
             .id("avatar-\(contact?.id.uuidString ?? emailFallback)-\(contact?.imageFileName ?? "none")")
             .accessibilityLabel(accessibilityName)
@@ -457,11 +472,50 @@ struct ContactAvatarView: View {
                     }
                 }
             }
+            .onDrop(
+                of: ContactImageDrop.contentTypes,
+                isTargeted: canAcceptPhotoDrop
+                    ? $photoDropTargeted
+                    : .constant(false)
+            ) { providers in
+                guard let contact = resolved, canAcceptPhotoDrop else { return false }
+                ContactImageDrop.loadImage(from: providers) { image in
+                    guard let image else { return }
+                    let label = contact.displayName.isEmpty ? contact.email : contact.displayName
+                    photoEditSession = ContactPhotoEditSession(
+                        contactID: contact.id,
+                        image: image,
+                        title: "Photo · \(label)"
+                    )
+                }
+                return true
+            }
             .sheet(isPresented: $showContactCard) {
                 ContactCardView(email: cardEmail, initialDisplayName: cardNameHint)
                     .environmentObject(savedAddresses)
             }
-            .help(canOpenCard ? "Right-click for contact card" : "")
+            .sheet(item: $photoEditSession) { session in
+                ContactPhotoEditorView(
+                    sourceImage: session.image,
+                    title: session.title,
+                    onSave: { cropped in
+                        _ = savedAddresses.setImage(for: session.contactID, image: cropped)
+                        photoEditSession = nil
+                    },
+                    onCancel: { photoEditSession = nil }
+                )
+            }
+            .help(avatarHelp)
+    }
+
+    private var avatarHelp: String {
+        if canAcceptPhotoDrop {
+            return "Drop an image to replace the photo, then resize into the rounded square"
+        }
+        if canOpenCard {
+            return "Right-click for contact card"
+        }
+        return ""
     }
 
     private var accessibilityName: String {

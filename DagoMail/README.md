@@ -16,10 +16,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v150/DagoMail-v150.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v151/DagoMail-v151.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v150-swipe-repeat-round-selection`
+3. Confirm `VERSION.txt` says `dagomail-v151-address-book-photo-drop`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -32,13 +32,13 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 
-**Drag & drop:** Multi-select messages (⌘/⇧ click), then drag onto a mailbox/folder in the sidebar. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Delete key moves selected messages to Trash.
+**Drag & drop:** Multi-select messages (⌘/⇧ click), then drag onto a mailbox/folder in the sidebar. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Drop an image onto a contact avatar (Address Book detail, contact card, or Settings) to replace the photo, then pan/resize into the rounded square. Delete key moves selected messages to Trash.
 
 **Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
 
 **Import mail:** **Mailbox → Import Messages…** (⇧⌘I) opens files or folders from other mail apps. Supports Apple Mail **`.eml`**, **`.emlx`**, and **`.mbox`** exports (including Export Mailbox packages), plus generic `.eml` / `.mbox` from Thunderbird and similar. Messages go into the currently selected mailbox; duplicates (same Message-ID) are skipped.
 
-**Address book & blocking:** Compose **To** autofills from the address book (learned when you send). Settings → **Address book** edits name, email, and contact photo. Inbox rows show Apple Mail–style contact photos to the left of each message (photos from the address book when set). Drag an image onto the round avatar in Settings to replace it, then pan/resize into the circle before saving. Settings → **Blocked senders** blocks individual addresses or whole domains; matching mail is moved to **Trash** on download.
+**Address book & blocking:** The main **Address Book** workspace tab shows an Apple Contacts–style three-column view (lists, alphabetical roster, detail card). Compose **To** autofills from the address book (learned when you send). Settings → **Address book** also edits contacts. Inbox rows show contact photos to the left of each message. Drag an image onto a contact avatar to replace it, then pan/resize into the rounded square before saving. Settings → **Blocked senders** blocks individual addresses or whole domains; matching mail is moved to **Trash** on download.
 
 **Fonts:** Collapsible **Fonts** section at the bottom of the mailbox sidebar (Mailbox / Header / Reading family + size). Click the chevron to expand or collapse.
 
