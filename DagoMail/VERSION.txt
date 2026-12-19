@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v171-compose-suggestion-email-size
+DagoMail build stamp: 2026-12-19-dagomail-v172-suggestion-link-color

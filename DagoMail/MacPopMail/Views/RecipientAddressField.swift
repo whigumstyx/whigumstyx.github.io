@@ -72,7 +72,7 @@ struct RecipientAddressField: View {
                                     }
                                     Text(suggestion.email)
                                         .font(suggestionEmailFont)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(appearance.linkColor)
                                 }
                                 Spacer(minLength: 0)
                             }

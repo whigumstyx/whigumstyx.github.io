@@ -211,6 +211,18 @@ enum AppThemeTemplate: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// Hyperlink / mailto-style text (compose suggestions, rich-text links).
+    var linkColor: Color {
+        switch self {
+        case .macMail:
+            return Color(nsColor: .linkColor)
+        case .italian:
+            return Self.italianGreen
+        case .tron:
+            return Self.tronCyan
+        }
+    }
+
     var settingsBlurb: String {
         switch self {
         case .macMail:

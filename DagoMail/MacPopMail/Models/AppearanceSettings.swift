@@ -90,6 +90,7 @@ final class AppearanceSettings: ObservableObject {
 
     var accentColor: Color { themeTemplate.accentColor }
     var secondaryAccent: Color { themeTemplate.secondaryAccent }
+    var linkColor: Color { themeTemplate.linkColor }
     var windowBackground: Color { themeTemplate.windowBackground }
     var sidebarBackground: Color { themeTemplate.sidebarBackground }
     var showsLayoutOutlines: Bool { themeTemplate.showsLayoutOutlines }
