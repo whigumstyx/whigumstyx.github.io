@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v154-browser-tab-reorder
+DagoMail build stamp: 2026-12-18-dagomail-v155-hide-list-selection-flash

@@ -84,7 +84,17 @@ struct MessageListView: View {
                     .tag(message.id)
                     // Tight insets; selection fill is the rounded chrome on the sliding row.
                     .listRowInsets(EdgeInsets(top: 1, leading: 2, bottom: 1, trailing: 2))
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(
+                        // Hosted inside the row so we can reach the NSTableView and
+                        // hide its bright full-bleed selection behind our rounded chrome.
+                        ZStack {
+                            Color.clear
+                            SuppressListSelectionHighlight()
+                                .frame(width: 0, height: 0)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    )
                     .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
                     .contextMenu {
                         messageContextMenu(for: message)
@@ -228,6 +238,37 @@ struct MessageListView: View {
         case .trash: return "Trash is empty."
         case .custom: return "Drop messages here or move them from another folder."
         }
+    }
+}
+
+/// Finds the hosting `NSTableView` and turns off its native selection highlight so only
+/// our rounded `listRowSelection` chrome is visible behind selected inbox rows.
+private struct SuppressListSelectionHighlight: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        view.isHidden = true
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            guard let tableView = Self.enclosingTableView(from: nsView) else { return }
+            if tableView.selectionHighlightStyle != .none {
+                tableView.selectionHighlightStyle = .none
+            }
+        }
+    }
+
+    private static func enclosingTableView(from view: NSView) -> NSTableView? {
+        var current: NSView? = view
+        while let node = current {
+            if let table = node as? NSTableView { return table }
+            if let table = node.enclosingScrollView?.documentView as? NSTableView {
+                return table
+            }
+            current = node.superview
+        }
+        return nil
     }
 }
 
