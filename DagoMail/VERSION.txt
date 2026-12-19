@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v186-folder-tab-swoosh
+DagoMail build stamp: 2026-12-19-dagomail-v187-event-editor-frame-order

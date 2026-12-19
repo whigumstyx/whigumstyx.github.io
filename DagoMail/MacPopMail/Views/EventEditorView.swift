@@ -340,7 +340,7 @@ struct EventEditorView: View {
                     attendeesPane
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 360, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 360, maxHeight: .infinity, alignment: .topLeading)
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -359,7 +359,7 @@ struct EventEditorView: View {
             formattingToolbar
             TextEditor(text: $notes)
                 .font(appearance.calendarEventFont)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 280)
+                .frame(maxWidth: .infinity, minHeight: 280, maxHeight: .infinity)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(
@@ -511,7 +511,7 @@ struct EventEditorView: View {
                 .foregroundStyle(.secondary)
             TextEditor(text: $attendeesText)
                 .font(appearance.calendarEventFont)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 200)
+                .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(
