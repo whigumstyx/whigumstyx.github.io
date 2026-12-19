@@ -32,6 +32,14 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var remoteHasAttachments: Bool
     /// True after we have listed/downloaded attachments for this message at least once.
     var attachmentsProbed: Bool
+    /// RFC 5322 `Message-ID` (angle brackets stripped, lowercased when stored).
+    var rfcMessageID: String
+    /// RFC 5322 `In-Reply-To` (angle brackets stripped).
+    var inReplyTo: String
+    /// RFC 5322 `References` header (space-separated ids, as stored).
+    var references: String
+    /// Microsoft Graph `conversationId` when available.
+    var conversationId: String
 
     init(
         id: UUID = UUID(),
@@ -52,7 +60,11 @@ struct MailMessage: Identifiable, Codable, Hashable {
         popUIDL: String? = nil,
         attachments: [MailAttachment] = [],
         remoteHasAttachments: Bool = false,
-        attachmentsProbed: Bool = false
+        attachmentsProbed: Bool = false,
+        rfcMessageID: String = "",
+        inReplyTo: String = "",
+        references: String = "",
+        conversationId: String = ""
     ) {
         self.id = id
         self.folder = folder
@@ -73,10 +85,15 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.attachments = attachments
         self.remoteHasAttachments = remoteHasAttachments || !attachments.isEmpty
         self.attachmentsProbed = attachmentsProbed || !attachments.isEmpty
+        self.rfcMessageID = Self.normalizeMessageID(rfcMessageID)
+        self.inReplyTo = Self.normalizeMessageID(inReplyTo)
+        self.references = references.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.conversationId = conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     enum CodingKeys: String, CodingKey {
         case id, folder, from, to, cc, replyTo, listId, listUnsubscribe, mailingListHint, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
+        case rfcMessageID, inReplyTo, references, conversationId
     }
 
     init(from decoder: Decoder) throws {
@@ -106,6 +123,10 @@ struct MailMessage: Identifiable, Codable, Hashable {
         attachments = try c.decodeIfPresent([MailAttachment].self, forKey: .attachments) ?? []
         remoteHasAttachments = try c.decodeIfPresent(Bool.self, forKey: .remoteHasAttachments) ?? !attachments.isEmpty
         attachmentsProbed = try c.decodeIfPresent(Bool.self, forKey: .attachmentsProbed) ?? !attachments.isEmpty
+        rfcMessageID = Self.normalizeMessageID(try c.decodeIfPresent(String.self, forKey: .rfcMessageID) ?? "")
+        inReplyTo = Self.normalizeMessageID(try c.decodeIfPresent(String.self, forKey: .inReplyTo) ?? "")
+        references = try c.decodeIfPresent(String.self, forKey: .references) ?? ""
+        conversationId = try c.decodeIfPresent(String.self, forKey: .conversationId) ?? ""
     }
 
     func encode(to encoder: Encoder) throws {
@@ -130,6 +151,57 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encode(attachments, forKey: .attachments)
         try c.encode(remoteHasAttachments, forKey: .remoteHasAttachments)
         try c.encode(attachmentsProbed, forKey: .attachmentsProbed)
+        try c.encode(rfcMessageID, forKey: .rfcMessageID)
+        try c.encode(inReplyTo, forKey: .inReplyTo)
+        try c.encode(references, forKey: .references)
+        try c.encode(conversationId, forKey: .conversationId)
+    }
+
+    static func normalizeMessageID(_ raw: String) -> String {
+        raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
+
+    /// Subject with Re:/Fwd:/… prefixes stripped for conversation matching.
+    var normalizedThreadSubject: String {
+        Self.normalizeThreadSubject(subject)
+    }
+
+    static func normalizeThreadSubject(_ subject: String) -> String {
+        var value = subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pattern = #"^(?i)((re|fw|fwd|aw|sv|vs|antw|antwort)\s*(\[\d+\])?\s*:)\s*"#
+        while let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+              let range = Range(match.range, in: value) {
+            value = String(value[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return value.lowercased()
+    }
+
+    var participantEmails: Set<String> {
+        var emails = Set<String>()
+        for part in [from, to, cc, replyTo] {
+            for piece in MailAddressParsing.split(part) {
+                let email = SavedAddressStore.normalize(MailAddressParsing.extract(piece))
+                if SavedAddressStore.looksLikeEmail(email) {
+                    emails.insert(email)
+                }
+            }
+        }
+        return emails
+    }
+
+    var referencedMessageIDs: [String] {
+        var ids: [String] = []
+        if !inReplyTo.isEmpty { ids.append(inReplyTo) }
+        for token in references.split(whereSeparator: { $0.isWhitespace || $0 == "," }) {
+            let id = Self.normalizeMessageID(String(token))
+            if !id.isEmpty { ids.append(id) }
+        }
+        return ids
     }
 
     var isFlagged: Bool { flagColor != nil }

@@ -173,7 +173,7 @@ enum GraphMailClient {
             URLQueryItem(name: "$orderby", value: "receivedDateTime desc"),
             URLQueryItem(
                 name: "$select",
-                value: "id,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,body,isRead,hasAttachments,internetMessageHeaders"
+                value: "id,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,body,isRead,hasAttachments,internetMessageHeaders,internetMessageId,conversationId"
             )
         ]
 
@@ -198,7 +198,7 @@ enum GraphMailClient {
         components.queryItems = [
             URLQueryItem(
                 name: "$select",
-                value: "id,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,body,isRead,hasAttachments,internetMessageHeaders"
+                value: "id,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,body,isRead,hasAttachments,internetMessageHeaders,internetMessageId,conversationId"
             )
         ]
         var request = URLRequest(url: components.url!)
@@ -247,6 +247,10 @@ enum GraphMailClient {
         // Always list attachments — Graph's hasAttachments flag is often wrong for real files.
         let attachments = try await fetchFileAttachments(messageID: id, accessToken: accessToken)
         let listMeta = mailingListMeta(from: item["internetMessageHeaders"])
+        let conversationId = (item["conversationId"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let internetMessageId = (item["internetMessageId"] as? String)
+            ?? listMeta.messageID
 
         return MailMessage(
             folder: .inbox,
@@ -265,17 +269,24 @@ enum GraphMailClient {
             popUIDL: remote,
             attachments: attachments,
             remoteHasAttachments: graphSaysAttachments || !attachments.isEmpty,
-            attachmentsProbed: true
+            attachmentsProbed: true,
+            rfcMessageID: internetMessageId,
+            inReplyTo: listMeta.inReplyTo,
+            references: listMeta.references,
+            conversationId: conversationId
         )
     }
 
     private static func mailingListMeta(from raw: Any?) -> (
         listId: String,
         listUnsubscribe: String,
-        mailingListHint: Bool
+        mailingListHint: Bool,
+        messageID: String,
+        inReplyTo: String,
+        references: String
     ) {
         guard let headers = raw as? [[String: Any]] else {
-            return ("", "", false)
+            return ("", "", false, "", "", "")
         }
         var map: [String: String] = [:]
         for header in headers {
@@ -287,7 +298,14 @@ enum GraphMailClient {
         let listUnsubscribe = map["list-unsubscribe"] ?? ""
         let precedence = (map["precedence"] ?? "").lowercased()
         let hint = precedence == "list" || precedence == "bulk"
-        return (listId, listUnsubscribe, hint)
+        return (
+            listId,
+            listUnsubscribe,
+            hint,
+            map["message-id"] ?? "",
+            map["in-reply-to"] ?? "",
+            map["references"] ?? ""
+        )
     }
 
     private static func recipientList(_ raw: Any?) -> [String] {

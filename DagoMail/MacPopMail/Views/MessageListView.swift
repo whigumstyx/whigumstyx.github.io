@@ -22,31 +22,44 @@ struct MessageListView: View {
 
     @State private var openSwipeID: UUID?
 
-    private var visibleMessages: [MailMessage] {
+    /// One row per reply chain (latest message on top).
+    private var visibleConversations: [MailConversation] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return messages }
-        let needle = query.lowercased()
-        return messages.filter { message in
-            message.from.lowercased().contains(needle)
-                || message.to.lowercased().contains(needle)
-                || message.cc.lowercased().contains(needle)
-                || message.displaySubject.lowercased().contains(needle)
-                || message.preview.lowercased().contains(needle)
+        let source: [MailMessage]
+        if query.isEmpty {
+            source = messages
+        } else {
+            let needle = query.lowercased()
+            source = messages.filter { message in
+                message.from.lowercased().contains(needle)
+                    || message.to.lowercased().contains(needle)
+                    || message.cc.lowercased().contains(needle)
+                    || message.displaySubject.lowercased().contains(needle)
+                    || message.preview.lowercased().contains(needle)
+            }
         }
+        return MailConversation.group(source)
+    }
+
+    private var threadMembersByLatestID: [UUID: [UUID]] {
+        Dictionary(uniqueKeysWithValues: visibleConversations.map { ($0.latest.id, $0.messageIDs) })
     }
 
     var body: some View {
         List(selection: $selectedIDs) {
-            if visibleMessages.isEmpty {
+            if visibleConversations.isEmpty {
                 ContentUnavailableView(
                     messages.isEmpty ? "No Messages" : "No Results",
                     systemImage: folder.systemImage,
                     description: Text(messages.isEmpty ? emptyCopy : "Try a different search.")
                 )
             } else {
-                ForEach(visibleMessages) { message in
+                ForEach(visibleConversations) { conversation in
+                    let message = conversation.latest
                     SwipeableMessageRow(
                         message: message,
+                        threadCount: conversation.count,
+                        threadHasUnread: conversation.hasUnread,
                         showUnreadDot: folder == .inbox,
                         showComposeActions: folder != .drafts,
                         isSelected: selectedIDs.contains(message.id),
@@ -126,16 +139,16 @@ struct MessageListView: View {
 
     private func dragPayload(for message: MailMessage) -> MailDragPayload {
         if selectedIDs.contains(message.id), selectedIDs.count > 1 {
-            return MailDragPayload(messageIDs: Array(selectedIDs))
+            return MailDragPayload(messageIDs: expandThreadIDs(Array(selectedIDs)))
         }
-        return MailDragPayload(messageID: message.id)
+        return MailDragPayload(messageIDs: threadIDs(for: message.id))
     }
 
     @ViewBuilder
     private func dragPreview(for message: MailMessage) -> some View {
-        let count = selectedIDs.contains(message.id) ? max(1, selectedIDs.count) : 1
-        if count > 1 {
-            Label("\(count) messages", systemImage: "envelope.fill")
+        let ids = actionIDs(containing: message.id)
+        if ids.count > 1 {
+            Label("\(ids.count) messages", systemImage: "envelope.fill")
                 .padding(8)
         } else {
             Label(message.displaySubject, systemImage: "envelope")
@@ -143,12 +156,21 @@ struct MessageListView: View {
         }
     }
 
-    /// IDs to act on: whole multi-selection when `id` is selected, otherwise just `id`.
+    /// All messages in the conversation represented by this list row.
+    private func threadIDs(for latestID: UUID) -> [UUID] {
+        threadMembersByLatestID[latestID] ?? [latestID]
+    }
+
+    private func expandThreadIDs(_ ids: [UUID]) -> [UUID] {
+        Array(Set(ids.flatMap { threadIDs(for: $0) }))
+    }
+
+    /// IDs to act on: whole multi-selection (expanded to threads) when `id` is selected, otherwise the full thread.
     private func actionIDs(containing id: UUID) -> [UUID] {
         if selectedIDs.contains(id), selectedIDs.count > 1 {
-            return Array(selectedIDs)
+            return expandThreadIDs(Array(selectedIDs))
         }
-        return [id]
+        return threadIDs(for: id)
     }
 
     @ViewBuilder
@@ -164,12 +186,17 @@ struct MessageListView: View {
         }
 
         if !multi {
+            let hasUnread = threadMembersByLatestID[message.id]?.contains { id in
+                messages.first(where: { $0.id == id })?.isRead == false
+            } ?? !message.isRead
             Button {
-                onToggleRead(message.id, !message.isRead)
+                for id in actionIDs(containing: message.id) {
+                    onToggleRead(id, hasUnread)
+                }
             } label: {
                 Label(
-                    message.isRead ? "Mark as Unread" : "Mark as Read",
-                    systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+                    hasUnread ? "Mark as Read" : "Mark as Unread",
+                    systemImage: hasUnread ? "envelope.open" : "envelope.badge"
                 )
             }
 
@@ -293,6 +320,8 @@ private struct MessageRowDragModifier<Preview: View>: ViewModifier {
 /// the swipe monitor isn’t remounted mid-gesture; they only accept hits while revealing.
 private struct SwipeableMessageRow<Preview: View>: View {
     let message: MailMessage
+    var threadCount: Int = 1
+    var threadHasUnread: Bool = false
     let showUnreadDot: Bool
     let showComposeActions: Bool
     let isSelected: Bool
@@ -406,6 +435,8 @@ private struct SwipeableMessageRow<Preview: View>: View {
     private var messageLane: some View {
         MessageRowContent(
             message: message,
+            threadCount: threadCount,
+            threadHasUnread: threadHasUnread,
             showUnreadDot: showUnreadDot,
             onSelectRow: onSelectRow
         )
@@ -530,6 +561,8 @@ private struct MessageRowContent: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     let message: MailMessage
+    var threadCount: Int = 1
+    var threadHasUnread: Bool = false
     let showUnreadDot: Bool
     var onSelectRow: () -> Void = {}
 
@@ -539,6 +572,14 @@ private struct MessageRowContent: View {
 
     private var avatarContact: SavedContact? {
         savedAddresses.contact(forEmail: avatarEmail)
+    }
+
+    private var showsUnread: Bool {
+        showUnreadDot && (threadHasUnread || !message.isRead)
+    }
+
+    private var usesUnreadWeight: Bool {
+        threadHasUnread || !message.isRead
     }
 
     var body: some View {
@@ -552,7 +593,7 @@ private struct MessageRowContent: View {
                     onTap: onSelectRow
                 )
                 .environmentObject(savedAddresses)
-                if showUnreadDot && !message.isRead {
+                if showsUnread {
                     Circle()
                         .fill(Color.blue)
                         .frame(width: 9, height: 9)
@@ -566,7 +607,7 @@ private struct MessageRowContent: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(showsSenderAsHeadline ? message.displayFrom : message.displaySubject)
-                        .font(appearance.uiFont.weight(message.isRead ? .regular : .semibold))
+                        .font(appearance.uiFont.weight(usesUnreadWeight ? .semibold : .regular))
                         .foregroundStyle(senderForeground)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -588,10 +629,26 @@ private struct MessageRowContent: View {
                         .lineLimit(1)
                 }
 
-                Text(message.preview)
-                    .font(appearance.uiFontCaption)
-                    .foregroundStyle(previewForeground)
-                    .lineLimit(2)
+                HStack(alignment: .bottom, spacing: 8) {
+                    Text(message.preview)
+                        .font(appearance.uiFontCaption)
+                        .foregroundStyle(previewForeground)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if threadCount > 1 {
+                        Text("\(threadCount)")
+                            .font(appearance.uiFontCaption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.primary.opacity(0.12))
+                            )
+                            .accessibilityLabel("\(threadCount) messages in this conversation")
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // Let List selection receive clicks on the text; avatar keeps its own hits for the card menu.

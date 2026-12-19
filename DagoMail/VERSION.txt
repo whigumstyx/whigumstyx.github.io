@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v167-swipe-ease-dismiss
+DagoMail build stamp: 2026-12-19-dagomail-v168-inbox-conversation-count

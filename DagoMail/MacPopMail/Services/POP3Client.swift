@@ -108,6 +108,9 @@ enum RFC822Parser {
         let date = parseDate(headers["date"]) ?? Date()
         let contentType = headers["content-type"] ?? ""
         let parsed = parseMIMEEntity(contentType: contentType, body: body)
+        let rfcMessageID = headers["message-id"] ?? ""
+        let inReplyTo = headers["in-reply-to"] ?? ""
+        let references = headers["references"] ?? ""
 
         return MailMessage(
             folder: folder,
@@ -126,7 +129,10 @@ enum RFC822Parser {
             popUIDL: uidl,
             attachments: parsed.attachments,
             remoteHasAttachments: !parsed.attachments.isEmpty,
-            attachmentsProbed: true
+            attachmentsProbed: true,
+            rfcMessageID: rfcMessageID,
+            inReplyTo: inReplyTo,
+            references: references
         )
     }
 
