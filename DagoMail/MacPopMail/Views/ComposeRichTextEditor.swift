@@ -194,22 +194,20 @@ final class ComposeEditorBridge: ObservableObject {
 
         let range = textView.selectedRange()
         if range.length == 0 {
-            let link = NSAttributedString(
-                string: urlString,
-                attributes: [
-                    .link: url,
-                    .foregroundColor: NSColor.linkColor,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue,
-                    .font: textView.typingAttributes[.font] as? NSFont ?? defaultFont
-                ]
-            )
+            let linkAttrs: [NSAttributedString.Key: Any] = [
+                NSAttributedString.Key.link: url,
+                NSAttributedString.Key.foregroundColor: NSColor.linkColor,
+                NSAttributedString.Key.underlineStyle: NSUnderlineStyle.single.rawValue,
+                NSAttributedString.Key.font: (textView.typingAttributes[.font] as? NSFont) ?? defaultFont
+            ]
+            let link = NSAttributedString(string: urlString, attributes: linkAttrs)
             textView.insertText(link, replacementRange: range)
         } else {
             textView.textStorage?.addAttributes(
                 [
-                    .link: url,
-                    .foregroundColor: NSColor.linkColor,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue
+                    NSAttributedString.Key.link: url,
+                    NSAttributedString.Key.foregroundColor: NSColor.linkColor,
+                    NSAttributedString.Key.underlineStyle: NSUnderlineStyle.single.rawValue
                 ],
                 range: range
             )
@@ -220,8 +218,8 @@ final class ComposeEditorBridge: ObservableObject {
     private func clearFormatting(in textView: NSTextView) {
         let range = textView.selectedRange()
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: defaultFont,
-            .foregroundColor: NSColor.textColor
+            NSAttributedString.Key.font: defaultFont,
+            NSAttributedString.Key.foregroundColor: NSColor.textColor
         ]
         if range.length == 0 {
             textView.typingAttributes = attrs
@@ -304,24 +302,18 @@ final class ComposeEditorBridge: ObservableObject {
     }
 
     private func insertGIF(_ data: Data, in textView: NSTextView) {
-        guard !data.isEmpty else { return }
-        // Prefer contents/fileType over FileWrapper(regularFileWithContents:) — that
-        // init is unavailable / ambiguous on some AppKit SDK imports (resolves to coder:).
+        guard !data.isEmpty, let image = NSImage(data: data) else { return }
+        let maxWidth: CGFloat = 280
+        let size = image.size
+        let scale = size.width > maxWidth ? maxWidth / max(size.width, 1) : 1
+        let display = NSSize(
+            width: max(1, size.width * scale),
+            height: max(1, size.height * scale)
+        )
+        // Image-only attachment — avoids FileWrapper / contents APIs that trip older SDKs.
         let attachment = NSTextAttachment()
-        attachment.contents = data
-        attachment.fileType = "com.compuserve.gif"
-
-        if let image = NSImage(data: data) {
-            let maxWidth: CGFloat = 280
-            let size = image.size
-            let scale = size.width > maxWidth ? maxWidth / max(size.width, 1) : 1
-            let display = NSSize(
-                width: max(1, size.width * scale),
-                height: max(1, size.height * scale)
-            )
-            attachment.image = image
-            attachment.bounds = CGRect(origin: .zero, size: display)
-        }
+        attachment.image = image
+        attachment.bounds = CGRect(origin: .zero, size: display)
 
         let piece = NSMutableAttributedString(attachment: attachment)
         let newlineAttrs: [NSAttributedString.Key: Any] = [
@@ -364,27 +356,23 @@ final class ComposeEditorBridge: ObservableObject {
                 style.textBlocks = [block]
 
                 let placeholder = (row == 0) ? "Header \(col + 1)" : " "
-                let cell = NSMutableAttributedString(
-                    string: placeholder + "\n",
-                    attributes: [
-                        .font: cellFont,
-                        .foregroundColor: NSColor.textColor,
-                        .paragraphStyle: style
-                    ]
-                )
+                let cellAttrs: [NSAttributedString.Key: Any] = [
+                    NSAttributedString.Key.font: cellFont,
+                    NSAttributedString.Key.foregroundColor: NSColor.textColor,
+                    NSAttributedString.Key.paragraphStyle: style
+                ]
+                let cell = NSMutableAttributedString(string: placeholder + "\n", attributes: cellAttrs)
                 result.append(cell)
             }
         }
 
         // Blank paragraph after the table so typing continues below it.
-        let after = NSMutableAttributedString(
-            string: "\n",
-            attributes: [
-                .font: cellFont,
-                .foregroundColor: NSColor.textColor,
-                .paragraphStyle: NSParagraphStyle.default
-            ]
-        )
+        let afterAttrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key.font: cellFont,
+            NSAttributedString.Key.foregroundColor: NSColor.textColor,
+            NSAttributedString.Key.paragraphStyle: NSParagraphStyle.default
+        ]
+        let after = NSMutableAttributedString(string: "\n", attributes: afterAttrs)
         result.append(after)
 
         let insertion = textView.selectedRange()
@@ -550,7 +538,10 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
 
-        let textView = ComposeBodyTextView()
+        // Explicit frame/textContainer init — parameterless NSTextView() is not
+        // inherited once ComposeBodyTextView overrides designated initializers
+        // (Swift then reports "Missing argument for parameter 'coder'").
+        let textView = ComposeBodyTextView(frame: .zero, textContainer: nil)
         textView.delegate = context.coordinator
         textView.onAttachFiles = onAttachFiles
         textView.isRichText = true
@@ -569,8 +560,8 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         let baseFont = NSFont.systemFont(ofSize: fontSize)
         textView.font = baseFont
         textView.typingAttributes = [
-            .font: baseFont,
-            .foregroundColor: NSColor.textColor
+            NSAttributedString.Key.font: baseFont,
+            NSAttributedString.Key.foregroundColor: NSColor.textColor
         ]
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -663,13 +654,11 @@ enum ComposeRichTextHTML {
     }
 
     static func attributed(fromPlain plain: String, fontSize: CGFloat = 14) -> NSAttributedString {
-        NSAttributedString(
-            string: plain,
-            attributes: [
-                .font: NSFont.systemFont(ofSize: fontSize),
-                .foregroundColor: NSColor.textColor
-            ]
-        )
+        let attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key.font: NSFont.systemFont(ofSize: fontSize),
+            NSAttributedString.Key.foregroundColor: NSColor.textColor
+        ]
+        return NSAttributedString(string: plain, attributes: attrs)
     }
 
     /// Keep bold/italic traits but force every run to one point size.
