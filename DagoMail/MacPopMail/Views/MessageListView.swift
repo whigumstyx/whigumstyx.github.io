@@ -123,9 +123,12 @@ struct MessageListView: View {
             rebuildConversations()
         }
         .onChange(of: selectedIDs) { _, newValue in
-            store.selectedMessageIDs = newValue
             store.reconcileFocusedSelection()
-            openSwipeID = nil
+            // Only dismiss an open swipe when selection leaves that row — clearing on
+            // every selection write made a just-opened swipe snap shut / refuse to reopen.
+            if let open = openSwipeID, !newValue.contains(open) {
+                openSwipeID = nil
+            }
         }
         .onDeleteCommand {
             let ids = Array(selectedIDs)
@@ -368,6 +371,8 @@ private struct SwipeableMessageRow<Preview: View>: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @State private var offset: CGFloat = 0
     @State private var isDragging = false
+    /// After a swipe settles, keep `.draggable` off briefly so DnD can’t steal the next left-swipe.
+    @State private var dragCooldownUntil: Date = .distantPast
 
     private var revealWidth: CGFloat {
         if showComposeActions {
@@ -401,9 +406,10 @@ private struct SwipeableMessageRow<Preview: View>: View {
                 .background { rowChrome }
                 .offset(x: clampedOffset)
                 .allowsHitTesting(!messageBlocksActions)
-                // Drag-and-drop fights horizontal swipe — only enable while fully closed.
+                // Drag-and-drop fights horizontal swipe — only enable while fully closed
+                // and outside the post-swipe cooldown window.
                 .modifier(MessageRowDragModifier(
-                    enabled: !isOpen && !isDragging && offset > -1,
+                    enabled: canDragMessage,
                     payload: dragPayload,
                     preview: dragPreview
                 ))
@@ -422,11 +428,13 @@ private struct SwipeableMessageRow<Preview: View>: View {
                     isOpen: isOpen,
                     onChanged: { translation in
                         isDragging = true
+                        dragCooldownUntil = .distantFuture
                         offset = min(0, max(-revealWidth, translation))
                     },
                     onEnded: { translation, predicted in
                         isDragging = false
                         finishSwipe(translation: translation, predicted: predicted)
+                        armDragCooldown()
                     },
                     onDismiss: {
                         close()
@@ -442,6 +450,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
         .onChange(of: isOpen) { _, open in
             if !open {
                 isDragging = false
+                armDragCooldown()
             }
             syncOffsetToOpenState(animated: true)
         }
@@ -457,6 +466,21 @@ private struct SwipeableMessageRow<Preview: View>: View {
 
     private var clampedOffset: CGFloat {
         min(0, max(-revealWidth, offset))
+    }
+
+    private var canDragMessage: Bool {
+        !isOpen && !isDragging && offset > -1 && Date() >= dragCooldownUntil
+    }
+
+    private func armDragCooldown() {
+        dragCooldownUntil = Date().addingTimeInterval(0.55)
+        let deadline = dragCooldownUntil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.56) {
+            // Nudge SwiftUI to re-evaluate `canDragMessage` after the cooldown.
+            if self.dragCooldownUntil <= deadline {
+                self.dragCooldownUntil = .distantPast
+            }
+        }
     }
 
     private var messageLane: some View {
@@ -581,6 +605,8 @@ private struct SwipeableMessageRow<Preview: View>: View {
             offset = 0
             onOpenChange(false)
         }
+        isDragging = false
+        armDragCooldown()
     }
 }
 

@@ -146,15 +146,23 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             }
         }
 
+        /// Drop a global lock that isn’t mid button-press. A stuck `swiping` flag alone
+        /// used to block every other row after the first reveal.
         private func clearStaleActiveIfNeeded() {
             guard let active = Self.active else { return }
-            // Deallocated, detached, or finished tracking without a clean mouse-up.
-            if active.window == nil || (!active.tracking && !active.swiping) {
-                if active === self {
-                    Self.active = nil
-                } else if active.window == nil || (!active.tracking && !active.swiping) {
-                    Self.active = nil
-                }
+            if active.window == nil || !active.tracking {
+                active.swiping = false
+                active.pendingTapDismiss = false
+                Self.active = nil
+            }
+        }
+
+        private func releaseOwnership() {
+            tracking = false
+            swiping = false
+            pendingTapDismiss = false
+            if Self.active === self {
+                Self.active = nil
             }
         }
 
@@ -179,12 +187,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         private func endTracking(wasSwiping: Bool, event: NSEvent) {
             let dx = event.locationInWindow.x - startX
             let shouldTapDismiss = pendingTapDismiss && !wasSwiping && abs(dx) < 8
-            tracking = false
-            swiping = false
-            pendingTapDismiss = false
-            if Self.active === self {
-                Self.active = nil
-            }
+            releaseOwnership()
             if shouldTapDismiss {
                 requestDismiss()
                 return
@@ -203,7 +206,12 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             } else {
                 predicted = min(0, max(-revealWidth, predictedDelta))
             }
-            onEnded?(absolute, predicted)
+            let ended = onEnded
+            // Bounce to the next run-loop turn so SwiftUI can apply isDragging=false
+            // before the next gesture arms `.draggable` again.
+            DispatchQueue.main.async {
+                ended?(absolute, predicted)
+            }
         }
 
         /// Returns `true` when the event should be discarded (swipe owns the gesture).
@@ -216,25 +224,19 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     if isOpen {
                         requestDismiss()
                     }
-                    // Global cleanup: any mouse-down outside a tracking row ends a stale owner.
+                    // Any mouse-down outside this row ends a stale owner on this view.
                     if Self.active === self {
-                        tracking = false
-                        swiping = false
-                        pendingTapDismiss = false
-                        Self.active = nil
+                        releaseOwnership()
                     }
                     return false
                 }
                 // Action buttons must get unmodified clicks.
                 if isOpen && isInActionStrip(loc) {
-                    tracking = false
-                    swiping = false
-                    pendingTapDismiss = false
-                    if Self.active === self { Self.active = nil }
+                    releaseOwnership()
                     return false
                 }
-                // Another row already owns a recognized swipe.
-                if let active = Self.active, active !== self, active.swiping {
+                // Another row already owns a recognized in-progress swipe.
+                if let active = Self.active, active !== self, active.tracking, active.swiping {
                     return false
                 }
                 // Candidate only — do not claim `active` until a horizontal swipe is confirmed.
@@ -250,7 +252,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
             case .leftMouseDragged:
                 guard tracking else { return false }
-                if let active = Self.active, active !== self, active.swiping {
+                if let active = Self.active, active !== self, active.tracking, active.swiping {
                     tracking = false
                     pendingTapDismiss = false
                     return false
@@ -259,8 +261,9 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 let x = event.locationInWindow.x
                 let dx = x - startX
                 let absDx = abs(dx)
-                let horizontal = absDx > 8 && absDx > abs(event.deltaY) * 1.25
-                let openCloseDrag = isOpen && absDx > 16
+                // Recognize early so `.draggable` can’t arm first (it often wins at ~5–8pt).
+                let horizontal = absDx > 4 && absDx > abs(event.deltaY) * 1.1
+                let openCloseDrag = isOpen && absDx > 10
 
                 let dt = max(0.001, event.timestamp - lastEventTime)
                 velocityX = CGFloat((x - lastX) / dt)
@@ -272,7 +275,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                         swiping = true
                         pendingTapDismiss = false
                         Self.active = self
-                    } else if !isOpen && absDx > 8 && dx > 0 {
+                    } else if !isOpen && absDx > 4 && dx > 0 {
                         tracking = false
                         pendingTapDismiss = false
                         return false
@@ -293,7 +296,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
             case .leftMouseUp:
                 // Always release if we were tracking / the active swiper (missed-up recovery).
-                if Self.active === self || tracking {
+                if Self.active === self || tracking || swiping {
                     let swiped = swiping
                     endTracking(wasSwiping: swiped, event: event)
                     return swiped

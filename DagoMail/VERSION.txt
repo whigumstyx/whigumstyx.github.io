@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v188-folder-tabs-chrome-colors
+DagoMail build stamp: 2026-12-19-dagomail-v189-inbox-swipe-repeat
