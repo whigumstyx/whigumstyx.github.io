@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v152-browser-nav-icons-1-5x
+DagoMail build stamp: 2026-12-18-dagomail-v153-browser-pin-tabs

@@ -434,25 +434,27 @@ struct BrowserView: View {
         let stroke = selected
             ? appearance.accentColor.opacity(0.95)
             : appearance.themeTemplate.hairline.opacity(0.9)
+        let titleMaxWidth: CGFloat = tab.isPinned ? 72 : 140
 
         return HStack(spacing: 6) {
             Button {
                 session.selectTab(tab.id)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "globe")
+                    Image(systemName: tab.isPinned ? "pin.fill" : "globe")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                     Text(tab.displayTitle)
                         .font(.system(size: 11, weight: selected ? .semibold : .regular))
                         .lineLimit(1)
-                        .frame(maxWidth: 140, alignment: .leading)
+                        .frame(maxWidth: titleMaxWidth, alignment: .leading)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            if session.tabs.count > 1 {
+            // Pinned tabs stay compact — close from the context menu (or unpin first).
+            if !tab.isPinned, session.tabs.count > 1 {
                 Button {
                     session.closeTab(tab.id)
                     syncAddressFromActiveTab()
@@ -468,7 +470,7 @@ struct BrowserView: View {
             }
         }
         .padding(.leading, 12)
-        .padding(.trailing, 22)
+        .padding(.trailing, tab.isPinned ? 18 : 22)
         .padding(.vertical, 7)
         .background {
             ZStack {
@@ -490,6 +492,7 @@ struct BrowserView: View {
             }
         }
         .contentShape(shape)
+        .help(tab.isPinned ? "Pinned — \(tab.displayTitle)" : tab.displayTitle)
         .modifier(OptionalURLDragModifier(url: tabURL))
         .contextMenu {
             pageTabContextMenu(tab, tabURL: tabURL, alreadyFavorite: alreadyFavorite)
@@ -510,6 +513,16 @@ struct BrowserView: View {
         Button("Duplicate Tab") {
             session.duplicateTab(tab.id, select: true)
             syncAddressFromActiveTab()
+        }
+
+        if tab.isPinned {
+            Button("Unpin Tab") {
+                session.setTabPinned(tab.id, pinned: false)
+            }
+        } else {
+            Button("Pin Tab") {
+                session.setTabPinned(tab.id, pinned: true)
+            }
         }
 
         Divider()
@@ -851,11 +864,31 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var id: UUID
     var urlString: String
     var title: String
+    /// Pinned tabs stay on the left of the tab bar.
+    var isPinned: Bool
 
-    init(id: UUID = UUID(), urlString: String, title: String = "New Tab") {
+    init(
+        id: UUID = UUID(),
+        urlString: String,
+        title: String = "New Tab",
+        isPinned: Bool = false
+    ) {
         self.id = id
         self.urlString = urlString
         self.title = title
+        self.isPinned = isPinned
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, urlString, title, isPinned
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        urlString = try c.decode(String.self, forKey: .urlString)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "New Tab"
+        isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
     }
 
     var displayTitle: String {
@@ -897,7 +930,7 @@ final class BrowserSessionController: ObservableObject {
         if let data = defaults.data(forKey: Keys.tabs),
            let decoded = try? JSONDecoder().decode([BrowserTabItem].self, from: data),
            !decoded.isEmpty {
-            loadedTabs = decoded
+            loadedTabs = Self.orderedWithPinnedFirst(decoded)
         } else {
             let start = defaults.string(forKey: Keys.legacyURL) ?? Self.homeURL
             loadedTabs = [BrowserTabItem(urlString: start)]
@@ -961,13 +994,13 @@ final class BrowserSessionController: ObservableObject {
         addTab(urlString: Self.blankURL, title: "New Tab", select: select)
     }
 
-    /// Appends a tab to the right of the right-most existing tab.
+    /// Appends a tab after the last open (unpinned) tab — never into the pinned block.
     func addTab(
         urlString: String = BrowserSessionController.blankURL,
         title: String = "New Tab",
         select: Bool = true
     ) {
-        let tab = BrowserTabItem(urlString: urlString, title: title)
+        let tab = BrowserTabItem(urlString: urlString, title: title, isPinned: false)
         tabs.append(tab)
         _ = bridge(for: tab.id)
         if select {
@@ -986,16 +1019,35 @@ final class BrowserSessionController: ObservableObject {
         }
     }
 
-    /// Inserts a copy of the tab immediately to its right.
+    /// Inserts an unpinned copy after the source (or just after the pinned block if the source is pinned).
     func duplicateTab(_ id: UUID, select: Bool = true) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         let source = tabs[index]
-        let copy = BrowserTabItem(urlString: source.urlString, title: source.title)
-        tabs.insert(copy, at: index + 1)
+        let copy = BrowserTabItem(urlString: source.urlString, title: source.title, isPinned: false)
+        let insertAt: Int
+        if source.isPinned {
+            insertAt = tabs.lastIndex(where: \.isPinned).map { $0 + 1 } ?? tabs.count
+        } else {
+            insertAt = index + 1
+        }
+        tabs.insert(copy, at: insertAt)
         _ = bridge(for: copy.id)
         if select {
             selectedTabID = copy.id
         }
+        persist()
+    }
+
+    /// Pins or unpins a tab and keeps all pinned tabs contiguous on the left.
+    func setTabPinned(_ id: UUID, pinned: Bool) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        var tab = tabs[index]
+        guard tab.isPinned != pinned else { return }
+        tabs.remove(at: index)
+        tab.isPinned = pinned
+        // Pinned block stays contiguous on the left; unpinned start immediately after.
+        let insertAt = tabs.firstIndex(where: { !$0.isPinned }) ?? tabs.count
+        tabs.insert(tab, at: insertAt)
         persist()
     }
 
@@ -1008,6 +1060,13 @@ final class BrowserSessionController: ObservableObject {
             selectedTabID = tabs[nextIndex].id
         }
         persist()
+    }
+
+    /// Pinned tabs first (stable within each group), then unpinned.
+    private static func orderedWithPinnedFirst(_ tabs: [BrowserTabItem]) -> [BrowserTabItem] {
+        let pinned = tabs.filter(\.isPinned)
+        let unpinned = tabs.filter { !$0.isPinned }
+        return pinned + unpinned
     }
 
     func updateActiveTab(url: String?, title: String?) {
