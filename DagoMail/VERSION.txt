@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v176-swipe-static-fix
+DagoMail build stamp: 2026-12-19-dagomail-v177-compose-sdk-fix

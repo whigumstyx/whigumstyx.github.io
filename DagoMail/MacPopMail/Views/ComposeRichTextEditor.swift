@@ -288,9 +288,11 @@ final class ComposeEditorBridge: ObservableObject {
     private func insertEmoji(_ emoji: String, in textView: NSTextView) {
         let trimmed = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let font = (textView.typingAttributes[.font] as? NSFont) ?? defaultFont
+        let color = (textView.typingAttributes[.foregroundColor] as? NSColor) ?? NSColor.textColor
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: textView.typingAttributes[.font] as? NSFont ?? defaultFont,
-            .foregroundColor: textView.typingAttributes[.foregroundColor] as? NSColor ?? NSColor.textColor
+            NSAttributedString.Key.font: font,
+            NSAttributedString.Key.foregroundColor: color
         ]
         let piece = NSAttributedString(string: trimmed, attributes: attrs)
         let range = textView.selectedRange()
@@ -303,10 +305,11 @@ final class ComposeEditorBridge: ObservableObject {
 
     private func insertGIF(_ data: Data, in textView: NSTextView) {
         guard !data.isEmpty else { return }
+        // Prefer contents/fileType over FileWrapper(regularFileWithContents:) — that
+        // init is unavailable / ambiguous on some AppKit SDK imports (resolves to coder:).
         let attachment = NSTextAttachment()
-        let wrapper = FileWrapper(regularFileWithContents: data)
-        wrapper.preferredFilename = "giphy-\(UUID().uuidString.prefix(8)).gif"
-        attachment.fileWrapper = wrapper
+        attachment.contents = data
+        attachment.fileType = "com.compuserve.gif"
 
         if let image = NSImage(data: data) {
             let maxWidth: CGFloat = 280
@@ -321,13 +324,11 @@ final class ComposeEditorBridge: ObservableObject {
         }
 
         let piece = NSMutableAttributedString(attachment: attachment)
-        piece.append(NSAttributedString(
-            string: "\n",
-            attributes: [
-                .font: defaultFont,
-                .foregroundColor: NSColor.textColor
-            ]
-        ))
+        let newlineAttrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key.font: defaultFont,
+            NSAttributedString.Key.foregroundColor: NSColor.textColor
+        ]
+        piece.append(NSAttributedString(string: "\n", attributes: newlineAttrs))
 
         let range = textView.selectedRange()
         if textView.shouldChangeText(in: range, replacementString: piece.string) {
