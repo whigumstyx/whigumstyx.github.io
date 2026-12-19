@@ -40,7 +40,7 @@ struct EventEditorView: View {
         VStack(spacing: 0) {
             HStack {
                 Text(eventID == nil ? "New Event:" : "Edit Event:")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(appearance.calendarEventFont.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
@@ -48,9 +48,9 @@ struct EventEditorView: View {
             .padding(.top, 14)
             .padding(.bottom, 6)
 
-            // Title at the top, two sizes larger than body fields (13 → 15).
+            // Title uses Month font (header), one step larger / semibold.
             TextField("New Event", text: $titleText)
-                .font(.system(size: 15, weight: .semibold))
+                .font(appearance.calendarMonthTitleFont)
                 .textFieldStyle(.roundedBorder)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
@@ -59,17 +59,18 @@ struct EventEditorView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    formFields
-                    detailTabs
-                    footerChecks
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+            // Form stays compact; description editor fills remaining height.
+            VStack(alignment: .leading, spacing: 10) {
+                formFields
+                detailTabs
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                footerChecks
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(width: 640, height: 700)
+        .frame(width: 680, height: 820)
         .background(Color(nsColor: .windowBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
@@ -291,7 +292,7 @@ struct EventEditorView: View {
     private func labeledRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .center, spacing: 10) {
             Text(label)
-                .font(.system(size: 13))
+                .font(appearance.calendarEventFont)
                 .foregroundStyle(.primary)
                 .frame(width: labelWidth, alignment: .trailing)
             content()
@@ -308,7 +309,7 @@ struct EventEditorView: View {
                         detailTab = tab
                     } label: {
                         Text(tab.label)
-                            .font(.system(size: 12, weight: detailTab == tab ? .semibold : .regular))
+                            .font(appearance.calendarEventFont.weight(detailTab == tab ? .semibold : .regular))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .background(
@@ -339,7 +340,7 @@ struct EventEditorView: View {
                     attendeesPane
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 270, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 360, alignment: .topLeading)
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -350,14 +351,15 @@ struct EventEditorView: View {
                     .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var descriptionPane: some View {
         VStack(alignment: .leading, spacing: 8) {
             formattingToolbar
             TextEditor(text: $notes)
-                .font(.system(size: 13))
-                .frame(minHeight: 180)
+                .font(appearance.calendarEventFont)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 280)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(
@@ -369,6 +371,7 @@ struct EventEditorView: View {
                         .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
                 }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var formattingToolbar: some View {
@@ -507,8 +510,8 @@ struct EventEditorView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             TextEditor(text: $attendeesText)
-                .font(.system(size: 13))
-                .frame(minHeight: 120)
+                .font(appearance.calendarEventFont)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 200)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(

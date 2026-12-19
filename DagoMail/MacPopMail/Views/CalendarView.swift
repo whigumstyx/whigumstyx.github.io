@@ -189,8 +189,8 @@ struct CalendarView: View {
                 appearance: appearance,
                 storageKey: "dagomail.calendar.fontControlsExpanded",
                 mailboxTitle: "Sidebar font",
-                headerTitle: "Month font",
-                readingTitle: "Event font",
+                headerTitle: "Month / Event font",
+                showsReadingFont: false,
                 defaultExpanded: false
             )
 
@@ -396,7 +396,7 @@ struct CalendarView: View {
     @ViewBuilder
     private func tableCell(_ text: String, fixedWidth: CGFloat? = nil, bold: Bool = false) -> some View {
         let label = Text(text.isEmpty ? "—" : text)
-            .font(.system(size: 11, weight: bold ? .semibold : .regular))
+            .font(appearance.calendarEventFont.weight(bold ? .semibold : .regular))
             .lineLimit(1)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -578,7 +578,7 @@ struct CalendarView: View {
                         beginEdit(event)
                     } label: {
                         Text(event.title)
-                            .font(appearance.bodyFont.weight(.medium))
+                            .font(appearance.calendarEventFont.weight(.medium))
                             .lineLimit(1)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
@@ -723,7 +723,7 @@ struct CalendarView: View {
                     .frame(width: 4)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(event.title)
-                        .font(appearance.bodyFont.weight(.semibold))
+                        .font(appearance.calendarEventFont.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(eventTimeLabel(event))
                         .font(appearance.uiFontCaption)

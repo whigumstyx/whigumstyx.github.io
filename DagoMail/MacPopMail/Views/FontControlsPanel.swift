@@ -7,6 +7,8 @@ struct FontControlsPanel: View {
     var mailboxTitle: String = "Mailbox font"
     var headerTitle: String = "Header font"
     var readingTitle: String = "Reading font"
+    /// When false, the third (reading/body) picker is omitted — e.g. Calendar where events use Month font.
+    var showsReadingFont: Bool = true
 
     @AppStorage private var fontControlsExpanded: Bool
 
@@ -16,6 +18,7 @@ struct FontControlsPanel: View {
         mailboxTitle: String = "Mailbox font",
         headerTitle: String = "Header font",
         readingTitle: String = "Reading font",
+        showsReadingFont: Bool = true,
         defaultExpanded: Bool = true
     ) {
         self.appearance = appearance
@@ -23,6 +26,7 @@ struct FontControlsPanel: View {
         self.mailboxTitle = mailboxTitle
         self.headerTitle = headerTitle
         self.readingTitle = readingTitle
+        self.showsReadingFont = showsReadingFont
         _fontControlsExpanded = AppStorage(wrappedValue: defaultExpanded, storageKey)
     }
 
@@ -66,12 +70,14 @@ struct FontControlsPanel: View {
                             size: $appearance.headerFontSize,
                             sizes: AppearanceSettings.headerSizes
                         )
-                        fontPickerBlock(
-                            title: readingTitle,
-                            family: $appearance.bodyFontName,
-                            size: $appearance.bodyFontSize,
-                            sizes: AppearanceSettings.bodySizes
-                        )
+                        if showsReadingFont {
+                            fontPickerBlock(
+                                title: readingTitle,
+                                family: $appearance.bodyFontName,
+                                size: $appearance.bodyFontSize,
+                                sizes: AppearanceSettings.bodySizes
+                            )
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 10)

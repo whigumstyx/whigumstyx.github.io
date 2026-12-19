@@ -141,9 +141,14 @@ final class AppearanceSettings: ObservableObject {
         font(named: headerFontName, size: headerFontSize)
     }
 
-    /// Base calendar “Month font” from the sidebar Fonts panel.
+    /// Base calendar “Month / Event font” from the sidebar Fonts panel.
     var calendarMonthTitleFont: Font {
         font(named: headerFontName, size: headerFontSize, weight: .semibold)
+    }
+
+    /// Event titles and New Event description — same face/size as Month font.
+    var calendarEventFont: Font {
+        font(named: headerFontName, size: headerFontSize)
     }
 
     /// Selected-day chrome title (“Monday, December 7, 2026”) — two points above Month font.
