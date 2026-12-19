@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v192-full-weekday-names
+DagoMail build stamp: 2026-12-19-dagomail-v193-hide-cw-label

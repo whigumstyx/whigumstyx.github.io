@@ -430,10 +430,6 @@ struct CalendarView: View {
                 .help(fullDateTitle(calendarStore.selectedDate))
                 .id(Calendar.current.startOfDay(for: calendarStore.selectedDate).timeIntervalSince1970)
 
-            Text(calendarWeekRangeLabel)
-                .font(appearance.uiFontCaption)
-                .foregroundStyle(.secondary)
-
             Spacer(minLength: 8)
 
             HStack(spacing: 0) {
@@ -866,29 +862,6 @@ struct CalendarView: View {
             calendarStore.shiftSelected(by: 7 * direction, component: .day)
         case .day:
             calendarStore.shiftSelected(by: direction, component: .day)
-        }
-    }
-
-    private var calendarWeekRangeLabel: String {
-        let cal = Calendar.current
-        switch calendarStore.viewMode {
-        case .month:
-            let days = monthGridDays(for: calendarStore.visibleMonth, padToSixWeeks: true).compactMap { $0 }
-            guard let first = days.first, let last = days.last else { return "" }
-            let a = cal.component(.weekOfYear, from: first)
-            let b = cal.component(.weekOfYear, from: last)
-            return a == b ? "CWs: \(a)" : "CWs: \(a)-\(b)"
-        case .multiweek:
-            let days = multiweekDays(containing: calendarStore.selectedDate, weekCount: 2).compactMap { $0 }
-            guard let first = days.first, let last = days.last else { return "" }
-            let a = cal.component(.weekOfYear, from: first)
-            let b = cal.component(.weekOfYear, from: last)
-            return a == b ? "CWs: \(a)" : "CWs: \(a)-\(b)"
-        case .week:
-            let day = calendarStore.selectedDate
-            return "CW: \(cal.component(.weekOfYear, from: day))"
-        case .day:
-            return "CW: \(cal.component(.weekOfYear, from: calendarStore.selectedDate))"
         }
     }
 
