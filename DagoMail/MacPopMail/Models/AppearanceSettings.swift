@@ -1,0 +1,228 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Persisted font choices for mailbox UI, message headers, and reading body.
+@MainActor
+final class AppearanceSettings: ObservableObject {
+    static let shared = AppearanceSettings()
+
+    @Published var bodyFontName: String {
+        didSet { UserDefaults.standard.set(bodyFontName, forKey: Keys.bodyFontName) }
+    }
+
+    @Published var bodyFontSize: Double {
+        didSet { UserDefaults.standard.set(bodyFontSize, forKey: Keys.bodyFontSize) }
+    }
+
+    @Published var uiFontName: String {
+        didSet { UserDefaults.standard.set(uiFontName, forKey: Keys.uiFontName) }
+    }
+
+    @Published var uiFontSize: Double {
+        didSet { UserDefaults.standard.set(uiFontSize, forKey: Keys.uiFontSize) }
+    }
+
+    /// Subject / From / To / Date above the message body.
+    @Published var headerFontName: String {
+        didSet { UserDefaults.standard.set(headerFontName, forKey: Keys.headerFontName) }
+    }
+
+    @Published var headerFontSize: Double {
+        didSet { UserDefaults.standard.set(headerFontSize, forKey: Keys.headerFontSize) }
+    }
+
+    @Published var themeTemplate: AppThemeTemplate {
+        didSet { UserDefaults.standard.set(themeTemplate.rawValue, forKey: Keys.themeTemplate) }
+    }
+
+    static let fontChoices: [String] = [
+        "System",
+        "Helvetica Neue",
+        "Helvetica",
+        "Arial",
+        "Times New Roman",
+        "Georgia",
+        "Palatino",
+        "Avenir Next",
+        "Futura",
+        "Gill Sans",
+        "Courier New",
+        "Menlo",
+        "SF Mono",
+    ]
+
+    static let bodySizes: [Double] = [12, 13, 14, 15, 16, 18, 20, 22, 24]
+    static let uiSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18]
+    static let headerSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18, 20]
+
+    private enum Keys {
+        static let bodyFontName = "dagomail.bodyFontName"
+        static let bodyFontSize = "dagomail.bodyFontSize"
+        static let uiFontName = "dagomail.uiFontName"
+        static let uiFontSize = "dagomail.uiFontSize"
+        static let headerFontName = "dagomail.headerFontName"
+        static let headerFontSize = "dagomail.headerFontSize"
+        static let themeTemplate = "dagomail.themeTemplate"
+    }
+
+    private init() {
+        let defaults = UserDefaults.standard
+        bodyFontName = defaults.string(forKey: Keys.bodyFontName) ?? "System"
+        let bodySize = defaults.double(forKey: Keys.bodyFontSize)
+        bodyFontSize = bodySize > 0 ? bodySize : 15
+        uiFontName = defaults.string(forKey: Keys.uiFontName) ?? "System"
+        let uiSize = defaults.double(forKey: Keys.uiFontSize)
+        uiFontSize = uiSize > 0 ? uiSize : 13
+        headerFontName = defaults.string(forKey: Keys.headerFontName)
+            ?? defaults.string(forKey: Keys.uiFontName)
+            ?? "System"
+        let headerSize = defaults.double(forKey: Keys.headerFontSize)
+        headerFontSize = headerSize > 0 ? headerSize : (uiSize > 0 ? uiSize : 13)
+        // Italian is the app default; legacy "Default" migrates to MacMail.
+        let storedTheme = defaults.string(forKey: Keys.themeTemplate)
+        themeTemplate = AppThemeTemplate.fromStored(storedTheme)
+        // Persist migration / first-launch default (didSet does not run during init).
+        if storedTheme != themeTemplate.rawValue {
+            defaults.set(themeTemplate.rawValue, forKey: Keys.themeTemplate)
+        }
+    }
+
+    var accentColor: Color { themeTemplate.accentColor }
+    var secondaryAccent: Color { themeTemplate.secondaryAccent }
+    var linkColor: Color { themeTemplate.linkColor }
+    var windowBackground: Color { themeTemplate.windowBackground }
+    var sidebarBackground: Color { themeTemplate.sidebarBackground }
+    var showsLayoutOutlines: Bool { themeTemplate.showsLayoutOutlines }
+    var preferredColorScheme: ColorScheme? { themeTemplate.preferredColorScheme }
+
+    var bodyFont: Font {
+        font(named: bodyFontName, size: bodyFontSize)
+    }
+
+    /// One point smaller than the reading/compose body font (e.g. suggestion email under name).
+    var bodyFontSmaller: Font {
+        font(named: bodyFontName, size: max(10, bodyFontSize - 1))
+    }
+
+    var uiFont: Font {
+        font(named: uiFontName, size: uiFontSize)
+    }
+
+    var uiFontHeadline: Font {
+        font(named: uiFontName, size: uiFontSize + 1, weight: .semibold)
+    }
+
+    /// Compose chrome title (Reply to… / Forward…) — two steps above mailbox UI size.
+    var composeTitleFont: Font {
+        font(named: uiFontName, size: uiFontSize + 2, weight: .semibold)
+    }
+
+    var uiFontCaption: Font {
+        font(named: uiFontName, size: max(10, uiFontSize - 2))
+    }
+
+    var headerFont: Font {
+        font(named: headerFontName, size: headerFontSize)
+    }
+
+    /// From line — the reading-pane header’s top size (setting + 2).
+    var headerFontFrom: Font {
+        font(named: headerFontName, size: headerFontSize + 2, weight: .semibold)
+    }
+
+    /// Subject — 2pt smaller than From.
+    var headerFontSubject: Font {
+        font(named: headerFontName, size: headerFontSize, weight: .semibold)
+    }
+
+    /// To / Reply-To / Cc / folder · time — 2pt smaller than From.
+    var headerFontMeta: Font {
+        font(named: headerFontName, size: headerFontSize)
+    }
+
+    /// Base calendar “Month / Event font” from the sidebar Fonts panel.
+    var calendarMonthTitleFont: Font {
+        font(named: headerFontName, size: headerFontSize, weight: .semibold)
+    }
+
+    /// Event titles and New Event description — same face/size as Month font.
+    var calendarEventFont: Font {
+        font(named: headerFontName, size: headerFontSize)
+    }
+
+    /// Selected-day chrome title (“Monday, December 7, 2026”) — two points above Month font.
+    var calendarSelectedDateFont: Font {
+        font(named: headerFontName, size: headerFontSize + 2, weight: .semibold)
+    }
+
+    /// Sun–Sat headers and day numbers — one point above Month font.
+    var calendarWeekdayFont: Font {
+        font(named: headerFontName, size: headerFontSize + 1, weight: .semibold)
+    }
+
+    var bodyCSSFamily: String {
+        if bodyFontName == "System" || bodyFontName.isEmpty {
+            return #"-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif"#
+        }
+        if bodyFontName == "SF Mono" || bodyFontName == "Menlo" || bodyFontName == "Courier New" {
+            return #"Menlo, "Courier New", ui-monospace, monospace"#
+        }
+        let cssName = Self.cssFamilyName(for: bodyFontName)
+        return #""\#(cssName)", -apple-system, "Helvetica Neue", sans-serif"#
+    }
+
+    func bumpBodySize(_ delta: Double) {
+        let next = min(28, max(10, bodyFontSize + delta))
+        bodyFontSize = next
+    }
+
+    func bumpUISize(_ delta: Double) {
+        let next = min(22, max(10, uiFontSize + delta))
+        uiFontSize = next
+    }
+
+    private func font(named name: String, size: Double, weight: Font.Weight = .regular) -> Font {
+        if name == "System" || name.isEmpty {
+            return .system(size: size, weight: weight)
+        }
+        // Prefer a resolved macOS face so .custom() actually switches family.
+        if let face = NSFont(name: Self.postScriptName(for: name), size: size)
+            ?? NSFont(name: name, size: size) {
+            return Font(face)
+        }
+        return .custom(name, size: size).weight(weight)
+    }
+
+    /// Display name → CSS family used inside HTML mail.
+    private static func cssFamilyName(for displayName: String) -> String {
+        switch displayName {
+        case "SF Mono": return "ui-monospace, Menlo, monospace"
+        case "Helvetica Neue": return "Helvetica Neue"
+        case "Times New Roman": return "Times New Roman"
+        case "Courier New": return "Courier New"
+        case "Avenir Next": return "Avenir Next"
+        case "Gill Sans": return "Gill Sans"
+        default: return displayName
+        }
+    }
+
+    /// Display name → AppKit PostScript name for SwiftUI Text.
+    private static func postScriptName(for displayName: String) -> String {
+        switch displayName {
+        case "Helvetica Neue": return "HelveticaNeue"
+        case "Helvetica": return "Helvetica"
+        case "Arial": return "ArialMT"
+        case "Times New Roman": return "TimesNewRomanPSMT"
+        case "Georgia": return "Georgia"
+        case "Palatino": return "Palatino-Roman"
+        case "Avenir Next": return "AvenirNext-Regular"
+        case "Futura": return "Futura-Medium"
+        case "Gill Sans": return "GillSans"
+        case "Courier New": return "CourierNewPSMT"
+        case "Menlo": return "Menlo-Regular"
+        case "SF Mono": return "Menlo-Regular"
+        default: return displayName
+        }
+    }
+}

@@ -1,0 +1,147 @@
+# DagoMail
+
+A simple native **macOS** email client (Swift / SwiftUI) with:
+
+- **Password** accounts: POP3 or IMAP receive + SMTP send
+- **Microsoft 365 / Outlook**: OAuth sign-in + Microsoft Graph (Inbox + send)
+
+OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
+
+## Requirements
+
+- A Mac
+- [Xcode](https://developer.apple.com/xcode/) 15+ (macOS 14+)
+- For Microsoft mail: a free [Azure app registration](#microsoft-365--outlook-setup) (public client)
+
+## Open and run
+
+1. Fresh zip (named **DagoMail**):
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v188/DagoMail-v188.zip
+   - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
+2. Open **`DagoMail/DagoMail.xcodeproj`**
+3. Confirm `VERSION.txt` says `dagomail-v188-folder-tabs-chrome-colors`
+4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
+
+Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
+
+**Folders:** Create custom folders under **Folders → New Folder…** in the sidebar (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes** and **Folders** with the chevrons; nested folders expand the same way.
+
+**Settings:** Account Settings uses a left tab list — one tab per heading (Appearance, Email signatures, Address book, Blocked senders, Browser, Sign-in method, plus Microsoft or Identity / Receive / SMTP).
+
+**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white).
+
+**Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
+
+**Drag & drop:** Multi-select messages (⌘/⇧ click), then drag onto a mailbox/folder in the sidebar. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Drag inbox messages onto a **New Message** window to attach them as `.eml`. Drop an image onto a contact avatar (Address Book detail, contact card, or Settings) to replace the photo, then pan/resize into the rounded square. Delete key moves selected messages to Trash.
+
+**Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
+
+**Import mail:** **Mailbox → Import Messages…** (⇧⌘I) opens files or folders from other mail apps. Supports Apple Mail **`.eml`**, **`.emlx`**, and **`.mbox`** exports (including Export Mailbox packages), plus generic `.eml` / `.mbox` from Thunderbird and similar. Messages go into the currently selected mailbox; duplicates (same Message-ID) are skipped.
+
+**Address book & blocking:** The main **Address Book** workspace tab shows an Apple Contacts–style three-column view (lists, alphabetical roster, detail card). Compose **To** autofills from the address book (learned when you send). Settings → **Address book** also edits contacts. Inbox rows show contact photos to the left of each message. Drag an image onto a contact avatar to replace it, then pan/resize into the rounded square before saving. Settings → **Blocked senders** blocks individual addresses or whole domains; matching mail is moved to **Trash** on download.
+
+**Fonts:** Collapsible **Fonts** section at the bottom of the mailbox sidebar (Mailbox / Header / Reading family + size). Click the chevron to expand or collapse.
+
+**App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
+
+**Toolbar:** **Email** | **Calendar** | **Browser** sit on the leading edge of the main toolbar row (larger labels); the inbox column header shows the current folder name. Mail actions live on the same customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows Thunderbird-style header: avatar, sender, subject, To, Reply-To (plus folder and time). Swipe left on inbox rows for circular Reply / Reply All / Forward actions, with Delete under Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; **drag to rearrange**; right-click **Pin Tab** / Unpin, Add to Favorites, Duplicate Tab — pinned tabs stay on the left), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. New blank tabs focus the address field for typing.
+
+**Calendar:** Click a day in Month view or the mini calendar to select it (mini month follows). Thunderbird-style layout — **New Event** button, calendars list, mini month (bottom of left column), upcoming-events filter/table, Day/Week/Multiweek/Month grid with week numbers, and a **Tasks** right pane. New Event form matches Thunderbird (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees). Events and tasks are stored locally on this Mac.
+
+**Right rail:** Collapsible trailing column with **Weather** and **Games** tabs. Weather is a vertical 7-day Reno, NV forecast (Open-Meteo: highs/lows, precip, wind/gusts; refresh from the strip or **View → Refresh Reno Forecast**). Games lists Atari / GameWeaver links.
+
+- **Attachments** — open/save files on the selected message (also listed under the header when present). Run **Get Mail** once to backfill Microsoft attachments on older messages.
+
+## Microsoft 365 / Outlook setup
+
+Microsoft blocked username/password IMAP (“basic auth”). This app signs in with **OAuth** and uses **Microsoft Graph** for Inbox + send.
+
+### 1. Create an Azure app (once)
+
+1. Open [Azure Portal → App registrations](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) → **New registration**
+2. Name: e.g. `DagoMail` (display name only — anything is fine)
+3. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**  
+   (If you leave this as single-tenant, Tenant in the app cannot be `common` — use your Directory/tenant ID instead. Error **AADSTS50194** means this mismatch.)
+4. Redirect URI:
+   - Platform: **Public client/native (mobile & desktop)** — not Web
+   - URI: `macpopmail://auth` (exact spelling; do not change this)
+5. Register → copy the **Application (client) ID**
+6. **Authentication** → enable **Allow public client flows** = **Yes**
+7. Under **Authentication**, confirm `macpopmail://auth` is listed under **Mobile and desktop applications**
+8. **API permissions** → **Microsoft Graph** → Delegated:
+   - `User.Read`
+   - `Mail.Read`
+   - `Mail.Send`
+   - (openid / profile / email / offline_access are requested by the app at sign-in)
+9. Click **Grant admin consent** if your work tenant requires it (personal Outlook.com usually does not)
+
+No client secret is needed (public client + PKCE).
+
+### 2. In DagoMail
+
+1. **Settings** → Sign-in method → **Microsoft 365**
+2. Paste **Application (client) ID**
+3. Tenant: `common` (default), or your Directory (tenant) ID if the Azure app is single-tenant, or `consumers` for personal-only
+4. **Sign in with Microsoft…** → a login window should open → approve permissions
+5. **Save**
+6. **Check Mail** / **Compose**
+
+Tokens are stored in Keychain only.
+
+### Spinner never stops / sign-in hangs
+
+That almost always means Azure never redirected back to the app.
+
+1. In Azure → your app → **Authentication**
+2. Add redirect (if missing): platform **Mobile and desktop applications**, URI **`macpopmail://auth`**
+3. Remove any **Web** redirect like `https://…` if that is all you added
+4. **Allow public client flows** = **Yes** → Save
+5. Quit the Mac app, Clean Build Folder, run again, click **Sign in with Microsoft…**
+6. Watch the login window: if Microsoft shows **AADSTS50011** / redirect URI mismatch, the Azure URI is still wrong
+7. Use **Cancel sign-in** in Settings if the spinner is stuck, then retry after fixing Azure
+
+## Password POP / IMAP accounts
+
+1. Settings → Sign-in method → **Password**
+2. Identity + POP3 or IMAP + SMTP as usual
+3. Password → Keychain
+4. Check Mail / Compose
+
+## What works
+
+| Feature | Status |
+| --- | --- |
+| Microsoft OAuth (PKCE) + Graph Inbox/send | Implemented |
+| HTML mail view + images (Graph) | Implemented |
+| POP3 / IMAP password receive | Implemented |
+| SMTP password send | Implemented |
+| Local folders Inbox/Sent/Drafts/Trash | Implemented |
+| Drag to folder + right-click Move to Trash | Implemented |
+| Spam folder + Flag messages | Implemented |
+| Folder menu (all mailboxes) | Removed — use sidebar / drag-drop |
+| Keychain secrets | Implemented |
+
+## Limitations
+
+- Microsoft path uses **Graph**, not IMAP/SMTP sockets (avoids basic-auth + STARTTLS issues)
+- Graph Inbox only (no full folder tree sync)
+- Work tenants may require **admin consent** for Mail.Read / Mail.Send
+- You must create your own Azure client ID (not shipped in the repo)
+- HTML viewing + remote/inline images for Graph mail; file attachment download UI still limited
+- Single account
+
+## Security
+
+- Do not commit passwords, tokens, or Azure secrets
+- Redirect scheme: `macpopmail://auth` (Info.plist)
+
+## Layout
+
+```
+DagoMail/
+  README.md
+  DagoMail.xcodeproj/
+  MacPopMail/   # source files (internal folder name)
+    Services/   # POP3, IMAP, SMTP, Microsoft OAuth, Graph
+    Views/
+```

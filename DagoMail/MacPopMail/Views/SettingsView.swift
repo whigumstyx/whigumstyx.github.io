@@ -1,0 +1,1229 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Account settings editor (flat @State fields for reliable macOS text input).
+struct SettingsView: View {
+    /// Preferred sheet / Settings-window size. Keep wide enough for the sidebar + detail split.
+    static let preferredWidth: CGFloat = 820
+    static let preferredHeight: CGFloat = 640
+
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var signatures: SignatureStore
+    @EnvironmentObject private var savedAddresses: SavedAddressStore
+    @EnvironmentObject private var blacklist: MailBlacklistStore
+    @EnvironmentObject private var browserFavorites: BrowserFavoritesStore
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @FocusState private var focusedField: Field?
+    @State private var selectedSignatureID: UUID?
+    @State private var newAddressText = ""
+    @State private var newContactName = ""
+    @State private var editingContactID: UUID?
+    @State private var editingDraft = ContactInfoDraft.blank()
+    @State private var blacklistKind: BlacklistEntryKind = .email
+    @State private var newBlacklistText = ""
+    @State private var addressError: String?
+    @State private var blacklistError: String?
+    @State private var showBrowserFavoritesManager = false
+    @State private var browserPrivacyNote: String?
+    @State private var photoEditSession: ContactPhotoEditSession?
+    @State private var photoDropTargetID: UUID?
+    @State private var selectedSettingsTab: SettingsTab = .appearance
+    @State private var newCalendarName = ""
+    @State private var newCalendarColorRGB: UInt32 = CalendarBook.pastelPalette[0]
+    @State private var calendarError: String?
+    @State private var giphyAPIKey = ""
+    @State private var giphyKeyNote: String?
+
+    /// Optional initial sidebar tab (e.g. `"calendars"` from the calendar sidebar link).
+    var initialTabRaw: String? = nil
+
+    @State private var displayName: String
+    @State private var emailAddress: String
+    @State private var username: String
+    @State private var password: String = ""
+    @State private var authMethod: MailAuthMethod
+    @State private var microsoftClientId: String
+    @State private var microsoftTenant: String
+    @State private var microsoftSignedIn = false
+    @State private var microsoftBusy = false
+    @State private var receiveProtocol: MailReceiveProtocol
+    @State private var popHost: String
+    @State private var popPortText: String
+    @State private var popUseTLS: Bool
+    @State private var imapHost: String
+    @State private var imapPortText: String
+    @State private var imapUseTLS: Bool
+    @State private var smtpHost: String
+    @State private var smtpPortText: String
+    @State private var smtpUseTLS: Bool
+    @State private var saveError: String?
+    @State private var statusNote: String?
+    @State private var didLoadSecrets = false
+
+    var onSave: (AccountSettings, String) throws -> Void
+
+    private enum Field: Hashable {
+        case displayName, email, username, password
+        case clientId, tenant
+        case popHost, popPort, imapHost, imapPort, smtpHost, smtpPort
+    }
+
+    private enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
+        case appearance
+        case signatures
+        case addressBook
+        case blocked
+        case calendars
+        case browser
+        case signIn
+        case microsoft
+        case identity
+        case receive
+        case smtp
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .appearance: return "Appearance"
+            case .signatures: return "Email signatures"
+            case .addressBook: return "Address book"
+            case .blocked: return "Blocked senders"
+            case .calendars: return "Calendars"
+            case .browser: return "Browser"
+            case .signIn: return "Sign-in method"
+            case .microsoft: return "Microsoft / Azure app"
+            case .identity: return "Identity"
+            case .receive: return "Receive mail"
+            case .smtp: return "SMTP (Send)"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .appearance: return "paintpalette"
+            case .signatures: return "signature"
+            case .addressBook: return "person.crop.circle"
+            case .blocked: return "hand.raised"
+            case .calendars: return "calendar"
+            case .browser: return "globe"
+            case .signIn: return "person.badge.key"
+            case .microsoft: return "m.circle"
+            case .identity: return "person.text.rectangle"
+            case .receive: return "tray.and.arrow.down"
+            case .smtp: return "paperplane"
+            }
+        }
+
+        static func tabs(for authMethod: MailAuthMethod) -> [SettingsTab] {
+            var tabs: [SettingsTab] = [
+                .appearance, .signatures, .addressBook, .blocked, .calendars, .browser, .signIn
+            ]
+            if authMethod == .microsoft {
+                tabs.append(.microsoft)
+            } else {
+                tabs.append(contentsOf: [.identity, .receive, .smtp])
+            }
+            return tabs
+        }
+    }
+
+    init(
+        settings: AccountSettings,
+        onSave: @escaping (AccountSettings, String) throws -> Void,
+        initialTabRaw: String? = nil
+    ) {
+        _displayName = State(initialValue: settings.displayName)
+        _emailAddress = State(initialValue: settings.emailAddress)
+        _username = State(initialValue: settings.username)
+        _authMethod = State(initialValue: settings.authMethod)
+        _microsoftClientId = State(initialValue: settings.microsoftClientId)
+        _microsoftTenant = State(initialValue: settings.microsoftTenant)
+        _receiveProtocol = State(initialValue: settings.receiveProtocol)
+        _popHost = State(initialValue: settings.popHost)
+        _popPortText = State(initialValue: String(settings.popPort))
+        _popUseTLS = State(initialValue: settings.popUseTLS)
+        _imapHost = State(initialValue: settings.imapHost)
+        _imapPortText = State(initialValue: String(settings.imapPort))
+        _imapUseTLS = State(initialValue: settings.imapUseTLS)
+        _smtpHost = State(initialValue: settings.smtpHost)
+        _smtpPortText = State(initialValue: String(settings.smtpPort))
+        _smtpUseTLS = State(initialValue: settings.smtpUseTLS)
+        self.onSave = onSave
+        self.initialTabRaw = initialTabRaw
+    }
+
+    private var availableSettingsTabs: [SettingsTab] {
+        SettingsTab.tabs(for: authMethod)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            HStack(spacing: 0) {
+                settingsTabList
+                    .frame(width: 196)
+                    .frame(maxHeight: .infinity)
+                    .background(Color(nsColor: .controlBackgroundColor))
+
+                Divider()
+
+                VStack(spacing: 0) {
+                    ScrollView {
+                        settingsTabContent
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if showsAccountFooter {
+                        Divider()
+                        settingsAccountFooter
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(nsColor: .windowBackgroundColor))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        // Explicit size so the macOS Settings scene / sheet cannot shrink below the split.
+        .frame(
+            minWidth: Self.preferredWidth,
+            idealWidth: Self.preferredWidth,
+            maxWidth: .infinity,
+            minHeight: Self.preferredHeight,
+            idealHeight: Self.preferredHeight,
+            maxHeight: .infinity
+        )
+        .onAppear {
+            if !didLoadSecrets {
+                didLoadSecrets = true
+                password = (try? KeychainStore.loadPassword()) ?? ""
+                microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken()
+            }
+            if selectedSignatureID == nil {
+                selectedSignatureID = signatures.defaultSignatureID ?? signatures.signatures.first?.id
+            }
+            applyInitialSettingsTabIfNeeded()
+            ensureValidSettingsTab()
+            DispatchQueue.main.async {
+                focusedField = authMethod == .microsoft ? .clientId : .displayName
+            }
+        }
+        .onChange(of: authMethod) { _, _ in
+            ensureValidSettingsTab()
+        }
+        .onChange(of: initialTabRaw) { _, _ in
+            applyInitialSettingsTabIfNeeded()
+        }
+    }
+
+    private func applyInitialSettingsTabIfNeeded() {
+        guard let raw = initialTabRaw,
+              let tab = SettingsTab(rawValue: raw),
+              availableSettingsTabs.contains(tab) else { return }
+        selectedSettingsTab = tab
+    }
+
+    private var showsAccountFooter: Bool {
+        switch selectedSettingsTab {
+        case .signIn, .microsoft, .identity, .receive, .smtp:
+            return true
+        default:
+            return saveError != nil || statusNote != nil
+        }
+    }
+
+    private var settingsTabList: some View {
+        List(selection: $selectedSettingsTab) {
+            ForEach(availableSettingsTabs) { tab in
+                Label(tab.title, systemImage: tab.systemImage)
+                    .tag(tab)
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder
+    private var settingsTabContent: some View {
+        switch selectedSettingsTab {
+        case .appearance:
+            appearanceSection
+        case .signatures:
+            signaturesSection
+        case .addressBook:
+            savedAddressesSection
+        case .blocked:
+            blacklistSection
+        case .calendars:
+            calendarsSection
+        case .browser:
+            browserFavoritesSection
+        case .signIn:
+            signInMethodSection
+        case .microsoft:
+            microsoftSection
+        case .identity:
+            passwordIdentitySection
+        case .receive:
+            passwordReceiveSection
+        case .smtp:
+            passwordSMTPSection
+        }
+    }
+
+    private var settingsAccountFooter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let saveError {
+                Text(saveError)
+                    .foregroundStyle(.red)
+                    .font(.callout)
+            }
+            if let statusNote {
+                Text(statusNote)
+                    .foregroundStyle(.secondary)
+                    .font(.callout)
+            }
+            Text("Secrets stay in the macOS Keychain. Never commit passwords or tokens.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func ensureValidSettingsTab() {
+        let tabs = availableSettingsTabs
+        if !tabs.contains(selectedSettingsTab) {
+            selectedSettingsTab = tabs.contains(.signIn) ? .signIn : (tabs.first ?? .appearance)
+        }
+    }
+
+    @ViewBuilder
+    private var appearanceSection: some View {
+        fieldGroup("Appearance") {
+            Picker("Theme template", selection: $appearance.themeTemplate) {
+                ForEach(AppThemeTemplate.allCases) { theme in
+                    Text(theme.rawValue).tag(theme)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(appearance.themeTemplate.settingsBlurb)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Mailbox, header (subject/From/To/Date), and reading fonts are at the bottom of the mailbox sidebar.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        fieldGroup("Compose · Giphy") {
+            SecureField("Giphy API key", text: $giphyAPIKey)
+                .textFieldStyle(.roundedBorder)
+                .onAppear {
+                    if giphyAPIKey.isEmpty {
+                        giphyAPIKey = (try? KeychainStore.loadGiphyAPIKey()) ?? ""
+                    }
+                }
+
+            HStack {
+                Button("Save Giphy key") {
+                    do {
+                        try KeychainStore.saveGiphyAPIKey(giphyAPIKey)
+                        giphyKeyNote = giphyAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Giphy API key cleared."
+                            : "Giphy API key saved to Keychain."
+                    } catch {
+                        giphyKeyNote = error.localizedDescription
+                    }
+                }
+                Button("Get a key…") {
+                    if let url = URL(string: "https://developers.giphy.com/dashboard/") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+
+            if let giphyKeyNote {
+                Text(giphyKeyNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("Used by the compose format bar GIF button. Free keys: developers.giphy.com. Stored in Keychain.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private var signInMethodSection: some View {
+        fieldGroup("Sign-in method") {
+            Picker("Auth", selection: $authMethod) {
+                ForEach(MailAuthMethod.allCases) { method in
+                    Text(method.rawValue).tag(method)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(authMethod == .microsoft
+                 ? "Microsoft 365 / Outlook via OAuth + Graph (required — password IMAP is blocked by Microsoft)."
+                 : "Classic username/password for POP or IMAP + SMTP.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private var signaturesSection: some View {
+        fieldGroup("Email signatures") {
+            Text("Create signatures here, then pick one from the Signature menu when composing a new message.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Picker("Signature", selection: $selectedSignatureID) {
+                    if signatures.signatures.isEmpty {
+                        Text("None yet").tag(Optional<UUID>.none)
+                    }
+                    ForEach(signatures.signatures) { signature in
+                        Text(signature.name).tag(Optional(signature.id))
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+
+                Button("Add") {
+                    let created = signatures.addSignature(
+                        name: "Signature \(signatures.signatures.count + 1)",
+                        body: ""
+                    )
+                    selectedSignatureID = created.id
+                }
+
+                Button("Delete", role: .destructive) {
+                    guard let id = selectedSignatureID else { return }
+                    signatures.delete(id: id)
+                    selectedSignatureID = signatures.defaultSignatureID ?? signatures.signatures.first?.id
+                }
+                .disabled(selectedSignatureID == nil)
+            }
+
+            if let binding = selectedSignatureBinding {
+                TextField("Name", text: binding.name)
+                    .textFieldStyle(.roundedBorder)
+
+                Text("Signature text")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: binding.body)
+                    .font(.body)
+                    .frame(minHeight: 100, maxHeight: 160)
+                    .padding(6)
+                    .background(Color(nsColor: .textBackgroundColor))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                    )
+
+                Toggle("Use as default for new messages", isOn: defaultToggleBinding(for: binding.id))
+                    .toggleStyle(.checkbox)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var savedAddressesSection: some View {
+        fieldGroup("Address book") {
+            Text("Contacts are remembered from Compose for autofill. Drop a photo onto the avatar (or Choose Photo), then drag and resize it into the rounded square.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                TextField("Display name (optional)", text: $newContactName)
+                    .textFieldStyle(.roundedBorder)
+                TextField("name@example.com", text: $newAddressText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { addSavedAddress() }
+                Button("Add") { addSavedAddress() }
+                    .disabled(newAddressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let addressError {
+                Text(addressError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            if savedAddresses.contacts.isEmpty {
+                Text("No contacts yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(savedAddresses.contacts) { contact in
+                        contactRow(contact)
+                    }
+                }
+            }
+        }
+        .sheet(item: $photoEditSession) { session in
+            ContactPhotoEditorView(
+                sourceImage: session.image,
+                title: session.title,
+                onSave: { cropped in
+                    if !savedAddresses.setImage(for: session.contactID, image: cropped) {
+                        addressError = "Could not save the contact photo."
+                    }
+                    photoEditSession = nil
+                },
+                onCancel: {
+                    photoEditSession = nil
+                }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func contactRow(_ contact: SavedContact) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            contactAvatarButton(contact)
+
+            if editingContactID == contact.id {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Display name", text: $editingDraft.displayName)
+                        .textFieldStyle(.roundedBorder)
+                    ContactInfoFieldsView(
+                        draft: $editingDraft,
+                        isEditing: true,
+                        showsEmailField: true,
+                        showsNameField: false
+                    )
+                    HStack(spacing: 8) {
+                        Button("Save") {
+                            savedAddresses.replace(editingDraft.applying(to: contact))
+                            clearContactEditing()
+                        }
+                        Button("Cancel") {
+                            clearContactEditing()
+                        }
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    if !contact.displayName.isEmpty {
+                        Text(contact.displayName)
+                            .font(.body.weight(.medium))
+                    }
+                    Text(contact.email)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    if !contact.roleLine.isEmpty {
+                        Text(contact.roleLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if !contact.primaryPhoneNumber.isEmpty {
+                        Text(contact.primaryPhoneNumber)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    if let home = contact.addresses.first(where: { $0.label == .home && !$0.isBlank }) {
+                        Text(home.formattedMultiline)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+                Spacer(minLength: 0)
+                Button("Edit") {
+                    editingContactID = contact.id
+                    editingDraft = ContactInfoDraft.from(contact)
+                }
+                Button("Remove", role: .destructive) {
+                    if editingContactID == contact.id {
+                        clearContactEditing()
+                    }
+                    savedAddresses.removeContact(id: contact.id)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func contactAvatarButton(_ contact: SavedContact) -> some View {
+        Menu {
+            Button("Choose Photo…") {
+                pickContactImage(for: contact)
+            }
+            if contact.imageFileName != nil {
+                Button("Adjust Photo…") {
+                    adjustContactImage(for: contact)
+                }
+                Button("Remove Photo", role: .destructive) {
+                    _ = savedAddresses.setImage(for: contact.id, image: nil)
+                }
+            }
+        } label: {
+            ContactAvatarView(contact: contact, size: 36, showsContactMenu: false)
+                .environmentObject(savedAddresses)
+                .overlay {
+                    if photoDropTargetID == contact.id {
+                        let shape = RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous)
+                        shape
+                            .strokeBorder(Color.accentColor, lineWidth: 2.5)
+                            .background(shape.fill(Color.accentColor.opacity(0.18)))
+                    }
+                }
+        }
+        .menuStyle(.borderlessButton)
+        .help("Contact photo — drop an image to replace, then resize into the rounded square")
+        .onDrop(
+            of: ContactImageDrop.contentTypes,
+            isTargeted: Binding(
+                get: { photoDropTargetID == contact.id },
+                set: { targeted in
+                    if targeted {
+                        photoDropTargetID = contact.id
+                    } else if photoDropTargetID == contact.id {
+                        photoDropTargetID = nil
+                    }
+                }
+            )
+        ) { providers in
+            ContactImageDrop.loadImage(from: providers) { image in
+                if let image {
+                    beginPhotoEdit(for: contact, image: image)
+                } else {
+                    addressError = "Could not read that image."
+                }
+            }
+            return true
+        }
+    }
+
+    private func pickContactImage(for contact: SavedContact) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        panel.prompt = "Choose Photo"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let image = NSImage(contentsOf: url) else {
+            addressError = "Could not read that image."
+            return
+        }
+        beginPhotoEdit(for: contact, image: image)
+    }
+
+    private func adjustContactImage(for contact: SavedContact) {
+        guard let image = savedAddresses.loadImage(for: contact) else {
+            addressError = "Could not open the contact photo."
+            return
+        }
+        beginPhotoEdit(for: contact, image: image)
+    }
+
+    private func beginPhotoEdit(for contact: SavedContact, image: NSImage) {
+        addressError = nil
+        let label = contact.displayName.isEmpty ? contact.email : contact.displayName
+        photoEditSession = ContactPhotoEditSession(
+            contactID: contact.id,
+            image: image,
+            title: "Photo · \(label)"
+        )
+    }
+
+    @ViewBuilder
+    private var blacklistSection: some View {
+        fieldGroup("Blocked senders") {
+            Text("Matching mail is moved to Trash when downloaded. Block a full address or an entire domain (including subdomains).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Picker("Block type", selection: $blacklistKind) {
+                ForEach(BlacklistEntryKind.allCases) { kind in
+                    Text(kind.title).tag(kind)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HStack(spacing: 8) {
+                TextField(
+                    blacklistKind == .email ? "spam@example.com" : "example.com",
+                    text: $newBlacklistText
+                )
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { addBlacklistEntry() }
+                Button("Block") { addBlacklistEntry() }
+                    .disabled(newBlacklistText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let blacklistError {
+                Text(blacklistError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            if blacklist.entries.isEmpty {
+                Text("No blocked senders yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(blacklist.entries) { entry in
+                        HStack(spacing: 8) {
+                            Image(systemName: entry.kind == .email ? "envelope.badge.shield.half.filled" : "globe")
+                                .foregroundStyle(.secondary)
+                            Text(entry.displayValue)
+                                .textSelection(.enabled)
+                            Text(entry.kind == .email ? "Email" : "Domain")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            Button("Remove", role: .destructive) {
+                                blacklist.remove(id: entry.id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var calendarsSection: some View {
+        fieldGroup("Calendars") {
+            Text("Create named calendars and assign a pastel color. Visibility toggles stay in the Calendar sidebar.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if calendarStore.calendars.isEmpty {
+                Text("No calendars yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(calendarStore.calendars) { book in
+                        calendarSettingsRow(book)
+                    }
+                }
+            }
+
+            Divider().padding(.vertical, 4)
+
+            Text("New calendar")
+                .font(.subheadline.weight(.semibold))
+
+            TextField("Name", text: $newCalendarName)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { addCalendarFromSettings() }
+
+            pastelColorPicker(selection: $newCalendarColorRGB)
+
+            HStack {
+                Button("Add Calendar") { addCalendarFromSettings() }
+                    .disabled(newCalendarName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer(minLength: 0)
+            }
+
+            if let calendarError {
+                Text(calendarError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func calendarSettingsRow(_ book: CalendarBook) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(book.color)
+                    .frame(width: 14, height: 14)
+                TextField(
+                    "Calendar name",
+                    text: Binding(
+                        get: { book.name },
+                        set: { calendarStore.renameCalendar(book.id, name: $0) }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+                Button("Remove", role: .destructive) {
+                    if !calendarStore.deleteCalendar(book.id) {
+                        calendarError = "Keep at least one calendar."
+                    } else {
+                        calendarError = nil
+                    }
+                }
+                .disabled(calendarStore.calendars.count <= 1)
+            }
+            pastelColorPicker(
+                selection: Binding(
+                    get: { book.colorRGB },
+                    set: { calendarStore.updateCalendarColor(book.id, colorRGB: $0) }
+                )
+            )
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+    }
+
+    private func pastelColorPicker(selection: Binding<UInt32>) -> some View {
+        HStack(spacing: 6) {
+            ForEach(CalendarBook.pastelPalette, id: \.self) { rgb in
+                let selected = selection.wrappedValue == rgb
+                Button {
+                    selection.wrappedValue = rgb
+                } label: {
+                    Circle()
+                        .fill(Color(
+                            red: Double((rgb >> 16) & 0xFF) / 255,
+                            green: Double((rgb >> 8) & 0xFF) / 255,
+                            blue: Double(rgb & 0xFF) / 255
+                        ))
+                        .frame(width: 22, height: 22)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(selected ? Color.primary : Color.clear, lineWidth: 2)
+                        }
+                        .overlay {
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.primary.opacity(0.85))
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .help(String(format: "#%06X", rgb))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func addCalendarFromSettings() {
+        let trimmed = newCalendarName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        _ = calendarStore.addCalendar(name: trimmed, colorRGB: newCalendarColorRGB)
+        newCalendarName = ""
+        // Advance pastel for the next add so consecutive calendars differ.
+        if let index = CalendarBook.pastelPalette.firstIndex(of: newCalendarColorRGB) {
+            newCalendarColorRGB = CalendarBook.pastelPalette[(index + 1) % CalendarBook.pastelPalette.count]
+        }
+        calendarError = nil
+    }
+
+    @ViewBuilder
+    private var browserFavoritesSection: some View {
+        fieldGroup("Browser") {
+            Text("Favorites bar shortcuts and privacy for the built-in Browser.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if browserFavorites.favorites.isEmpty {
+                Text("No favorites yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(browserFavorites.favorites.prefix(6)) { favorite in
+                        HStack(spacing: 6) {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                            Text(favorite.displayTitle)
+                            Spacer(minLength: 0)
+                            Text(favorite.urlString)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    if browserFavorites.favorites.count > 6 {
+                        Text("+\(browserFavorites.favorites.count - 6) more")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            HStack(spacing: 12) {
+                Button("Manage Favorites…") {
+                    showBrowserFavoritesManager = true
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 12) {
+                Button("Clear History…") {
+                    if BrowserPrivacy.confirmClearHistoryFromMenu() {
+                        browserPrivacyNote = "Browsing history cleared (Back/Forward + autofill)."
+                    }
+                }
+                Button("Clear Cache…") {
+                    if BrowserPrivacy.confirmClearCacheFromMenu() {
+                        browserPrivacyNote = "Clearing browser cache…"
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 500_000_000)
+                            browserPrivacyNote = "Browser cache cleared."
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            if let browserPrivacyNote {
+                Text(browserPrivacyNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .sheet(isPresented: $showBrowserFavoritesManager) {
+            BrowserFavoritesManagerView(favorites: browserFavorites, showsDoneButton: true)
+        }
+    }
+
+    private func clearContactEditing() {
+        editingContactID = nil
+        editingDraft = ContactInfoDraft.blank()
+    }
+
+    private func addSavedAddress() {
+        addressError = nil
+        let raw = newAddressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SavedAddressStore.looksLikeEmail(SavedAddressStore.normalize(MailAddressParsing.extract(raw))) else {
+            addressError = "Enter a valid email address."
+            return
+        }
+        savedAddresses.add(raw, displayName: newContactName)
+        newAddressText = ""
+        newContactName = ""
+    }
+
+    private func addBlacklistEntry() {
+        blacklistError = nil
+        let raw = newBlacklistText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard blacklist.add(kind: blacklistKind, raw: raw) != nil else {
+            blacklistError = blacklistKind == .email
+                ? "Enter a valid email address."
+                : "Enter a domain like example.com"
+            return
+        }
+        newBlacklistText = ""
+    }
+
+    private var selectedSignatureBinding: Binding<EmailSignature>? {
+        guard let id = selectedSignatureID,
+              let index = signatures.signatures.firstIndex(where: { $0.id == id }) else {
+            return nil
+        }
+        return Binding(
+            get: { signatures.signatures[index] },
+            set: { signatures.update($0) }
+        )
+    }
+
+    private func defaultToggleBinding(for id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { signatures.defaultSignatureID == id },
+            set: { isOn in
+                signatures.defaultSignatureID = isOn ? id : nil
+            }
+        )
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Account Settings")
+                .font(.headline)
+            Spacer()
+            Button("Cancel") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button("Save") { save() }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+
+    @ViewBuilder
+    private var microsoftSection: some View {
+        fieldGroup("Microsoft / Azure app") {
+            labeledField("Application (client) ID", text: $microsoftClientId, focus: .clientId)
+            labeledField("Tenant", text: $microsoftTenant, focus: .tenant)
+            Text("Tenant: use `common` only if Azure Supported account types is multi-tenant (+ personal accounts). If Azure is single-tenant, paste your Directory (tenant) ID here instead. Redirect URI must be `macpopmail://auth`.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Button(microsoftSignedIn ? "Sign in again…" : "Sign in with Microsoft…") {
+                    Task { await signInMicrosoft() }
+                }
+                .disabled(microsoftBusy || microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if microsoftBusy {
+                    Button("Cancel sign-in") {
+                        MicrosoftOAuthClient.shared.cancelSignIn()
+                    }
+                    ProgressView()
+                        .controlSize(.small)
+                }
+
+                if microsoftSignedIn {
+                    Button("Sign out") {
+                        try? MicrosoftOAuthClient.shared.signOut()
+                        microsoftSignedIn = false
+                        statusNote = "Signed out of Microsoft."
+                    }
+                }
+            }
+
+            if microsoftBusy {
+                Text("A Microsoft login window should open. Finish signing in there. If Azure shows a redirect error, the URI must be exactly macpopmail://auth under Mobile and desktop applications.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if microsoftSignedIn {
+                Text("Signed in as \(emailAddress.isEmpty ? "Microsoft account" : emailAddress)")
+                    .font(.callout)
+            }
+
+            labeledField("Display name", text: $displayName, focus: .displayName)
+            labeledField("Email address", text: $emailAddress, focus: .email)
+                .disabled(true)
+        }
+    }
+
+    @ViewBuilder
+    private var passwordIdentitySection: some View {
+        fieldGroup("Identity") {
+            labeledField("Display name", text: $displayName, focus: .displayName)
+            labeledField("Email address", text: $emailAddress, focus: .email)
+            labeledField("Username", text: $username, focus: .username)
+            labeledSecureField("Password (Keychain)", text: $password, focus: .password)
+        }
+    }
+
+    @ViewBuilder
+    private var passwordReceiveSection: some View {
+        fieldGroup("Receive mail") {
+            Picker("Receive protocol", selection: $receiveProtocol) {
+                ForEach(MailReceiveProtocol.allCases) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: receiveProtocol) { _, newValue in
+                if newValue == .imap, imapHost.isEmpty, !popHost.isEmpty {
+                    imapHost = popHost
+                }
+                if newValue == .pop3, popHost.isEmpty, !imapHost.isEmpty {
+                    popHost = imapHost
+                }
+            }
+
+            Text(receiveProtocol.helpText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if receiveProtocol == .pop3 {
+                labeledField("POP3 host", text: $popHost, focus: .popHost)
+                labeledField("POP3 port", text: $popPortText, focus: .popPort)
+                Toggle("Use TLS (POP3S)", isOn: $popUseTLS)
+                    .toggleStyle(.checkbox)
+            } else {
+                labeledField("IMAP host", text: $imapHost, focus: .imapHost)
+                labeledField("IMAP port", text: $imapPortText, focus: .imapPort)
+                Toggle("Use TLS (IMAPS)", isOn: $imapUseTLS)
+                    .toggleStyle(.checkbox)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var passwordSMTPSection: some View {
+        fieldGroup("SMTP (Send)") {
+            Text("Compose uses SMTP to send. Common: 465 + TLS.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            labeledField("SMTP host", text: $smtpHost, focus: .smtpHost)
+            labeledField("SMTP port", text: $smtpPortText, focus: .smtpPort)
+            Toggle("Use TLS", isOn: $smtpUseTLS)
+                .toggleStyle(.checkbox)
+        }
+    }
+
+    @ViewBuilder
+    private func fieldGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        // Title lives in the settings tab list; keep content only inside the pane.
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func labeledField(_ title: String, text: Binding<String>, focus: Field) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField(title, text: text)
+                .textFieldStyle(.roundedBorder)
+                .focused($focusedField, equals: focus)
+        }
+    }
+
+    private func labeledSecureField(_ title: String, text: Binding<String>, focus: Field) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            SecureField(title, text: text)
+                .textFieldStyle(.roundedBorder)
+                .focused($focusedField, equals: focus)
+        }
+    }
+
+    private func signInMicrosoft() async {
+        saveError = nil
+        statusNote = nil
+        microsoftBusy = true
+        defer { microsoftBusy = false }
+        do {
+            let profile = try await MicrosoftOAuthClient.shared.signIn(
+                clientId: microsoftClientId,
+                tenant: microsoftTenant
+            )
+            emailAddress = profile.email
+            username = profile.email
+            if displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                displayName = profile.displayName
+            }
+            microsoftSignedIn = true
+            statusNote = "Signed in. Click Save, then Check Mail."
+        } catch {
+            saveError = error.localizedDescription
+            microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken()
+        }
+    }
+
+    private func save() {
+        saveError = nil
+
+        if authMethod == .microsoft {
+            let clientId = microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clientId.isEmpty else {
+                saveError = "Azure Application (client) ID is required for Microsoft sign-in."
+                return
+            }
+            if !KeychainStore.hasMicrosoftRefreshToken() {
+                saveError = "Sign in with Microsoft before saving."
+                return
+            }
+            let settings = AccountSettings(
+                displayName: displayName,
+                emailAddress: emailAddress.trimmingCharacters(in: .whitespacesAndNewlines),
+                username: username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+                    : username.trimmingCharacters(in: .whitespacesAndNewlines),
+                authMethod: .microsoft,
+                microsoftClientId: clientId,
+                microsoftTenant: microsoftTenant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "common"
+                    : microsoftTenant.trimmingCharacters(in: .whitespacesAndNewlines),
+                receiveProtocol: .imap,
+                popHost: popHost,
+                popPort: Int(popPortText) ?? 995,
+                popUseTLS: popUseTLS,
+                imapHost: imapHost.isEmpty ? "outlook.office365.com" : imapHost,
+                imapPort: Int(imapPortText) ?? 993,
+                imapUseTLS: imapUseTLS,
+                smtpHost: smtpHost.isEmpty ? "smtp.office365.com" : smtpHost,
+                smtpPort: Int(smtpPortText) ?? 587,
+                smtpUseTLS: smtpUseTLS
+            )
+            do {
+                try onSave(settings, "")
+                dismiss()
+            } catch {
+                saveError = error.localizedDescription
+            }
+            return
+        }
+
+        let popPort = Int(popPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        let imapPort = Int(imapPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        let smtpPort = Int(smtpPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+
+        if receiveProtocol == .pop3, popPort <= 0 {
+            saveError = "POP3 port must be a positive number."
+            return
+        }
+        if receiveProtocol == .imap, imapPort <= 0 {
+            saveError = "IMAP port must be a positive number."
+            return
+        }
+        guard smtpPort > 0 else {
+            saveError = "SMTP port must be a positive number."
+            return
+        }
+
+        let settings = AccountSettings(
+            displayName: displayName,
+            emailAddress: emailAddress.trimmingCharacters(in: .whitespacesAndNewlines),
+            username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+            authMethod: .password,
+            microsoftClientId: microsoftClientId,
+            microsoftTenant: microsoftTenant.isEmpty ? "common" : microsoftTenant,
+            receiveProtocol: receiveProtocol,
+            popHost: popHost.trimmingCharacters(in: .whitespacesAndNewlines),
+            popPort: popPort > 0 ? popPort : 995,
+            popUseTLS: popUseTLS,
+            imapHost: imapHost.trimmingCharacters(in: .whitespacesAndNewlines),
+            imapPort: imapPort > 0 ? imapPort : 993,
+            imapUseTLS: imapUseTLS,
+            smtpHost: smtpHost.trimmingCharacters(in: .whitespacesAndNewlines),
+            smtpPort: smtpPort,
+            smtpUseTLS: smtpUseTLS
+        )
+
+        do {
+            try onSave(settings, password)
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+}

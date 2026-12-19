@@ -1,0 +1,1430 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
+
+/// Built-in web browser workspace with multiple page tabs.
+struct BrowserView: View {
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var favorites: BrowserFavoritesStore
+    @EnvironmentObject private var visitHistory: BrowserVisitHistoryStore
+    @ObservedObject private var session = BrowserSessionController.shared
+    @State private var addressText = ""
+    @State private var showFavoritesManager = false
+    @State private var favoritesDropTargeted = false
+    /// Tab under a reorder drop (insert before this tab).
+    @State private var tabReorderDropID: UUID?
+    /// Dropping onto the trailing “Create New Tab” chip → move to end.
+    @State private var tabReorderDropAtEnd = false
+    @State private var confirmClearHistory = false
+    @State private var confirmClearCache = false
+    @State private var privacyStatus: String?
+    /// Keep re-selecting the omnibox after Create New Tab until the web view finishes stealing focus.
+    @State private var pendingAddressBarSelectAll = false
+    @FocusState private var addressFocused: Bool
+
+    /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
+    private static let tabDragPrefix = "dagomail.tab:"
+
+    private var activeBridge: BrowserBridge {
+        session.bridge(for: session.selectedTabID)
+    }
+
+    private var activePageURL: String {
+        activeBridge.pageURL?.absoluteString
+            ?? session.activeTab?.urlString
+            ?? addressText
+    }
+
+    private var isCurrentPageFavorited: Bool {
+        favorites.contains(urlString: activePageURL)
+    }
+
+    /// URL dragged from the address field / current page onto Favorites.
+    private var activeDragURL: URL? {
+        Self.favoriteURL(from: activePageURL)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            navigationBar
+            Divider().overlay(appearance.themeTemplate.hairline)
+            favoritesBar
+            Divider().overlay(appearance.themeTemplate.hairline)
+            pageTabBar
+            Divider().overlay(appearance.themeTemplate.hairline)
+            webStack
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            syncAddressFromActiveTab()
+        }
+        .onChange(of: session.selectedTabID) { _, _ in
+            syncAddressFromActiveTab()
+            activeBridge.refreshNavigationState()
+            if pendingAddressBarSelectAll || isActiveTabBlank {
+                focusAddressBarSelectingAll()
+            }
+        }
+        .onChange(of: activeBridge.pageURL) { _, url in
+            guard let url else { return }
+            if Self.isBlankURL(url.absoluteString) {
+                addressText = ""
+                session.updateActiveTab(url: BrowserSessionController.blankURL, title: activeBridge.pageTitle)
+                if pendingAddressBarSelectAll {
+                    focusAddressBarSelectingAll()
+                }
+                return
+            }
+            addressText = url.absoluteString
+            session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
+            visitHistory.record(urlString: url.absoluteString, title: activeBridge.pageTitle)
+            // Homepage (and other loads) often steal first responder — re-select if requested.
+            if pendingAddressBarSelectAll {
+                focusAddressBarSelectingAll()
+            }
+        }
+        .onChange(of: activeBridge.pageTitle) { _, title in
+            session.updateActiveTab(url: activeBridge.pageURL?.absoluteString, title: title)
+            if let url = activeBridge.pageURL?.absoluteString {
+                visitHistory.record(urlString: url, title: title)
+            }
+        }
+        .sheet(isPresented: $showFavoritesManager) {
+            BrowserFavoritesManagerView(favorites: favorites, showsDoneButton: true)
+                .environmentObject(appearance)
+        }
+        .confirmationDialog(
+            "Clear browsing history?",
+            isPresented: $confirmClearHistory,
+            titleVisibility: .visible
+        ) {
+            Button("Clear History", role: .destructive) {
+                performClearHistory()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes Back/Forward history and address autofill visits. Open tabs and favorites stay. Cookies are kept.")
+        }
+        .confirmationDialog(
+            "Clear browser cache?",
+            isPresented: $confirmClearCache,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Cache", role: .destructive) {
+                Task { await performClearCache() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Clears temporary website files (disk and memory cache). Open tabs and favorites stay.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserHistory)) { note in
+            if note.object as? String == "done" {
+                showPrivacyStatus("Browsing history cleared")
+                syncAddressFromActiveTab()
+            } else {
+                confirmClearHistory = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserCache)) { note in
+            if note.object as? String == "done" {
+                showPrivacyStatus("Browser cache cleared")
+            } else {
+                confirmClearCache = true
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let privacyStatus {
+                Text(privacyStatus)
+                    .font(.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(12)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func performClearHistory() {
+        BrowserPrivacy.clearNavigationHistory()
+        syncAddressFromActiveTab()
+        showPrivacyStatus("Browsing history cleared")
+    }
+
+    private func performClearCache() async {
+        await BrowserPrivacy.clearCaches()
+        showPrivacyStatus("Browser cache cleared")
+    }
+
+    private func showPrivacyStatus(_ message: String) {
+        privacyStatus = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if privacyStatus == message {
+                privacyStatus = nil
+            }
+        }
+    }
+
+    // MARK: - Favorites bar
+
+    private var favoritesBar: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    if favorites.favorites.isEmpty {
+                        Text("Drop a URL here — or right-click to add")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                    } else {
+                        ForEach(favorites.favorites) { favorite in
+                            favoriteChip(favorite)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(minHeight: 28, alignment: .leading)
+            }
+
+            HStack(spacing: 2) {
+                Button {
+                    toggleCurrentFavorite()
+                } label: {
+                    Image(systemName: isCurrentPageFavorited ? "star.fill" : "star")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isCurrentPageFavorited ? Color.accentColor : Color.secondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isCurrentPageFavorited ? "Remove from favorites" : "Add page to favorites")
+                .disabled(activePageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button {
+                    showFavoritesManager = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Manage favorites")
+            }
+            .padding(.trailing, 8)
+        }
+        .background(
+            favoritesDropTargeted
+                ? Color.accentColor.opacity(0.16)
+                : appearance.themeTemplate.chromeBackground.opacity(0.85)
+        )
+        .overlay {
+            if favoritesDropTargeted {
+                RoundedRectangle(cornerRadius: 0)
+                    .strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 2)
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            dropURLsOntoFavorites(urls)
+        } isTargeted: { targeted in
+            favoritesDropTargeted = targeted
+        }
+        .dropDestination(for: String.self) { strings, _ in
+            dropStringsOntoFavorites(strings)
+        } isTargeted: { targeted in
+            favoritesDropTargeted = targeted
+        }
+        .contextMenu {
+            favoritesContextMenu
+        }
+        .help("Drop a web address here to save it")
+    }
+
+    @ViewBuilder
+    private var favoritesContextMenu: some View {
+        Button("Add Current Page to Favorites") {
+            addCurrentPageToFavorites()
+        }
+        .disabled(activeDragURL == nil || isCurrentPageFavorited)
+
+        if isCurrentPageFavorited {
+            Button("Remove Current Page from Favorites", role: .destructive) {
+                if let existing = favorites.favorite(matchingURL: activePageURL) {
+                    favorites.remove(id: existing.id)
+                }
+            }
+        }
+
+        Divider()
+        Button("Manage Favorites…") {
+            showFavoritesManager = true
+        }
+    }
+
+    private func favoriteChip(_ favorite: BrowserFavorite) -> some View {
+        Button {
+            navigate(to: favorite.urlString)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.accentColor.opacity(0.85))
+                Text(favorite.displayTitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 5, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(favorite.urlString)
+        .draggable(favorite.urlString)
+        .contextMenu {
+            Button("Open") { navigate(to: favorite.urlString) }
+            Button("Open in New Tab") {
+                session.addTab(urlString: favorite.urlString, select: true)
+                addressText = favorite.urlString
+            }
+            Divider()
+            Button("Remove from Favorites", role: .destructive) {
+                favorites.remove(id: favorite.id)
+            }
+            Button("Manage Favorites…") {
+                showFavoritesManager = true
+            }
+        }
+    }
+
+    private func toggleCurrentFavorite() {
+        if isCurrentPageFavorited {
+            if let existing = favorites.favorite(matchingURL: activePageURL) {
+                favorites.remove(id: existing.id)
+            }
+        } else {
+            addCurrentPageToFavorites()
+        }
+    }
+
+    @discardableResult
+    private func addCurrentPageToFavorites() -> Bool {
+        addFavorite(
+            urlString: activePageURL,
+            title: activeBridge.pageTitle.isEmpty
+                ? (session.activeTab?.title ?? "")
+                : activeBridge.pageTitle
+        )
+    }
+
+    @discardableResult
+    private func addFavorite(urlString: String, title: String = "") -> Bool {
+        guard let url = Self.favoriteURL(from: urlString) else { return false }
+        let resolvedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return favorites.add(
+            title: resolvedTitle.isEmpty ? (url.host ?? "Favorite") : resolvedTitle,
+            urlString: url.absoluteString
+        ) != nil
+    }
+
+    private func dropURLsOntoFavorites(_ urls: [URL]) -> Bool {
+        var added = false
+        for url in urls {
+            if addFavorite(urlString: url.absoluteString, title: url.host ?? "") {
+                added = true
+            }
+        }
+        return added
+    }
+
+    private func dropStringsOntoFavorites(_ strings: [String]) -> Bool {
+        var added = false
+        for raw in strings {
+            // Ignore in-app tab-reorder payloads.
+            if raw.hasPrefix(Self.tabDragPrefix) { continue }
+            if addFavorite(urlString: raw) {
+                added = true
+            }
+        }
+        return added
+    }
+
+    private static func tabDragPayload(for id: UUID) -> String {
+        tabDragPrefix + id.uuidString
+    }
+
+    private static func tabID(fromDragPayload raw: String) -> UUID? {
+        guard raw.hasPrefix(tabDragPrefix) else { return nil }
+        return UUID(uuidString: String(raw.dropFirst(tabDragPrefix.count)))
+    }
+
+    private func makeTabDragProvider(for tab: BrowserTabItem, url: URL?) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let payload = Self.tabDragPayload(for: tab.id)
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.plainText.identifier,
+            visibility: .all
+        ) { completion in
+            completion(payload.data(using: .utf8), nil)
+            return nil
+        }
+        if let url {
+            provider.registerObject(url as NSURL, visibility: .all)
+        }
+        return provider
+    }
+
+    private func handleTabReorderDrop(
+        providers: [NSItemProvider],
+        before targetID: UUID?
+    ) -> Bool {
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+        }) else { return false }
+
+        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+            let raw: String?
+            if let string = item as? String {
+                raw = string
+            } else if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let data = item as? NSData {
+                raw = String(data: data as Data, encoding: .utf8)
+            } else {
+                raw = nil
+            }
+            guard let raw,
+                  let id = Self.tabID(fromDragPayload: raw.trimmingCharacters(in: .whitespacesAndNewlines))
+            else { return }
+            DispatchQueue.main.async {
+                session.moveTab(id, before: targetID)
+                tabReorderDropID = nil
+                tabReorderDropAtEnd = false
+            }
+        }
+        return true
+    }
+
+    /// Accepts full URLs or hostnames for favorites (not bare search queries).
+    private static func favoriteURL(from raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normalized = BrowserFavoritesStore.normalizedURLString(trimmed)
+        if let url = URL(string: normalized), url.scheme != nil, url.host != nil {
+            return url
+        }
+        if trimmed.contains("."), !trimmed.contains(" "),
+           let url = URL(string: "https://\(trimmed)"), url.host != nil {
+            return url
+        }
+        return nil
+    }
+
+    // MARK: - Page tabs
+
+    private var pageTabBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: -18) {
+                ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
+                    pageTabChip(tab, index: index)
+                        .zIndex(tabStackZIndex(for: tab, index: index))
+                }
+                // Always sits just right of the last open tab.
+                createNewTabChip
+                    .zIndex(0.5)
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 22)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
+        }
+        .background(appearance.themeTemplate.chromeBackground.opacity(0.92))
+        .overlay(alignment: .bottom) {
+            // Soft “slot” shadow under the overlapping folder tabs.
+            LinearGradient(
+                colors: [
+                    Color.black.opacity(0.22),
+                    Color.black.opacity(0.05),
+                    Color.clear
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 6)
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
+    private var createNewTabChip: some View {
+        let shape = FolderTabShape(cornerRadius: 8, swoosh: 16)
+        return Button {
+            pendingAddressBarSelectAll = true
+            session.addHomeTab()
+            addressText = BrowserSessionController.homeURL
+            focusAddressBarSelectingAll()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.secondary)
+                Text("Create New Tab")
+                    .font(.system(size: 11, weight: .regular))
+                    .lineLimit(1)
+                    .foregroundStyle(Color.primary.opacity(0.85))
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 26)
+            .padding(.vertical, 8)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(
+                    tabReorderDropAtEnd
+                        ? Color.accentColor.opacity(0.18)
+                        : appearance.themeTemplate.chromeBackground.opacity(0.92)
+                )
+                .shadow(color: Color.black.opacity(0.28), radius: 3, x: 2.5, y: 1.5)
+                shape
+                    .stroke(
+                        tabReorderDropAtEnd
+                            ? Color.accentColor.opacity(0.95)
+                            : appearance.themeTemplate.hairline.opacity(0.9),
+                        lineWidth: tabReorderDropAtEnd ? 1.5 : 1
+                    )
+            }
+        }
+        .onDrop(
+            of: [.plainText, .text, .utf8PlainText],
+            isTargeted: Binding(
+                get: { tabReorderDropAtEnd },
+                set: { tabReorderDropAtEnd = $0 }
+            )
+        ) { providers in
+            handleTabReorderDrop(providers: providers, before: nil)
+        }
+        .help("New blank tab — drop a tab here to move it to the end")
+    }
+
+    private func tabStackZIndex(for tab: BrowserTabItem, index: Int) -> Double {
+        if tab.id == session.selectedTabID {
+            return 1_000
+        }
+        // Left tabs overlap tabs to their right (folder-stack order).
+        return Double(session.tabs.count - index)
+    }
+
+    private func pageTabChip(_ tab: BrowserTabItem, index: Int) -> some View {
+        let selected = tab.id == session.selectedTabID
+        let tabURL = Self.favoriteURL(from: tab.urlString)
+        let alreadyFavorite = favorites.contains(urlString: tab.urlString)
+        let shape = FolderTabShape(cornerRadius: 8, swoosh: 16)
+        let stroke = selected
+            ? appearance.accentColor.opacity(0.95)
+            : appearance.themeTemplate.hairline.opacity(0.9)
+        let titleMaxWidth: CGFloat = tab.isPinned ? 72 : 140
+        let reorderTargeted = tabReorderDropID == tab.id
+        // Prior chrome colors: inactive matches the rail; selected is a light translucent plate.
+        let fillColor: Color = {
+            if reorderTargeted {
+                return Color.accentColor.opacity(0.18)
+            }
+            if selected {
+                return Color(red: 0.96, green: 0.95, blue: 0.92).opacity(0.28)
+            }
+            return appearance.themeTemplate.chromeBackground.opacity(0.92)
+        }()
+        let borderColor: Color = {
+            if reorderTargeted { return Color.accentColor.opacity(0.95) }
+            return stroke
+        }()
+
+        return HStack(spacing: 6) {
+            Button {
+                session.selectTab(tab.id)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: tab.isPinned ? "pin.fill" : "globe")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    Text(tab.displayTitle)
+                        .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: titleMaxWidth, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // Pinned tabs stay compact — close from the context menu (or unpin first).
+            if !tab.isPinned, session.tabs.count > 1 {
+                Button {
+                    session.closeTab(tab.id)
+                    syncAddressFromActiveTab()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close tab")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, tab.isPinned ? 22 : 28)
+        .padding(.vertical, 8)
+        .background {
+            ZStack {
+                shape
+                    .fill(fillColor)
+                    .shadow(
+                        color: Color.black.opacity(selected ? 0.35 : 0.28),
+                        radius: selected ? 3.5 : 3,
+                        x: 2.5,
+                        y: 1.5
+                    )
+                shape
+                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.5 : 1)
+            }
+        }
+        .contentShape(shape)
+        .help(
+            tab.isPinned
+                ? "Pinned — \(tab.displayTitle). Drag to rearrange."
+                : "\(tab.displayTitle). Drag to rearrange."
+        )
+        .onDrag {
+            makeTabDragProvider(for: tab, url: tabURL)
+        }
+        .onDrop(
+            of: [.plainText, .text, .utf8PlainText],
+            isTargeted: Binding(
+                get: { tabReorderDropID == tab.id },
+                set: { targeted in
+                    if targeted {
+                        tabReorderDropID = tab.id
+                        tabReorderDropAtEnd = false
+                    } else if tabReorderDropID == tab.id {
+                        tabReorderDropID = nil
+                    }
+                }
+            )
+        ) { providers in
+            handleTabReorderDrop(providers: providers, before: tab.id)
+        }
+        .contextMenu {
+            pageTabContextMenu(tab, tabURL: tabURL, alreadyFavorite: alreadyFavorite)
+        }
+    }
+
+    @ViewBuilder
+    private func pageTabContextMenu(
+        _ tab: BrowserTabItem,
+        tabURL: URL?,
+        alreadyFavorite: Bool
+    ) -> some View {
+        Button("Add to Favorites") {
+            addFavorite(urlString: tab.urlString, title: tab.title)
+        }
+        .disabled(tabURL == nil || alreadyFavorite)
+
+        Button("Duplicate Tab") {
+            session.duplicateTab(tab.id, select: true)
+            syncAddressFromActiveTab()
+        }
+
+        if tab.isPinned {
+            Button("Unpin Tab") {
+                session.setTabPinned(tab.id, pinned: false)
+            }
+        } else {
+            Button("Pin Tab") {
+                session.setTabPinned(tab.id, pinned: true)
+            }
+        }
+
+        Divider()
+
+        Button("Close Tab") {
+            session.closeTab(tab.id)
+            syncAddressFromActiveTab()
+        }
+        .disabled(session.tabs.count <= 1)
+    }
+
+    // MARK: - Navigation
+
+    @ViewBuilder
+    private func addressField(bridge: BrowserBridge) -> some View {
+        let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 8
+        HStack(spacing: 6) {
+            Image(systemName: bridge.isSecure ? "lock.fill" : "globe")
+                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .semibold))
+            TextField("Search or enter address", text: $addressText)
+                .textFieldStyle(.plain)
+                .focused($addressFocused)
+                .onSubmit {
+                    submitAddress()
+                }
+                .onChange(of: addressFocused) { _, focused in
+                    if focused {
+                        // Select the current URL so the next keystroke replaces it.
+                        DispatchQueue.main.async {
+                            self.selectAllInAddressField()
+                        }
+                    } else if pendingAddressBarSelectAll {
+                        // Web view stole focus during new-tab load — reclaim shortly.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            guard self.pendingAddressBarSelectAll else { return }
+                            self.focusAddressBarSelectingAll()
+                        }
+                    }
+                }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
+        )
+        .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
+        .help("Search or enter an address. Click to select all, then type to replace. Drag onto Favorites to save.")
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Back / Forward / Reload / Home — 1.5× the prior control size.
+    private static let navChromeSymbolPoints: CGFloat = 19.5
+    private static let navChromeHitSize: CGFloat = 42
+
+    private var navigationBar: some View {
+        let bridge = activeBridge
+        return HStack(alignment: .top, spacing: 8) {
+            Button { bridge.goBack() } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!bridge.canGoBack)
+            .help("Back")
+
+            Button { bridge.goForward() } label: {
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!bridge.canGoForward)
+            .help("Forward")
+
+            Button { bridge.reload() } label: {
+                Image(systemName: bridge.isLoading ? "xmark" : "arrow.clockwise")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .help(bridge.isLoading ? "Stop" : "Reload")
+
+            Button {
+                navigate(to: BrowserSessionController.homeURL)
+            } label: {
+                Image(systemName: "house")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .help("Home")
+
+            addressField(bridge: bridge)
+
+            Button("Go") { submitAddress() }
+                .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            Menu {
+                Button("Clear History…") {
+                    confirmClearHistory = true
+                }
+                Button("Clear Cache…") {
+                    confirmClearCache = true
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 28, height: 28)
+            }
+            .help("Browser privacy")
+            .menuIndicator(.hidden)
+
+            if bridge.isLoading {
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(.leading, 2)
+            }
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(appearance.themeTemplate.chromeBackground)
+        .contextMenu {
+            Button("Add to Favorites") {
+                addCurrentPageToFavorites()
+            }
+            .disabled(activeDragURL == nil || isCurrentPageFavorited)
+
+            Button("Copy Address") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(activePageURL, forType: .string)
+            }
+            .disabled(activePageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            Divider()
+            Button("Clear History…") {
+                confirmClearHistory = true
+            }
+            Button("Clear Cache…") {
+                confirmClearCache = true
+            }
+            Divider()
+            Button("Manage Favorites…") {
+                showFavoritesManager = true
+            }
+        }
+    }
+
+    private var webStack: some View {
+        ZStack {
+            ForEach(session.tabs) { tab in
+                let bridge = session.bridge(for: tab.id)
+                BrowserWebView(
+                    bridge: bridge,
+                    initialURL: tab.urlString,
+                    onOpenInNewTab: { url in
+                        session.addTab(urlString: url.absoluteString, select: true)
+                        addressText = url.absoluteString
+                    }
+                )
+                .id("\(tab.id.uuidString)-\(session.webViewEpoch)")
+                .opacity(tab.id == session.selectedTabID ? 1 : 0)
+                .allowsHitTesting(tab.id == session.selectedTabID)
+                .zIndex(tab.id == session.selectedTabID ? 1 : 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(appearance.themeTemplate.readerBackground)
+        .contextMenu {
+            Button("Add Page to Favorites") {
+                addCurrentPageToFavorites()
+            }
+            .disabled(activeDragURL == nil || isCurrentPageFavorited)
+
+            Divider()
+            Button("Clear History…") {
+                confirmClearHistory = true
+            }
+            Button("Clear Cache…") {
+                confirmClearCache = true
+            }
+            Divider()
+            Button("Manage Favorites…") {
+                showFavoritesManager = true
+            }
+        }
+    }
+
+    private var isActiveTabBlank: Bool {
+        let raw = activeBridge.pageURL?.absoluteString
+            ?? session.activeTab?.urlString
+            ?? ""
+        return Self.isBlankURL(raw)
+    }
+
+    private static func isBlankURL(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed == BrowserSessionController.blankURL
+    }
+
+    /// Focus the omnibox and select its contents so typing replaces the address immediately.
+    private func focusAddressBarSelectingAll() {
+        addressFocused = true
+        // WebView / tab swap often steals first responder; re-assert after layout + load.
+        let delays: [TimeInterval] = [0, 0.05, 0.18, 0.4]
+        for delay in delays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                // Keep reclaiming while a new tab asked for select-all; otherwise only while focused.
+                guard self.pendingAddressBarSelectAll || self.addressFocused else { return }
+                self.addressFocused = true
+                self.selectAllInAddressField()
+                if delay >= 0.4, self.pendingAddressBarSelectAll {
+                    self.pendingAddressBarSelectAll = false
+                }
+            }
+        }
+    }
+
+    private func selectAllInAddressField() {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        if let text = window.firstResponder as? NSText {
+            text.selectAll(nil)
+            return
+        }
+        if let field = window.firstResponder as? NSTextField {
+            field.selectText(nil)
+            return
+        }
+        if let editor = window.fieldEditor(false, for: nil) {
+            editor.selectAll(nil)
+        }
+    }
+
+    private func syncAddressFromActiveTab() {
+        let raw = activeBridge.pageURL?.absoluteString
+            ?? session.activeTab?.urlString
+            ?? ""
+        if Self.isBlankURL(raw) {
+            addressText = ""
+        } else {
+            addressText = raw
+        }
+    }
+
+    private func submitAddress() {
+        pendingAddressBarSelectAll = false
+        navigate(to: addressText)
+        addressFocused = false
+    }
+
+    private func navigate(to raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let url = BrowserSessionController.resolveURL(from: trimmed)
+        addressText = url.absoluteString
+        session.updateActiveTab(url: url.absoluteString, title: nil)
+        visitHistory.record(urlString: url.absoluteString, title: nil)
+        activeBridge.load(url)
+    }
+}
+
+// MARK: - Folder tab outline
+
+/// File-folder tab: rounded top corners + concave right “swoosh” into the baseline
+/// (matches overlapping index-card tabs).
+private struct FolderTabShape: Shape {
+    var cornerRadius: CGFloat = 8
+    /// Width of the bottom-right flare that tucks under the next tab.
+    var swoosh: CGFloat = 16
+
+    func path(in rect: CGRect) -> Path {
+        let swooshW = min(max(swoosh, 8), rect.width * 0.4)
+        let r = min(cornerRadius, rect.height / 2.5, max(0, (rect.width - swooshW) / 2))
+        let bodyRight = rect.maxX - swooshW
+        let swooshStartY = rect.maxY - swooshW * 0.95
+
+        var path = Path()
+        // Bottom-left → left edge → rounded top-left → top → rounded top-right
+        // → down body → concave swoosh into baseline → close.
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + r, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: bodyRight - r, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: bodyRight, y: rect.minY + r),
+            control: CGPoint(x: bodyRight, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: bodyRight, y: swooshStartY))
+        // Concave ski-jump: vertical edge flares right into the baseline.
+        path.addCurve(
+            to: CGPoint(x: rect.maxX, y: rect.maxY),
+            control1: CGPoint(x: bodyRight, y: rect.maxY - swooshW * 0.28),
+            control2: CGPoint(x: rect.maxX - swooshW * 0.22, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - Session / tabs
+
+struct BrowserTabItem: Identifiable, Codable, Hashable {
+    var id: UUID
+    var urlString: String
+    var title: String
+    /// Pinned tabs stay on the left of the tab bar.
+    var isPinned: Bool
+
+    init(
+        id: UUID = UUID(),
+        urlString: String,
+        title: String = "New Tab",
+        isPinned: Bool = false
+    ) {
+        self.id = id
+        self.urlString = urlString
+        self.title = title
+        self.isPinned = isPinned
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, urlString, title, isPinned
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        urlString = try c.decode(String.self, forKey: .urlString)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "New Tab"
+        isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+    }
+
+    var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, trimmed != "New Tab" { return trimmed }
+        if urlString == BrowserSessionController.blankURL || urlString.isEmpty {
+            return "New Tab"
+        }
+        if let host = URL(string: urlString)?.host, !host.isEmpty { return host }
+        return "New Tab"
+    }
+}
+
+@MainActor
+final class BrowserSessionController: ObservableObject {
+    static let shared = BrowserSessionController()
+
+    /// Safe for default arguments / nonisolated helpers.
+    nonisolated static let homeURL = "https://www.duckduckgo.com"
+    nonisolated static let blankURL = "about:blank"
+
+    @Published var tabs: [BrowserTabItem]
+    @Published var selectedTabID: UUID
+    /// Bumped to recreate WKWebViews (clears back/forward lists).
+    @Published private(set) var webViewEpoch: Int = 0
+
+    private var bridges: [UUID: BrowserBridge] = [:]
+
+    private enum Keys {
+        static let tabs = "dagomail.browser.tabs"
+        static let selected = "dagomail.browser.selectedTab"
+        /// Migrates the old single-URL AppStorage key.
+        static let legacyURL = "dagomail.browser.url"
+    }
+
+    private init() {
+        let defaults = UserDefaults.standard
+        let loadedTabs: [BrowserTabItem]
+        if let data = defaults.data(forKey: Keys.tabs),
+           let decoded = try? JSONDecoder().decode([BrowserTabItem].self, from: data),
+           !decoded.isEmpty {
+            loadedTabs = Self.orderedWithPinnedFirst(decoded)
+        } else {
+            let start = defaults.string(forKey: Keys.legacyURL) ?? Self.homeURL
+            loadedTabs = [BrowserTabItem(urlString: start)]
+        }
+
+        let selected: UUID
+        if let raw = defaults.string(forKey: Keys.selected),
+           let id = UUID(uuidString: raw),
+           loadedTabs.contains(where: { $0.id == id }) {
+            selected = id
+        } else {
+            selected = loadedTabs[0].id
+        }
+
+        tabs = loadedTabs
+        selectedTabID = selected
+
+        for tab in loadedTabs {
+            _ = bridge(for: tab.id)
+        }
+    }
+
+    var activeTab: BrowserTabItem? {
+        tabs.first { $0.id == selectedTabID }
+    }
+
+    func bridge(for id: UUID) -> BrowserBridge {
+        if let existing = bridges[id] { return existing }
+        let created = BrowserBridge()
+        created.onStateChange = { [weak self] bridge in
+            self?.applyBridgeState(bridge, tabID: id)
+        }
+        bridges[id] = created
+        return created
+    }
+
+    private func applyBridgeState(_ bridge: BrowserBridge, tabID: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        var tab = tabs[index]
+        if let url = bridge.pageURL?.absoluteString, !url.isEmpty {
+            tab.urlString = url
+        }
+        let title = bridge.pageTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty {
+            tab.title = title
+        }
+        if tabs[index] != tab {
+            tabs[index] = tab
+            persist()
+        }
+    }
+
+    func selectTab(_ id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        selectedTabID = id
+        persist()
+    }
+
+    /// Opens a new tab on the homepage (DuckDuckGo) after the current right-most tab.
+    func addHomeTab(select: Bool = true) {
+        addTab(urlString: Self.homeURL, title: "Home", select: select)
+    }
+
+    /// Legacy name — new tabs open the homepage.
+    func addBlankTab(select: Bool = true) {
+        addHomeTab(select: select)
+    }
+
+    /// Appends a tab after the last open (unpinned) tab — never into the pinned block.
+    func addTab(
+        urlString: String = BrowserSessionController.homeURL,
+        title: String = "New Tab",
+        select: Bool = true
+    ) {
+        let tab = BrowserTabItem(urlString: urlString, title: title, isPinned: false)
+        tabs.append(tab)
+        _ = bridge(for: tab.id)
+        if select {
+            selectedTabID = tab.id
+        }
+        persist()
+    }
+
+    /// Opens `url` in a new page tab, selects it, and loads immediately when a bridge exists.
+    func openURLInNewTab(_ url: URL, select: Bool = true) {
+        let resolved = Self.resolveURL(from: url.absoluteString)
+        let hostTitle = resolved.host ?? "New Tab"
+        addTab(urlString: resolved.absoluteString, title: hostTitle, select: select)
+        if select, let id = tabs.last?.id {
+            bridge(for: id).webView?.load(URLRequest(url: resolved))
+        }
+    }
+
+    /// Inserts an unpinned copy after the source (or just after the pinned block if the source is pinned).
+    func duplicateTab(_ id: UUID, select: Bool = true) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let source = tabs[index]
+        let copy = BrowserTabItem(urlString: source.urlString, title: source.title, isPinned: false)
+        let insertAt: Int
+        if source.isPinned {
+            insertAt = tabs.lastIndex(where: \.isPinned).map { $0 + 1 } ?? tabs.count
+        } else {
+            insertAt = index + 1
+        }
+        tabs.insert(copy, at: insertAt)
+        _ = bridge(for: copy.id)
+        if select {
+            selectedTabID = copy.id
+        }
+        persist()
+    }
+
+    /// Pins or unpins a tab and keeps all pinned tabs contiguous on the left.
+    func setTabPinned(_ id: UUID, pinned: Bool) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        var tab = tabs[index]
+        guard tab.isPinned != pinned else { return }
+        tabs.remove(at: index)
+        tab.isPinned = pinned
+        // Pinned block stays contiguous on the left; unpinned start immediately after.
+        let insertAt = tabs.firstIndex(where: { !$0.isPinned }) ?? tabs.count
+        tabs.insert(tab, at: insertAt)
+        persist()
+    }
+
+    /// Moves `id` in front of `before` (or to the end when `before` is nil).
+    /// Dropping onto a pinned/unpinned neighbor adopts that pin state (Chrome-like).
+    func moveTab(_ id: UUID, before targetID: UUID?) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if let targetID, targetID == id { return }
+
+        var tab = tabs.remove(at: from)
+        if let targetID, let target = tabs.first(where: { $0.id == targetID }) {
+            tab.isPinned = target.isPinned
+        } else {
+            // Trailing drop (Create New Tab chip) → end of unpinned strip.
+            tab.isPinned = false
+        }
+
+        let insertAt: Int
+        if let targetID, let to = tabs.firstIndex(where: { $0.id == targetID }) {
+            insertAt = to
+        } else {
+            insertAt = tabs.count
+        }
+        tabs.insert(tab, at: min(insertAt, tabs.count))
+        tabs = Self.orderedWithPinnedFirst(tabs)
+        persist()
+    }
+
+    func closeTab(_ id: UUID) {
+        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        tabs.remove(at: index)
+        bridges[id] = nil
+        if selectedTabID == id {
+            let nextIndex = min(index, tabs.count - 1)
+            selectedTabID = tabs[nextIndex].id
+        }
+        persist()
+    }
+
+    /// Pinned tabs first (stable within each group), then unpinned.
+    private static func orderedWithPinnedFirst(_ tabs: [BrowserTabItem]) -> [BrowserTabItem] {
+        let pinned = tabs.filter(\.isPinned)
+        let unpinned = tabs.filter { !$0.isPinned }
+        return pinned + unpinned
+    }
+
+    func updateActiveTab(url: String?, title: String?) {
+        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
+        var tab = tabs[index]
+        if let url, !url.isEmpty {
+            tab.urlString = url
+        }
+        if let title {
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                tab.title = trimmed
+            }
+        }
+        tabs[index] = tab
+        persist()
+    }
+
+    /// Keeps open tabs at their current pages but wipes Back/Forward by recreating web views.
+    func clearNavigationHistory() {
+        for index in tabs.indices {
+            let id = tabs[index].id
+            if let url = bridges[id]?.pageURL?.absoluteString, !url.isEmpty {
+                tabs[index].urlString = url
+            }
+            if let title = bridges[id]?.pageTitle {
+                let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    tabs[index].title = trimmed
+                }
+            }
+        }
+        bridges.removeAll()
+        webViewEpoch += 1
+        for tab in tabs {
+            _ = bridge(for: tab.id)
+        }
+        persist()
+    }
+
+    nonisolated static func resolveURL(from input: String) -> URL {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: trimmed), url.scheme != nil, url.host != nil {
+            return url
+        }
+        if trimmed.contains(".") && !trimmed.contains(" "),
+           let url = URL(string: "https://\(trimmed)") {
+            return url
+        }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "duckduckgo.com"
+        components.path = "/"
+        components.queryItems = [URLQueryItem(name: "q", value: trimmed)]
+        if let url = components.url {
+            return url
+        }
+        return URL(string: homeURL) ?? URL(string: "https://duckduckgo.com/") ?? URL(fileURLWithPath: "/")
+    }
+
+    private func persist() {
+        let defaults = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(tabs) {
+            defaults.set(data, forKey: Keys.tabs)
+        }
+        defaults.set(selectedTabID.uuidString, forKey: Keys.selected)
+        if let active = activeTab {
+            defaults.set(active.urlString, forKey: Keys.legacyURL)
+        }
+    }
+}
+
+/// Applies `.draggable` only when a URL is available (avoids dragging empty addresses).
+private struct OptionalURLDragModifier: ViewModifier {
+    let url: URL?
+
+    func body(content: Content) -> some View {
+        if let url {
+            content.draggable(url)
+        } else {
+            content
+        }
+    }
+}
+
+@MainActor
+final class BrowserBridge: ObservableObject {
+    weak var webView: WKWebView?
+    var onStateChange: ((BrowserBridge) -> Void)?
+
+    @Published var pageURL: URL?
+    @Published var pageTitle: String = ""
+    @Published var canGoBack = false
+    @Published var canGoForward = false
+    @Published var isLoading = false
+    @Published var isSecure = false
+
+    func load(_ url: URL) {
+        webView?.load(URLRequest(url: url))
+    }
+
+    func goBack() {
+        webView?.goBack()
+    }
+
+    func goForward() {
+        webView?.goForward()
+    }
+
+    func reload() {
+        guard let webView else { return }
+        if webView.isLoading {
+            webView.stopLoading()
+        } else {
+            webView.reload()
+        }
+    }
+
+    func refreshNavigationState() {
+        guard let webView else { return }
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+        isLoading = webView.isLoading
+        pageURL = webView.url
+        pageTitle = webView.title ?? ""
+        isSecure = webView.hasOnlySecureContent
+        onStateChange?(self)
+    }
+}
+
+private struct BrowserWebView: NSViewRepresentable {
+    @ObservedObject var bridge: BrowserBridge
+    let initialURL: String
+    var onOpenInNewTab: ((URL) -> Void)?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(bridge: bridge, onOpenInNewTab: onOpenInNewTab)
+    }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = true
+        config.websiteDataStore = .default()
+
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsMagnification = true
+        webView.setValue(true, forKey: "drawsBackground")
+
+        context.coordinator.observe(webView)
+        bridge.webView = webView
+
+        if webView.url == nil, let url = URL(string: initialURL) {
+            webView.load(URLRequest(url: url))
+        }
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        bridge.webView = webView
+        context.coordinator.bridge = bridge
+        context.coordinator.onOpenInNewTab = onOpenInNewTab
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        var bridge: BrowserBridge
+        var onOpenInNewTab: ((URL) -> Void)?
+        private var observations: [NSKeyValueObservation] = []
+
+        init(bridge: BrowserBridge, onOpenInNewTab: ((URL) -> Void)?) {
+            self.bridge = bridge
+            self.onOpenInNewTab = onOpenInNewTab
+        }
+
+        func observe(_ webView: WKWebView) {
+            observations = [
+                webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                },
+                webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                },
+                webView.observe(\.isLoading, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                },
+                webView.observe(\.url, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                },
+                webView.observe(\.title, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                },
+                webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                }
+            ]
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            bridge.refreshNavigationState()
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            bridge.refreshNavigationState()
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            bridge.refreshNavigationState()
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+                if let onOpenInNewTab {
+                    onOpenInNewTab(url)
+                } else {
+                    webView.load(URLRequest(url: url))
+                }
+            }
+            return nil
+        }
+    }
+}

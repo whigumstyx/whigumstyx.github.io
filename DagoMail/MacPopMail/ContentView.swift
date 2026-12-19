@@ -1,0 +1,606 @@
+import AppKit
+import SwiftUI
+
+private enum AppWorkspace: String, CaseIterable, Identifiable {
+    case email = "Email"
+    case contacts = "Address Book"
+    case calendar = "Calendar"
+    case browser = "Browser"
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .email: return "envelope.fill"
+        case .contacts: return "person.crop.rectangle.fill"
+        case .calendar: return "calendar"
+        case .browser: return "globe"
+        }
+    }
+
+    var searchPrompt: String {
+        switch self {
+        case .email: return "Search mail"
+        case .contacts: return "Search contacts"
+        case .calendar: return "Search calendar"
+        case .browser: return "Search"
+        }
+    }
+}
+
+struct ContentView: View {
+    @EnvironmentObject private var store: MailStore
+    @EnvironmentObject private var mailService: MailService
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @Environment(\.openWindow) private var openWindow
+
+    @State private var showSettings = false
+    @State private var settingsTabHint: String?
+    @State private var showAttachments = false
+    @State private var searchText = ""
+    @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
+    /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
+    @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
+    /// Mailbox / inbox / Weather-Games column widths (restored after relaunch).
+    @AppStorage(ColumnLayoutStorage.mailboxWidthKey) private var mailboxColumnWidthStorage = ColumnLayoutStorage.mailboxDefault
+    @AppStorage(ColumnLayoutStorage.messageListWidthKey) private var messageListColumnWidthStorage = ColumnLayoutStorage.messageListDefault
+
+    private var mailboxColumnWidth: CGFloat {
+        get { CGFloat(mailboxColumnWidthStorage) }
+        nonmutating set { mailboxColumnWidthStorage = Double(newValue) }
+    }
+
+    private var messageListColumnWidth: CGFloat {
+        get { CGFloat(messageListColumnWidthStorage) }
+        nonmutating set { messageListColumnWidthStorage = Double(newValue) }
+    }
+
+    private var workspace: AppWorkspace {
+        get { AppWorkspace(rawValue: workspaceRaw) ?? .email }
+        nonmutating set { workspaceRaw = newValue.rawValue }
+    }
+
+    private var folder: MailFolder {
+        get { store.selectedFolder }
+        nonmutating set { store.selectedFolder = newValue }
+    }
+
+    private var canReply: Bool {
+        guard let message = selectedMessage else { return false }
+        return message.folder != .drafts
+    }
+
+    private var hasSelection: Bool {
+        !store.selectedMessageIDs.isEmpty
+    }
+
+    private var selectedMessage: MailMessage? {
+        store.selectedMessage
+    }
+
+    /// Sidebar badges show unread only (hidden when zero).
+    private var folderCounts: [MailFolder: Int] {
+        Dictionary(uniqueKeysWithValues: store.allFolders.map { folder in
+            (folder, store.messages(in: folder).filter { !$0.isRead }.count)
+        })
+    }
+
+    private var toolbarModel: MailToolbarModel {
+        MailToolbarModel(
+            store: store,
+            mailService: mailService,
+            appearance: appearance,
+            mailActionsEnabled: workspace == .email,
+            canReply: canReply,
+            hasSelection: hasSelection,
+            selectedMessage: selectedMessage,
+            onCompose: startCompose,
+            onSend: startSend,
+            onReply: startReply,
+            onReplyAll: startReplyAll,
+            onForward: startForward,
+            onTrash: {
+                trashMessages(Array(store.selectedMessageIDs))
+            },
+            onJunk: {
+                markSpam(Array(store.selectedMessageIDs))
+            },
+            onShowAttachments: { showAttachments = true },
+            onShowSettings: { showSettings = true },
+            onPrint: printSelectedMessage,
+            onMove: { destination in
+                _ = moveMessages(Array(store.selectedMessageIDs), to: destination)
+            }
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch workspace {
+                case .email:
+                    HStack(spacing: 0) {
+                        mainSplit
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        linksRail
+                    }
+                case .contacts:
+                    AddressBookView(searchText: searchText)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .calendar:
+                    CalendarView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .browser:
+                    BrowserView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .tint(appearance.accentColor)
+            .background(appearance.windowBackground)
+            .preferredColorScheme(appearance.preferredColorScheme)
+            // Title omitted — workspace name already appears in the leading tab switcher.
+            .navigationTitle("")
+            .searchable(text: $searchText, placement: .toolbar, prompt: workspace.searchPrompt)
+            // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
+            // Keep mail item IDs present in every workspace so saved customizations
+            // never call indexOfID on missing items (SwiftUI EXC_BREAKPOINT freeze).
+            // Workspace tabs sit on the leading edge of the same toolbar row.
+            .toolbar(id: "dagomail.main.v8") {
+                ToolbarItem(id: "workspace-switcher", placement: .navigation) {
+                    workspaceTabs
+                }
+                MailToolbarPrimary(model: toolbarModel)
+                MailToolbarSecondary(model: toolbarModel)
+            }
+            .toolbarRole(.editor)
+            .safeAreaInset(edge: .bottom) {
+                if workspace == .email {
+                    statusBar
+                }
+            }
+            .sheet(isPresented: $showSettings, onDismiss: { settingsTabHint = nil }) {
+                SettingsView(
+                    settings: store.account,
+                    onSave: { settings, password in
+                        try store.saveAccount(settings)
+                        if password.isEmpty {
+                            try KeychainStore.deletePassword()
+                        } else {
+                            try KeychainStore.savePassword(password)
+                        }
+                    },
+                    initialTabRaw: settingsTabHint
+                )
+                .environmentObject(appearance)
+                .environmentObject(SignatureStore.shared)
+                .environmentObject(SavedAddressStore.shared)
+                .environmentObject(MailBlacklistStore.shared)
+                .environmentObject(BrowserFavoritesStore.shared)
+                .environmentObject(BrowserVisitHistoryStore.shared)
+                .environmentObject(CalendarStore.shared)
+                .frame(width: SettingsView.preferredWidth, height: SettingsView.preferredHeight)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab)) { note in
+                settingsTabHint = note.userInfo?["tab"] as? String
+                showSettings = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL)) { note in
+                let raw: String?
+                if let string = note.userInfo?["url"] as? String {
+                    raw = string
+                } else if let url = note.userInfo?["url"] as? URL {
+                    raw = url.absoluteString
+                } else {
+                    raw = nil
+                }
+                guard let raw, let url = URL(string: raw) else { return }
+                BrowserSessionController.shared.openURLInNewTab(url, select: true)
+                workspace = .browser
+            }
+            .sheet(isPresented: $showAttachments) {
+                AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
+            }
+            .task(id: mailCheckIntervalMinutes) {
+                await runAutoMailCheckLoop()
+            }
+            .onAppear {
+                // Do not mutate NSToolbar here — touching allowsUserCustomization /
+                // autosavesConfiguration during SwiftUI applyItemCustomizations
+                // (e.g. right after Customize Toolbar…) causes EXC_BREAKPOINT freezes.
+                if store.selectedMessageIDs.isEmpty,
+                   let first = store.messages(in: folder).first?.id {
+                    store.selectMessages([first], focusing: first)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
+                startSend()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportMail)) { _ in
+                Task { await mailService.importMail(destination: store.selectedFolder) }
+            }
+            .onChange(of: store.focusedMessageID) { _, newValue in
+                guard let newValue else { return }
+                try? store.markRead(newValue, isRead: true)
+                Task { await mailService.ensureAttachments(for: newValue) }
+            }
+            .onChange(of: workspaceRaw) { _, _ in
+                searchText = ""
+            }
+        }
+    }
+
+    /// Folder title above the message list (workspace switcher lives in the toolbar).
+    private var inboxColumnHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Label(store.displayName(for: folder), systemImage: folder.systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .lineLimit(1)
+                .help(store.displayName(for: folder))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(appearance.themeTemplate.chromeBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+    }
+
+    /// Email / Calendar / Browser — leading toolbar controls, sized up from the old header chips.
+    private var workspaceTabs: some View {
+        HStack(spacing: 4) {
+            ForEach(AppWorkspace.allCases) { tab in
+                let active = workspace == tab
+                Button {
+                    workspaceRaw = tab.rawValue
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: tab.systemImage)
+                            .font(.system(size: 14, weight: .semibold))
+                        Text(tab.rawValue)
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .foregroundStyle(tabForeground(active: active))
+                    .background(tabBackground(active: active))
+                    .overlay {
+                        if appearance.themeTemplate == .tron {
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .strokeBorder(
+                                    active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronLine,
+                                    lineWidth: 1
+                                )
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(tab.rawValue)
+            }
+        }
+    }
+
+    private func tabForeground(active: Bool) -> Color {
+        if appearance.themeTemplate == .tron {
+            return active ? AppThemeTemplate.tronPanel : AppThemeTemplate.tronCyanSoft
+        }
+        return active ? Color.primary : Color.secondary
+    }
+
+    private func tabBackground(active: Bool) -> Color {
+        if appearance.themeTemplate == .tron {
+            return active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronCyan.opacity(0.08)
+        }
+        return active ? Color.primary.opacity(0.1) : Color.clear
+    }
+
+    /// Trailing Weather | Games column.
+    private var linksRail: some View {
+        RightSideRail()
+            .frame(maxHeight: .infinity)
+    }
+
+    private var mainSplit: some View {
+        HStack(spacing: 0) {
+            SidebarView(
+                selection: $store.selectedFolder,
+                counts: folderCounts,
+                onDropMessage: { ids, destination in
+                    moveMessages(ids, to: destination)
+                }
+            )
+            .frame(width: mailboxColumnWidth)
+            .frame(maxHeight: .infinity)
+            .background(appearance.sidebarBackground)
+            .dagoLayoutOutline(
+                appearance.themeTemplate.mailboxOutline,
+                enabled: appearance.showsLayoutOutlines
+            )
+
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { mailboxColumnWidth },
+                    set: { mailboxColumnWidth = $0 }
+                ),
+                minWidth: ColumnLayoutStorage.mailboxMin,
+                maxWidth: ColumnLayoutStorage.mailboxMax,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize mailboxes"
+            )
+
+            VStack(spacing: 0) {
+                inboxColumnHeader
+                MessageListView(
+                    folder: folder,
+                    messages: store.messages(in: folder),
+                    searchText: searchText,
+                    selectedIDs: $store.selectedMessageIDs,
+                    onMove: { ids, destination in
+                        _ = moveMessages(ids, to: destination)
+                    },
+                    onMoveToTrash: trashMessages,
+                    onMarkSpam: markSpam,
+                    onDeleteForever: deleteForever,
+                    onToggleRead: { id, isRead in
+                        try? store.markRead(id, isRead: isRead)
+                    },
+                    onSetFlag: { id, color in
+                        try? mailService.setFlag(id, color: color)
+                    },
+                    onToggleFlag: { id in
+                        try? mailService.toggleFlag(id)
+                    },
+                    onReply: { message in
+                        presentCompose(.reply(message))
+                    },
+                    onReplyAll: { message in
+                        presentCompose(.replyAll(message))
+                    },
+                    onForward: { message in
+                        presentCompose(.forward(message))
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(width: messageListColumnWidth)
+            .frame(maxHeight: .infinity)
+            .background(appearance.themeTemplate.listBackground)
+            .dagoLayoutOutline(
+                appearance.themeTemplate.contentOutline,
+                enabled: appearance.showsLayoutOutlines
+            )
+            .onChange(of: store.selectedFolder) { _, _ in
+                if let first = store.messages(in: store.selectedFolder).first?.id {
+                    store.selectMessages([first], focusing: first)
+                } else {
+                    store.clearMessageSelection()
+                }
+            }
+
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { messageListColumnWidth },
+                    set: { messageListColumnWidth = $0 }
+                ),
+                minWidth: ColumnLayoutStorage.messageListMin,
+                maxWidth: ColumnLayoutStorage.messageListMax,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize message list"
+            )
+
+            MessageDetailView(
+                message: selectedMessage,
+                onReply: { _ in startReply() },
+                onReplyAll: { _ in startReplyAll() },
+                onForward: { _ in startForward() },
+                onSetFlag: { message, color in
+                    try? mailService.setFlag(message.id, color: color)
+                },
+                onToggleFlag: { message in
+                    try? mailService.toggleFlag(message.id)
+                },
+                onMarkSpam: { message in
+                    markSpam([message.id])
+                },
+                onTrash: { message in
+                    trashMessages([message.id])
+                },
+                onDeleteForever: { message in
+                    deleteForever([message.id])
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(appearance.themeTemplate.readerBackground)
+            // No full-box outline on detail — that drew the dark bar across list + reading pane.
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func printSelectedMessage() {
+        guard let message = selectedMessage else { return }
+        let text = """
+        From: \(message.from)
+        To: \(message.to)
+        Date: \(message.date.formatted())
+        Subject: \(message.displaySubject)
+
+        \(message.body.isEmpty ? message.preview : message.body)
+        """
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
+        view.string = text
+        let printInfo = NSPrintInfo.shared
+        printInfo.horizontalPagination = .fit
+        printInfo.verticalPagination = .automatic
+        let op = NSPrintOperation(view: view, printInfo: printInfo)
+        op.showsPrintPanel = true
+        op.showsProgressPanel = true
+        op.run()
+    }
+
+    private func presentCompose(_ mode: ComposeMode) {
+        let sessionID = ComposeSessionStore.shared.register(mode)
+        openWindow(id: "compose", value: sessionID)
+    }
+
+    /// Periodic Get Mail while an interval > 0 is selected in the Get Mail menu.
+    private func runAutoMailCheckLoop() async {
+        let minutes = mailCheckIntervalMinutes
+        guard minutes > 0 else { return }
+        let nanos = UInt64(minutes) * 60 * 1_000_000_000
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(nanoseconds: nanos)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await mailService.checkMail()
+        }
+    }
+
+    private func startCompose() {
+        if folder == .drafts, let selectedMessage {
+            presentCompose(.draft(selectedMessage))
+        } else {
+            presentCompose(.new)
+        }
+    }
+
+    private func startSend() {
+        if let selectedMessage, selectedMessage.folder == .drafts {
+            presentCompose(.draft(selectedMessage))
+        } else {
+            presentCompose(.new)
+        }
+    }
+
+    private func startReply() {
+        guard let message = selectedMessage, canReply else { return }
+        presentCompose(.reply(message))
+    }
+
+    private func startReplyAll() {
+        guard let message = selectedMessage, canReply else { return }
+        presentCompose(.replyAll(message))
+    }
+
+    private func startForward() {
+        guard let message = selectedMessage, canReply else { return }
+        presentCompose(.forward(message))
+    }
+
+    @discardableResult
+    private func moveMessages(_ ids: [UUID], to destination: MailFolder) -> Bool {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return false }
+        let prior = store.messages(in: folder).map(\.id)
+        var moved = Set<UUID>()
+        do {
+            for id in unique {
+                guard let message = store.messages.first(where: { $0.id == id }) else { continue }
+                guard message.folder != destination else { continue }
+                try mailService.move(id, to: destination)
+                moved.insert(id)
+            }
+            if !moved.isEmpty {
+                store.selectNeighbor(afterRemoving: moved, fromOrderedIDs: prior)
+            }
+            return !moved.isEmpty
+        } catch {
+            mailService.lastError = error.localizedDescription
+            if !moved.isEmpty {
+                store.selectNeighbor(afterRemoving: moved, fromOrderedIDs: prior)
+            }
+            return !moved.isEmpty
+        }
+    }
+
+    private func trashMessages(_ ids: [UUID]) {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return }
+        let prior = store.messages(in: folder).map(\.id)
+        var removed = Set<UUID>()
+        do {
+            for id in unique {
+                try mailService.moveToTrash(id)
+                removed.insert(id)
+            }
+            store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+        } catch {
+            mailService.lastError = error.localizedDescription
+            if !removed.isEmpty {
+                store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+            }
+        }
+    }
+
+    private func markSpam(_ ids: [UUID]) {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return }
+        let prior = store.messages(in: folder).map(\.id)
+        var removed = Set<UUID>()
+        do {
+            for id in unique {
+                try mailService.markAsSpam(id)
+                removed.insert(id)
+            }
+            store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+        } catch {
+            mailService.lastError = error.localizedDescription
+            if !removed.isEmpty {
+                store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+            }
+        }
+    }
+
+    private func deleteForever(_ ids: [UUID]) {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return }
+        let prior = store.messages(in: folder).map(\.id)
+        var removed = Set<UUID>()
+        do {
+            for id in unique {
+                try mailService.deleteForever(id)
+                removed.insert(id)
+            }
+            store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+        } catch {
+            mailService.lastError = error.localizedDescription
+            if !removed.isEmpty {
+                store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusBar: some View {
+        if mailService.isBusy || mailService.statusMessage != nil || mailService.lastError != nil {
+            HStack(spacing: 10) {
+                if mailService.isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                if let error = mailService.lastError {
+                    Text(error)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                } else if let status = mailService.statusMessage {
+                    Text(status)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer()
+            }
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+}
