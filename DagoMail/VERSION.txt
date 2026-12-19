@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v189-inbox-swipe-repeat
+DagoMail build stamp: 2026-12-19-dagomail-v190-org-contact-merge

@@ -5,6 +5,8 @@ import SwiftUI
 struct ContactInfoDraft {
     var displayName: String = ""
     var email: String = ""
+    /// Extra addresses on the card, one per line (or comma-separated).
+    var additionalEmailsText: String = ""
     var isCompany: Bool = false
     var company: String = ""
     var jobTitle: String = ""
@@ -44,6 +46,7 @@ struct ContactInfoDraft {
         return ContactInfoDraft(
             displayName: contact.displayName,
             email: contact.email,
+            additionalEmailsText: contact.additionalEmails.joined(separator: "\n"),
             isCompany: contact.isCompany,
             company: contact.company,
             jobTitle: contact.jobTitle,
@@ -87,7 +90,12 @@ struct ContactInfoDraft {
     func applying(to contact: SavedContact) -> SavedContact {
         var next = contact
         next.displayName = displayName
-        next.email = email
+        next.email = SavedAddressStore.normalize(MailAddressParsing.extract(email))
+        let primary = next.email
+        next.additionalEmails = additionalEmailsText
+            .split(whereSeparator: { $0.isNewline || $0 == "," || $0 == ";" })
+            .map { SavedAddressStore.normalize(MailAddressParsing.extract(String($0))) }
+            .filter { SavedAddressStore.looksLikeEmail($0) && $0 != primary }
         next.isCompany = isCompany
         next.company = company
         next.jobTitle = jobTitle
@@ -130,6 +138,11 @@ struct ContactInfoFieldsView: View {
                         TextField("Email", text: $draft.email)
                             .textFieldStyle(.plain)
                     }
+                    labeledStatic(label: "also") {
+                        TextField("Other emails (one per line)", text: $draft.additionalEmailsText, axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .lineLimit(2...6)
+                    }
                 }
                 labeledStatic(label: "home page") {
                     TextField("URL", text: $draft.homepageURL)
@@ -147,6 +160,13 @@ struct ContactInfoFieldsView: View {
                 if showsEmailField, !draft.email.isEmpty {
                     labeledStatic(label: "email") {
                         Text(draft.email).textSelection(.enabled)
+                    }
+                }
+                if showsEmailField, !draft.additionalEmailsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    labeledStatic(label: "also") {
+                        Text(draft.additionalEmailsText)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if !draft.homepageURL.isEmpty {

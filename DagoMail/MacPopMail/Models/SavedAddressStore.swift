@@ -145,7 +145,10 @@ struct ContactInstantMessage: Identifiable, Codable, Hashable {
 /// One address-book entry (email + optional name/photo + Contacts-style info).
 struct SavedContact: Identifiable, Codable, Hashable {
     var id: UUID
+    /// Primary email (shown on the card / used for compose by default).
     var email: String
+    /// Extra addresses on the same card (e.g. noreply@ + support@ at one company).
+    var additionalEmails: [String]
     var displayName: String
     /// Relative filename under Application Support/DagoMail/ContactImages.
     var imageFileName: String?
@@ -164,6 +167,7 @@ struct SavedContact: Identifiable, Codable, Hashable {
     init(
         id: UUID = UUID(),
         email: String,
+        additionalEmails: [String] = [],
         displayName: String = "",
         imageFileName: String? = nil,
         phone: String = "",
@@ -178,6 +182,10 @@ struct SavedContact: Identifiable, Codable, Hashable {
     ) {
         self.id = id
         self.email = SavedAddressStore.normalize(email)
+        let primary = self.email
+        self.additionalEmails = additionalEmails
+            .map { SavedAddressStore.normalize($0) }
+            .filter { SavedAddressStore.looksLikeEmail($0) && $0 != primary }
         self.displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         self.imageFileName = imageFileName
         self.company = company.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -197,7 +205,7 @@ struct SavedContact: Identifiable, Codable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, email, displayName, imageFileName, phone, company, jobTitle, notes
+        case id, email, additionalEmails, displayName, imageFileName, phone, company, jobTitle, notes
         case isCompany, homepageURL, phones, addresses, instantMessages
     }
 
@@ -205,6 +213,10 @@ struct SavedContact: Identifiable, Codable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         email = try c.decode(String.self, forKey: .email)
+        let primary = SavedAddressStore.normalize(email)
+        additionalEmails = (try c.decodeIfPresent([String].self, forKey: .additionalEmails) ?? [])
+            .map { SavedAddressStore.normalize($0) }
+            .filter { SavedAddressStore.looksLikeEmail($0) && $0 != primary }
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? ""
         imageFileName = try c.decodeIfPresent(String.self, forKey: .imageFileName)
         let legacyPhone = try c.decodeIfPresent(String.self, forKey: .phone) ?? ""
@@ -227,6 +239,7 @@ struct SavedContact: Identifiable, Codable, Hashable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(email, forKey: .email)
+        try c.encode(additionalEmails, forKey: .additionalEmails)
         try c.encode(displayName, forKey: .displayName)
         try c.encodeIfPresent(imageFileName, forKey: .imageFileName)
         try c.encode(primaryPhoneNumber, forKey: .phone)
@@ -238,6 +251,31 @@ struct SavedContact: Identifiable, Codable, Hashable {
         try c.encode(phones, forKey: .phones)
         try c.encode(addresses, forKey: .addresses)
         try c.encode(instantMessages, forKey: .instantMessages)
+    }
+
+    /// Primary + additional, de-duplicated.
+    var allEmails: [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for address in [email] + additionalEmails {
+            let normalized = SavedAddressStore.normalize(address)
+            guard SavedAddressStore.looksLikeEmail(normalized), seen.insert(normalized).inserted else { continue }
+            result.append(normalized)
+        }
+        return result
+    }
+
+    @discardableResult
+    mutating func addEmailAddress(_ raw: String) -> Bool {
+        let normalized = SavedAddressStore.normalize(MailAddressParsing.extract(raw))
+        guard SavedAddressStore.looksLikeEmail(normalized) else { return false }
+        if email == normalized || additionalEmails.contains(normalized) { return false }
+        if email.isEmpty {
+            email = normalized
+        } else {
+            additionalEmails.append(normalized)
+        }
+        return true
     }
 
     /// First non-empty phone number (Call button / legacy `phone`).
@@ -280,7 +318,7 @@ struct SavedContact: Identifiable, Codable, Hashable {
         let phoneBits = phones.map(\.number).joined(separator: " ")
         let addressBits = addresses.map { [$0.street, $0.cityStateZIP, $0.country].joined(separator: " ") }.joined(separator: " ")
         let imBits = instantMessages.map(\.username).joined(separator: " ")
-        return [email, displayName, company, jobTitle, phoneBits, homepageURL, addressBits, imBits, notes]
+        return (allEmails + [displayName, company, jobTitle, phoneBits, homepageURL, addressBits, imBits, notes])
             .joined(separator: " ")
             .lowercased()
     }
@@ -297,7 +335,7 @@ final class SavedAddressStore: ObservableObject {
 
     /// Convenience: sorted emails (for callers that only need addresses).
     var addresses: [String] {
-        contacts.map(\.email).sorted()
+        Array(Set(contacts.flatMap(\.allEmails))).sorted()
     }
 
     private enum Keys {
@@ -306,7 +344,12 @@ final class SavedAddressStore: ObservableObject {
     }
 
     private init() {
-        contacts = Self.loadContacts()
+        var loaded = Self.loadContacts()
+        if Self.consolidateOrganizationContacts(in: &loaded) {
+            contacts = loaded.sorted { $0.email < $1.email }
+        } else {
+            contacts = loaded
+        }
     }
 
     private static func loadContacts() -> [SavedContact] {
@@ -329,7 +372,7 @@ final class SavedAddressStore: ObservableObject {
     func contact(forEmail raw: String) -> SavedContact? {
         let email = Self.normalize(MailAddressParsing.extract(raw))
         guard !email.isEmpty else { return nil }
-        return contacts.first { $0.email == email }
+        return contacts.first { $0.allEmails.contains(email) }
     }
 
     func image(forEmail raw: String) -> NSImage? {
@@ -365,19 +408,215 @@ final class SavedAddressStore: ObservableObject {
         for part in parts {
             let email = Self.normalize(MailAddressParsing.extract(part))
             guard Self.looksLikeEmail(email) else { continue }
-            if let index = contacts.firstIndex(where: { $0.email == email }) {
-                if contacts[index].displayName.isEmpty,
-                   let name = MailAddressParsing.displayName(from: part) {
-                    contacts[index].displayName = name
-                    changed = true
-                }
-            } else {
-                let name = MailAddressParsing.displayName(from: part) ?? ""
-                contacts.append(SavedContact(email: email, displayName: name))
+            let name = MailAddressParsing.displayName(from: part) ?? ""
+            if Self.mergeAddress(email, displayName: name, into: &contacts) {
                 changed = true
             }
         }
         return changed
+    }
+
+    /// Adds `email` to an existing card when possible (same person / same org domain),
+    /// otherwise creates a new contact. Returns whether `contacts` changed.
+    @discardableResult
+    private static func mergeAddress(
+        _ email: String,
+        displayName name: String,
+        into contacts: inout [SavedContact]
+    ) -> Bool {
+        if let index = contacts.firstIndex(where: { $0.allEmails.contains(email) }) {
+            if contacts[index].displayName.isEmpty, !name.isEmpty {
+                contacts[index].displayName = name
+                return true
+            }
+            return false
+        }
+
+        let domain = emailDomain(email)
+        let personName = personLikeDisplayName(name)
+        let roleAddress = isOrganizationalLocalPart(email)
+
+        // Same person name at the same company domain → one card with multiple emails.
+        if let personName, let domain, !isPublicMailDomain(domain) {
+            if let index = contacts.firstIndex(where: {
+                !$0.isCompany
+                    && personLikeDisplayName($0.displayName) == personName
+                    && $0.allEmails.contains(where: { emailDomain($0) == domain })
+            }) {
+                return contacts[index].addEmailAddress(email)
+            }
+        }
+
+        // Role / unlabeled corporate senders (noreply@, support@, “Acme” <info@…>) → one org card.
+        if let domain, !isPublicMailDomain(domain), roleAddress || personName == nil {
+            if let index = contacts.firstIndex(where: { isOrganizationContact($0, domain: domain) }) {
+                var changed = contacts[index].addEmailAddress(email)
+                if contacts[index].displayName.isEmpty, !name.isEmpty {
+                    contacts[index].displayName = name
+                    changed = true
+                }
+                if contacts[index].company.isEmpty {
+                    contacts[index].company = prettyOrganizationName(domain)
+                    changed = true
+                }
+                contacts[index].isCompany = true
+                return changed
+            }
+            contacts.append(
+                SavedContact(
+                    email: email,
+                    displayName: name.isEmpty ? prettyOrganizationName(domain) : name,
+                    company: prettyOrganizationName(domain),
+                    isCompany: true
+                )
+            )
+            return true
+        }
+
+        // Free-mail or a named person → their own contact.
+        contacts.append(
+            SavedContact(
+                email: email,
+                displayName: name,
+                company: (domain != nil && !isPublicMailDomain(domain)) ? prettyOrganizationName(domain!) : ""
+            )
+        )
+        return true
+    }
+
+    private static func isOrganizationContact(_ contact: SavedContact, domain: String) -> Bool {
+        let emails = contact.allEmails
+        guard emails.contains(where: { emailDomain($0) == domain }) else { return false }
+        if contact.isCompany { return true }
+        if let companyDomain = emailDomain(contact.email), companyDomain == domain, contact.company.isEmpty {
+            // Single-domain card with only role-like addresses → treat as org.
+            return emails.allSatisfy { isOrganizationalLocalPart($0) || personLikeDisplayName(contact.displayName) == nil }
+        }
+        let company = contact.company.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let pretty = prettyOrganizationName(domain).lowercased()
+        return company == domain || company == pretty || company.contains(pretty)
+    }
+
+    /// Collapse existing one-email-per-role duplicates into org cards (and same-name people).
+    @discardableResult
+    private static func consolidateOrganizationContacts(in contacts: inout [SavedContact]) -> Bool {
+        guard contacts.count > 1 else { return false }
+        var changed = false
+        var i = 0
+        while i < contacts.count {
+            let current = contacts[i]
+            guard let domain = emailDomain(current.email), !isPublicMailDomain(domain) else {
+                i += 1
+                continue
+            }
+            let currentIsOrg = current.isCompany
+                || isOrganizationalLocalPart(current.email)
+                || personLikeDisplayName(current.displayName) == nil
+            let currentPerson = personLikeDisplayName(current.displayName)
+
+            var j = i + 1
+            while j < contacts.count {
+                let other = contacts[j]
+                guard other.allEmails.contains(where: { emailDomain($0) == domain }) else {
+                    j += 1
+                    continue
+                }
+                let otherPerson = personLikeDisplayName(other.displayName)
+                let otherIsOrg = other.isCompany
+                    || other.allEmails.allSatisfy { isOrganizationalLocalPart($0) }
+                    || otherPerson == nil
+
+                let mergePeople = currentPerson != nil && currentPerson == otherPerson
+                let mergeOrgs = currentIsOrg && otherIsOrg
+                guard mergePeople || mergeOrgs else {
+                    j += 1
+                    continue
+                }
+
+                for address in other.allEmails {
+                    _ = contacts[i].addEmailAddress(address)
+                }
+                if contacts[i].displayName.isEmpty, !other.displayName.isEmpty {
+                    contacts[i].displayName = other.displayName
+                }
+                if contacts[i].company.isEmpty {
+                    contacts[i].company = other.company.isEmpty ? prettyOrganizationName(domain) : other.company
+                }
+                if contacts[i].jobTitle.isEmpty { contacts[i].jobTitle = other.jobTitle }
+                if contacts[i].notes.isEmpty { contacts[i].notes = other.notes }
+                if contacts[i].imageFileName == nil { contacts[i].imageFileName = other.imageFileName }
+                if other.isCompany || mergeOrgs { contacts[i].isCompany = true }
+                if contacts[i].phones.allSatisfy(\.isBlank) { contacts[i].phones = other.phones }
+                if contacts[i].addresses.allSatisfy(\.isBlank) { contacts[i].addresses = other.addresses }
+                contacts.remove(at: j)
+                changed = true
+            }
+            i += 1
+        }
+        return changed
+    }
+
+    nonisolated private static func emailDomain(_ email: String) -> String? {
+        let normalized = normalize(email)
+        guard let at = normalized.firstIndex(of: "@") else { return nil }
+        let domain = String(normalized[normalized.index(after: at)...])
+        return domain.isEmpty ? nil : domain
+    }
+
+    /// Gmail / Yahoo / etc. — never collapse into one “organization” card.
+    nonisolated private static func isPublicMailDomain(_ domain: String?) -> Bool {
+        guard let domain else { return true }
+        let publicDomains: Set<String> = [
+            "gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "yahoo.co.uk",
+            "hotmail.com", "outlook.com", "live.com", "msn.com", "icloud.com", "me.com", "mac.com",
+            "aol.com", "protonmail.com", "proton.me", "pm.me", "fastmail.com", "gmx.com", "gmx.net",
+            "mail.com", "zoho.com", "yandex.com", "yandex.ru", "qq.com", "163.com", "126.com",
+            "hey.com", "tutanota.com", "tutamail.com", "mailfence.com"
+        ]
+        return publicDomains.contains(domain)
+    }
+
+    nonisolated private static func isOrganizationalLocalPart(_ email: String) -> Bool {
+        guard let at = email.firstIndex(of: "@") else { return false }
+        let local = String(email[..<at])
+            .replacingOccurrences(of: ".", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .replacingOccurrences(of: "_", with: "")
+        let roles: Set<String> = [
+            "noreply", "donotreply", "nodreply", "noresponse", "automated", "mailerdaemon",
+            "postmaster", "support", "help", "helpdesk", "info", "contact", "hello", "hi",
+            "sales", "marketing", "newsletter", "news", "notify", "notifications", "notification",
+            "alerts", "alert", "billing", "invoice", "invoices", "accounts", "account",
+            "admin", "administrator", "office", "team", "service", "services", "customerservice",
+            "custserv", "welcome", "updates", "update", "orders", "order", "shipping",
+            "feedback", "survey", "security", "privacy", "legal", "hr", "jobs", "careers",
+            "press", "media", "webmaster", "hostmaster", "abuse", "root"
+        ]
+        if roles.contains(local) { return true }
+        return local.hasPrefix("noreply") || local.hasPrefix("donotreply")
+    }
+
+    /// "Ada Lovelace" / "Ada L." → person; "Acme Inc" / empty → not.
+    nonisolated private static func personLikeDisplayName(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        let lower = name.lowercased()
+        let companyHints = ["inc", "llc", "ltd", "corp", "company", "team", "support", "mail", "noreply"]
+        if companyHints.contains(where: { lower == $0 || lower.hasSuffix(" \($0)") || lower.hasSuffix(" \($0).") }) {
+            return nil
+        }
+        let parts = name.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard parts.count >= 2 else { return nil }
+        // Require at least two capitalized-looking tokens (First Last).
+        let alphaParts = parts.filter { $0.first?.isLetter == true }
+        guard alphaParts.count >= 2 else { return nil }
+        return parts.map { $0.lowercased() }.joined(separator: " ")
+    }
+
+    nonisolated private static func prettyOrganizationName(_ domain: String) -> String {
+        let host = domain.split(separator: ".").first.map(String.init) ?? domain
+        guard let first = host.first else { return domain }
+        return String(first).uppercased() + host.dropFirst()
     }
 
     func update(
@@ -398,7 +637,7 @@ final class SavedAddressStore: ObservableObject {
         let newEmail = Self.normalize(MailAddressParsing.extract(newRaw))
         guard Self.looksLikeEmail(newEmail) else { return }
         // Prevent colliding with another contact's email.
-        if contacts.contains(where: { $0.id != id && $0.email == newEmail }) {
+        if contacts.contains(where: { $0.id != id && $0.allEmails.contains(newEmail) }) {
             return
         }
         contacts[index].email = newEmail
@@ -433,7 +672,7 @@ final class SavedAddressStore: ObservableObject {
         guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
         let newEmail = Self.normalize(MailAddressParsing.extract(contact.email))
         guard Self.looksLikeEmail(newEmail) else { return }
-        if contacts.contains(where: { $0.id != contact.id && $0.email == newEmail }) {
+        if contacts.contains(where: { $0.id != contact.id && $0.allEmails.contains(newEmail) }) {
             return
         }
         var next = contact
@@ -460,7 +699,7 @@ final class SavedAddressStore: ObservableObject {
     ) {
         let email = Self.normalize(MailAddressParsing.extract(raw))
         guard Self.looksLikeEmail(email) else { return }
-        if let index = contacts.firstIndex(where: { $0.email == email }) {
+        if let index = contacts.firstIndex(where: { $0.allEmails.contains(email) }) {
             if !displayName.isEmpty, contacts[index].displayName.isEmpty {
                 contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
             }
@@ -527,7 +766,7 @@ final class SavedAddressStore: ObservableObject {
 
     func remove(_ email: String) {
         let target = Self.normalize(email)
-        guard let contact = contacts.first(where: { $0.email == target }) else { return }
+        guard let contact = contacts.first(where: { $0.allEmails.contains(target) }) else { return }
         removeContact(id: contact.id)
     }
 
@@ -582,6 +821,7 @@ final class SavedAddressStore: ObservableObject {
             }
         }
         guard !next.isEmpty else { return }
+        _ = Self.consolidateOrganizationContacts(in: &next)
         contacts = next.sorted { $0.email < $1.email }
     }
 
@@ -594,6 +834,7 @@ final class SavedAddressStore: ObservableObject {
             if ingest(header: message.from, into: &next) { changed = true }
             if ingest(header: message.replyTo, into: &next) { changed = true }
         }
+        if Self.consolidateOrganizationContacts(in: &next) { changed = true }
         guard changed else { return }
         contacts = next.sorted { $0.email < $1.email }
     }
@@ -603,7 +844,7 @@ final class SavedAddressStore: ObservableObject {
             UserDefaults.standard.set(data, forKey: Keys.contacts)
         }
         // Keep legacy key in sync for older code paths / recovery.
-        let emails = contacts.map(\.email)
+        let emails = Array(Set(contacts.flatMap(\.allEmails))).sorted()
         if let data = try? JSONEncoder().encode(emails) {
             UserDefaults.standard.set(data, forKey: Keys.addresses)
         }
