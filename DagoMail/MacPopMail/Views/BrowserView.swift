@@ -442,8 +442,8 @@ struct BrowserView: View {
     private var createNewTabChip: some View {
         let shape = FolderTabShape(cornerRadius: 7, slant: 14)
         return Button {
-            session.addBlankTab()
-            addressText = ""
+            session.addHomeTab()
+            addressText = BrowserSessionController.homeURL
             focusAddressBarSelectingAll()
         } label: {
             HStack(spacing: 6) {
@@ -1044,14 +1044,19 @@ final class BrowserSessionController: ObservableObject {
         persist()
     }
 
-    /// Opens a blank tab after the current right-most tab.
+    /// Opens a new tab on the homepage (DuckDuckGo) after the current right-most tab.
+    func addHomeTab(select: Bool = true) {
+        addTab(urlString: Self.homeURL, title: "Home", select: select)
+    }
+
+    /// Legacy name — new tabs open the homepage.
     func addBlankTab(select: Bool = true) {
-        addTab(urlString: Self.blankURL, title: "New Tab", select: select)
+        addHomeTab(select: select)
     }
 
     /// Appends a tab after the last open (unpinned) tab — never into the pinned block.
     func addTab(
-        urlString: String = BrowserSessionController.blankURL,
+        urlString: String = BrowserSessionController.homeURL,
         title: String = "New Tab",
         select: Bool = true
     ) {

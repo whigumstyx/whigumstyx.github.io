@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v161-url-select-all
+DagoMail build stamp: 2026-12-19-dagomail-v162-new-tab-homepage
