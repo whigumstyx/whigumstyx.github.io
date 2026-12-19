@@ -310,6 +310,9 @@ private struct SwipeableMessageRow<Preview: View>: View {
     @State private var offset: CGFloat = 0
     @State private var isDragging = false
 
+    /// Settle open/close — ease in and out (finger-follow stays un-eased while dragging).
+    private static let settleAnimation = Animation.easeInOut(duration: 0.34)
+
     private var revealWidth: CGFloat {
         if showComposeActions {
             // 4×52pt buttons + 3×6pt gaps + 16pt padding
@@ -368,6 +371,9 @@ private struct SwipeableMessageRow<Preview: View>: View {
                     onEnded: { translation, predicted in
                         isDragging = false
                         finishSwipe(translation: translation, predicted: predicted)
+                    },
+                    onDismiss: {
+                        close()
                     }
                 )
                 .frame(width: proxy.size.width, height: proxy.size.height)
@@ -423,7 +429,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
         let target: CGFloat = isOpen ? -revealWidth : 0
         guard abs(offset - target) > 0.5 else { return }
         if animated {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            withAnimation(Self.settleAnimation) {
                 offset = target
             }
         } else {
@@ -435,7 +441,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
         let current = min(0, max(-revealWidth, translation))
         let projected = min(0, max(-revealWidth, predicted))
         let shouldOpen = projected < -(revealWidth * 0.45) || current < -(revealWidth * 0.45)
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+        withAnimation(Self.settleAnimation) {
             if shouldOpen {
                 offset = -revealWidth
                 onOpenChange(true)
@@ -513,7 +519,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 
     private func close() {
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+        withAnimation(Self.settleAnimation) {
             offset = 0
             onOpenChange(false)
         }

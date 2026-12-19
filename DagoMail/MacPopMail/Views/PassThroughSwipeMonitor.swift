@@ -15,6 +15,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
     var isOpen: Bool
     var onChanged: (CGFloat) -> Void
     var onEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
+    /// Click outside this row (or a tap on the slid message, not the action buttons) while open.
+    var onDismiss: (() -> Void)?
 
     func makeNSView(context: Context) -> SwipeMonitorView {
         let view = SwipeMonitorView()
@@ -22,6 +24,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         view.isOpen = isOpen
         view.onChanged = onChanged
         view.onEnded = onEnded
+        view.onDismiss = onDismiss
         return view
     }
 
@@ -30,6 +33,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         nsView.isOpen = isOpen
         nsView.onChanged = onChanged
         nsView.onEnded = onEnded
+        nsView.onDismiss = onDismiss
         nsView.expandToSuperviewIfNeeded()
         // SwiftUI may keep the representable alive without re-entering the window;
         // ensure the local monitor is present whenever we have a window.
@@ -58,10 +62,13 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         var isOpen = false
         var onChanged: ((CGFloat) -> Void)?
         var onEnded: ((CGFloat, CGFloat) -> Void)?
+        var onDismiss: (() -> Void)?
 
         private var monitor: Any?
         private var tracking = false
         private var swiping = false
+        /// Open-row body click that should dismiss if it never becomes a drag.
+        private var pendingTapDismiss = false
         private var startX: CGFloat = 0
         private var lastX: CGFloat = 0
         private var lastEventTime: TimeInterval = 0
@@ -129,6 +136,14 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             }
             tracking = false
             swiping = false
+            pendingTapDismiss = false
+        }
+
+        private func requestDismiss() {
+            let dismiss = onDismiss
+            DispatchQueue.main.async {
+                dismiss?()
+            }
         }
 
         private func clearStaleActiveIfNeeded() {
@@ -163,10 +178,16 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
         private func endTracking(wasSwiping: Bool, event: NSEvent) {
             let dx = event.locationInWindow.x - startX
+            let shouldTapDismiss = pendingTapDismiss && !wasSwiping && abs(dx) < 8
             tracking = false
             swiping = false
+            pendingTapDismiss = false
             if Self.active === self {
                 Self.active = nil
+            }
+            if shouldTapDismiss {
+                requestDismiss()
+                return
             }
             guard wasSwiping else { return }
             let absolute: CGFloat
@@ -191,10 +212,15 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             case .leftMouseDown:
                 clearStaleActiveIfNeeded()
                 guard let loc = locationInView(event) else {
+                    // Click outside an open row — ease it closed.
+                    if isOpen {
+                        requestDismiss()
+                    }
                     // Global cleanup: any mouse-down outside a tracking row ends a stale owner.
                     if Self.active === self {
                         tracking = false
                         swiping = false
+                        pendingTapDismiss = false
                         Self.active = nil
                     }
                     return false
@@ -203,6 +229,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 if isOpen && isInActionStrip(loc) {
                     tracking = false
                     swiping = false
+                    pendingTapDismiss = false
                     if Self.active === self { Self.active = nil }
                     return false
                 }
@@ -213,6 +240,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 // Candidate only — do not claim `active` until a horizontal swipe is confirmed.
                 tracking = true
                 swiping = false
+                // Open row, click on the message (not actions): tap closes; drag still closes.
+                pendingTapDismiss = isOpen
                 startX = event.locationInWindow.x
                 lastX = startX
                 lastEventTime = event.timestamp
@@ -223,6 +252,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 guard tracking else { return false }
                 if let active = Self.active, active !== self, active.swiping {
                     tracking = false
+                    pendingTapDismiss = false
                     return false
                 }
 
@@ -240,9 +270,11 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 if !swiping {
                     if (!isOpen && horizontal && dx < 0) || openCloseDrag {
                         swiping = true
+                        pendingTapDismiss = false
                         Self.active = self
                     } else if !isOpen && absDx > 8 && dx > 0 {
                         tracking = false
+                        pendingTapDismiss = false
                         return false
                     } else {
                         return false
