@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v156-address-suggestion-scrim
+DagoMail build stamp: 2026-12-18-dagomail-v157-no-address-suggestions

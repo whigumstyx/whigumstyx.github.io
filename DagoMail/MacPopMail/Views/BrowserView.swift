@@ -19,24 +19,10 @@ struct BrowserView: View {
     @State private var confirmClearHistory = false
     @State private var confirmClearCache = false
     @State private var privacyStatus: String?
-    @State private var showAddressSuggestions = false
     @FocusState private var addressFocused: Bool
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = "dagomail.tab:"
-
-    private var addressSuggestions: [BrowserVisit] {
-        guard showAddressSuggestions, addressFocused else { return [] }
-        let query = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return visitHistory.suggestions(matching: query).filter {
-            !BrowserVisitHistoryStore.urlsMatch($0.urlString, addressText)
-        }
-    }
-
-    /// Autofill panel is open — cover the page under it so blank/white content doesn’t show through.
-    private var isAddressSuggestionPanelVisible: Bool {
-        showAddressSuggestions && addressFocused && !addressSuggestions.isEmpty
-    }
 
     private var activeBridge: BrowserBridge {
         session.bridge(for: session.selectedTabID)
@@ -66,11 +52,6 @@ struct BrowserView: View {
             navigationBar
             Divider().overlay(appearance.themeTemplate.hairline)
             webStack
-                .overlay {
-                    if isAddressSuggestionPanelVisible {
-                        addressSuggestionScrim
-                    }
-                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
@@ -99,9 +80,6 @@ struct BrowserView: View {
             if let url = activeBridge.pageURL?.absoluteString {
                 visitHistory.record(urlString: url, title: title)
             }
-        }
-        .onChange(of: addressFocused) { _, focused in
-            showAddressSuggestions = focused
         }
         .sheet(isPresented: $showFavoritesManager) {
             BrowserFavoritesManagerView(favorites: favorites, showsDoneButton: true)
@@ -662,104 +640,33 @@ struct BrowserView: View {
 
     // MARK: - Navigation
 
-    /// Opaque cover over the page while the URL autofill list is open (hides blank white webviews).
-    private var addressSuggestionScrim: some View {
-        ZStack {
-            appearance.themeTemplate.chromeBackground
-            Color.black.opacity(0.28)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            showAddressSuggestions = false
-            addressFocused = false
-        }
-        .accessibilityLabel("Dismiss address suggestions")
-        .transition(.opacity)
-        .zIndex(5)
-    }
-
     @ViewBuilder
     private func addressField(bridge: BrowserBridge) -> some View {
         let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 8
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: bridge.isSecure ? "lock.fill" : "globe")
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: 12, weight: .semibold))
-                TextField("Search or enter address", text: $addressText)
-                    .textFieldStyle(.plain)
-                    .focused($addressFocused)
-                    .onSubmit {
-                        submitAddress()
-                    }
-                    .onChange(of: addressText) { _, _ in
-                        if addressFocused {
-                            showAddressSuggestions = true
-                        }
-                    }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .fill(Color(nsColor: .textBackgroundColor))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
-            )
-            .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
-            .help("Type to autofill previously visited URLs. Drag onto Favorites to save.")
-
-            if showAddressSuggestions, !addressSuggestions.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(addressSuggestions) { visit in
-                        Button {
-                            selectSuggestion(visit)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "clock.arrow.circlepath")
-                                    .foregroundStyle(.secondary)
-                                    .font(.system(size: 11))
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(visit.displayTitle)
-                                        .lineLimit(1)
-                                        .foregroundStyle(.primary)
-                                    Text(visit.urlString)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+        HStack(spacing: 6) {
+            Image(systemName: bridge.isSecure ? "lock.fill" : "globe")
+                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .semibold))
+            TextField("Search or enter address", text: $addressText)
+                .textFieldStyle(.plain)
+                .focused($addressFocused)
+                .onSubmit {
+                    submitAddress()
                 }
-                .background(
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .fill(Color(nsColor: .textBackgroundColor))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
-                )
-                .padding(.top, 4)
-                .zIndex(20)
-            }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
+        )
+        .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
+        .help("Search or enter an address. Drag onto Favorites to save.")
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func selectSuggestion(_ visit: BrowserVisit) {
-        addressText = visit.urlString
-        showAddressSuggestions = false
-        addressFocused = false
-        navigate(to: visit.urlString)
     }
 
     /// Back / Forward / Reload / Home — 1.5× the prior control size.
@@ -915,7 +822,6 @@ struct BrowserView: View {
     /// Focus the omnibox and select its contents so typing replaces the address immediately.
     private func focusAddressBarSelectingAll() {
         addressFocused = true
-        showAddressSuggestions = true
         // WebView / tab swap often steals first responder; re-assert after layout.
         DispatchQueue.main.async {
             self.addressFocused = true
@@ -954,7 +860,6 @@ struct BrowserView: View {
     }
 
     private func submitAddress() {
-        showAddressSuggestions = false
         navigate(to: addressText)
         addressFocused = false
     }
