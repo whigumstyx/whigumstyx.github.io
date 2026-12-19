@@ -32,6 +32,19 @@ struct AddressBookView: View {
     @State private var showAddSheet = false
     @State private var photoEditSession: ContactPhotoEditSession?
 
+    @AppStorage(ColumnLayoutStorage.addressListsWidthKey) private var listsColumnWidthStorage = ColumnLayoutStorage.addressListsDefault
+    @AppStorage(ColumnLayoutStorage.addressRosterWidthKey) private var rosterColumnWidthStorage = ColumnLayoutStorage.addressRosterDefault
+
+    private var listsColumnWidth: CGFloat {
+        get { CGFloat(listsColumnWidthStorage) }
+        nonmutating set { listsColumnWidthStorage = Double(newValue) }
+    }
+
+    private var rosterColumnWidth: CGFloat {
+        get { CGFloat(rosterColumnWidthStorage) }
+        nonmutating set { rosterColumnWidthStorage = Double(newValue) }
+    }
+
     /// Editable fields while in Edit mode (or add sheet).
     @State private var editName = ""
     @State private var editEmail = ""
@@ -92,18 +105,36 @@ struct AddressBookView: View {
     var body: some View {
         HStack(spacing: 0) {
             listsSidebar
-                .frame(width: 200)
+                .frame(width: listsColumnWidth)
                 .frame(maxHeight: .infinity)
                 .background(appearance.sidebarBackground)
 
-            paneDivider
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { listsColumnWidth },
+                    set: { listsColumnWidth = $0 }
+                ),
+                minWidth: ColumnLayoutStorage.addressListsMin,
+                maxWidth: ColumnLayoutStorage.addressListsMax,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize lists"
+            )
 
             contactListColumn
-                .frame(minWidth: 240, idealWidth: 280, maxWidth: 340)
+                .frame(width: rosterColumnWidth)
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.listBackground)
 
-            paneDivider
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { rosterColumnWidth },
+                    set: { rosterColumnWidth = $0 }
+                ),
+                minWidth: ColumnLayoutStorage.addressRosterMin,
+                maxWidth: ColumnLayoutStorage.addressRosterMax,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize contacts"
+            )
 
             detailPane
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -576,13 +607,6 @@ struct AddressBookView: View {
     }
 
     // MARK: - Actions
-
-    private var paneDivider: some View {
-        Rectangle()
-            .fill(appearance.themeTemplate.hairline)
-            .frame(width: 1)
-            .frame(maxHeight: .infinity)
-    }
 
     private func ensureSelection() {
         if selectedContactID == nil {

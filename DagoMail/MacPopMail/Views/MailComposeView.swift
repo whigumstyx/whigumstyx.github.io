@@ -47,8 +47,13 @@ struct MailComposeView: View {
     @State private var isFileDropTargeted = false
     /// Height of the new-message editor when a quoted original is shown (reply/forward).
     /// Window growth goes to the original pane; drag the separator to change this.
-    @State private var composeBodyHeight: CGFloat = 200
+    @AppStorage(ColumnLayoutStorage.composeBodyHeightKey) private var composeBodyHeightStorage = ColumnLayoutStorage.composeBodyHeightDefault
     @State private var composeBodyHeightDragStart: CGFloat?
+
+    private var composeBodyHeight: CGFloat {
+        get { CGFloat(composeBodyHeightStorage) }
+        nonmutating set { composeBodyHeightStorage = Double(newValue) }
+    }
 
     let mode: ComposeMode
     let accountEmail: String

@@ -13,6 +13,19 @@ struct CalendarView: View {
     @State private var newTaskTitle = ""
     @State private var tasksExpanded = true
 
+    @AppStorage(ColumnLayoutStorage.calendarSidebarWidthKey) private var sidebarWidthStorage = ColumnLayoutStorage.calendarSidebarDefault
+    @AppStorage(ColumnLayoutStorage.calendarTasksWidthKey) private var tasksWidthStorage = ColumnLayoutStorage.calendarTasksDefault
+
+    private var sidebarColumnWidth: CGFloat {
+        get { CGFloat(sidebarWidthStorage) }
+        nonmutating set { sidebarWidthStorage = Double(newValue) }
+    }
+
+    private var tasksColumnWidth: CGFloat {
+        get { CGFloat(tasksWidthStorage) }
+        nonmutating set { tasksWidthStorage = Double(newValue) }
+    }
+
     private var accentBlue: Color {
         appearance.themeTemplate == .tron
             ? AppThemeTemplate.tronCyan
@@ -28,7 +41,7 @@ struct CalendarView: View {
     var body: some View {
         HStack(spacing: 0) {
             calendarSidebar
-                .frame(width: 232)
+                .frame(width: sidebarColumnWidth)
                 .frame(maxHeight: .infinity)
                 .background(appearance.sidebarBackground)
                 .dagoLayoutOutline(
@@ -36,7 +49,16 @@ struct CalendarView: View {
                     enabled: appearance.showsLayoutOutlines
                 )
 
-            paneDivider
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { sidebarColumnWidth },
+                    set: { sidebarColumnWidth = $0 }
+                ),
+                minWidth: ColumnLayoutStorage.calendarSidebarMin,
+                maxWidth: ColumnLayoutStorage.calendarSidebarMax,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize calendars"
+            )
 
             VStack(spacing: 0) {
                 eventFilterBar
@@ -50,10 +72,20 @@ struct CalendarView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(appearance.themeTemplate.listBackground)
 
-            paneDivider
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { tasksColumnWidth },
+                    set: { tasksColumnWidth = $0 }
+                ),
+                minWidth: ColumnLayoutStorage.calendarTasksMin,
+                maxWidth: ColumnLayoutStorage.calendarTasksMax,
+                growsWithPositiveTranslation: false,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize tasks"
+            )
 
             tasksPane
-                .frame(width: 200)
+                .frame(width: tasksColumnWidth)
                 .frame(maxHeight: .infinity)
                 .background(appearance.sidebarBackground)
         }

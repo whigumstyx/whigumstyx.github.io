@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-18-dagomail-v157-no-address-suggestions
+DagoMail build stamp: 2026-12-19-dagomail-v158-resizable-columns

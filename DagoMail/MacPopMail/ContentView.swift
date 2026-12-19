@@ -41,9 +41,19 @@ struct ContentView: View {
     @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
     /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
     @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
-    /// Fixed mailbox column — NavigationSplitView was auto-hiding it when selecting messages.
-    @State private var mailboxColumnWidth: CGFloat = 220
-    @State private var mailboxResizeOrigin: CGFloat?
+    /// Mailbox / inbox / Weather-Games column widths (restored after relaunch).
+    @AppStorage(ColumnLayoutStorage.mailboxWidthKey) private var mailboxColumnWidthStorage = ColumnLayoutStorage.mailboxDefault
+    @AppStorage(ColumnLayoutStorage.messageListWidthKey) private var messageListColumnWidthStorage = ColumnLayoutStorage.messageListDefault
+
+    private var mailboxColumnWidth: CGFloat {
+        get { CGFloat(mailboxColumnWidthStorage) }
+        nonmutating set { mailboxColumnWidthStorage = Double(newValue) }
+    }
+
+    private var messageListColumnWidth: CGFloat {
+        get { CGFloat(messageListColumnWidthStorage) }
+        nonmutating set { messageListColumnWidthStorage = Double(newValue) }
+    }
 
     private var workspace: AppWorkspace {
         get { AppWorkspace(rawValue: workspaceRaw) ?? .email }
@@ -312,7 +322,16 @@ struct ContentView: View {
                 enabled: appearance.showsLayoutOutlines
             )
 
-            mailboxResizeHandle
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { mailboxColumnWidth },
+                    set: { mailboxColumnWidth = $0 }
+                ),
+                minWidth: ColumnLayoutStorage.mailboxMin,
+                maxWidth: ColumnLayoutStorage.mailboxMax,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize mailboxes"
+            )
 
             VStack(spacing: 0) {
                 inboxColumnHeader
@@ -348,7 +367,7 @@ struct ContentView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(minWidth: 280, idealWidth: 360, maxWidth: 480)
+            .frame(width: messageListColumnWidth)
             .frame(maxHeight: .infinity)
             .background(appearance.themeTemplate.listBackground)
             .dagoLayoutOutline(
@@ -363,11 +382,16 @@ struct ContentView: View {
                 }
             }
 
-            Rectangle()
-                .fill(appearance.themeTemplate.hairline)
-                .frame(width: 1)
-                .frame(maxHeight: .infinity)
-                .allowsHitTesting(false)
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { messageListColumnWidth },
+                    set: { messageListColumnWidth = $0 }
+                ),
+                minWidth: ColumnLayoutStorage.messageListMin,
+                maxWidth: ColumnLayoutStorage.messageListMax,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize message list"
+            )
 
             MessageDetailView(
                 message: selectedMessage,
@@ -395,35 +419,6 @@ struct ContentView: View {
             // No full-box outline on detail — that drew the dark bar across list + reading pane.
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var mailboxResizeHandle: some View {
-        Rectangle()
-            .fill(appearance.themeTemplate.hairline)
-            .frame(width: 1)
-            .frame(maxHeight: .infinity)
-            .padding(.horizontal, 2)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        if mailboxResizeOrigin == nil {
-                            mailboxResizeOrigin = mailboxColumnWidth
-                        }
-                        let origin = mailboxResizeOrigin ?? mailboxColumnWidth
-                        mailboxColumnWidth = min(320, max(180, origin + value.translation.width))
-                    }
-                    .onEnded { _ in
-                        mailboxResizeOrigin = nil
-                    }
-            )
-            .onHover { hovering in
-                if hovering {
-                    NSCursor.resizeLeftRight.push()
-                } else {
-                    NSCursor.pop()
-                }
-            }
     }
 
     private func printSelectedMessage() {
