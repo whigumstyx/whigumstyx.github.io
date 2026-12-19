@@ -38,6 +38,8 @@ struct SettingsView: View {
     @State private var newCalendarName = ""
     @State private var newCalendarColorRGB: UInt32 = CalendarBook.pastelPalette[0]
     @State private var calendarError: String?
+    @State private var giphyAPIKey = ""
+    @State private var giphyKeyNote: String?
 
     /// Optional initial sidebar tab (e.g. `"calendars"` from the calendar sidebar link).
     var initialTabRaw: String? = nil
@@ -324,6 +326,45 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Text("Mailbox, header (subject/From/To/Date), and reading fonts are at the bottom of the mailbox sidebar.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        fieldGroup("Compose · Giphy") {
+            SecureField("Giphy API key", text: $giphyAPIKey)
+                .textFieldStyle(.roundedBorder)
+                .onAppear {
+                    if giphyAPIKey.isEmpty {
+                        giphyAPIKey = (try? KeychainStore.loadGiphyAPIKey()) ?? ""
+                    }
+                }
+
+            HStack {
+                Button("Save Giphy key") {
+                    do {
+                        try KeychainStore.saveGiphyAPIKey(giphyAPIKey)
+                        giphyKeyNote = giphyAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Giphy API key cleared."
+                            : "Giphy API key saved to Keychain."
+                    } catch {
+                        giphyKeyNote = error.localizedDescription
+                    }
+                }
+                Button("Get a key…") {
+                    if let url = URL(string: "https://developers.giphy.com/dashboard/") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+
+            if let giphyKeyNote {
+                Text(giphyKeyNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("Used by the compose format bar GIF button. Free keys: developers.giphy.com. Stored in Keychain.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

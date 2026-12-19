@@ -25,6 +25,8 @@ enum ComposeFormatAction {
     case fontSize(CGFloat)
     case fontFamily(String)
     case insertTable(rows: Int, columns: Int)
+    case insertEmoji(String)
+    case insertGIF(Data)
 }
 
 /// Shared bridge so the format bar can reach the active compose text view.
@@ -119,7 +121,19 @@ final class ComposeEditorBridge: ObservableObject {
             changeFontFamily(in: textView, to: name)
         case .insertTable(let rows, let columns):
             insertTable(in: textView, rows: rows, columns: columns)
+        case .insertEmoji(let emoji):
+            insertEmoji(emoji, in: textView)
+        case .insertGIF(let data):
+            insertGIF(data, in: textView)
         }
+    }
+
+    func insertEmoji(_ emoji: String) {
+        apply(.insertEmoji(emoji))
+    }
+
+    func insertGIFData(_ data: Data) {
+        apply(.insertGIF(data))
     }
 
     private func toggleFontTrait(_ trait: NSFontTraitMask, in textView: NSTextView) {
@@ -284,6 +298,58 @@ final class ComposeEditorBridge: ObservableObject {
         }
         storage.endEditing()
         textView.didChangeText()
+    }
+
+    private func insertEmoji(_ emoji: String, in textView: NSTextView) {
+        let trimmed = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: textView.typingAttributes[.font] as? NSFont ?? defaultFont,
+            .foregroundColor: textView.typingAttributes[.foregroundColor] as? NSColor ?? NSColor.textColor
+        ]
+        let piece = NSAttributedString(string: trimmed, attributes: attrs)
+        let range = textView.selectedRange()
+        if textView.shouldChangeText(in: range, replacementString: trimmed) {
+            textView.textStorage?.replaceCharacters(in: range, with: piece)
+            textView.didChangeText()
+            textView.setSelectedRange(NSRange(location: range.location + (trimmed as NSString).length, length: 0))
+        }
+    }
+
+    private func insertGIF(_ data: Data, in textView: NSTextView) {
+        guard !data.isEmpty else { return }
+        let attachment = NSTextAttachment()
+        let wrapper = FileWrapper(regularFileWithContents: data)
+        wrapper.preferredFilename = "giphy-\(UUID().uuidString.prefix(8)).gif"
+        attachment.fileWrapper = wrapper
+
+        if let image = NSImage(data: data) {
+            let maxWidth: CGFloat = 280
+            let size = image.size
+            let scale = size.width > maxWidth ? maxWidth / max(size.width, 1) : 1
+            let display = NSSize(
+                width: max(1, size.width * scale),
+                height: max(1, size.height * scale)
+            )
+            attachment.image = image
+            attachment.bounds = CGRect(origin: .zero, size: display)
+        }
+
+        let piece = NSMutableAttributedString(attachment: attachment)
+        piece.append(NSAttributedString(
+            string: "\n",
+            attributes: [
+                .font: defaultFont,
+                .foregroundColor: NSColor.textColor
+            ]
+        ))
+
+        let range = textView.selectedRange()
+        if textView.shouldChangeText(in: range, replacementString: piece.string) {
+            textView.textStorage?.replaceCharacters(in: range, with: piece)
+            textView.didChangeText()
+            textView.setSelectedRange(NSRange(location: range.location + piece.length, length: 0))
+        }
     }
 
     private func insertTable(in textView: NSTextView, rows: Int, columns: Int) {
@@ -676,7 +742,11 @@ struct ComposeFormatBar: View {
     @ObservedObject var bridge: ComposeEditorBridge
     /// Shared body size so chrome and editor stay consistent.
     var textSize: CGFloat = 14
+    /// Optional: also queue the GIF as a real MIME attachment when inserting from Giphy.
+    var onAttachGIF: ((MailAttachment) -> Void)? = nil
     @State private var fontFamily = "System"
+    @State private var showEmojiPicker = false
+    @State private var showGiphyPicker = false
 
     private let families = ["System", "Helvetica", "Helvetica Neue", "Arial", "Times New Roman", "Georgia", "Menlo", "Courier New"]
     private let buttonSide: CGFloat = 36
@@ -735,6 +805,51 @@ struct ComposeFormatBar: View {
             }
             .menuStyle(.borderlessButton)
             .help("Insert table")
+
+            Button {
+                showEmojiPicker.toggle()
+            } label: {
+                Image(systemName: "face.smiling")
+                    .font(.system(size: iconSize, weight: .semibold))
+                    .frame(width: buttonSide, height: buttonSide)
+                    .contentShape(Rectangle())
+            }
+            .help("Insert emoji")
+            .popover(isPresented: $showEmojiPicker, arrowEdge: .bottom) {
+                ComposeEmojiPicker { emoji in
+                    bridge.insertEmoji(emoji)
+                    showEmojiPicker = false
+                }
+            }
+
+            Button {
+                showGiphyPicker.toggle()
+            } label: {
+                Text("GIF")
+                    .font(.system(size: textSize - 1, weight: .bold))
+                    .frame(width: buttonSide + 4, height: buttonSide)
+                    .contentShape(Rectangle())
+            }
+            .help("Insert GIF from Giphy")
+            .popover(isPresented: $showGiphyPicker, arrowEdge: .bottom) {
+                ComposeGiphyPicker { data, gif in
+                    bridge.insertGIFData(data)
+                    let safeTitle = gif.title
+                        .replacingOccurrences(of: "/", with: "-")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let filename = (safeTitle.isEmpty ? "giphy" : String(safeTitle.prefix(40))) + ".gif"
+                    onAttachGIF?(
+                        MailAttachment(
+                            filename: filename,
+                            mimeType: "image/gif",
+                            byteCount: data.count,
+                            isInline: false,
+                            contentBase64: data.base64EncodedString()
+                        )
+                    )
+                    showGiphyPicker = false
+                }
+            }
 
             barDivider
 

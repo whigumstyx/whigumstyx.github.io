@@ -187,7 +187,13 @@ struct MailComposeView: View {
                 Divider()
             }
 
-            ComposeFormatBar(bridge: editorBridge, textSize: CGFloat(appearance.bodyFontSize))
+            ComposeFormatBar(
+                bridge: editorBridge,
+                textSize: CGFloat(appearance.bodyFontSize),
+                onAttachGIF: { attachment in
+                    _ = appendAttachment(attachment)
+                }
+            )
             Divider()
 
             if let quotedSource {

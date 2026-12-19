@@ -7,6 +7,7 @@ enum KeychainStore {
     private static let msAccessAccount = "ms-access-token"
     private static let msRefreshAccount = "ms-refresh-token"
     private static let msExpiryAccount = "ms-token-expiry"
+    private static let giphyAPIKeyAccount = "giphy-api-key"
 
     // MARK: - Password (POP/IMAP/SMTP basic auth)
 
@@ -53,6 +54,25 @@ enum KeychainStore {
 
     static func hasMicrosoftRefreshToken() -> Bool {
         (try? loadMicrosoftRefreshToken())?.isEmpty == false
+    }
+
+    // MARK: - Giphy API key
+
+    static func saveGiphyAPIKey(_ key: String) throws {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            try delete(account: giphyAPIKeyAccount)
+        } else {
+            try save(trimmed, account: giphyAPIKeyAccount)
+        }
+    }
+
+    static func loadGiphyAPIKey() throws -> String? {
+        try load(account: giphyAPIKeyAccount)
+    }
+
+    static func deleteGiphyAPIKey() throws {
+        try delete(account: giphyAPIKeyAccount)
     }
 
     // MARK: - Generic
