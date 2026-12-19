@@ -30,6 +30,8 @@ struct ComposeWindowRoot: View {
 /// clash with SwiftUI's `var body`.
 struct MailComposeView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: MailStore
+    @EnvironmentObject private var mailService: MailService
     @EnvironmentObject private var signatureStore: SignatureStore
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
@@ -241,6 +243,15 @@ struct MailComposeView: View {
                 appendAttachment(attachment)
             }
             return !attachments.isEmpty
+        } isTargeted: { targeted in
+            isFileDropTargeted = targeted
+        }
+        // Inbox / mailbox rows → attach as `.eml` (message/rfc822).
+        .dropDestination(for: MailDragPayload.self) { payloads, _ in
+            let ids = Array(Set(payloads.flatMap(\.messageIDs)))
+            guard !ids.isEmpty else { return false }
+            Task { await importDraggedMessages(ids) }
+            return true
         } isTargeted: { targeted in
             isFileDropTargeted = targeted
         }
@@ -614,6 +625,19 @@ struct MailComposeView: View {
         return imported
     }
 
+    /// Drag one or more mailbox messages onto compose → attach each as `.eml`.
+    @MainActor
+    private func importDraggedMessages(_ ids: [UUID]) async {
+        for id in ids {
+            if store.messages.first(where: { $0.id == id })?.needsAttachmentRefresh == true {
+                await mailService.ensureAttachments(for: id)
+            }
+            guard let message = store.messages.first(where: { $0.id == id }),
+                  let attachment = MailEMLExporter.attachment(from: message) else { continue }
+            _ = appendAttachment(attachment)
+        }
+    }
+
     @discardableResult
     private func appendAttachment(_ attachment: MailAttachment) -> Bool {
         // Fresh id so the same file can be re-attached after removal.
@@ -626,7 +650,7 @@ struct MailComposeView: View {
         )
         guard !copy.contentBase64.isEmpty else { return false }
         if pendingAttachments.contains(where: {
-            $0.filename == copy.filename && $0.byteCount == copy.byteCount
+            $0.filename == copy.filename && $0.byteCount == copy.byteCount && $0.contentBase64 == copy.contentBase64
         }) {
             return false
         }

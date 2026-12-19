@@ -16,10 +16,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v158/DagoMail-v158.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v159/DagoMail-v159.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v158-resizable-columns`
+3. Confirm `VERSION.txt` says `dagomail-v159-attach-eml-drag`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -32,7 +32,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 
-**Drag & drop:** Multi-select messages (⌘/⇧ click), then drag onto a mailbox/folder in the sidebar. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Drop an image onto a contact avatar (Address Book detail, contact card, or Settings) to replace the photo, then pan/resize into the rounded square. Delete key moves selected messages to Trash.
+**Drag & drop:** Multi-select messages (⌘/⇧ click), then drag onto a mailbox/folder in the sidebar. Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Drag inbox messages onto a **New Message** window to attach them as `.eml`. Drop an image onto a contact avatar (Address Book detail, contact card, or Settings) to replace the photo, then pan/resize into the rounded square. Delete key moves selected messages to Trash.
 
 **Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
 
