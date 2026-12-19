@@ -19,6 +19,8 @@ struct BrowserView: View {
     @State private var confirmClearHistory = false
     @State private var confirmClearCache = false
     @State private var privacyStatus: String?
+    /// Keep re-selecting the omnibox after Create New Tab until the web view finishes stealing focus.
+    @State private var pendingAddressBarSelectAll = false
     @FocusState private var addressFocused: Bool
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
@@ -60,7 +62,7 @@ struct BrowserView: View {
         .onChange(of: session.selectedTabID) { _, _ in
             syncAddressFromActiveTab()
             activeBridge.refreshNavigationState()
-            if isActiveTabBlank {
+            if pendingAddressBarSelectAll || isActiveTabBlank {
                 focusAddressBarSelectingAll()
             }
         }
@@ -69,11 +71,18 @@ struct BrowserView: View {
             if Self.isBlankURL(url.absoluteString) {
                 addressText = ""
                 session.updateActiveTab(url: BrowserSessionController.blankURL, title: activeBridge.pageTitle)
+                if pendingAddressBarSelectAll {
+                    focusAddressBarSelectingAll()
+                }
                 return
             }
             addressText = url.absoluteString
             session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
             visitHistory.record(urlString: url.absoluteString, title: activeBridge.pageTitle)
+            // Homepage (and other loads) often steal first responder — re-select if requested.
+            if pendingAddressBarSelectAll {
+                focusAddressBarSelectingAll()
+            }
         }
         .onChange(of: activeBridge.pageTitle) { _, title in
             session.updateActiveTab(url: activeBridge.pageURL?.absoluteString, title: title)
@@ -442,6 +451,7 @@ struct BrowserView: View {
     private var createNewTabChip: some View {
         let shape = FolderTabShape(cornerRadius: 7, slant: 14)
         return Button {
+            pendingAddressBarSelectAll = true
             session.addHomeTab()
             addressText = BrowserSessionController.homeURL
             focusAddressBarSelectingAll()
@@ -654,10 +664,17 @@ struct BrowserView: View {
                     submitAddress()
                 }
                 .onChange(of: addressFocused) { _, focused in
-                    guard focused else { return }
-                    // Select the current URL so the next keystroke replaces it.
-                    DispatchQueue.main.async {
-                        self.selectAllInAddressField()
+                    if focused {
+                        // Select the current URL so the next keystroke replaces it.
+                        DispatchQueue.main.async {
+                            self.selectAllInAddressField()
+                        }
+                    } else if pendingAddressBarSelectAll {
+                        // Web view stole focus during new-tab load — reclaim shortly.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            guard self.pendingAddressBarSelectAll else { return }
+                            self.focusAddressBarSelectingAll()
+                        }
                     }
                 }
         }
@@ -829,13 +846,17 @@ struct BrowserView: View {
     /// Focus the omnibox and select its contents so typing replaces the address immediately.
     private func focusAddressBarSelectingAll() {
         addressFocused = true
-        // WebView / tab swap often steals first responder; re-assert after layout.
-        DispatchQueue.main.async {
-            self.addressFocused = true
-            self.selectAllInAddressField()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        // WebView / tab swap often steals first responder; re-assert after layout + load.
+        let delays: [TimeInterval] = [0, 0.05, 0.18, 0.4]
+        for delay in delays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                // Keep reclaiming while a new tab asked for select-all; otherwise only while focused.
+                guard self.pendingAddressBarSelectAll || self.addressFocused else { return }
                 self.addressFocused = true
                 self.selectAllInAddressField()
+                if delay >= 0.4, self.pendingAddressBarSelectAll {
+                    self.pendingAddressBarSelectAll = false
+                }
             }
         }
     }
@@ -867,6 +888,7 @@ struct BrowserView: View {
     }
 
     private func submitAddress() {
+        pendingAddressBarSelectAll = false
         navigate(to: addressText)
         addressFocused = false
     }
