@@ -653,6 +653,13 @@ struct BrowserView: View {
                 .onSubmit {
                     submitAddress()
                 }
+                .onChange(of: addressFocused) { _, focused in
+                    guard focused else { return }
+                    // Select the current URL so the next keystroke replaces it.
+                    DispatchQueue.main.async {
+                        self.selectAllInAddressField()
+                    }
+                }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -665,7 +672,7 @@ struct BrowserView: View {
                 .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
         )
         .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
-        .help("Search or enter an address. Drag onto Favorites to save.")
+        .help("Search or enter an address. Click to select all, then type to replace. Drag onto Favorites to save.")
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
