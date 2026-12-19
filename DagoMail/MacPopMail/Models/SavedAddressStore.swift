@@ -35,6 +35,16 @@ struct ContactPhoneEntry: Identifiable, Codable, Hashable {
         self.number = number.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        label = try c.decodeIfPresent(ContactPhoneLabel.self, forKey: .label) ?? .other
+        number = (try c.decodeIfPresent(String.self, forKey: .number) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, label, number }
+
     var isBlank: Bool { number.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
@@ -65,6 +75,22 @@ struct ContactPostalAddress: Identifiable, Codable, Hashable {
         self.street = street.trimmingCharacters(in: .whitespacesAndNewlines)
         self.cityStateZIP = cityStateZIP.trimmingCharacters(in: .whitespacesAndNewlines)
         self.country = country.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        label = try c.decodeIfPresent(ContactAddressLabel.self, forKey: .label) ?? .other
+        street = (try c.decodeIfPresent(String.self, forKey: .street) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        cityStateZIP = (try c.decodeIfPresent(String.self, forKey: .cityStateZIP) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        country = (try c.decodeIfPresent(String.self, forKey: .country) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, street, cityStateZIP, country
     }
 
     var isBlank: Bool {
@@ -102,6 +128,16 @@ struct ContactInstantMessage: Identifiable, Codable, Hashable {
         self.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         self.service = service
     }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        username = (try c.decodeIfPresent(String.self, forKey: .username) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        service = try c.decodeIfPresent(ContactIMService.self, forKey: .service) ?? .other
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, username, service }
 
     var isBlank: Bool { username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
@@ -371,8 +407,8 @@ final class SavedAddressStore: ObservableObject {
             if !trimmedPhone.isEmpty {
                 if contacts[index].phones.isEmpty {
                     contacts[index].phones = [ContactPhoneEntry(label: .mobile, number: trimmedPhone)]
-                } else {
-                    contacts[index].phones[0].number = trimmedPhone
+                } else if let phoneIndex = contacts[index].phones.indices.first {
+                    contacts[index].phones[phoneIndex].number = trimmedPhone
                 }
             }
         }
@@ -612,11 +648,12 @@ final class SavedAddressStore: ObservableObject {
             bitsPerPixel: 0
         ) else { return nil }
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSGraphicsContext.current?.imageInterpolation = .high
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
         NSImage(cgImage: cgImage, size: NSSize(width: targetWidth, height: targetHeight))
             .draw(in: NSRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
-        NSGraphicsContext.restoreGraphicsState()
         return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82])
     }
 }
@@ -703,13 +740,17 @@ struct ContactAvatarView: View {
                     }
                 }
             }
+            // Always use the same Binding — swapping `$photoDropTargeted` for
+            // `.constant(false)` when `allowsPhotoDrop` flips (e.g. after Add to
+            // Address Book) can nil-unwrap inside SwiftUI’s drop machinery.
             .onDrop(
                 of: ContactImageDrop.contentTypes,
-                isTargeted: canAcceptPhotoDrop
-                    ? $photoDropTargeted
-                    : .constant(false)
+                isTargeted: $photoDropTargeted
             ) { providers in
-                guard let contact = resolved, canAcceptPhotoDrop else { return false }
+                guard canAcceptPhotoDrop, let contact = resolved else {
+                    photoDropTargeted = false
+                    return false
+                }
                 ContactImageDrop.loadImage(from: providers) { image in
                     guard let image else { return }
                     let label = contact.displayName.isEmpty ? contact.email : contact.displayName

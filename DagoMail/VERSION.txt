@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v179-nil-unwrap-harden
+DagoMail build stamp: 2026-12-19-dagomail-v180-avatar-drop-binding
