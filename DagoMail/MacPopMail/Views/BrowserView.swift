@@ -33,6 +33,11 @@ struct BrowserView: View {
         }
     }
 
+    /// Autofill panel is open — cover the page under it so blank/white content doesn’t show through.
+    private var isAddressSuggestionPanelVisible: Bool {
+        showAddressSuggestions && addressFocused && !addressSuggestions.isEmpty
+    }
+
     private var activeBridge: BrowserBridge {
         session.bridge(for: session.selectedTabID)
     }
@@ -61,6 +66,11 @@ struct BrowserView: View {
             navigationBar
             Divider().overlay(appearance.themeTemplate.hairline)
             webStack
+                .overlay {
+                    if isAddressSuggestionPanelVisible {
+                        addressSuggestionScrim
+                    }
+                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
@@ -651,6 +661,23 @@ struct BrowserView: View {
     }
 
     // MARK: - Navigation
+
+    /// Opaque cover over the page while the URL autofill list is open (hides blank white webviews).
+    private var addressSuggestionScrim: some View {
+        ZStack {
+            appearance.themeTemplate.chromeBackground
+            Color.black.opacity(0.28)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            showAddressSuggestions = false
+            addressFocused = false
+        }
+        .accessibilityLabel("Dismiss address suggestions")
+        .transition(.opacity)
+        .zIndex(5)
+    }
 
     @ViewBuilder
     private func addressField(bridge: BrowserBridge) -> some View {
