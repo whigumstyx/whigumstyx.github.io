@@ -176,7 +176,7 @@ struct AddressBookView: View {
     private var listsSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("DagoMail")
-                .font(.caption.weight(.semibold))
+                .font(appearance.uiFontCaption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
                 .padding(.horizontal, 14)
@@ -190,14 +190,14 @@ struct AddressBookView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: list.systemImage)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(appearance.uiFont.weight(.medium))
                             .frame(width: 18)
                         Text(list.rawValue)
-                            .font(.system(size: 13, weight: active ? .semibold : .regular))
+                            .font(appearance.uiFont.weight(active ? .semibold : .regular))
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         Text("\(count(for: list))")
-                            .font(.caption)
+                            .font(appearance.uiFontCaption)
                             .foregroundStyle(.secondary)
                     }
                     .foregroundStyle(active ? Color.white : Color.primary)
@@ -214,6 +214,14 @@ struct AddressBookView: View {
             }
 
             Spacer(minLength: 0)
+
+            FontControlsPanel(
+                appearance: appearance,
+                storageKey: "dagomail.addressBook.fontControlsExpanded",
+                mailboxTitle: "List font",
+                headerTitle: "Name font",
+                readingTitle: "Detail font"
+            )
         }
     }
 
@@ -236,13 +244,13 @@ struct AddressBookView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("Contacts")
-                    .font(.headline)
+                    .font(appearance.uiFontHeadline)
                 Spacer(minLength: 0)
                 Button {
                     beginAdd()
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(appearance.uiFont.weight(.semibold))
                 }
                 .buttonStyle(.borderless)
                 .help("New Contact")
@@ -295,12 +303,12 @@ struct AddressBookView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(contact.sortName)
-                    .font(.system(size: 13, weight: active ? .semibold : .regular))
+                    .font(appearance.headerFont.weight(active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.white : Color.primary)
                     .lineLimit(1)
                 if !contact.roleLine.isEmpty {
                     Text(contact.roleLine)
-                        .font(.system(size: 11))
+                        .font(appearance.uiFontCaption)
                         .foregroundStyle(active ? Color.white.opacity(0.85) : Color.secondary)
                         .lineLimit(1)
                 }
@@ -379,7 +387,7 @@ struct AddressBookView: View {
             }
             .help("New Contact")
         }
-        .font(.body)
+        .font(appearance.uiFont)
     }
 
     private func detailCard(for contact: SavedContact) -> some View {
@@ -414,12 +422,12 @@ struct AddressBookView: View {
             if isEditing {
                 TextField("Name", text: $editName)
                     .textFieldStyle(.roundedBorder)
-                    .font(.title2.weight(.semibold))
+                    .font(appearance.headerFontFrom)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
             } else {
                 Text(contact.sortName)
-                    .font(.largeTitle.weight(.bold))
+                    .font(appearance.headerFontFrom)
                     .multilineTextAlignment(.center)
             }
 
@@ -526,16 +534,16 @@ struct AddressBookView: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
-                    .font(.caption)
+                    .font(appearance.uiFontCaption)
                     .foregroundStyle(selectionAccent.opacity(0.9))
                 Text(value)
-                    .font(.body)
+                    .font(appearance.bodyFont)
                     .textSelection(.enabled)
                     .foregroundStyle(.primary)
             }
             Spacer(minLength: 0)
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
+                .font(appearance.uiFont.weight(.medium))
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
@@ -545,10 +553,11 @@ struct AddressBookView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
-                    .font(.caption)
+                    .font(appearance.uiFontCaption)
                     .foregroundStyle(selectionAccent.opacity(0.9))
                 TextField(label.capitalized, text: text)
                     .textFieldStyle(.plain)
+                    .font(appearance.bodyFont)
             }
             Image(systemName: icon)
                 .foregroundStyle(.secondary)
@@ -559,10 +568,10 @@ struct AddressBookView: View {
     private var editNotesField: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("notes")
-                .font(.caption)
+                .font(appearance.uiFontCaption)
                 .foregroundStyle(selectionAccent.opacity(0.9))
             TextEditor(text: $editNotes)
-                .font(.body)
+                .font(appearance.bodyFont)
                 .frame(minHeight: 72, maxHeight: 120)
         }
         .padding(.vertical, 4)

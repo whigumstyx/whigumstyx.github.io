@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v163-new-tab-url-select
+DagoMail build stamp: 2026-12-19-dagomail-v164-address-book-fonts
