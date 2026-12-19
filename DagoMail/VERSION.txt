@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-19-dagomail-v165-calendar-fonts
+DagoMail build stamp: 2026-12-19-dagomail-v166-inbox-swipe-full-row

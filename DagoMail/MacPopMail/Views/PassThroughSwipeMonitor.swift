@@ -30,11 +30,24 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         nsView.isOpen = isOpen
         nsView.onChanged = onChanged
         nsView.onEnded = onEnded
+        nsView.expandToSuperviewIfNeeded()
         // SwiftUI may keep the representable alive without re-entering the window;
         // ensure the local monitor is present whenever we have a window.
         if nsView.window != nil {
             nsView.ensureMonitorInstalled()
         }
+    }
+
+    /// Accept the full row proposal — an empty NSView’s fitting size is a thin strip,
+    /// which made swipes only work along the top of each message box.
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: SwipeMonitorView,
+        context: Context
+    ) -> CGSize? {
+        let width = proposal.width ?? nsView.superview?.bounds.width ?? 1
+        let height = proposal.height ?? nsView.superview?.bounds.height ?? 1
+        return CGSize(width: max(width, 1), height: max(height, 1))
     }
 
     final class SwipeMonitorView: NSView {
@@ -55,23 +68,36 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         private var velocityX: CGFloat = 0
 
         override var isOpaque: Bool { false }
+        override var intrinsicContentSize: NSSize {
+            NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+        }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func layout() {
             super.layout()
-            // Stay sized to the SwiftUI host even if preference layout is late.
-            if let superview, bounds.width < 2 || bounds.height < 2 || frame != superview.bounds {
-                frame = superview.bounds
-            }
+            expandToSuperviewIfNeeded()
+        }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            expandToSuperviewIfNeeded()
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
+                expandToSuperviewIfNeeded()
                 ensureMonitorInstalled()
             } else {
                 removeMonitor()
+            }
+        }
+
+        func expandToSuperviewIfNeeded() {
+            guard let superview else { return }
+            if frame != superview.bounds {
+                frame = superview.bounds
             }
         }
 

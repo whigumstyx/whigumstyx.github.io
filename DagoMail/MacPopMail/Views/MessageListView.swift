@@ -354,20 +354,25 @@ private struct SwipeableMessageRow<Preview: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .contentShape(Rectangle())
-        .overlay {
-            PassThroughSwipeMonitor(
-                revealWidth: revealWidth,
-                isOpen: isOpen,
-                onChanged: { translation in
-                    isDragging = true
-                    offset = min(0, max(-revealWidth, translation))
-                },
-                onEnded: { translation, predicted in
-                    isDragging = false
-                    finishSwipe(translation: translation, predicted: predicted)
-                }
-            )
-            .allowsHitTesting(false)
+        // GeometryReader forces the AppKit swipe monitor to the full row box —
+        // without an explicit size it collapses to a thin strip at the top.
+        .background {
+            GeometryReader { proxy in
+                PassThroughSwipeMonitor(
+                    revealWidth: revealWidth,
+                    isOpen: isOpen,
+                    onChanged: { translation in
+                        isDragging = true
+                        offset = min(0, max(-revealWidth, translation))
+                    },
+                    onEnded: { translation, predicted in
+                        isDragging = false
+                        finishSwipe(translation: translation, predicted: predicted)
+                    }
+                )
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .allowsHitTesting(false)
+            }
         }
         .onAppear {
             syncOffsetToOpenState(animated: false)
