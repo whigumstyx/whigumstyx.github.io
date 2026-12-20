@@ -11,7 +11,7 @@ enum MailReceiveProtocol: String, CaseIterable, Identifiable, Codable, Hashable 
         case .pop3:
             return "Download mail from the server (classic POP). Common port: 995 + TLS."
         case .imap:
-            return "Fetch Inbox over IMAP and keep copies locally. Common port: 993 + TLS."
+            return "Fetch Inbox over IMAP and keep copies locally. Common: 993 + TLS, or STARTTLS (e.g. Proton Bridge)."
         }
     }
 }
@@ -21,6 +21,26 @@ enum MailAuthMethod: String, CaseIterable, Identifiable, Codable, Hashable {
     case microsoft = "Microsoft 365"
 
     var id: String { rawValue }
+}
+
+/// How the socket is secured for POP / IMAP / SMTP.
+enum MailSocketSecurity: String, CaseIterable, Identifiable, Codable, Hashable {
+    case plain = "None"
+    case tls = "TLS"
+    case startTLS = "STARTTLS"
+
+    var id: String { rawValue }
+
+    var helpText: String {
+        switch self {
+        case .plain:
+            return "No encryption (rare)."
+        case .tls:
+            return "Encrypt from the first byte (IMAPS / POP3S / SMTPS)."
+        case .startTLS:
+            return "Start plain, then upgrade (Proton Mail Bridge, many SMTP 587 servers)."
+        }
+    }
 }
 
 struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
@@ -41,15 +61,15 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
 
     var popHost: String
     var popPort: Int
-    var popUseTLS: Bool
+    var popSecurity: MailSocketSecurity
 
     var imapHost: String
     var imapPort: Int
-    var imapUseTLS: Bool
+    var imapSecurity: MailSocketSecurity
 
     var smtpHost: String
     var smtpPort: Int
-    var smtpUseTLS: Bool
+    var smtpSecurity: MailSocketSecurity
 
     /// Placeholder / unconfigured account. Prefer `makeEmpty()` when adding a new row.
     static let empty = AccountSettings(
@@ -63,14 +83,42 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         receiveProtocol: .imap,
         popHost: "",
         popPort: 995,
-        popUseTLS: true,
+        popSecurity: .tls,
         imapHost: "outlook.office365.com",
         imapPort: 993,
-        imapUseTLS: true,
+        imapSecurity: .tls,
         smtpHost: "smtp.office365.com",
         smtpPort: 587,
-        smtpUseTLS: true
+        smtpSecurity: .tls
     )
+
+    /// Defaults for Proton Mail Bridge (must be running locally).
+    static func protonBridgeDefaults(
+        email: String = "",
+        displayName: String = "",
+        id: UUID = UUID()
+    ) -> AccountSettings {
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        return AccountSettings(
+            id: id,
+            displayName: displayName,
+            emailAddress: trimmedEmail,
+            username: trimmedEmail,
+            authMethod: .password,
+            microsoftClientId: "",
+            microsoftTenant: "common",
+            receiveProtocol: .imap,
+            popHost: "",
+            popPort: 995,
+            popSecurity: .tls,
+            imapHost: "127.0.0.1",
+            imapPort: 1143,
+            imapSecurity: .startTLS,
+            smtpHost: "127.0.0.1",
+            smtpPort: 1025,
+            smtpSecurity: .startTLS
+        )
+    }
 
     static func makeEmpty() -> AccountSettings {
         var account = empty
@@ -87,6 +135,24 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         if !email.isEmpty { return email }
         if !name.isEmpty { return name }
         return "Untitled account"
+    }
+
+    /// True when this account is configured for local Proton Mail Bridge.
+    var looksLikeProtonBridge: Bool {
+        let hosts = [imapHost, smtpHost].map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        return hosts.contains(where: { $0 == "127.0.0.1" || $0 == "localhost" || $0 == "::1" })
+            && (imapSecurity == .startTLS || smtpSecurity == .startTLS)
+    }
+
+    static func looksLikeProtonEmail(_ raw: String) -> Bool {
+        let email = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let at = email.firstIndex(of: "@") else { return false }
+        let domain = String(email[email.index(after: at)...])
+        return domain == "proton.me"
+            || domain == "protonmail.com"
+            || domain == "protonmail.ch"
+            || domain == "pm.me"
+            || domain.hasSuffix(".proton.me")
     }
 
     var isConfigured: Bool {
@@ -116,11 +182,50 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         case displayName, emailAddress, username
         case authMethod, microsoftClientId, microsoftTenant
         case receiveProtocol
-        case popHost, popPort, popUseTLS
-        case imapHost, imapPort, imapUseTLS
-        case smtpHost, smtpPort, smtpUseTLS
+        case popHost, popPort, popUseTLS, popSecurity
+        case imapHost, imapPort, imapUseTLS, imapSecurity
+        case smtpHost, smtpPort, smtpUseTLS, smtpSecurity
     }
 
+    init(
+        id: UUID = UUID(),
+        displayName: String,
+        emailAddress: String,
+        username: String,
+        authMethod: MailAuthMethod,
+        microsoftClientId: String,
+        microsoftTenant: String,
+        receiveProtocol: MailReceiveProtocol,
+        popHost: String,
+        popPort: Int,
+        popSecurity: MailSocketSecurity,
+        imapHost: String,
+        imapPort: Int,
+        imapSecurity: MailSocketSecurity,
+        smtpHost: String,
+        smtpPort: Int,
+        smtpSecurity: MailSocketSecurity
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.emailAddress = emailAddress
+        self.username = username
+        self.authMethod = authMethod
+        self.microsoftClientId = microsoftClientId
+        self.microsoftTenant = microsoftTenant
+        self.receiveProtocol = receiveProtocol
+        self.popHost = popHost
+        self.popPort = popPort
+        self.popSecurity = popSecurity
+        self.imapHost = imapHost
+        self.imapPort = imapPort
+        self.imapSecurity = imapSecurity
+        self.smtpHost = smtpHost
+        self.smtpPort = smtpPort
+        self.smtpSecurity = smtpSecurity
+    }
+
+    /// Legacy convenience used by older call sites that only knew a TLS bool.
     init(
         id: UUID = UUID(),
         displayName: String,
@@ -140,23 +245,25 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         smtpPort: Int,
         smtpUseTLS: Bool
     ) {
-        self.id = id
-        self.displayName = displayName
-        self.emailAddress = emailAddress
-        self.username = username
-        self.authMethod = authMethod
-        self.microsoftClientId = microsoftClientId
-        self.microsoftTenant = microsoftTenant
-        self.receiveProtocol = receiveProtocol
-        self.popHost = popHost
-        self.popPort = popPort
-        self.popUseTLS = popUseTLS
-        self.imapHost = imapHost
-        self.imapPort = imapPort
-        self.imapUseTLS = imapUseTLS
-        self.smtpHost = smtpHost
-        self.smtpPort = smtpPort
-        self.smtpUseTLS = smtpUseTLS
+        self.init(
+            id: id,
+            displayName: displayName,
+            emailAddress: emailAddress,
+            username: username,
+            authMethod: authMethod,
+            microsoftClientId: microsoftClientId,
+            microsoftTenant: microsoftTenant,
+            receiveProtocol: receiveProtocol,
+            popHost: popHost,
+            popPort: popPort,
+            popSecurity: popUseTLS ? .tls : .plain,
+            imapHost: imapHost,
+            imapPort: imapPort,
+            imapSecurity: imapUseTLS ? .tls : .plain,
+            smtpHost: smtpHost,
+            smtpPort: smtpPort,
+            smtpSecurity: smtpUseTLS ? .tls : .plain
+        )
     }
 
     init(from decoder: Decoder) throws {
@@ -171,13 +278,13 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         receiveProtocol = try c.decodeIfPresent(MailReceiveProtocol.self, forKey: .receiveProtocol) ?? .pop3
         popHost = try c.decodeIfPresent(String.self, forKey: .popHost) ?? ""
         popPort = try c.decodeIfPresent(Int.self, forKey: .popPort) ?? 995
-        popUseTLS = try c.decodeIfPresent(Bool.self, forKey: .popUseTLS) ?? true
+        popSecurity = try Self.decodeSecurity(c, securityKey: .popSecurity, legacyTLSKey: .popUseTLS, defaultTLS: true)
         imapHost = try c.decodeIfPresent(String.self, forKey: .imapHost) ?? ""
         imapPort = try c.decodeIfPresent(Int.self, forKey: .imapPort) ?? 993
-        imapUseTLS = try c.decodeIfPresent(Bool.self, forKey: .imapUseTLS) ?? true
+        imapSecurity = try Self.decodeSecurity(c, securityKey: .imapSecurity, legacyTLSKey: .imapUseTLS, defaultTLS: true)
         smtpHost = try c.decodeIfPresent(String.self, forKey: .smtpHost) ?? ""
         smtpPort = try c.decodeIfPresent(Int.self, forKey: .smtpPort) ?? 465
-        smtpUseTLS = try c.decodeIfPresent(Bool.self, forKey: .smtpUseTLS) ?? true
+        smtpSecurity = try Self.decodeSecurity(c, securityKey: .smtpSecurity, legacyTLSKey: .smtpUseTLS, defaultTLS: true)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -192,18 +299,28 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         try c.encode(receiveProtocol, forKey: .receiveProtocol)
         try c.encode(popHost, forKey: .popHost)
         try c.encode(popPort, forKey: .popPort)
-        try c.encode(popUseTLS, forKey: .popUseTLS)
+        try c.encode(popSecurity, forKey: .popSecurity)
+        try c.encode(popSecurity == .tls, forKey: .popUseTLS)
         try c.encode(imapHost, forKey: .imapHost)
         try c.encode(imapPort, forKey: .imapPort)
-        try c.encode(imapUseTLS, forKey: .imapUseTLS)
+        try c.encode(imapSecurity, forKey: .imapSecurity)
+        try c.encode(imapSecurity == .tls, forKey: .imapUseTLS)
         try c.encode(smtpHost, forKey: .smtpHost)
         try c.encode(smtpPort, forKey: .smtpPort)
-        try c.encode(smtpUseTLS, forKey: .smtpUseTLS)
+        try c.encode(smtpSecurity, forKey: .smtpSecurity)
+        try c.encode(smtpSecurity == .tls, forKey: .smtpUseTLS)
     }
-}
 
-/// On-disk multi-account file (`accounts.json`).
-struct AccountsFile: Codable, Equatable {
-    var accounts: [AccountSettings]
-    var defaultAccountID: UUID?
+    private static func decodeSecurity(
+        _ c: KeyedDecodingContainer<CodingKeys>,
+        securityKey: CodingKeys,
+        legacyTLSKey: CodingKeys,
+        defaultTLS: Bool
+    ) throws -> MailSocketSecurity {
+        if let security = try c.decodeIfPresent(MailSocketSecurity.self, forKey: securityKey) {
+            return security
+        }
+        let useTLS = try c.decodeIfPresent(Bool.self, forKey: legacyTLSKey) ?? defaultTLS
+        return useTLS ? .tls : .plain
+    }
 }

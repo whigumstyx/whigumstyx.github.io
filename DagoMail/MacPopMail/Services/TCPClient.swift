@@ -1,10 +1,12 @@
 import Foundation
 import Network
+import Security
 
-/// Minimal line-oriented TCP/TLS client used by POP3 and SMTP.
+/// Minimal line-oriented TCP/TLS client used by POP3, IMAP, and SMTP.
 actor TCPClient {
     private var connection: NWConnection?
     private var buffer = Data()
+    private var connectedHost: String = ""
 
     enum TCPError: LocalizedError {
         case notConnected
@@ -38,11 +40,23 @@ actor TCPClient {
         }
     }
 
-    func connect(host: String, port: Int, useTLS: Bool, timeout: TimeInterval = 30) async throws {
+    /// Connect. Use `security: .tls` for implicit TLS, `.plain` (then `startTLS`) for STARTTLS.
+    func connect(
+        host: String,
+        port: Int,
+        security: MailSocketSecurity,
+        timeout: TimeInterval = 30
+    ) async throws {
+        let allowInsecure = Self.isLoopback(host)
         let parameters: NWParameters
-        if useTLS {
-            parameters = NWParameters(tls: NWProtocolTLS.Options(), tcp: NWProtocolTCP.Options())
-        } else {
+        switch security {
+        case .tls:
+            parameters = NWParameters(
+                tls: Self.tlsOptions(allowInsecure: allowInsecure),
+                tcp: NWProtocolTCP.Options()
+            )
+        case .plain, .startTLS:
+            // STARTTLS begins as plain TCP, then upgrades.
             parameters = .tcp
         }
         parameters.includePeerToPeer = false
@@ -53,7 +67,46 @@ actor TCPClient {
 
         let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
         self.connection = connection
+        self.connectedHost = host
         self.buffer = Data()
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let once = ResumeOnce()
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    guard once.mark() else { return }
+                    continuation.resume()
+                case .failed(let error):
+                    guard once.mark() else { return }
+                    continuation.resume(throwing: TCPError.connectionFailed(Self.friendlyConnectError(error, host: host)))
+                case .cancelled:
+                    guard once.mark() else { return }
+                    continuation.resume(throwing: TCPError.closed)
+                default:
+                    break
+                }
+            }
+            connection.start(queue: .global(qos: .userInitiated))
+
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                guard once.mark() else { return }
+                connection.cancel()
+                continuation.resume(throwing: TCPError.timeout)
+            }
+        }
+    }
+
+    /// Legacy callers that only know a TLS bool (implicit TLS vs plain).
+    func connect(host: String, port: Int, useTLS: Bool, timeout: TimeInterval = 30) async throws {
+        try await connect(host: host, port: port, security: useTLS ? .tls : .plain, timeout: timeout)
+    }
+
+    /// Upgrade a plain TCP connection to TLS (IMAP/SMTP STARTTLS).
+    func startTLS(timeout: TimeInterval = 30) async throws {
+        guard let connection else { throw TCPError.notConnected }
+        let allowInsecure = Self.isLoopback(connectedHost)
+        let options = Self.tlsOptions(allowInsecure: allowInsecure)
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let once = ResumeOnce()
@@ -72,11 +125,10 @@ actor TCPClient {
                     break
                 }
             }
-            connection.start(queue: .global(qos: .userInitiated))
+            connection.startTLS(options)
 
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                 guard once.mark() else { return }
-                connection.cancel()
                 continuation.resume(throwing: TCPError.timeout)
             }
         }
@@ -156,6 +208,7 @@ actor TCPClient {
         connection?.cancel()
         connection = nil
         buffer = Data()
+        connectedHost = ""
     }
 
     private func extractLine() throws -> String? {
@@ -193,5 +246,39 @@ actor TCPClient {
         if !chunk.isEmpty {
             buffer.append(chunk)
         }
+    }
+
+    private static func isLoopback(_ host: String) -> Bool {
+        let h = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return h == "127.0.0.1" || h == "localhost" || h == "::1"
+    }
+
+    private static func tlsOptions(allowInsecure: Bool) -> NWProtocolTLS.Options {
+        let options = NWProtocolTLS.Options()
+        if allowInsecure {
+            // Proton Mail Bridge uses a local self-signed certificate.
+            sec_protocol_options_set_verify_block(
+                options.securityProtocolOptions,
+                { _, _, complete in
+                    complete(true)
+                },
+                .global(qos: .userInitiated)
+            )
+        }
+        return options
+    }
+
+    private static func friendlyConnectError(_ error: NWError, host: String) -> String {
+        let text = error.localizedDescription
+        if isLoopback(host),
+           text.localizedCaseInsensitiveContains("refused")
+            || text.localizedCaseInsensitiveContains("connection reset")
+            || text.localizedCaseInsensitiveContains("no route") {
+            return """
+            \(text) — Nothing is listening on \(host). For Proton Mail, install and open Proton Mail Bridge, \
+            leave it running, then use the Bridge password (not your Proton login password).
+            """
+        }
+        return text
     }
 }

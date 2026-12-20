@@ -111,26 +111,26 @@ final class MailService: ObservableObject {
         let known = store.knownRemoteUIDs(for: account.id)
         let fetched: [POP3FetchedMessage]
 
-        switch account.receiveProtocol {
-        case .pop3:
-            fetched = try await POP3Client.fetchNewMessages(
-                host: account.popHost,
-                port: account.popPort,
-                useTLS: account.popUseTLS,
-                username: account.username,
-                password: password,
-                knownUIDLs: known
-            )
-        case .imap:
-            fetched = try await IMAPClient.fetchNewMessages(
-                host: account.imapHost,
-                port: account.imapPort,
-                useTLS: account.imapUseTLS,
-                username: account.username,
-                password: password,
-                knownUIDs: known
-            )
-        }
+            switch account.receiveProtocol {
+            case .pop3:
+                fetched = try await POP3Client.fetchNewMessages(
+                    host: account.popHost,
+                    port: account.popPort,
+                    useTLS: account.popSecurity == .tls,
+                    username: account.username,
+                    password: password,
+                    knownUIDLs: known
+                )
+            case .imap:
+                fetched = try await IMAPClient.fetchNewMessages(
+                    host: account.imapHost,
+                    port: account.imapPort,
+                    security: account.imapSecurity,
+                    username: account.username,
+                    password: password,
+                    knownUIDs: known
+                )
+            }
 
         var imported: [MailMessage] = []
         for item in fetched {
@@ -218,7 +218,7 @@ final class MailService: ObservableObject {
             try await SMTPClient.send(
                 host: account.smtpHost,
                 port: account.smtpPort,
-                useTLS: account.smtpUseTLS,
+                security: account.smtpSecurity,
                 username: account.username,
                 password: password,
                 from: account.emailAddress,

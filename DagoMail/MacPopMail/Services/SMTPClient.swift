@@ -29,14 +29,53 @@ enum SMTPClient {
         displayName: String,
         attachments: [MailAttachment] = []
     ) async throws {
+        try await send(
+            host: host,
+            port: port,
+            security: useTLS ? .tls : .plain,
+            username: username,
+            password: password,
+            from: from,
+            to: to,
+            subject: subject,
+            body: body,
+            htmlBody: htmlBody,
+            displayName: displayName,
+            attachments: attachments
+        )
+    }
+
+    static func send(
+        host: String,
+        port: Int,
+        security: MailSocketSecurity,
+        username: String,
+        password: String,
+        from: String,
+        to: String,
+        subject: String,
+        body: String,
+        htmlBody: String? = nil,
+        displayName: String,
+        attachments: [MailAttachment] = []
+    ) async throws {
         let client = TCPClient()
         do {
-            try await client.connect(host: host, port: port, useTLS: useTLS)
+            let connectSecurity: MailSocketSecurity = (security == .tls) ? .tls : .plain
+            try await client.connect(host: host, port: port, security: connectSecurity)
             try expect(try await client.readLine(), codes: [220])
 
             let ehloHost = Host.current().localizedName ?? "localhost"
             try await client.sendLine("EHLO \(ehloHost)")
             try await readEhlo(client)
+
+            if security == .startTLS {
+                try await client.sendLine("STARTTLS")
+                try expect(try await client.readLine(), codes: [220])
+                try await client.startTLS()
+                try await client.sendLine("EHLO \(ehloHost)")
+                try await readEhlo(client)
+            }
 
             // AUTH LOGIN (base64)
             try await client.sendLine("AUTH LOGIN")

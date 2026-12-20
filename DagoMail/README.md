@@ -2,8 +2,9 @@
 
 A simple native **macOS** email client (Swift / SwiftUI) with:
 
-- **Password** accounts: POP3 or IMAP receive + SMTP send
+- **Password** accounts: POP3 or IMAP receive + SMTP send (TLS or STARTTLS)
 - **Microsoft 365 / Outlook**: OAuth sign-in + Microsoft Graph (Inbox + send)
+- **Proton Mail**: via [Proton Mail Bridge](https://proton.me/mail/bridge) (local IMAP/SMTP + Bridge password)
 
 OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
@@ -16,10 +17,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v194/DagoMail-v194.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v195/DagoMail-v195.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v194-browser-security-favorites-dnd`
+3. Confirm `VERSION.txt` says `dagomail-v195-proton-bridge`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -103,9 +104,19 @@ That almost always means Azure never redirected back to the app.
 ## Password POP / IMAP accounts
 
 1. Settings → Sign-in method → **Password**
-2. Identity + POP3 or IMAP + SMTP as usual
+2. Identity + POP3 or IMAP + SMTP as usual (security: **TLS** or **STARTTLS**)
 3. Password → Keychain
 4. Check Mail / Compose
+
+## Proton Mail (Bridge)
+
+Proton does not offer public IMAP. Use [Proton Mail Bridge](https://proton.me/mail/bridge) on a paid plan:
+
+1. Install Bridge, sign in, leave it running
+2. Settings → Sign-in method → **Password** → **Use Proton Mail Bridge defaults**
+3. Identity: your Proton address + the **Bridge mailbox password** (not your Proton login password)
+4. Confirm IMAP/SMTP ports match Bridge (defaults `127.0.0.1:1143` / `1025`, STARTTLS)
+5. Save, then Get Mail / Compose while Bridge stays open
 
 ## What works
 
@@ -115,6 +126,7 @@ That almost always means Azure never redirected back to the app.
 | HTML mail view + images (Graph) | Implemented |
 | POP3 / IMAP password receive | Implemented |
 | SMTP password send | Implemented |
+| STARTTLS (Proton Bridge, many SMTP 587) | Implemented |
 | Local folders Inbox/Sent/Drafts/Trash | Implemented |
 | Drag to folder + right-click Move to Trash | Implemented |
 | Spam folder + Flag messages | Implemented |
@@ -123,12 +135,13 @@ That almost always means Azure never redirected back to the app.
 
 ## Limitations
 
-- Microsoft path uses **Graph**, not IMAP/SMTP sockets (avoids basic-auth + STARTTLS issues)
+- Microsoft path uses **Graph**, not IMAP/SMTP sockets (basic auth is blocked by Microsoft)
 - Graph Inbox only (no full folder tree sync)
 - Work tenants may require **admin consent** for Mail.Read / Mail.Send
 - You must create your own Azure client ID (not shipped in the repo)
 - HTML viewing + remote/inline images for Graph mail; file attachment download UI still limited
 - Multi-account: Get Mail checks every configured account into one mailbox; pick a default for sending
+- Proton Mail requires Bridge running locally (no direct `mail.proton.me` IMAP)
 
 ## Security
 

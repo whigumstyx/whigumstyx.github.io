@@ -23,15 +23,40 @@ enum IMAPClient {
         password: String,
         knownUIDs: Set<String>
     ) async throws -> [POP3FetchedMessage] {
+        try await fetchNewMessages(
+            host: host,
+            port: port,
+            security: useTLS ? .tls : .plain,
+            username: username,
+            password: password,
+            knownUIDs: knownUIDs
+        )
+    }
+
+    static func fetchNewMessages(
+        host: String,
+        port: Int,
+        security: MailSocketSecurity,
+        username: String,
+        password: String,
+        knownUIDs: Set<String>
+    ) async throws -> [POP3FetchedMessage] {
         let client = TCPClient()
         var nextTagNumber = 0
 
         do {
-            try await client.connect(host: host, port: port, useTLS: useTLS)
+            let connectSecurity: MailSocketSecurity = (security == .tls) ? .tls : .plain
+            try await client.connect(host: host, port: port, security: connectSecurity)
 
             let greeting = try await client.readLine()
             guard greeting.hasPrefix("* OK") || greeting.hasPrefix("* PREAUTH") else {
                 throw IMAPError.server(greeting)
+            }
+
+            if security == .startTLS {
+                nextTagNumber += 1
+                try await runCommand(client, tag: tagName(nextTagNumber), command: "STARTTLS")
+                try await client.startTLS()
             }
 
             nextTagNumber += 1

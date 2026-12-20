@@ -54,13 +54,13 @@ struct SettingsView: View {
     @State private var receiveProtocol: MailReceiveProtocol
     @State private var popHost: String
     @State private var popPortText: String
-    @State private var popUseTLS: Bool
+    @State private var popSecurity: MailSocketSecurity
     @State private var imapHost: String
     @State private var imapPortText: String
-    @State private var imapUseTLS: Bool
+    @State private var imapSecurity: MailSocketSecurity
     @State private var smtpHost: String
     @State private var smtpPortText: String
-    @State private var smtpUseTLS: Bool
+    @State private var smtpSecurity: MailSocketSecurity
     @State private var saveError: String?
     @State private var statusNote: String?
     @State private var didLoadSecrets = false
@@ -165,13 +165,13 @@ struct SettingsView: View {
         _receiveProtocol = State(initialValue: selected.receiveProtocol)
         _popHost = State(initialValue: selected.popHost)
         _popPortText = State(initialValue: String(selected.popPort))
-        _popUseTLS = State(initialValue: selected.popUseTLS)
+        _popSecurity = State(initialValue: selected.popSecurity)
         _imapHost = State(initialValue: selected.imapHost)
         _imapPortText = State(initialValue: String(selected.imapPort))
-        _imapUseTLS = State(initialValue: selected.imapUseTLS)
+        _imapSecurity = State(initialValue: selected.imapSecurity)
         _smtpHost = State(initialValue: selected.smtpHost)
         _smtpPortText = State(initialValue: String(selected.smtpPort))
-        _smtpUseTLS = State(initialValue: selected.smtpUseTLS)
+        _smtpSecurity = State(initialValue: selected.smtpSecurity)
         self.onSave = onSave
         self.onAddAccount = onAddAccount
         self.onDeleteAccount = onDeleteAccount
@@ -489,10 +489,33 @@ struct SettingsView: View {
 
             Text(authMethod == .microsoft
                  ? "Microsoft 365 / Outlook via OAuth + Graph (required — password IMAP is blocked by Microsoft)."
-                 : "Classic username/password for POP or IMAP + SMTP.")
+                 : "Classic username/password for POP or IMAP + SMTP (including Proton Mail via Bridge).")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if authMethod == .password {
+                Divider().padding(.vertical, 4)
+
+                Text("Proton Mail")
+                    .font(.subheadline.weight(.semibold))
+
+                Text("Proton does not expose public IMAP. Install Proton Mail Bridge (paid plan), leave it running, then apply the Bridge defaults below. Use the Bridge mailbox password — not your Proton login password. Match ports in Bridge if they differ from 1143 / 1025.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 10) {
+                    Button("Use Proton Mail Bridge defaults") {
+                        applyProtonBridgeDefaults()
+                    }
+                    Button("Open Bridge download…") {
+                        if let url = URL(string: "https://proton.me/mail/bridge") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1125,15 +1148,32 @@ struct SettingsView: View {
         receiveProtocol = settings.receiveProtocol
         popHost = settings.popHost
         popPortText = String(settings.popPort)
-        popUseTLS = settings.popUseTLS
+        popSecurity = settings.popSecurity
         imapHost = settings.imapHost
         imapPortText = String(settings.imapPort)
-        imapUseTLS = settings.imapUseTLS
+        imapSecurity = settings.imapSecurity
         smtpHost = settings.smtpHost
         smtpPortText = String(settings.smtpPort)
-        smtpUseTLS = settings.smtpUseTLS
+        smtpSecurity = settings.smtpSecurity
         loadSecretsForEditingAccount()
         ensureValidSettingsTab()
+    }
+
+    private func applyProtonBridgeDefaults() {
+        authMethod = .password
+        receiveProtocol = .imap
+        imapHost = "127.0.0.1"
+        imapPortText = "1143"
+        imapSecurity = .startTLS
+        smtpHost = "127.0.0.1"
+        smtpPortText = "1025"
+        smtpSecurity = .startTLS
+        if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            username = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        selectedSettingsTab = .identity
+        statusNote = "Proton Bridge defaults applied. Paste the Bridge mailbox password on Identity, confirm ports match Bridge, then Save. Leave Bridge running while using DagoMail."
+        saveError = nil
     }
 
     private func selectAccount(_ id: UUID) {
@@ -1235,6 +1275,15 @@ struct SettingsView: View {
             labeledField("Email address", text: $emailAddress, focus: .email)
             labeledField("Username", text: $username, focus: .username)
             labeledSecureField("Password (Keychain)", text: $password, focus: .password)
+
+            if AccountSettings.looksLikeProtonEmail(emailAddress)
+                || imapHost == "127.0.0.1"
+                || smtpHost == "127.0.0.1" {
+                Text("For Proton Mail, paste the Bridge mailbox password here (shown in Proton Mail Bridge), not your Proton account password. Leave Bridge running while you Get Mail or send.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -1264,13 +1313,25 @@ struct SettingsView: View {
             if receiveProtocol == .pop3 {
                 labeledField("POP3 host", text: $popHost, focus: .popHost)
                 labeledField("POP3 port", text: $popPortText, focus: .popPort)
-                Toggle("Use TLS (POP3S)", isOn: $popUseTLS)
-                    .toggleStyle(.checkbox)
+                Picker("POP3 security", selection: $popSecurity) {
+                    ForEach(MailSocketSecurity.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                Text(popSecurity.helpText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else {
                 labeledField("IMAP host", text: $imapHost, focus: .imapHost)
                 labeledField("IMAP port", text: $imapPortText, focus: .imapPort)
-                Toggle("Use TLS (IMAPS)", isOn: $imapUseTLS)
-                    .toggleStyle(.checkbox)
+                Picker("IMAP security", selection: $imapSecurity) {
+                    ForEach(MailSocketSecurity.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                Text(imapSecurity.helpText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -1278,13 +1339,19 @@ struct SettingsView: View {
     @ViewBuilder
     private var passwordSMTPSection: some View {
         fieldGroup("SMTP (Send)") {
-            Text("Compose uses SMTP to send. Common: 465 + TLS.")
+            Text("Compose uses SMTP to send. Common: 465 + TLS, or 587 / Bridge with STARTTLS.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             labeledField("SMTP host", text: $smtpHost, focus: .smtpHost)
             labeledField("SMTP port", text: $smtpPortText, focus: .smtpPort)
-            Toggle("Use TLS", isOn: $smtpUseTLS)
-                .toggleStyle(.checkbox)
+            Picker("SMTP security", selection: $smtpSecurity) {
+                ForEach(MailSocketSecurity.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            Text(smtpSecurity.helpText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -1374,13 +1441,13 @@ struct SettingsView: View {
                 receiveProtocol: .imap,
                 popHost: popHost,
                 popPort: Int(popPortText) ?? 995,
-                popUseTLS: popUseTLS,
+                popSecurity: popSecurity,
                 imapHost: imapHost.isEmpty ? "outlook.office365.com" : imapHost,
                 imapPort: Int(imapPortText) ?? 993,
-                imapUseTLS: imapUseTLS,
+                imapSecurity: imapSecurity,
                 smtpHost: smtpHost.isEmpty ? "smtp.office365.com" : smtpHost,
                 smtpPort: Int(smtpPortText) ?? 587,
-                smtpUseTLS: smtpUseTLS
+                smtpSecurity: smtpSecurity
             )
             do {
                 try onSave(settings, "")
@@ -1424,13 +1491,13 @@ struct SettingsView: View {
             receiveProtocol: receiveProtocol,
             popHost: popHost.trimmingCharacters(in: .whitespacesAndNewlines),
             popPort: popPort > 0 ? popPort : 995,
-            popUseTLS: popUseTLS,
+            popSecurity: popSecurity,
             imapHost: imapHost.trimmingCharacters(in: .whitespacesAndNewlines),
             imapPort: imapPort > 0 ? imapPort : 993,
-            imapUseTLS: imapUseTLS,
+            imapSecurity: imapSecurity,
             smtpHost: smtpHost.trimmingCharacters(in: .whitespacesAndNewlines),
             smtpPort: smtpPort,
-            smtpUseTLS: smtpUseTLS
+            smtpSecurity: smtpSecurity
         )
 
         do {
