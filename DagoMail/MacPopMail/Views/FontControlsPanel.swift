@@ -8,10 +8,13 @@ struct FontControlsPanel: View {
     var headerTitle: String = "Header font"
     var readingTitle: String = "Reading font"
     var topTabsTitle: String = "Top tabs font"
+    var selectedDateTitle: String = "Selected date font"
     /// When false, the third (reading/body) picker is omitted — e.g. Calendar where events use Month font.
     var showsReadingFont: Bool = true
     /// When false, hide Email / Address Book / Calendar / Browser tab font controls.
     var showsTopTabsFont: Bool = true
+    /// Calendar chrome selected-day title (family / size / color).
+    var showsSelectedDateFont: Bool = false
 
     @AppStorage private var fontControlsExpanded: Bool
 
@@ -22,8 +25,10 @@ struct FontControlsPanel: View {
         headerTitle: String = "Header font",
         readingTitle: String = "Reading font",
         topTabsTitle: String = "Top tabs font",
+        selectedDateTitle: String = "Selected date font",
         showsReadingFont: Bool = true,
         showsTopTabsFont: Bool = true,
+        showsSelectedDateFont: Bool = false,
         defaultExpanded: Bool = true
     ) {
         self.appearance = appearance
@@ -32,8 +37,10 @@ struct FontControlsPanel: View {
         self.headerTitle = headerTitle
         self.readingTitle = readingTitle
         self.topTabsTitle = topTabsTitle
+        self.selectedDateTitle = selectedDateTitle
         self.showsReadingFont = showsReadingFont
         self.showsTopTabsFont = showsTopTabsFont
+        self.showsSelectedDateFont = showsSelectedDateFont
         _fontControlsExpanded = AppStorage(wrappedValue: defaultExpanded, storageKey)
     }
 
@@ -85,6 +92,9 @@ struct FontControlsPanel: View {
                             size: $appearance.headerFontSize,
                             sizes: AppearanceSettings.headerSizes
                         )
+                        if showsSelectedDateFont {
+                            selectedDateFontBlock
+                        }
                         if showsReadingFont {
                             fontPickerBlock(
                                 title: readingTitle,
@@ -98,7 +108,7 @@ struct FontControlsPanel: View {
                     .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 320)
+                .frame(maxHeight: showsSelectedDateFont ? 420 : 320)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
@@ -138,6 +148,57 @@ struct FontControlsPanel: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
+        }
+    }
+
+    private var selectedDateFontBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(selectedDateTitle)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Picker(selectedDateTitle + " family", selection: $appearance.calendarSelectedDateFontName) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+
+            Picker(selectedDateTitle + " size", selection: $appearance.calendarSelectedDateFontSize) {
+                ForEach(AppearanceSettings.calendarSelectedDateSizes, id: \.self) { value in
+                    Text("\(Int(value)) pt").tag(value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+
+            HStack(spacing: 8) {
+                Text("Color")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ColorPicker(
+                    "",
+                    selection: Binding(
+                        get: { appearance.calendarSelectedDateColor },
+                        set: { appearance.setCalendarSelectedDateColor($0) }
+                    ),
+                    supportsOpacity: false
+                )
+                .labelsHidden()
+                .frame(maxWidth: 44)
+
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(appearance.calendarSelectedDateColor)
+                    .frame(width: 28, height: 18)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.25), lineWidth: 1)
+                    }
+                    .help(String(format: "#%06X", appearance.calendarSelectedDateColorRGB))
+
+                Spacer(minLength: 0)
+            }
         }
     }
 }

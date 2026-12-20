@@ -478,6 +478,54 @@ struct SettingsView: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
             }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Calendar selected date")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Text("Family, size, and color for the chrome date (e.g. Friday, December 25, 2026). Also under Calendar → Fonts.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Picker("Selected date family", selection: $appearance.calendarSelectedDateFontName) {
+                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+
+                Picker("Selected date size", selection: $appearance.calendarSelectedDateFontSize) {
+                    ForEach(AppearanceSettings.calendarSelectedDateSizes, id: \.self) { value in
+                        Text("\(Int(value)) pt").tag(value)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+
+                HStack(spacing: 8) {
+                    Text("Color")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ColorPicker(
+                        "",
+                        selection: Binding(
+                            get: { appearance.calendarSelectedDateColor },
+                            set: { appearance.setCalendarSelectedDateColor($0) }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .labelsHidden()
+                    .frame(maxWidth: 44)
+                    Text("Friday, December 25, 2026")
+                        .font(appearance.calendarSelectedDateFont)
+                        .foregroundStyle(appearance.calendarSelectedDateColor)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
         }
 
         fieldGroup("Compose · Giphy") {

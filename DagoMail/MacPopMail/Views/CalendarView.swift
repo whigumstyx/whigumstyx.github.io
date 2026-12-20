@@ -32,12 +32,6 @@ struct CalendarView: View {
             : Color(red: 0.29, green: 0.62, blue: 1.0)
     }
 
-    private var monthTitleOrange: Color {
-        appearance.themeTemplate == .tron
-            ? Color(red: 1.0, green: 0.55, blue: 0.2)
-            : Color(red: 1.0, green: 0.72, blue: 0.42)
-    }
-
     var body: some View {
         HStack(spacing: 0) {
             calendarSidebar
@@ -190,7 +184,9 @@ struct CalendarView: View {
                 storageKey: "dagomail.calendar.fontControlsExpanded",
                 mailboxTitle: "Sidebar font",
                 headerTitle: "Month / Event font",
+                selectedDateTitle: "Selected date font",
                 showsReadingFont: false,
+                showsSelectedDateFont: true,
                 defaultExpanded: false
             )
 
@@ -413,18 +409,26 @@ struct CalendarView: View {
         HStack(spacing: 10) {
             Button { step(-1) } label: {
                 Image(systemName: "chevron.left")
+                    .font(.system(size: appearance.calendarSelectedDateChevronPointSize, weight: .semibold))
+                    .frame(height: CGFloat(appearance.calendarSelectedDateFontSize))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .help("Previous")
 
             Button { step(1) } label: {
                 Image(systemName: "chevron.right")
+                    .font(.system(size: appearance.calendarSelectedDateChevronPointSize, weight: .semibold))
+                    .frame(height: CGFloat(appearance.calendarSelectedDateFontSize))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .help("Next")
 
             // Always tracks the selected day (Month / Week / Day / Multiweek).
             Text(fullDateTitle(calendarStore.selectedDate))
                 .font(appearance.calendarSelectedDateFont)
-                .foregroundStyle(monthTitleOrange)
+                .foregroundStyle(appearance.calendarSelectedDateColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .help(fullDateTitle(calendarStore.selectedDate))

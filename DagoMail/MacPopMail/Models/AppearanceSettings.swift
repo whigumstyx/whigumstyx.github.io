@@ -41,12 +41,30 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(workspaceTabFontSize, forKey: Keys.workspaceTabFontSize) }
     }
 
+    /// Calendar chrome selected-day title (“Friday, December 25, 2026”).
+    @Published var calendarSelectedDateFontName: String {
+        didSet { UserDefaults.standard.set(calendarSelectedDateFontName, forKey: Keys.calendarSelectedDateFontName) }
+    }
+
+    @Published var calendarSelectedDateFontSize: Double {
+        didSet { UserDefaults.standard.set(calendarSelectedDateFontSize, forKey: Keys.calendarSelectedDateFontSize) }
+    }
+
+    /// RGB packed as 0xRRGGBB for the selected-day title color.
+    @Published var calendarSelectedDateColorRGB: UInt32 {
+        didSet { UserDefaults.standard.set(Int(calendarSelectedDateColorRGB), forKey: Keys.calendarSelectedDateColorRGB) }
+    }
+
     @Published var themeTemplate: AppThemeTemplate {
         didSet { UserDefaults.standard.set(themeTemplate.rawValue, forKey: Keys.themeTemplate) }
     }
 
+    /// Soft peach/orange used before the color became user-configurable.
+    static let defaultCalendarSelectedDateColorRGB: UInt32 = 0xFFB86B
+
     static let fontChoices: [String] = [
         "System",
+        "System Rounded",
         "Helvetica Neue",
         "Helvetica",
         "Arial",
@@ -66,6 +84,7 @@ final class AppearanceSettings: ObservableObject {
     static let headerSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18, 20]
     /// Default 17 = previous fixed 15pt label + two sizes.
     static let workspaceTabSizes: [Double] = [13, 14, 15, 16, 17, 18, 19, 20, 22, 24]
+    static let calendarSelectedDateSizes: [Double] = [14, 15, 16, 17, 18, 20, 22, 24, 26, 28]
 
     private enum Keys {
         static let bodyFontName = "dagomail.bodyFontName"
@@ -76,6 +95,9 @@ final class AppearanceSettings: ObservableObject {
         static let headerFontSize = "dagomail.headerFontSize"
         static let workspaceTabFontName = "dagomail.workspaceTabFontName"
         static let workspaceTabFontSize = "dagomail.workspaceTabFontSize"
+        static let calendarSelectedDateFontName = "dagomail.calendarSelectedDateFontName"
+        static let calendarSelectedDateFontSize = "dagomail.calendarSelectedDateFontSize"
+        static let calendarSelectedDateColorRGB = "dagomail.calendarSelectedDateColorRGB"
         static let themeTemplate = "dagomail.themeTemplate"
     }
 
@@ -98,6 +120,17 @@ final class AppearanceSettings: ObservableObject {
         let tabSize = defaults.double(forKey: Keys.workspaceTabFontSize)
         // First launch / unset: two steps larger than the old hardcoded 15pt tabs.
         workspaceTabFontSize = tabSize > 0 ? tabSize : 17
+        calendarSelectedDateFontName = defaults.string(forKey: Keys.calendarSelectedDateFontName)
+            ?? "System Rounded"
+        let selectedDateSize = defaults.double(forKey: Keys.calendarSelectedDateFontSize)
+        // Previous default was Month/header size + 2pt.
+        let fallbackSelectedDateSize = (headerSize > 0 ? headerSize : (uiSize > 0 ? uiSize : 13)) + 2
+        calendarSelectedDateFontSize = selectedDateSize > 0 ? selectedDateSize : fallbackSelectedDateSize
+        if defaults.object(forKey: Keys.calendarSelectedDateColorRGB) != nil {
+            calendarSelectedDateColorRGB = UInt32(truncatingIfNeeded: defaults.integer(forKey: Keys.calendarSelectedDateColorRGB))
+        } else {
+            calendarSelectedDateColorRGB = Self.defaultCalendarSelectedDateColorRGB
+        }
         // Italian is the app default; legacy "Default" migrates to MacMail.
         let storedTheme = defaults.string(forKey: Keys.themeTemplate)
         themeTemplate = AppThemeTemplate.fromStored(storedTheme)
@@ -185,14 +218,28 @@ final class AppearanceSettings: ObservableObject {
         font(named: headerFontName, size: headerFontSize)
     }
 
-    /// Selected-day chrome title (“Monday, December 7, 2026”) — two points above Month font.
+    /// Selected-day chrome title (“Monday, December 7, 2026”).
     var calendarSelectedDateFont: Font {
-        font(named: headerFontName, size: headerFontSize + 2, weight: .semibold)
+        font(named: calendarSelectedDateFontName, size: calendarSelectedDateFontSize, weight: .semibold)
+    }
+
+    /// Prev/next chevrons beside the selected-day title — tracks the date font size.
+    var calendarSelectedDateChevronPointSize: CGFloat {
+        CGFloat(max(11, calendarSelectedDateFontSize * 0.72))
+    }
+
+    /// Color for the selected-day chrome title.
+    var calendarSelectedDateColor: Color {
+        Self.color(fromRGB: calendarSelectedDateColorRGB)
     }
 
     /// Sun–Sat headers and day numbers — one point above Month font.
     var calendarWeekdayFont: Font {
         font(named: headerFontName, size: headerFontSize + 1, weight: .semibold)
+    }
+
+    func setCalendarSelectedDateColor(_ color: Color) {
+        calendarSelectedDateColorRGB = Self.rgb(from: color) ?? calendarSelectedDateColorRGB
     }
 
     var bodyCSSFamily: String {
@@ -225,12 +272,32 @@ final class AppearanceSettings: ObservableObject {
         if name == "System" || name.isEmpty {
             return .system(size: size, weight: weight)
         }
+        if name == "System Rounded" {
+            return .system(size: size, weight: weight, design: .rounded)
+        }
         // Prefer a resolved macOS face so .custom() actually switches family.
         if let face = NSFont(name: Self.postScriptName(for: name), size: size)
             ?? NSFont(name: name, size: size) {
             return Font(face)
         }
         return .custom(name, size: size).weight(weight)
+    }
+
+    static func color(fromRGB rgb: UInt32) -> Color {
+        Color(
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255
+        )
+    }
+
+    static func rgb(from color: Color) -> UInt32? {
+        let ns = NSColor(color)
+        guard let converted = ns.usingColorSpace(.sRGB) else { return nil }
+        let r = UInt32(max(0, min(255, (converted.redComponent * 255).rounded())))
+        let g = UInt32(max(0, min(255, (converted.greenComponent * 255).rounded())))
+        let b = UInt32(max(0, min(255, (converted.blueComponent * 255).rounded())))
+        return (r << 16) | (g << 8) | b
     }
 
     /// Display name → CSS family used inside HTML mail.
