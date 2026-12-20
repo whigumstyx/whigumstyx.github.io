@@ -726,10 +726,8 @@ struct CalendarView: View {
             .overlay {
                 Rectangle()
                     .strokeBorder(
-                        isSelected
-                            ? accentBlue
-                            : appearance.themeTemplate.hairline.opacity(0.75),
-                        lineWidth: isSelected ? 1 : 0.5
+                        appearance.themeTemplate.hairline.opacity(isSelected ? 0.55 : 0.75),
+                        lineWidth: 0.5
                     )
             }
             // Today marker lives on the day number only — the blue cell outline tracks selection.
@@ -792,10 +790,6 @@ struct CalendarView: View {
                         ? accentBlue.opacity(0.11)
                         : appearance.themeTemplate.chromeBackground.opacity(0.35)
                 )
-                .overlay {
-                    Rectangle()
-                        .strokeBorder(isSelected ? accentBlue : Color.clear, lineWidth: isSelected ? 1 : 0)
-                }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
