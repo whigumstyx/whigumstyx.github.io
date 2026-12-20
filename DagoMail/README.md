@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v208/DagoMail-v208.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v209/DagoMail-v209.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v208-browser-persist`
+3. Confirm `VERSION.txt` says `dagomail-v209-tab-favicons`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -36,7 +36,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Map:** The Map tab shows a MapKit map. Selecting a street address in an email body opens that place zoomed and centered on the Map tab. Contact postal addresses and Apple/Google Maps links do the same.
 
-**Browser persistence:** After you open the Browser tab, switching to Email (or another workspace) and back keeps open pages in place — they are not reloaded.
+**Browser persistence:** After you open the Browser tab, switching to Email (or another workspace) and back keeps open pages in place — they are not reloaded. Page tabs show each site’s favicon when available.
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 

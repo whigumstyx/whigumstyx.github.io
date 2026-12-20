@@ -728,9 +728,11 @@ struct BrowserView: View {
                 session.selectTab(tab.id)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: tab.isPinned ? "pin.fill" : "globe")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(iconColor)
+                    BrowserTabFaviconView(
+                        bridge: session.bridge(for: tab.id),
+                        isPinned: tab.isPinned,
+                        fallbackColor: iconColor
+                    )
                     Text(tab.displayTitle)
                         .font(.system(size: 11, weight: selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
@@ -1627,6 +1629,33 @@ private struct OptionalURLDragModifier: ViewModifier {
     }
 }
 
+/// Site favicon (or pin/globe fallback) for a browser page tab.
+private struct BrowserTabFaviconView: View {
+    @ObservedObject var bridge: BrowserBridge
+    let isPinned: Bool
+    let fallbackColor: Color
+
+    var body: some View {
+        Group {
+            if let image = bridge.favicon {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 12, height: 12)
+                    .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+            } else {
+                Image(systemName: isPinned ? "pin.fill" : "globe")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(fallbackColor)
+                    .frame(width: 12, height: 12)
+            }
+        }
+        .frame(width: 12, height: 12)
+        .accessibilityHidden(true)
+    }
+}
+
 @MainActor
 final class BrowserBridge: ObservableObject {
     /// Strong retain so the page survives leaving the Browser workspace (ContentView tears down BrowserView).
@@ -1640,6 +1669,10 @@ final class BrowserBridge: ObservableObject {
     @Published var canGoForward = false
     @Published var isLoading = false
     @Published var isSecure = false
+    @Published var favicon: NSImage?
+
+    private var faviconHostKey: String?
+    private var faviconGeneration = 0
 
     func load(_ url: URL) {
         retainedWebView?.load(URLRequest(url: url))
@@ -1673,6 +1706,9 @@ final class BrowserBridge: ObservableObject {
         canGoForward = false
         isLoading = false
         isSecure = false
+        favicon = nil
+        faviconHostKey = nil
+        faviconGeneration += 1
     }
 
     func refreshNavigationState() {
@@ -1684,6 +1720,154 @@ final class BrowserBridge: ObservableObject {
         pageTitle = webView.title ?? ""
         isSecure = webView.hasOnlySecureContent
         onStateChange?(self)
+        // Opportunistic cache hit while the page is still loading.
+        if let url = webView.url {
+            applyCachedFaviconIfNeeded(for: url)
+        }
+    }
+
+    /// Resolve and load the page favicon after navigation finishes.
+    func refreshFavicon() {
+        guard let webView = retainedWebView else { return }
+        guard let pageURL = webView.url,
+              let scheme = pageURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = pageURL.host, !host.isEmpty else {
+            favicon = nil
+            faviconHostKey = nil
+            return
+        }
+
+        let hostKey = host.lowercased()
+        if let cached = BrowserFaviconCache.shared.image(forHost: hostKey) {
+            favicon = cached
+            faviconHostKey = hostKey
+        }
+
+        faviconGeneration += 1
+        let generation = faviconGeneration
+        Task { @MainActor in
+            let documentIcon = await Self.documentFaviconURL(from: webView)
+            let image = await BrowserFaviconCache.shared.load(
+                host: hostKey,
+                pageURL: pageURL,
+                documentIconURL: documentIcon
+            )
+            guard generation == self.faviconGeneration else { return }
+            self.favicon = image
+            self.faviconHostKey = hostKey
+        }
+    }
+
+    private func applyCachedFaviconIfNeeded(for url: URL) {
+        guard let host = url.host?.lowercased(), !host.isEmpty else { return }
+        if faviconHostKey == host, favicon != nil { return }
+        if let cached = BrowserFaviconCache.shared.image(forHost: host) {
+            favicon = cached
+            faviconHostKey = host
+        } else if faviconHostKey != host {
+            favicon = nil
+            faviconHostKey = host
+        }
+    }
+
+    private static func documentFaviconURL(from webView: WKWebView) async -> URL? {
+        let script = """
+        (function() {
+          var nodes = Array.prototype.slice.call(
+            document.querySelectorAll('link[rel*="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')
+          );
+          if (!nodes.length) return '';
+          nodes.sort(function(a, b) {
+            var as = parseInt(a.getAttribute('sizes') || '0', 10) || 0;
+            var bs = parseInt(b.getAttribute('sizes') || '0', 10) || 0;
+            return bs - as;
+          });
+          return nodes[0].href || '';
+        })()
+        """
+        await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
+            webView.evaluateJavaScript(script) { result, _ in
+                guard let href = result as? String,
+                      !href.isEmpty,
+                      let url = URL(string: href) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: url)
+            }
+        }
+    }
+}
+
+/// In-memory favicon cache keyed by hostname.
+@MainActor
+final class BrowserFaviconCache {
+    static let shared = BrowserFaviconCache()
+
+    private var images: [String: NSImage] = [:]
+    private var inFlight: [String: Task<NSImage?, Never>] = [:]
+
+    private init() {}
+
+    func image(forHost host: String) -> NSImage? {
+        images[host.lowercased()]
+    }
+
+    func load(host: String, pageURL: URL, documentIconURL: URL?) async -> NSImage? {
+        let key = host.lowercased()
+        if let cached = images[key] { return cached }
+        if let existing = inFlight[key] {
+            return await existing.value
+        }
+
+        let task = Task<NSImage?, Never> { @MainActor in
+            defer { self.inFlight[key] = nil }
+            var candidates: [URL] = []
+            if let documentIconURL {
+                candidates.append(documentIconURL)
+            }
+            if var components = URLComponents(url: pageURL, resolvingAgainstBaseURL: false) {
+                components.path = "/favicon.ico"
+                components.query = nil
+                components.fragment = nil
+                if let ico = components.url {
+                    candidates.append(ico)
+                }
+            }
+            // Public fallback when the site has no discoverable icon.
+            if let google = URL(string: "https://www.google.com/s2/favicons?sz=64&domain=\(key)") {
+                candidates.append(google)
+            }
+
+            for candidate in candidates {
+                if let image = await Self.downloadImage(from: candidate) {
+                    self.images[key] = image
+                    return image
+                }
+            }
+            return nil
+        }
+        inFlight[key] = task
+        return await task.value
+    }
+
+    private static func downloadImage(from url: URL) async -> NSImage? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue("image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                return nil
+            }
+            guard data.count > 16, let image = NSImage(data: data), image.isValid else {
+                return nil
+            }
+            return image
+        } catch {
+            return nil
+        }
     }
 }
 
@@ -1703,6 +1887,9 @@ private struct BrowserWebView: NSViewRepresentable {
             existing.uiDelegate = context.coordinator
             context.coordinator.observe(existing)
             bridge.refreshNavigationState()
+            if bridge.favicon == nil {
+                bridge.refreshFavicon()
+            }
             return existing
         }
 
@@ -1787,6 +1974,7 @@ private struct BrowserWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             bridge.refreshNavigationState()
+            bridge.refreshFavicon()
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
