@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v221-calendar-headspace
+DagoMail build stamp: 2026-12-20-dagomail-v222-selection-menus

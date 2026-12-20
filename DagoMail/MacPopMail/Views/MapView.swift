@@ -181,17 +181,30 @@ final class MapSessionController: ObservableObject {
         )
     }
 
-    /// Right-click **Search**: open a DuckDuckGo tab for the selection, then map/zoom
-    /// to the place most likely tied to that address, phone, or website.
-    func searchSelection(_ raw: String) {
-        let query = Self.normalizedQuery(raw)
-        guard !query.isEmpty else { return }
+    /// What kind of highlighted text the context menu should offer actions for.
+    enum SelectionKind {
+        case address
+        case phone
+        case website
+    }
 
+    nonisolated static func selectionKind(for text: String) -> SelectionKind? {
+        // Phone before address — both contain digits.
+        if looksLikePhoneNumber(text) { return .phone }
+        if looksLikePostalAddress(text) { return .address }
+        if looksLikeWebsite(text) { return .website }
+        return nil
+    }
+
+    /// Open DuckDuckGo in the Browser workspace for `query`.
+    func openWebSearch(_ query: String) {
+        let q = Self.normalizedQuery(query)
+        guard !q.isEmpty else { return }
         var components = URLComponents()
         components.scheme = "https"
         components.host = "duckduckgo.com"
         components.path = "/"
-        components.queryItems = [URLQueryItem(name: "q", value: query)]
+        components.queryItems = [URLQueryItem(name: "q", value: q)]
         if let url = components.url {
             NotificationCenter.default.post(
                 name: .dagoMailOpenBrowserURL,
@@ -199,10 +212,55 @@ final class MapSessionController: ObservableObject {
                 userInfo: ["url": url.absoluteString]
             )
         }
+    }
 
-        // Prefer a place/company query for websites (host without www).
-        let mapQuery = Self.mapQuery(forSelection: query)
-        revealAddress(mapQuery)
+    /// Right-click **Search for Company Website** (address or phone).
+    func searchForCompanyWebsite(_ raw: String) {
+        let query = Self.normalizedQuery(raw)
+        guard !query.isEmpty else { return }
+        openWebSearch("\(query) company website")
+    }
+
+    /// Right-click **Show / Find on Map** — zoom to the place tied to the selection.
+    func findOnMap(_ raw: String) {
+        let query = Self.normalizedQuery(raw)
+        guard !query.isEmpty else { return }
+        switch Self.selectionKind(for: query) {
+        case .phone:
+            // Local search often resolves business phones; also try “address” phrasing.
+            revealAddress("\(query) address")
+        case .website:
+            revealAddress(Self.mapQuery(forSelection: query))
+        case .address, .none:
+            revealAddress(Self.mapQuery(forSelection: query))
+        }
+    }
+
+    /// Open a website selection in Browser (adds https if needed).
+    func openWebsiteSelection(_ raw: String) {
+        let trimmed = Self.normalizedQuery(raw)
+        guard !trimmed.isEmpty else { return }
+        let lower = trimmed.lowercased()
+        let absolute = (lower.hasPrefix("http://") || lower.hasPrefix("https://"))
+            ? trimmed
+            : "https://\(trimmed)"
+        NotificationCenter.default.post(
+            name: .dagoMailOpenBrowserURL,
+            object: nil,
+            userInfo: ["url": absolute]
+        )
+    }
+
+    /// Combined Search (web + map) — kept for callers that want both at once.
+    func searchSelection(_ raw: String) {
+        let query = Self.normalizedQuery(raw)
+        guard !query.isEmpty else { return }
+        if Self.looksLikeWebsite(query) {
+            openWebsiteSelection(query)
+        } else {
+            searchForCompanyWebsite(query)
+        }
+        findOnMap(query)
     }
 
     /// Heuristic: selected email text that looks like a street / postal address (not an email or URL).
@@ -254,7 +312,7 @@ final class MapSessionController: ObservableObject {
     }
 
     nonisolated static func isSearchableSelection(_ text: String) -> Bool {
-        looksLikePostalAddress(text) || looksLikePhoneNumber(text) || looksLikeWebsite(text)
+        selectionKind(for: text) != nil
     }
 
     /// Place query for MapKit: keep addresses/phones as-is; strip scheme/www from sites.

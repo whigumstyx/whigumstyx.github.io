@@ -368,26 +368,82 @@ private final class MapAwareTextView: NSTextView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu(title: "")
         let text = currentSelectionText()
-        guard MapSessionController.isSearchableSelection(text) else { return menu }
-        if menu.items.contains(where: { $0.action == #selector(searchSelectionMenuAction(_:)) }) {
+        guard let kind = MapSessionController.selectionKind(for: text) else { return menu }
+        if menu.items.contains(where: {
+            $0.action == #selector(searchCompanyWebsiteMenuAction(_:))
+                || $0.action == #selector(findOnMapMenuAction(_:))
+                || $0.action == #selector(openWebsiteMenuAction(_:))
+        }) {
             return menu
         }
-        let item = NSMenuItem(
-            title: "Search",
-            action: #selector(searchSelectionMenuAction(_:)),
-            keyEquivalent: ""
-        )
-        item.target = self
-        item.representedObject = text
-        menu.insertItem(item, at: 0)
-        menu.insertItem(.separator(), at: 1)
+
+        var insertAt = 0
+        switch kind {
+        case .address, .phone:
+            let web = NSMenuItem(
+                title: "Search for Company Website",
+                action: #selector(searchCompanyWebsiteMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            web.target = self
+            web.representedObject = text
+            menu.insertItem(web, at: insertAt)
+            insertAt += 1
+
+            let map = NSMenuItem(
+                title: kind == .phone ? "Find Address on Map" : "Show on Map",
+                action: #selector(findOnMapMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            map.target = self
+            map.representedObject = text
+            menu.insertItem(map, at: insertAt)
+            insertAt += 1
+
+        case .website:
+            let open = NSMenuItem(
+                title: "Open Website",
+                action: #selector(openWebsiteMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            open.target = self
+            open.representedObject = text
+            menu.insertItem(open, at: insertAt)
+            insertAt += 1
+
+            let map = NSMenuItem(
+                title: "Find on Map",
+                action: #selector(findOnMapMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            map.target = self
+            map.representedObject = text
+            menu.insertItem(map, at: insertAt)
+            insertAt += 1
+        }
+
+        menu.insertItem(.separator(), at: insertAt)
         return menu
     }
 
-    @objc private func searchSelectionMenuAction(_ sender: NSMenuItem) {
+    @objc private func searchCompanyWebsiteMenuAction(_ sender: NSMenuItem) {
         let text = (sender.representedObject as? String) ?? currentSelectionText()
         Task { @MainActor in
-            MapSessionController.shared.searchSelection(text)
+            MapSessionController.shared.searchForCompanyWebsite(text)
+        }
+    }
+
+    @objc private func findOnMapMenuAction(_ sender: NSMenuItem) {
+        let text = (sender.representedObject as? String) ?? currentSelectionText()
+        Task { @MainActor in
+            MapSessionController.shared.findOnMap(text)
+        }
+    }
+
+    @objc private func openWebsiteMenuAction(_ sender: NSMenuItem) {
+        let text = (sender.representedObject as? String) ?? currentSelectionText()
+        Task { @MainActor in
+            MapSessionController.shared.openWebsiteSelection(text)
         }
     }
 
