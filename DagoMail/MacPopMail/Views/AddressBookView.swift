@@ -336,14 +336,22 @@ struct AddressBookView: View {
     @ViewBuilder
     private var detailPane: some View {
         if let contact = selectedContact {
-            ScrollView {
-                VStack(spacing: 18) {
-                    detailToolbar(for: contact)
-                    detailCard(for: contact)
+            GeometryReader { geo in
+                let margin: CGFloat = 20
+                let toolbarReserve: CGFloat = 44
+                ScrollView {
+                    VStack(spacing: 16) {
+                        detailToolbar(for: contact)
+                        detailCard(for: contact)
+                            .frame(
+                                maxWidth: .infinity,
+                                minHeight: max(320, geo.size.height - (margin * 2) - toolbarReserve),
+                                alignment: .top
+                            )
+                    }
+                    .padding(margin)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
                 }
-                .padding(24)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
             }
         } else {
             ContentUnavailableView(
