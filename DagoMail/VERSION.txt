@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v196-yahoo-oauth
+DagoMail build stamp: 2026-12-20-dagomail-v197-thread-expand

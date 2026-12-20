@@ -24,6 +24,8 @@ struct MessageListView: View {
     /// Cached so we don’t re-run conversation grouping on every body access.
     @State private var visibleConversations: [MailConversation] = []
     @State private var threadMembersByLatestID: [UUID: [UUID]] = [:]
+    /// Conversation keys whose sub-messages are shown in the list.
+    @State private var expandedConversationIDs: Set<String> = []
 
     /// Cheap revision token — do not Equatable-compare full messages (HTML bodies).
     private var messagesFingerprint: Int {
@@ -51,62 +53,24 @@ struct MessageListView: View {
                 )
             } else {
                 ForEach(visibleConversations) { conversation in
-                    let message = conversation.latest
-                    SwipeableMessageRow(
-                        message: message,
-                        threadCount: conversation.count,
-                        threadHasUnread: conversation.hasUnread,
-                        showUnreadDot: folder == .inbox,
-                        showComposeActions: folder != .drafts,
-                        isSelected: selectedIDs.contains(message.id),
-                        isOpen: openSwipeID == message.id,
-                        dragPayload: dragPayload(for: message),
-                        dragPreview: { dragPreview(for: message) },
-                        onOpenChange: { open in
-                            openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
-                        },
-                        onSelectRow: {
-                            selectedIDs = [message.id]
-                        },
-                        onDelete: {
-                            let ids = actionIDs(containing: message.id)
-                            if folder == .trash {
-                                onDeleteForever(ids)
-                            } else {
-                                onMoveToTrash(ids)
-                            }
-                            openSwipeID = nil
-                        },
-                        onReply: {
-                            onReply(message)
-                            openSwipeID = nil
-                        },
-                        onReplyAll: {
-                            onReplyAll(message)
-                            openSwipeID = nil
-                        },
-                        onForward: {
-                            onForward(message)
-                            openSwipeID = nil
-                        }
+                    let isExpanded = expandedConversationIDs.contains(conversation.id)
+                    conversationRow(
+                        message: conversation.latest,
+                        conversation: conversation,
+                        isThreadChild: false,
+                        isThreadExpanded: isExpanded
                     )
-                    .tag(message.id)
-                    // Tight insets; selection fill is the rounded chrome on the sliding row.
-                    .listRowInsets(EdgeInsets(top: 1, leading: 2, bottom: 1, trailing: 2))
-                    .listRowBackground(
-                        // Hosted inside the row so we can reach the NSTableView and
-                        // hide its bright full-bleed selection behind our rounded chrome.
-                        ZStack {
-                            Color.clear
-                            SuppressListSelectionHighlight()
-                                .frame(width: 0, height: 0)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
+
+                    if isExpanded, conversation.count > 1 {
+                        // Older → newer under the latest header (newest already shown above).
+                        ForEach(Array(conversation.messages.dropLast().reversed())) { child in
+                            conversationRow(
+                                message: child,
+                                conversation: conversation,
+                                isThreadChild: true,
+                                isThreadExpanded: true
+                            )
                         }
-                    )
-                    .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
-                    .contextMenu {
-                        messageContextMenu(for: message)
                     }
                 }
             }
@@ -117,6 +81,7 @@ struct MessageListView: View {
         .onAppear { rebuildConversations() }
         .onChange(of: folder) { _, _ in
             openSwipeID = nil
+            expandedConversationIDs = []
             rebuildConversations()
         }
         .onChange(of: messagesFingerprint) { _, _ in
@@ -138,6 +103,86 @@ struct MessageListView: View {
             } else {
                 onMoveToTrash(ids)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func conversationRow(
+        message: MailMessage,
+        conversation: MailConversation,
+        isThreadChild: Bool,
+        isThreadExpanded: Bool
+    ) -> some View {
+        SwipeableMessageRow(
+            message: message,
+            threadCount: isThreadChild ? 1 : conversation.count,
+            threadHasUnread: isThreadChild ? !message.isRead : conversation.hasUnread,
+            isThreadExpanded: isThreadExpanded,
+            isThreadChild: isThreadChild,
+            showUnreadDot: folder == .inbox,
+            showComposeActions: folder != .drafts,
+            isSelected: selectedIDs.contains(message.id),
+            isOpen: openSwipeID == message.id,
+            dragPayload: dragPayload(for: message),
+            dragPreview: { dragPreview(for: message) },
+            onToggleThread: isThreadChild || conversation.count <= 1
+                ? nil
+                : {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if expandedConversationIDs.contains(conversation.id) {
+                            expandedConversationIDs.remove(conversation.id)
+                        } else {
+                            expandedConversationIDs.insert(conversation.id)
+                        }
+                    }
+                },
+            onOpenChange: { open in
+                openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
+            },
+            onSelectRow: {
+                selectedIDs = [message.id]
+            },
+            onDelete: {
+                let ids = isThreadChild ? [message.id] : actionIDs(containing: message.id)
+                if folder == .trash {
+                    onDeleteForever(ids)
+                } else {
+                    onMoveToTrash(ids)
+                }
+                openSwipeID = nil
+            },
+            onReply: {
+                onReply(message)
+                openSwipeID = nil
+            },
+            onReplyAll: {
+                onReplyAll(message)
+                openSwipeID = nil
+            },
+            onForward: {
+                onForward(message)
+                openSwipeID = nil
+            }
+        )
+        .tag(message.id)
+        .listRowInsets(EdgeInsets(
+            top: 1,
+            leading: isThreadChild ? 18 : 2,
+            bottom: 1,
+            trailing: 2
+        ))
+        .listRowBackground(
+            ZStack {
+                Color.clear
+                SuppressListSelectionHighlight()
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        )
+        .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
+        .contextMenu {
+            messageContextMenu(for: message)
         }
     }
 
@@ -179,8 +224,12 @@ struct MessageListView: View {
         visibleConversations = grouped
         var map: [UUID: [UUID]] = [:]
         map.reserveCapacity(grouped.count)
+        let validKeys = Set(grouped.map(\.id))
+        expandedConversationIDs = expandedConversationIDs.intersection(validKeys)
         for conversation in grouped {
-            map[conversation.latest.id] = conversation.messageIDs
+            for messageID in conversation.messageIDs {
+                map[messageID] = conversation.messageIDs
+            }
         }
         threadMembersByLatestID = map
     }
@@ -355,12 +404,15 @@ private struct SwipeableMessageRow<Preview: View>: View {
     let message: MailMessage
     var threadCount: Int = 1
     var threadHasUnread: Bool = false
+    var isThreadExpanded: Bool = false
+    var isThreadChild: Bool = false
     let showUnreadDot: Bool
     let showComposeActions: Bool
     let isSelected: Bool
     let isOpen: Bool
     let dragPayload: MailDragPayload
     @ViewBuilder var dragPreview: () -> Preview
+    var onToggleThread: (() -> Void)? = nil
     var onOpenChange: (Bool) -> Void
     var onSelectRow: () -> Void
     var onDelete: () -> Void
@@ -488,7 +540,10 @@ private struct SwipeableMessageRow<Preview: View>: View {
             message: message,
             threadCount: threadCount,
             threadHasUnread: threadHasUnread,
+            isThreadExpanded: isThreadExpanded,
+            isThreadChild: isThreadChild,
             showUnreadDot: showUnreadDot,
+            onToggleThread: onToggleThread,
             onSelectRow: onSelectRow
         )
         .padding(.horizontal, 10)
@@ -616,7 +671,10 @@ private struct MessageRowContent: View {
     let message: MailMessage
     var threadCount: Int = 1
     var threadHasUnread: Bool = false
+    var isThreadExpanded: Bool = false
+    var isThreadChild: Bool = false
     let showUnreadDot: Bool
+    var onToggleThread: (() -> Void)? = nil
     var onSelectRow: () -> Void = {}
 
     private var avatarEmail: String {
@@ -649,7 +707,7 @@ private struct MessageRowContent: View {
                 ContactAvatarView(
                     contact: avatarContact,
                     emailFallback: avatarEmail,
-                    size: 40,
+                    size: isThreadChild ? 32 : 40,
                     onTap: onSelectRow
                 )
                 .environmentObject(savedAddresses)
@@ -657,14 +715,14 @@ private struct MessageRowContent: View {
                     // Same tint as sidebar mailbox / folder SF Symbols; 2× prior 9pt size.
                     Circle()
                         .fill(mailboxIconBlue)
-                        .frame(width: 18, height: 18)
+                        .frame(width: isThreadChild ? 14 : 18, height: isThreadChild ? 14 : 18)
                         .overlay(Circle().strokeBorder(Color(nsColor: .textBackgroundColor), lineWidth: 1.5))
                         .offset(x: -2, y: -2)
                         .allowsHitTesting(false)
                         .accessibilityLabel("Unread")
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: isThreadChild ? 32 : 40, height: isThreadChild ? 32 : 40)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -678,45 +736,71 @@ private struct MessageRowContent: View {
                         .foregroundStyle(.secondary)
                         .layoutPriority(1)
                 }
+                .allowsHitTesting(false)
 
-                if showsSenderAsHeadline {
-                    Text(message.displaySubject)
-                        .font(appearance.uiFont)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                } else {
-                    Text(message.displayFrom)
-                        .font(appearance.uiFontCaption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                Group {
+                    if showsSenderAsHeadline {
+                        Text(message.displaySubject)
+                            .font(appearance.uiFont)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    } else {
+                        Text(message.displayFrom)
+                            .font(appearance.uiFontCaption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
+                .allowsHitTesting(false)
 
                 HStack(alignment: .bottom, spacing: 8) {
                     Text(message.preview)
                         .font(appearance.uiFontCaption)
                         .foregroundStyle(previewForeground)
-                        .lineLimit(2)
+                        .lineLimit(isThreadChild ? 1 : 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .allowsHitTesting(false)
 
-                    if threadCount > 1 {
-                        Text("\(threadCount)")
-                            .font(appearance.uiFontCaption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(Color.primary.opacity(0.12))
-                            )
-                            .accessibilityLabel("\(threadCount) messages in this conversation")
+                    if threadCount > 1, onToggleThread != nil {
+                        threadDisclosureButton
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Let List selection receive clicks on the text; avatar keeps its own hits for the card menu.
-            .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var threadDisclosureButton: some View {
+        Button {
+            onToggleThread?()
+        } label: {
+            HStack(spacing: 4) {
+                Text("\(threadCount)")
+                    .font(appearance.uiFontCaption.weight(.semibold))
+                    .monospacedDigit()
+                Image(systemName: isThreadExpanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 14, height: 14)
+                    .background(
+                        Circle()
+                            .strokeBorder(Color.primary.opacity(0.35), lineWidth: 1)
+                    )
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(Color.primary.opacity(0.12))
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(isThreadExpanded ? "Collapse conversation" : "Expand conversation")
+        .accessibilityLabel("\(threadCount) messages in this conversation")
+        .accessibilityHint(isThreadExpanded ? "Collapse" : "Expand to show all messages")
+        .accessibilityAddTraits(.isButton)
     }
 
     private var showsSenderAsHeadline: Bool {
