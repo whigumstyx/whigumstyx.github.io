@@ -33,11 +33,24 @@ struct EventEditorView: View {
     @State private var detailTab: EventEditorTab = .description
     @State private var duration: TimeInterval = 3600
     @State private var isFileDropTargeted = false
+    /// Accumulated drag from the chrome title bar.
+    @State private var panelOffset: CGSize = .zero
+    @GestureState private var dragTranslation: CGSize = .zero
 
     private let labelWidth: CGFloat = 88
 
     /// Outer inset so labels / fields never sit on the dialog edge.
     private let chromeInset: CGFloat = 28
+
+    /// Window fill alpha: 90% opaque (calendar still shows through slightly).
+    private let windowOpacity: Double = 0.9
+
+    private var liveOffset: CGSize {
+        CGSize(
+            width: panelOffset.width + dragTranslation.width,
+            height: panelOffset.height + dragTranslation.height
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,10 +59,24 @@ struct EventEditorView: View {
                     .font(appearance.calendarEventFont.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .help("Drag to move")
             }
             .padding(.horizontal, chromeInset)
             .padding(.top, 22)
             .padding(.bottom, 10)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .gesture(panelDragGesture)
+            .onHover { hovering in
+                if hovering {
+                    NSCursor.openHand.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
 
             // Title uses Month font (header), one step larger / semibold.
             TextField("New Event", text: $titleText)
@@ -90,10 +117,11 @@ struct EventEditorView: View {
                     .allowsHitTesting(false)
             }
         }
-        // Flatten first so nested controls fade together; 10% transparent (90% opaque).
+        // Flatten so the whole dialog is 90% opaque (calendar shows through).
         .compositingGroup()
-        .opacity(0.9)
+        .opacity(windowOpacity)
         .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+        .offset(liveOffset)
         .dropDestination(for: URL.self) { urls, _ in
             importAttachmentURLs(urls)
         } isTargeted: { targeted in
@@ -111,7 +139,10 @@ struct EventEditorView: View {
         } isTargeted: { targeted in
             isFileDropTargeted = targeted
         }
-        .onAppear(perform: loadDraft)
+        .onAppear {
+            panelOffset = .zero
+            loadDraft()
+        }
         .onExitCommand(perform: closeEditor)
         .onChange(of: start) { _, newStart in
             guard linkDuration else { return }
@@ -127,6 +158,21 @@ struct EventEditorView: View {
                 if end < start { end = start }
             }
         }
+    }
+
+    private var panelDragGesture: some Gesture {
+        DragGesture(minimumDistance: 2)
+            .updating($dragTranslation) { value, state, _ in
+                state = value.translation
+            }
+            .onChanged { _ in
+                NSCursor.closedHand.set()
+            }
+            .onEnded { value in
+                panelOffset.width += value.translation.width
+                panelOffset.height += value.translation.height
+                NSCursor.openHand.set()
+            }
     }
 
     // MARK: - Toolbar

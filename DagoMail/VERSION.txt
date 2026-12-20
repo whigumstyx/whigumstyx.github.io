@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v219-selection-search-menu
+DagoMail build stamp: 2026-12-20-dagomail-v220-event-window-drag
