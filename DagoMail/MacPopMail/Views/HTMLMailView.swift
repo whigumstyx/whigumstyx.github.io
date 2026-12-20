@@ -83,7 +83,9 @@ struct HTMLMailView: NSViewRepresentable {
             let normalized = MapSessionController.normalizedQuery(trimmed)
             guard normalized != lastOpenedSelection else { return }
             lastOpenedSelection = normalized
-            MapSessionController.shared.revealAddress(normalized)
+            Task { @MainActor in
+                MapSessionController.shared.revealAddress(normalized)
+            }
         }
 
         func webView(
@@ -108,12 +110,16 @@ struct HTMLMailView: NSViewRepresentable {
                 return
             }
             if let mapQuery = MapSessionController.addressQuery(fromMapURL: url) {
-                MapSessionController.shared.revealAddress(mapQuery)
+                Task { @MainActor in
+                    MapSessionController.shared.revealAddress(mapQuery)
+                }
                 return
             }
             if scheme == "maps" {
                 if let q = MapSessionController.addressQuery(fromMapURL: url) {
-                    MapSessionController.shared.revealAddress(q)
+                    Task { @MainActor in
+                        MapSessionController.shared.revealAddress(q)
+                    }
                 }
                 return
             }
@@ -123,7 +129,9 @@ struct HTMLMailView: NSViewRepresentable {
                     absolute = https
                 }
                 if let mapQuery = MapSessionController.addressQuery(fromMapURL: absolute) {
-                    MapSessionController.shared.revealAddress(mapQuery)
+                    Task { @MainActor in
+                        MapSessionController.shared.revealAddress(mapQuery)
+                    }
                     return
                 }
                 NotificationCenter.default.post(

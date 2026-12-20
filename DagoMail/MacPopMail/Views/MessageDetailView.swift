@@ -343,7 +343,9 @@ private struct PlainMailBodyView: NSViewRepresentable {
             let normalized = MapSessionController.normalizedQuery(trimmed)
             guard normalized != lastOpened else { return }
             lastOpened = normalized
-            MapSessionController.shared.revealAddress(normalized)
+            Task { @MainActor in
+                MapSessionController.shared.revealAddress(normalized)
+            }
         }
     }
 }

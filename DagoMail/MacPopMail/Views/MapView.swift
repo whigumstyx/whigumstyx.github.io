@@ -182,7 +182,7 @@ final class MapSessionController: ObservableObject {
     }
 
     /// Heuristic: selected email text that looks like a street / postal address (not an email or URL).
-    static func looksLikePostalAddress(_ text: String) -> Bool {
+    nonisolated static func looksLikePostalAddress(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 8, trimmed.count <= 240 else { return false }
         if trimmed.contains("@") { return false }
@@ -196,7 +196,7 @@ final class MapSessionController: ObservableObject {
         return words.count >= 2
     }
 
-    static func normalizedQuery(_ raw: String) -> String {
+    nonisolated static func normalizedQuery(_ raw: String) -> String {
         raw
             .replacingOccurrences(of: "\u{00a0}", with: " ")
             .components(separatedBy: .newlines)
@@ -207,7 +207,7 @@ final class MapSessionController: ObservableObject {
     }
 
     /// Pull a place query out of common maps URLs (Apple / Google).
-    static func addressQuery(fromMapURL url: URL) -> String? {
+    nonisolated static func addressQuery(fromMapURL url: URL) -> String? {
         let host = (url.host ?? "").lowercased()
         let path = url.path
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
