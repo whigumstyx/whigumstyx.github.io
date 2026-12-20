@@ -726,18 +726,11 @@ struct CalendarView: View {
             .overlay {
                 Rectangle()
                     .strokeBorder(
-                        appearance.themeTemplate.hairline.opacity(isSelected ? 0.55 : 0.75),
-                        lineWidth: 0.5
+                        isToday
+                            ? accentBlue
+                            : appearance.themeTemplate.hairline.opacity(0.75),
+                        lineWidth: isToday ? 1 : 0.5
                     )
-            }
-            // Today marker lives on the day number only — the blue cell outline tracks selection.
-            .overlay(alignment: .topLeading) {
-                if isToday && !isSelected {
-                    Circle()
-                        .strokeBorder(accentBlue.opacity(0.85), lineWidth: 1.25)
-                        .frame(width: 8, height: 8)
-                        .padding(4)
-                }
             }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { beginNewEvent(on: day) }
@@ -790,6 +783,10 @@ struct CalendarView: View {
                         ? accentBlue.opacity(0.11)
                         : appearance.themeTemplate.chromeBackground.opacity(0.35)
                 )
+                .overlay {
+                    Rectangle()
+                        .strokeBorder(isToday ? accentBlue : Color.clear, lineWidth: isToday ? 1 : 0)
+                }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {

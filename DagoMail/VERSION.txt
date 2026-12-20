@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v231-selected-day-no-border
+DagoMail build stamp: 2026-12-20-dagomail-v232-today-border
