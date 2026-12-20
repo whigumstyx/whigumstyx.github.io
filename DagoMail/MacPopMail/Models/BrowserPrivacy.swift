@@ -173,7 +173,11 @@ enum BrowserPrivacy {
     // MARK: - Content rules
 
     private static func compileTrackingRules() async -> WKContentRuleList? {
-        let store = WKContentRuleListStore.default()
+        // `default()` is optional on current SDKs (WKContentRuleListStore?).
+        guard let store = WKContentRuleListStore.default() else {
+            NSLog("DagoMail tracking rules: WKContentRuleListStore.default() unavailable")
+            return nil
+        }
         // Prefer a previously compiled list.
         if let existing = await withCheckedContinuation({ (continuation: CheckedContinuation<WKContentRuleList?, Never>) in
             store.lookUpContentRuleList(forIdentifier: contentRuleListIdentifier) { list, _ in

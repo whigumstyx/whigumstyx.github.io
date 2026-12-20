@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v200-ti85-calculator
+DagoMail build stamp: 2026-12-20-dagomail-v201-content-rule-store
