@@ -4,6 +4,7 @@ A simple native **macOS** email client (Swift / SwiftUI) with:
 
 - **Password** accounts: POP3 or IMAP receive + SMTP send (TLS or STARTTLS)
 - **Microsoft 365 / Outlook**: OAuth sign-in + Microsoft Graph (Inbox + send)
+- **Yahoo Mail**: browser OAuth (IMAP/SMTP XOAUTH2) or app password + one-click defaults
 - **Proton Mail**: via [Proton Mail Bridge](https://proton.me/mail/bridge) (local IMAP/SMTP + Bridge password)
 
 OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
@@ -17,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v195/DagoMail-v195.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v196/DagoMail-v196.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v195-proton-bridge`
+3. Confirm `VERSION.txt` says `dagomail-v196-yahoo-oauth`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
@@ -108,6 +109,22 @@ That almost always means Azure never redirected back to the app.
 3. Password → Keychain
 4. Check Mail / Compose
 
+## Yahoo Mail
+
+### Automated OAuth (Sign in with Yahoo)
+
+1. Settings → Sign-in method → **Yahoo**
+2. Enter your Yahoo Developer **Client ID** (and Client Secret if the app requires it)
+3. App callback / redirect URI must be exactly `macpopmail://auth`
+4. Request **mail-r** / **mail-w** scopes (Yahoo approval required for IMAP/SMTP tokens)
+5. **Sign in with Yahoo…** → Save → Get Mail
+
+### App password (no Developer app)
+
+1. Settings → Sign-in method → **Password** → **Use Yahoo Mail defaults**
+2. **Create Yahoo app password…** (Account Security → External connections)
+3. Paste the app password on Identity → Save → Get Mail
+
 ## Proton Mail (Bridge)
 
 Proton does not offer public IMAP. Use [Proton Mail Bridge](https://proton.me/mail/bridge) on a paid plan:
@@ -127,6 +144,8 @@ Proton does not offer public IMAP. Use [Proton Mail Bridge](https://proton.me/ma
 | POP3 / IMAP password receive | Implemented |
 | SMTP password send | Implemented |
 | STARTTLS (Proton Bridge, many SMTP 587) | Implemented |
+| Yahoo OAuth (XOAUTH2 IMAP/SMTP) | Implemented |
+| Yahoo app-password defaults | Implemented |
 | Local folders Inbox/Sent/Drafts/Trash | Implemented |
 | Drag to folder + right-click Move to Trash | Implemented |
 | Spam folder + Flag messages | Implemented |

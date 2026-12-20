@@ -59,6 +59,38 @@ enum SMTPClient {
         displayName: String,
         attachments: [MailAttachment] = []
     ) async throws {
+        try await send(
+            host: host,
+            port: port,
+            security: security,
+            username: username,
+            password: password,
+            accessToken: nil,
+            from: from,
+            to: to,
+            subject: subject,
+            body: body,
+            htmlBody: htmlBody,
+            displayName: displayName,
+            attachments: attachments
+        )
+    }
+
+    static func send(
+        host: String,
+        port: Int,
+        security: MailSocketSecurity,
+        username: String,
+        password: String? = nil,
+        accessToken: String?,
+        from: String,
+        to: String,
+        subject: String,
+        body: String,
+        htmlBody: String? = nil,
+        displayName: String,
+        attachments: [MailAttachment] = []
+    ) async throws {
         let client = TCPClient()
         do {
             let connectSecurity: MailSocketSecurity = (security == .tls) ? .tls : .plain
@@ -77,13 +109,24 @@ enum SMTPClient {
                 try await readEhlo(client)
             }
 
-            // AUTH LOGIN (base64)
-            try await client.sendLine("AUTH LOGIN")
-            try expect(try await client.readLine(), codes: [334])
-            try await client.sendLine(Data(username.utf8).base64EncodedString())
-            try expect(try await client.readLine(), codes: [334])
-            try await client.sendLine(Data(password.utf8).base64EncodedString())
-            try expect(try await client.readLine(), codes: [235])
+            if let accessToken, !accessToken.isEmpty {
+                try await authenticateOAuth(
+                    client,
+                    username: username,
+                    accessToken: accessToken,
+                    host: host,
+                    port: port
+                )
+            } else if let password {
+                try await client.sendLine("AUTH LOGIN")
+                try expect(try await client.readLine(), codes: [334])
+                try await client.sendLine(Data(username.utf8).base64EncodedString())
+                try expect(try await client.readLine(), codes: [334])
+                try await client.sendLine(Data(password.utf8).base64EncodedString())
+                try expect(try await client.readLine(), codes: [235])
+            } else {
+                throw SMTPError.unexpected("Missing SMTP password or OAuth token.")
+            }
 
             try await client.sendLine("MAIL FROM:<\(extractAddress(from))>")
             try expect(try await client.readLine(), codes: [250])
@@ -249,6 +292,34 @@ enum SMTPClient {
                 return s.hasPrefix(".") ? "." + s : s
             }
             .joined(separator: "\r\n")
+    }
+
+    private static func authenticateOAuth(
+        _ client: TCPClient,
+        username: String,
+        accessToken: String,
+        host: String,
+        port: Int
+    ) async throws {
+        let xoauth = MailOAuthSASL.xoauth2Base64(user: username, accessToken: accessToken)
+        try await client.sendLine("AUTH XOAUTH2 \(xoauth)")
+        let first = try await client.readLine()
+        let firstCode = Int(first.prefix(3)) ?? -1
+        if firstCode == 235 { return }
+        if firstCode == 334 {
+            // Failure challenge — abort this mechanism, then try OAUTHBEARER.
+            try await client.sendLine("*")
+            _ = try? await client.readLine()
+        }
+
+        let bearer = MailOAuthSASL.oauthBearerBase64(
+            user: username,
+            accessToken: accessToken,
+            host: host,
+            port: port
+        )
+        try await client.sendLine("AUTH OAUTHBEARER \(bearer)")
+        try expect(try await client.readLine(), codes: [235])
     }
 
     private static func readEhlo(_ client: TCPClient) async throws {

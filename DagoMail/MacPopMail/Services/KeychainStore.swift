@@ -26,6 +26,22 @@ enum KeychainStore {
         "ms-token-expiry-\(accountID.uuidString)"
     }
 
+    private static func yahooAccessKey(_ accountID: UUID) -> String {
+        "yahoo-access-token-\(accountID.uuidString)"
+    }
+
+    private static func yahooRefreshKey(_ accountID: UUID) -> String {
+        "yahoo-refresh-token-\(accountID.uuidString)"
+    }
+
+    private static func yahooExpiryKey(_ accountID: UUID) -> String {
+        "yahoo-token-expiry-\(accountID.uuidString)"
+    }
+
+    private static func yahooSecretKey(_ accountID: UUID) -> String {
+        "yahoo-client-secret-\(accountID.uuidString)"
+    }
+
     // MARK: - Password (POP/IMAP/SMTP basic auth)
 
     static func savePassword(_ password: String, accountID: UUID) throws {
@@ -115,6 +131,60 @@ enum KeychainStore {
     static func migrateLegacySecrets(to accountID: UUID) {
         migrateLegacyPassword(to: accountID)
         migrateLegacyMicrosoftTokens(to: accountID)
+    }
+
+    // MARK: - Yahoo OAuth tokens
+
+    static func saveYahooTokens(
+        access: String,
+        refresh: String,
+        expiresAt: Date,
+        accountID: UUID
+    ) throws {
+        try save(access, account: yahooAccessKey(accountID))
+        try save(refresh, account: yahooRefreshKey(accountID))
+        try save(String(expiresAt.timeIntervalSince1970), account: yahooExpiryKey(accountID))
+    }
+
+    static func loadYahooAccessToken(accountID: UUID) throws -> String? {
+        try load(account: yahooAccessKey(accountID))
+    }
+
+    static func loadYahooRefreshToken(accountID: UUID) throws -> String? {
+        try load(account: yahooRefreshKey(accountID))
+    }
+
+    static func loadYahooExpiry(accountID: UUID) throws -> Date? {
+        guard let raw = try load(account: yahooExpiryKey(accountID)),
+              let value = TimeInterval(raw) else { return nil }
+        return Date(timeIntervalSince1970: value)
+    }
+
+    static func deleteYahooTokens(accountID: UUID) throws {
+        try delete(account: yahooAccessKey(accountID))
+        try delete(account: yahooRefreshKey(accountID))
+        try delete(account: yahooExpiryKey(accountID))
+    }
+
+    static func hasYahooRefreshToken(accountID: UUID) -> Bool {
+        (try? loadYahooRefreshToken(accountID: accountID))?.isEmpty == false
+    }
+
+    static func saveYahooClientSecret(_ secret: String, accountID: UUID) throws {
+        let trimmed = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            try delete(account: yahooSecretKey(accountID))
+        } else {
+            try save(trimmed, account: yahooSecretKey(accountID))
+        }
+    }
+
+    static func loadYahooClientSecret(accountID: UUID) throws -> String? {
+        try load(account: yahooSecretKey(accountID))
+    }
+
+    static func deleteYahooClientSecret(accountID: UUID) throws {
+        try delete(account: yahooSecretKey(accountID))
     }
 
     // MARK: - Giphy API key

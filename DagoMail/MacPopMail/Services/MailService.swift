@@ -21,6 +21,9 @@ final class MailService: ObservableObject {
             case .microsoft:
                 return account.isConfigured
                     && KeychainStore.hasMicrosoftRefreshToken(accountID: account.id)
+            case .yahoo:
+                return account.isConfigured
+                    && KeychainStore.hasYahooRefreshToken(accountID: account.id)
             case .password:
                 return account.isConfigured && !looksLikeMicrosoftHost(account)
             }
@@ -34,6 +37,11 @@ final class MailService: ObservableObject {
                     && !KeychainStore.hasMicrosoftRefreshToken(accountID: $0.id)
             }) {
                 lastError = "Sign in with Microsoft in Settings for each Microsoft account."
+            } else if store.accounts.contains(where: {
+                $0.authMethod == .yahoo && $0.isConfigured
+                    && !KeychainStore.hasYahooRefreshToken(accountID: $0.id)
+            }) {
+                lastError = "Sign in with Yahoo in Settings for each Yahoo account."
             } else {
                 lastError = "Configure at least one account in Settings first (receive + SMTP)."
             }
@@ -97,10 +105,51 @@ final class MailService: ObservableObject {
     }
 
     private func checkOneAccount(_ account: AccountSettings) async throws -> CheckResult {
-        if account.authMethod == .microsoft {
+        switch account.authMethod {
+        case .microsoft:
             return try await checkMailMicrosoft(account)
+        case .yahoo:
+            return try await checkMailYahoo(account)
+        case .password:
+            return try await checkMailPassword(account)
         }
-        return try await checkMailPassword(account)
+    }
+
+    private func checkMailYahoo(_ account: AccountSettings) async throws -> CheckResult {
+        guard !account.yahooClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw MailServiceError.missingYahooClientID
+        }
+        guard KeychainStore.hasYahooRefreshToken(accountID: account.id) else {
+            throw MailServiceError.missingYahooSignIn
+        }
+
+        let token = try await YahooOAuthClient.shared.validAccessToken(
+            clientId: account.yahooClientId,
+            accountID: account.id
+        )
+        let user = account.username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? account.emailAddress
+            : account.username
+        let known = store.knownRemoteUIDs(for: account.id)
+        let fetched = try await IMAPClient.fetchNewMessages(
+            host: account.imapHost.isEmpty ? "imap.mail.yahoo.com" : account.imapHost,
+            port: account.imapPort > 0 ? account.imapPort : 993,
+            security: account.imapSecurity,
+            username: user,
+            accessToken: token,
+            knownUIDs: known
+        )
+
+        var imported: [MailMessage] = []
+        for item in fetched {
+            var message = RFC822Parser.parse(item.raw, folder: .inbox, uidl: item.uidl)
+            message.accountID = account.id
+            imported.append(message)
+        }
+        let blocked = MailBlacklistStore.shared.apply(to: &imported)
+        try store.upsertMany(imported)
+        SavedAddressStore.shared.rememberSenders(from: imported)
+        return CheckResult(imported: imported.count, blocked: blocked, refreshed: 0)
     }
 
     private func checkMailPassword(_ account: AccountSettings) async throws -> CheckResult {
@@ -197,6 +246,9 @@ final class MailService: ObservableObject {
         if account.authMethod == .microsoft {
             return await sendMicrosoft(draft, account: account)
         }
+        if account.authMethod == .yahoo {
+            return await sendYahoo(draft, account: account)
+        }
 
         guard account.isConfigured else {
             lastError = "Configure your account in Settings first (receive + SMTP)."
@@ -238,6 +290,56 @@ final class MailService: ObservableObject {
             sent.accountID = account.id
             try store.upsert(sent)
             statusMessage = "Message sent."
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = nil
+            return false
+        }
+    }
+
+    private func sendYahoo(_ draft: MailMessage, account: AccountSettings) async -> Bool {
+        guard KeychainStore.hasYahooRefreshToken(accountID: account.id) else {
+            lastError = "Sign in with Yahoo in Settings first."
+            return false
+        }
+
+        isBusy = true
+        statusMessage = "Sending via Yahoo SMTP…"
+        lastError = nil
+        defer { isBusy = false }
+
+        do {
+            let token = try await YahooOAuthClient.shared.validAccessToken(
+                clientId: account.yahooClientId,
+                accountID: account.id
+            )
+            let user = account.username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? account.emailAddress
+                : account.username
+            try await SMTPClient.send(
+                host: account.smtpHost.isEmpty ? "smtp.mail.yahoo.com" : account.smtpHost,
+                port: account.smtpPort > 0 ? account.smtpPort : 465,
+                security: account.smtpSecurity,
+                username: user,
+                accessToken: token,
+                from: account.emailAddress,
+                to: draft.to,
+                subject: draft.subject,
+                body: draft.body,
+                htmlBody: draft.htmlBody,
+                displayName: account.displayName,
+                attachments: Self.outboundAttachments(from: draft)
+            )
+
+            var sent = draft
+            sent.folder = .sent
+            sent.from = account.emailAddress
+            sent.date = Date()
+            sent.isRead = true
+            sent.accountID = account.id
+            try store.upsert(sent)
+            statusMessage = "Message sent via Yahoo."
             return true
         } catch {
             lastError = error.localizedDescription
@@ -447,6 +549,8 @@ enum MailServiceError: LocalizedError {
     case missingPassword
     case missingMicrosoftClientID
     case missingMicrosoftSignIn
+    case missingYahooClientID
+    case missingYahooSignIn
 
     var errorDescription: String? {
         switch self {
@@ -456,6 +560,10 @@ enum MailServiceError: LocalizedError {
             return "Add your Azure Application (client) ID in Settings, then Sign in with Microsoft."
         case .missingMicrosoftSignIn:
             return "Sign in with Microsoft in Settings first."
+        case .missingYahooClientID:
+            return "Add your Yahoo Client ID in Settings, then Sign in with Yahoo."
+        case .missingYahooSignIn:
+            return "Sign in with Yahoo in Settings first."
         }
     }
 }

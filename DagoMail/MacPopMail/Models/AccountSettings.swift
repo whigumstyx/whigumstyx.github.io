@@ -19,6 +19,7 @@ enum MailReceiveProtocol: String, CaseIterable, Identifiable, Codable, Hashable 
 enum MailAuthMethod: String, CaseIterable, Identifiable, Codable, Hashable {
     case password = "Password"
     case microsoft = "Microsoft 365"
+    case yahoo = "Yahoo"
 
     var id: String { rawValue }
 }
@@ -56,6 +57,9 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
     /// Directory tenant: `common`, `consumers`, `organizations`, or a tenant GUID.
     var microsoftTenant: String
 
+    /// Yahoo Developer Consumer Key (Client ID) — required for Yahoo OAuth sign-in.
+    var yahooClientId: String
+
     /// How Check Mail receives messages when using password auth.
     var receiveProtocol: MailReceiveProtocol
 
@@ -80,6 +84,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         authMethod: .password,
         microsoftClientId: "",
         microsoftTenant: "common",
+        yahooClientId: "",
         receiveProtocol: .imap,
         popHost: "",
         popPort: 995,
@@ -107,6 +112,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
             authMethod: .password,
             microsoftClientId: "",
             microsoftTenant: "common",
+            yahooClientId: "",
             receiveProtocol: .imap,
             popHost: "",
             popPort: 995,
@@ -117,6 +123,37 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
             smtpHost: "127.0.0.1",
             smtpPort: 1025,
             smtpSecurity: .startTLS
+        )
+    }
+
+    /// Defaults for Yahoo Mail IMAP/SMTP (OAuth or app password).
+    static func yahooMailDefaults(
+        email: String = "",
+        displayName: String = "",
+        yahooClientId: String = "",
+        authMethod: MailAuthMethod = .yahoo,
+        id: UUID = UUID()
+    ) -> AccountSettings {
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        return AccountSettings(
+            id: id,
+            displayName: displayName,
+            emailAddress: trimmedEmail,
+            username: trimmedEmail,
+            authMethod: authMethod,
+            microsoftClientId: "",
+            microsoftTenant: "common",
+            yahooClientId: yahooClientId,
+            receiveProtocol: .imap,
+            popHost: "",
+            popPort: 995,
+            popSecurity: .tls,
+            imapHost: "imap.mail.yahoo.com",
+            imapPort: 993,
+            imapSecurity: .tls,
+            smtpHost: "smtp.mail.yahoo.com",
+            smtpPort: 465,
+            smtpSecurity: .tls
         )
     }
 
@@ -155,11 +192,31 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
             || domain.hasSuffix(".proton.me")
     }
 
+    static func looksLikeYahooEmail(_ raw: String) -> Bool {
+        let email = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let at = email.firstIndex(of: "@") else { return false }
+        let domain = String(email[email.index(after: at)...])
+        return domain == "yahoo.com"
+            || domain == "yahoo.co.uk"
+            || domain == "yahoo.ca"
+            || domain == "yahoo.com.au"
+            || domain == "ymail.com"
+            || domain == "rocketmail.com"
+            || domain.hasSuffix(".yahoo.com")
+    }
+
     var isConfigured: Bool {
         switch authMethod {
         case .microsoft:
             return !microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && !emailAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .yahoo:
+            return !yahooClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !emailAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !imapHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && imapPort > 0
+                && !smtpHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && smtpPort > 0
         case .password:
             let identityOK = !emailAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -180,7 +237,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id
         case displayName, emailAddress, username
-        case authMethod, microsoftClientId, microsoftTenant
+        case authMethod, microsoftClientId, microsoftTenant, yahooClientId
         case receiveProtocol
         case popHost, popPort, popUseTLS, popSecurity
         case imapHost, imapPort, imapUseTLS, imapSecurity
@@ -195,6 +252,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         authMethod: MailAuthMethod,
         microsoftClientId: String,
         microsoftTenant: String,
+        yahooClientId: String = "",
         receiveProtocol: MailReceiveProtocol,
         popHost: String,
         popPort: Int,
@@ -213,6 +271,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         self.authMethod = authMethod
         self.microsoftClientId = microsoftClientId
         self.microsoftTenant = microsoftTenant
+        self.yahooClientId = yahooClientId
         self.receiveProtocol = receiveProtocol
         self.popHost = popHost
         self.popPort = popPort
@@ -234,6 +293,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         authMethod: MailAuthMethod,
         microsoftClientId: String,
         microsoftTenant: String,
+        yahooClientId: String = "",
         receiveProtocol: MailReceiveProtocol,
         popHost: String,
         popPort: Int,
@@ -253,6 +313,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
             authMethod: authMethod,
             microsoftClientId: microsoftClientId,
             microsoftTenant: microsoftTenant,
+            yahooClientId: yahooClientId,
             receiveProtocol: receiveProtocol,
             popHost: popHost,
             popPort: popPort,
@@ -275,6 +336,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         authMethod = try c.decodeIfPresent(MailAuthMethod.self, forKey: .authMethod) ?? .password
         microsoftClientId = try c.decodeIfPresent(String.self, forKey: .microsoftClientId) ?? ""
         microsoftTenant = try c.decodeIfPresent(String.self, forKey: .microsoftTenant) ?? "common"
+        yahooClientId = try c.decodeIfPresent(String.self, forKey: .yahooClientId) ?? ""
         receiveProtocol = try c.decodeIfPresent(MailReceiveProtocol.self, forKey: .receiveProtocol) ?? .pop3
         popHost = try c.decodeIfPresent(String.self, forKey: .popHost) ?? ""
         popPort = try c.decodeIfPresent(Int.self, forKey: .popPort) ?? 995
@@ -296,6 +358,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         try c.encode(authMethod, forKey: .authMethod)
         try c.encode(microsoftClientId, forKey: .microsoftClientId)
         try c.encode(microsoftTenant, forKey: .microsoftTenant)
+        try c.encode(yahooClientId, forKey: .yahooClientId)
         try c.encode(receiveProtocol, forKey: .receiveProtocol)
         try c.encode(popHost, forKey: .popHost)
         try c.encode(popPort, forKey: .popPort)

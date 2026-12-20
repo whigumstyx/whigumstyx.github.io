@@ -122,6 +122,8 @@ final class MailStore: ObservableObject {
         accounts.removeAll { $0.id == id }
         try? KeychainStore.deletePassword(accountID: id)
         try? KeychainStore.deleteMicrosoftTokens(accountID: id)
+        try? KeychainStore.deleteYahooTokens(accountID: id)
+        try? KeychainStore.deleteYahooClientSecret(accountID: id)
         if defaultAccountID == id {
             defaultAccountID = accounts.first?.id
         }

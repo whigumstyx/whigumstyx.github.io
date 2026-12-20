@@ -51,6 +51,10 @@ struct SettingsView: View {
     @State private var microsoftTenant: String
     @State private var microsoftSignedIn = false
     @State private var microsoftBusy = false
+    @State private var yahooClientId: String
+    @State private var yahooClientSecret: String = ""
+    @State private var yahooSignedIn = false
+    @State private var yahooBusy = false
     @State private var receiveProtocol: MailReceiveProtocol
     @State private var popHost: String
     @State private var popPortText: String
@@ -73,6 +77,7 @@ struct SettingsView: View {
     private enum Field: Hashable {
         case displayName, email, username, password
         case clientId, tenant
+        case yahooClientId, yahooClientSecret
         case popHost, popPort, imapHost, imapPort, smtpHost, smtpPort
     }
 
@@ -86,6 +91,7 @@ struct SettingsView: View {
         case accounts
         case signIn
         case microsoft
+        case yahoo
         case identity
         case receive
         case smtp
@@ -103,6 +109,7 @@ struct SettingsView: View {
             case .accounts: return "Accounts"
             case .signIn: return "Sign-in method"
             case .microsoft: return "Microsoft / Azure app"
+            case .yahoo: return "Yahoo Mail"
             case .identity: return "Identity"
             case .receive: return "Receive mail"
             case .smtp: return "SMTP (Send)"
@@ -120,6 +127,7 @@ struct SettingsView: View {
             case .accounts: return "person.2"
             case .signIn: return "person.badge.key"
             case .microsoft: return "m.circle"
+            case .yahoo: return "y.circle"
             case .identity: return "person.text.rectangle"
             case .receive: return "tray.and.arrow.down"
             case .smtp: return "paperplane"
@@ -131,9 +139,12 @@ struct SettingsView: View {
                 .appearance, .signatures, .addressBook, .blocked, .calendars, .browser,
                 .accounts, .signIn
             ]
-            if authMethod == .microsoft {
+            switch authMethod {
+            case .microsoft:
                 tabs.append(.microsoft)
-            } else {
+            case .yahoo:
+                tabs.append(.yahoo)
+            case .password:
                 tabs.append(contentsOf: [.identity, .receive, .smtp])
             }
             return tabs
@@ -162,6 +173,7 @@ struct SettingsView: View {
         _authMethod = State(initialValue: selected.authMethod)
         _microsoftClientId = State(initialValue: selected.microsoftClientId)
         _microsoftTenant = State(initialValue: selected.microsoftTenant)
+        _yahooClientId = State(initialValue: selected.yahooClientId)
         _receiveProtocol = State(initialValue: selected.receiveProtocol)
         _popHost = State(initialValue: selected.popHost)
         _popPortText = State(initialValue: String(selected.popPort))
@@ -253,10 +265,17 @@ struct SettingsView: View {
             applyInitialSettingsTabIfNeeded()
             ensureValidSettingsTab()
             DispatchQueue.main.async {
-                focusedField = authMethod == .microsoft ? .clientId : .displayName
+                switch authMethod {
+                case .microsoft: focusedField = .clientId
+                case .yahoo: focusedField = .yahooClientId
+                case .password: focusedField = .displayName
+                }
             }
         }
-        .onChange(of: authMethod) { _, _ in
+        .onChange(of: authMethod) { _, newValue in
+            if newValue == .yahoo {
+                applyYahooMailDefaults(preserveIdentity: true)
+            }
             ensureValidSettingsTab()
         }
         .onChange(of: initialTabRaw) { _, _ in
@@ -273,7 +292,7 @@ struct SettingsView: View {
 
     private var showsAccountFooter: Bool {
         switch selectedSettingsTab {
-        case .accounts, .signIn, .microsoft, .identity, .receive, .smtp:
+        case .accounts, .signIn, .microsoft, .yahoo, .identity, .receive, .smtp:
             return true
         default:
             return saveError != nil || statusNote != nil
@@ -312,6 +331,8 @@ struct SettingsView: View {
             signInMethodSection
         case .microsoft:
             microsoftSection
+        case .yahoo:
+            yahooSection
         case .identity:
             passwordIdentitySection
         case .receive:
@@ -485,16 +506,38 @@ struct SettingsView: View {
                     Text(method.rawValue).tag(method)
                 }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
 
-            Text(authMethod == .microsoft
-                 ? "Microsoft 365 / Outlook via OAuth + Graph (required — password IMAP is blocked by Microsoft)."
-                 : "Classic username/password for POP or IMAP + SMTP (including Proton Mail via Bridge).")
+            Text(signInMethodHelp)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if authMethod == .password {
+                Divider().padding(.vertical, 4)
+
+                Text("Yahoo Mail (app password)")
+                    .font(.subheadline.weight(.semibold))
+
+                Text("Fast path without a Yahoo Developer app: apply IMAP/SMTP defaults, create a Yahoo app password in Account Security, paste it on Identity, then Save.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 10) {
+                    Button("Use Yahoo Mail defaults") {
+                        applyYahooMailDefaults(preserveIdentity: true)
+                        authMethod = .password
+                        selectedSettingsTab = .identity
+                        statusNote = "Yahoo IMAP/SMTP filled. Create an app password on Yahoo Account Security, paste it under Identity → Password, then Save."
+                    }
+                    Button("Create Yahoo app password…") {
+                        if let url = URL(string: "https://login.yahoo.com/account/security") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+
                 Divider().padding(.vertical, 4)
 
                 Text("Proton Mail")
@@ -516,6 +559,17 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var signInMethodHelp: String {
+        switch authMethod {
+        case .microsoft:
+            return "Microsoft 365 / Outlook via OAuth + Graph (required — password IMAP is blocked by Microsoft)."
+        case .yahoo:
+            return "Yahoo Mail via browser OAuth (IMAP/SMTP XOAUTH2). Needs a Yahoo Developer Client ID with mail scopes, or use Password + a Yahoo app password."
+        case .password:
+            return "Classic username/password for POP or IMAP + SMTP (Yahoo app password, Proton Mail Bridge, and other hosts)."
         }
     }
 
@@ -1135,6 +1189,8 @@ struct SettingsView: View {
     private func loadSecretsForEditingAccount() {
         password = (try? KeychainStore.loadPassword(accountID: editingAccountID)) ?? ""
         microsoftSignedIn = KeychainStore.hasMicrosoftRefreshToken(accountID: editingAccountID)
+        yahooSignedIn = KeychainStore.hasYahooRefreshToken(accountID: editingAccountID)
+        yahooClientSecret = (try? KeychainStore.loadYahooClientSecret(accountID: editingAccountID)) ?? ""
     }
 
     private func applyAccountFields(_ settings: AccountSettings) {
@@ -1145,6 +1201,7 @@ struct SettingsView: View {
         authMethod = settings.authMethod
         microsoftClientId = settings.microsoftClientId
         microsoftTenant = settings.microsoftTenant
+        yahooClientId = settings.yahooClientId
         receiveProtocol = settings.receiveProtocol
         popHost = settings.popHost
         popPortText = String(settings.popPort)
@@ -1173,6 +1230,24 @@ struct SettingsView: View {
         }
         selectedSettingsTab = .identity
         statusNote = "Proton Bridge defaults applied. Paste the Bridge mailbox password on Identity, confirm ports match Bridge, then Save. Leave Bridge running while using DagoMail."
+        saveError = nil
+    }
+
+    private func applyYahooMailDefaults(preserveIdentity: Bool) {
+        receiveProtocol = .imap
+        imapHost = "imap.mail.yahoo.com"
+        imapPortText = "993"
+        imapSecurity = .tls
+        smtpHost = "smtp.mail.yahoo.com"
+        smtpPortText = "465"
+        smtpSecurity = .tls
+        if !preserveIdentity {
+            displayName = ""
+            emailAddress = ""
+            username = ""
+        } else if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            username = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         saveError = nil
     }
 
@@ -1214,6 +1289,59 @@ struct SettingsView: View {
             saveError = nil
         } catch {
             saveError = error.localizedDescription
+        }
+    }
+
+    @ViewBuilder
+    private var yahooSection: some View {
+        fieldGroup("Yahoo Mail") {
+            labeledField("Display name", text: $displayName, focus: .displayName)
+            labeledField("Yahoo email", text: $emailAddress, focus: .email)
+            labeledField("Client ID (Consumer Key)", text: $yahooClientId, focus: .yahooClientId)
+            labeledSecureField("Client Secret (optional)", text: $yahooClientSecret, focus: .yahooClientSecret)
+
+            Text("Create an app at developer.yahoo.com, set redirect URI to exactly `macpopmail://auth`, and request mail-r / mail-w (Yahoo approval required). Then Sign in with Yahoo. If mail scopes are unavailable, switch Sign-in method to Password and use a Yahoo app password with the Yahoo defaults.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Button(yahooSignedIn ? "Sign in again…" : "Sign in with Yahoo…") {
+                    Task { await signInYahoo() }
+                }
+                .disabled(yahooBusy || yahooClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if yahooBusy {
+                    Button("Cancel sign-in") {
+                        YahooOAuthClient.shared.cancelSignIn()
+                    }
+                }
+
+                if yahooSignedIn {
+                    Button("Sign out") {
+                        try? YahooOAuthClient.shared.signOut(accountID: editingAccountID)
+                        yahooSignedIn = false
+                        statusNote = "Signed out of Yahoo."
+                    }
+                }
+            }
+
+            if yahooBusy {
+                ProgressView("Waiting for Yahoo…")
+                    .controlSize(.small)
+            }
+
+            if yahooSignedIn {
+                Text("Signed in. Click Save, then Get Mail.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Button("Open Yahoo Account Security (app passwords)…") {
+                if let url = URL(string: "https://login.yahoo.com/account/security") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
         }
     }
 
@@ -1413,6 +1541,32 @@ struct SettingsView: View {
         }
     }
 
+    private func signInYahoo() async {
+        saveError = nil
+        statusNote = nil
+        applyYahooMailDefaults(preserveIdentity: true)
+        yahooBusy = true
+        defer { yahooBusy = false }
+        do {
+            let profile = try await YahooOAuthClient.shared.signIn(
+                clientId: yahooClientId,
+                clientSecret: yahooClientSecret,
+                accountID: editingAccountID,
+                preferredEmail: emailAddress
+            )
+            emailAddress = profile.email
+            username = profile.email
+            if displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                displayName = profile.displayName
+            }
+            yahooSignedIn = true
+            statusNote = "Signed in to Yahoo. Click Save, then Get Mail."
+        } catch {
+            saveError = error.localizedDescription
+            yahooSignedIn = KeychainStore.hasYahooRefreshToken(accountID: editingAccountID)
+        }
+    }
+
     private func save() {
         saveError = nil
 
@@ -1438,6 +1592,7 @@ struct SettingsView: View {
                 microsoftTenant: microsoftTenant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? "common"
                     : microsoftTenant.trimmingCharacters(in: .whitespacesAndNewlines),
+                yahooClientId: yahooClientId,
                 receiveProtocol: .imap,
                 popHost: popHost,
                 popPort: Int(popPortText) ?? 995,
@@ -1450,6 +1605,59 @@ struct SettingsView: View {
                 smtpSecurity: smtpSecurity
             )
             do {
+                try onSave(settings, "")
+                if let index = accountList.firstIndex(where: { $0.id == settings.id }) {
+                    accountList[index] = settings
+                } else {
+                    accountList.append(settings)
+                }
+                dismiss()
+            } catch {
+                saveError = error.localizedDescription
+            }
+            return
+        }
+
+        if authMethod == .yahoo {
+            let clientId = yahooClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clientId.isEmpty else {
+                saveError = "Yahoo Client ID is required for Yahoo OAuth."
+                return
+            }
+            if !KeychainStore.hasYahooRefreshToken(accountID: editingAccountID) {
+                saveError = "Sign in with Yahoo before saving."
+                return
+            }
+            let email = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !email.isEmpty else {
+                saveError = "Yahoo email address is required."
+                return
+            }
+            applyYahooMailDefaults(preserveIdentity: true)
+            let settings = AccountSettings(
+                id: editingAccountID,
+                displayName: displayName,
+                emailAddress: email,
+                username: username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? email
+                    : username.trimmingCharacters(in: .whitespacesAndNewlines),
+                authMethod: .yahoo,
+                microsoftClientId: microsoftClientId,
+                microsoftTenant: microsoftTenant.isEmpty ? "common" : microsoftTenant,
+                yahooClientId: clientId,
+                receiveProtocol: .imap,
+                popHost: popHost,
+                popPort: Int(popPortText) ?? 995,
+                popSecurity: popSecurity,
+                imapHost: imapHost.isEmpty ? "imap.mail.yahoo.com" : imapHost,
+                imapPort: Int(imapPortText) ?? 993,
+                imapSecurity: .tls,
+                smtpHost: smtpHost.isEmpty ? "smtp.mail.yahoo.com" : smtpHost,
+                smtpPort: Int(smtpPortText) ?? 465,
+                smtpSecurity: .tls
+            )
+            do {
+                try KeychainStore.saveYahooClientSecret(yahooClientSecret, accountID: editingAccountID)
                 try onSave(settings, "")
                 if let index = accountList.firstIndex(where: { $0.id == settings.id }) {
                     accountList[index] = settings
@@ -1488,6 +1696,7 @@ struct SettingsView: View {
             authMethod: .password,
             microsoftClientId: microsoftClientId,
             microsoftTenant: microsoftTenant.isEmpty ? "common" : microsoftTenant,
+            yahooClientId: yahooClientId,
             receiveProtocol: receiveProtocol,
             popHost: popHost.trimmingCharacters(in: .whitespacesAndNewlines),
             popPort: popPort > 0 ? popPort : 995,

@@ -41,6 +41,26 @@ enum IMAPClient {
         password: String,
         knownUIDs: Set<String>
     ) async throws -> [POP3FetchedMessage] {
+        try await fetchNewMessages(
+            host: host,
+            port: port,
+            security: security,
+            username: username,
+            password: password,
+            accessToken: nil,
+            knownUIDs: knownUIDs
+        )
+    }
+
+    static func fetchNewMessages(
+        host: String,
+        port: Int,
+        security: MailSocketSecurity,
+        username: String,
+        password: String? = nil,
+        accessToken: String?,
+        knownUIDs: Set<String>
+    ) async throws -> [POP3FetchedMessage] {
         let client = TCPClient()
         var nextTagNumber = 0
 
@@ -60,7 +80,20 @@ enum IMAPClient {
             }
 
             nextTagNumber += 1
-            try await runCommand(client, tag: tagName(nextTagNumber), command: "LOGIN \(quote(username)) \(quote(password))")
+            if let accessToken, !accessToken.isEmpty {
+                try await authenticateOAuth(
+                    client,
+                    tag: tagName(nextTagNumber),
+                    username: username,
+                    accessToken: accessToken,
+                    host: host,
+                    port: port
+                )
+            } else if let password {
+                try await runCommand(client, tag: tagName(nextTagNumber), command: "LOGIN \(quote(username)) \(quote(password))")
+            } else {
+                throw IMAPError.unexpected("Missing IMAP password or OAuth token.")
+            }
 
             nextTagNumber += 1
             try await runCommand(client, tag: tagName(nextTagNumber), command: "SELECT INBOX")
@@ -116,6 +149,30 @@ enum IMAPClient {
             """
         }
         return rest
+    }
+
+    private static func authenticateOAuth(
+        _ client: TCPClient,
+        tag: String,
+        username: String,
+        accessToken: String,
+        host: String,
+        port: Int
+    ) async throws {
+        let xoauth = MailOAuthSASL.xoauth2Base64(user: username, accessToken: accessToken)
+        do {
+            try await runCommand(client, tag: tag, command: "AUTHENTICATE XOAUTH2 \(xoauth)")
+        } catch {
+            // Yahoo documents OAUTHBEARER; retry once with that form.
+            let bearer = MailOAuthSASL.oauthBearerBase64(
+                user: username,
+                accessToken: accessToken,
+                host: host,
+                port: port
+            )
+            let retryTag = tag + "B"
+            try await runCommand(client, tag: retryTag, command: "AUTHENTICATE OAUTHBEARER \(bearer)")
+        }
     }
 
     @discardableResult
