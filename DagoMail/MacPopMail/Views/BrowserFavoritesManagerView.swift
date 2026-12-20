@@ -30,7 +30,7 @@ struct BrowserFavoritesManagerView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Favorites appear on the bar above the browser page tabs. Drag order with the arrows, or edit titles and URLs here.")
+                    Text("Favorites appear on the bar above the browser page tabs. Drag chips on the bar to rearrange, use the arrows here, or edit titles and URLs.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

@@ -955,6 +955,27 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            Toggle(
+                "Enhanced Tracking Protection",
+                isOn: Binding(
+                    get: { BrowserPrivacy.trackingProtectionEnabled },
+                    set: { enabled in
+                        Task { @MainActor in
+                            await BrowserPrivacy.setTrackingProtectionEnabled(enabled)
+                            browserPrivacyNote = enabled
+                                ? "Tracking protection on — common trackers blocked."
+                                : "Tracking protection off."
+                        }
+                    }
+                )
+            )
+            .toggleStyle(.checkbox)
+
+            Text("Blocks common ad/analytics trackers in the Browser. Turn off if a site looks broken.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
             if browserFavorites.favorites.isEmpty {
                 Text("No favorites yet.")
                     .font(.caption)

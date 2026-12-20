@@ -75,6 +75,22 @@ final class BrowserFavoritesStore: ObservableObject {
         favorites.move(fromOffsets: source, toOffset: destination)
     }
 
+    /// Drag-and-drop reorder: insert `id` before `targetID`, or at the end when `targetID` is nil.
+    func move(_ id: UUID, before targetID: UUID?) {
+        guard let from = favorites.firstIndex(where: { $0.id == id }) else { return }
+        if let targetID, from == favorites.firstIndex(where: { $0.id == targetID }) {
+            return
+        }
+        var items = favorites
+        let item = items.remove(at: from)
+        if let targetID, let to = items.firstIndex(where: { $0.id == targetID }) {
+            items.insert(item, at: to)
+        } else {
+            items.append(item)
+        }
+        favorites = items
+    }
+
     func moveUp(id: UUID) {
         guard let index = favorites.firstIndex(where: { $0.id == id }), index > 0 else { return }
         favorites.swapAt(index, index - 1)

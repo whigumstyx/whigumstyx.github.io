@@ -16,15 +16,23 @@ struct BrowserView: View {
     @State private var tabReorderDropID: UUID?
     /// Dropping onto the trailing “Create New Tab” chip → move to end.
     @State private var tabReorderDropAtEnd = false
+    /// Favorite under a reorder drop (insert before this favorite).
+    @State private var favoriteReorderDropID: UUID?
+    @State private var favoriteReorderDropAtEnd = false
     @State private var confirmClearHistory = false
     @State private var confirmClearCache = false
+    @State private var confirmClearSiteData = false
     @State private var privacyStatus: String?
+    @State private var showSiteSecurityPopover = false
+    @State private var trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
     /// Keep re-selecting the omnibox after Create New Tab until the web view finishes stealing focus.
     @State private var pendingAddressBarSelectAll = false
     @FocusState private var addressFocused: Bool
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = "dagomail.tab:"
+    /// Drag payload for rearranging favorites on the bar.
+    private static let favoriteDragPrefix = "dagomail.favorite:"
 
     private var activeBridge: BrowserBridge {
         session.bridge(for: session.selectedTabID)
@@ -58,6 +66,8 @@ struct BrowserView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             syncAddressFromActiveTab()
+            trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
+            Task { await BrowserPrivacy.ensureTrackingRuleList() }
         }
         .onChange(of: session.selectedTabID) { _, _ in
             syncAddressFromActiveTab()
@@ -118,6 +128,22 @@ struct BrowserView: View {
         } message: {
             Text("Clears temporary website files (disk and memory cache). Open tabs and favorites stay.")
         }
+        .confirmationDialog(
+            "Clear cookies and site data?",
+            isPresented: $confirmClearSiteData,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Site Data", role: .destructive) {
+                Task { await performClearSiteData() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let host = currentPageHost {
+                Text("Removes cookies and stored data for \(host). You may need to sign in again.")
+            } else {
+                Text("Removes cookies and stored data for this site. You may need to sign in again.")
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserHistory)) { note in
             if note.object as? String == "done" {
                 showPrivacyStatus("Browsing history cleared")
@@ -157,6 +183,31 @@ struct BrowserView: View {
         showPrivacyStatus("Browser cache cleared")
     }
 
+    private var currentPageHost: String? {
+        guard let url = activeBridge.pageURL ?? URL(string: activePageURL),
+              let host = url.host,
+              !host.isEmpty else { return nil }
+        return host
+    }
+
+    private var connectionIsSecure: Bool {
+        if activeBridge.isSecure { return true }
+        if let url = activeBridge.pageURL ?? URL(string: activePageURL) {
+            return url.scheme?.lowercased() == "https"
+        }
+        return false
+    }
+
+    private func performClearSiteData() async {
+        guard let host = currentPageHost else {
+            showPrivacyStatus("No site to clear")
+            return
+        }
+        await BrowserPrivacy.clearCookiesAndSiteData(forHost: host)
+        activeBridge.reload()
+        showPrivacyStatus("Site data cleared for \(host)")
+    }
+
     private func showPrivacyStatus(_ message: String) {
         privacyStatus = message
         Task { @MainActor in
@@ -174,7 +225,7 @@ struct BrowserView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     if favorites.favorites.isEmpty {
-                        Text("Drop a URL here — or right-click to add")
+                        Text("Drop a URL here — or drag favorites to rearrange")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4)
@@ -182,6 +233,24 @@ struct BrowserView: View {
                         ForEach(favorites.favorites) { favorite in
                             favoriteChip(favorite)
                         }
+                        // Drop zone at end → move favorite to the end / add new URL.
+                        Color.clear
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
+                            .background(
+                                favoriteReorderDropAtEnd
+                                    ? Color.accentColor.opacity(0.2)
+                                    : Color.clear
+                            )
+                            .onDrop(
+                                of: [.plainText, .text, .utf8PlainText, .url],
+                                isTargeted: Binding(
+                                    get: { favoriteReorderDropAtEnd },
+                                    set: { favoriteReorderDropAtEnd = $0 }
+                                )
+                            ) { providers in
+                                handleFavoriteBarDrop(providers: providers, before: nil)
+                            }
                     }
                 }
                 .padding(.horizontal, 8)
@@ -189,31 +258,16 @@ struct BrowserView: View {
                 .frame(minHeight: 28, alignment: .leading)
             }
 
-            HStack(spacing: 2) {
-                Button {
-                    toggleCurrentFavorite()
-                } label: {
-                    Image(systemName: isCurrentPageFavorited ? "star.fill" : "star")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isCurrentPageFavorited ? Color.accentColor : Color.secondary)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(isCurrentPageFavorited ? "Remove from favorites" : "Add page to favorites")
-                .disabled(activePageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Button {
-                    showFavoritesManager = true
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Manage favorites")
+            Button {
+                showFavoritesManager = true
+            } label: {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help("Manage favorites")
             .padding(.trailing, 8)
         }
         .background(
@@ -240,7 +294,7 @@ struct BrowserView: View {
         .contextMenu {
             favoritesContextMenu
         }
-        .help("Drop a web address here to save it")
+        .help("Drop a web address to save it. Drag favorites to rearrange.")
     }
 
     @ViewBuilder
@@ -265,7 +319,9 @@ struct BrowserView: View {
     }
 
     private func favoriteChip(_ favorite: BrowserFavorite) -> some View {
-        Button {
+        let reorderTargeted = favoriteReorderDropID == favorite.id
+        let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 5
+        return Button {
             navigate(to: favorite.urlString)
         } label: {
             HStack(spacing: 5) {
@@ -279,14 +335,43 @@ struct BrowserView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 5, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .fill(
+                        reorderTargeted
+                            ? Color.accentColor.opacity(0.22)
+                            : Color.primary.opacity(0.06)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(
+                        reorderTargeted ? Color.accentColor.opacity(0.9) : Color.clear,
+                        lineWidth: 1.5
+                    )
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(favorite.urlString)
-        .draggable(favorite.urlString)
+        .help("\(favorite.urlString) — drag to rearrange")
+        .onDrag {
+            makeFavoriteDragProvider(for: favorite)
+        }
+        .onDrop(
+            of: [.plainText, .text, .utf8PlainText, .url],
+            isTargeted: Binding(
+                get: { favoriteReorderDropID == favorite.id },
+                set: { targeted in
+                    if targeted {
+                        favoriteReorderDropID = favorite.id
+                        favoriteReorderDropAtEnd = false
+                    } else if favoriteReorderDropID == favorite.id {
+                        favoriteReorderDropID = nil
+                    }
+                }
+            )
+        ) { providers in
+            handleFavoriteBarDrop(providers: providers, before: favorite.id)
+        }
         .contextMenu {
             Button("Open") { navigate(to: favorite.urlString) }
             Button("Open in New Tab") {
@@ -346,8 +431,15 @@ struct BrowserView: View {
     private func dropStringsOntoFavorites(_ strings: [String]) -> Bool {
         var added = false
         for raw in strings {
-            // Ignore in-app tab-reorder payloads.
+            // Ignore in-app reorder payloads.
             if raw.hasPrefix(Self.tabDragPrefix) { continue }
+            if raw.hasPrefix(Self.favoriteDragPrefix) {
+                if let id = Self.favoriteID(fromDragPayload: raw) {
+                    favorites.move(id, before: nil)
+                    return true
+                }
+                continue
+            }
             if addFavorite(urlString: raw) {
                 added = true
             }
@@ -362,6 +454,89 @@ struct BrowserView: View {
     private static func tabID(fromDragPayload raw: String) -> UUID? {
         guard raw.hasPrefix(tabDragPrefix) else { return nil }
         return UUID(uuidString: String(raw.dropFirst(tabDragPrefix.count)))
+    }
+
+    private static func favoriteDragPayload(for id: UUID) -> String {
+        favoriteDragPrefix + id.uuidString
+    }
+
+    private static func favoriteID(fromDragPayload raw: String) -> UUID? {
+        guard raw.hasPrefix(favoriteDragPrefix) else { return nil }
+        return UUID(uuidString: String(raw.dropFirst(favoriteDragPrefix.count)))
+    }
+
+    private func makeFavoriteDragProvider(for favorite: BrowserFavorite) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let payload = Self.favoriteDragPayload(for: favorite.id)
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.plainText.identifier,
+            visibility: .all
+        ) { completion in
+            completion(payload.data(using: .utf8), nil)
+            return nil
+        }
+        if let url = Self.favoriteURL(from: favorite.urlString) {
+            provider.registerObject(url as NSURL, visibility: .all)
+        }
+        return provider
+    }
+
+    private func handleFavoriteBarDrop(
+        providers: [NSItemProvider],
+        before targetID: UUID?
+    ) -> Bool {
+        if let textProvider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+        }) {
+            textProvider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+                let raw = Self.string(fromDropItem: item)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                DispatchQueue.main.async {
+                    defer {
+                        favoriteReorderDropID = nil
+                        favoriteReorderDropAtEnd = false
+                    }
+                    guard let raw else { return }
+                    if let id = Self.favoriteID(fromDragPayload: raw) {
+                        favorites.move(id, before: targetID)
+                        return
+                    }
+                    if raw.hasPrefix(Self.tabDragPrefix) { return }
+                    _ = addFavorite(urlString: raw)
+                }
+            }
+            return true
+        }
+
+        if let urlProvider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+        }) {
+            urlProvider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
+                let url: URL?
+                if let value = item as? URL {
+                    url = value
+                } else if let data = item as? Data {
+                    url = URL(dataRepresentation: data, relativeTo: nil)
+                } else {
+                    url = nil
+                }
+                guard let url else { return }
+                DispatchQueue.main.async {
+                    favoriteReorderDropID = nil
+                    favoriteReorderDropAtEnd = false
+                    _ = addFavorite(urlString: url.absoluteString, title: url.host ?? "")
+                }
+            }
+            return true
+        }
+        return false
+    }
+
+    private static func string(fromDropItem item: NSSecureCoding?) -> String? {
+        if let string = item as? String { return string }
+        if let data = item as? Data { return String(data: data, encoding: .utf8) }
+        if let data = item as? NSData { return String(data: data as Data, encoding: .utf8) }
+        return nil
     }
 
     private func makeTabDragProvider(for tab: BrowserTabItem, url: URL?) -> NSItemProvider {
@@ -668,10 +843,36 @@ struct BrowserView: View {
     @ViewBuilder
     private func addressField(bridge: BrowserBridge) -> some View {
         let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 8
+        let secure = bridge.isSecure || connectionIsSecure
         HStack(spacing: 6) {
-            Image(systemName: bridge.isSecure ? "lock.fill" : "globe")
-                .foregroundStyle(.secondary)
-                .font(.system(size: 12, weight: .semibold))
+            Button {
+                showSiteSecurityPopover = true
+            } label: {
+                Image(systemName: trackingProtectionOn ? "checkmark.shield.fill" : "shield.slash")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(trackingProtectionOn ? Color.accentColor : Color.secondary)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(
+                trackingProtectionOn
+                    ? "Tracking protection is on — site info"
+                    : "Tracking protection is off — site info"
+            )
+
+            Button {
+                showSiteSecurityPopover = true
+            } label: {
+                Image(systemName: secure ? "lock.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(secure ? Color.secondary : Color.orange)
+                    .frame(width: 16, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(secure ? "Connection secure — site info" : "Connection not secure — site info")
+
             TextField("Search or enter address", text: $addressText)
                 .textFieldStyle(.plain)
                 .focused($addressFocused)
@@ -692,6 +893,20 @@ struct BrowserView: View {
                         }
                     }
                 }
+
+            Button {
+                toggleCurrentFavorite()
+            } label: {
+                Image(systemName: isCurrentPageFavorited ? "star.fill" : "star")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isCurrentPageFavorited ? Color.accentColor : Color.secondary)
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isCurrentPageFavorited ? "Remove from favorites" : "Add page to favorites")
+            .disabled(activePageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || Self.isBlankURL(activePageURL))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -703,9 +918,125 @@ struct BrowserView: View {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
         )
+        .popover(isPresented: $showSiteSecurityPopover, arrowEdge: .bottom) {
+            siteSecurityPopover(secure: secure)
+        }
         .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
-        .help("Search or enter an address. Click to select all, then type to replace. Drag onto Favorites to save.")
+        .help("Search or enter an address. Shield/lock open site security. Star saves the page.")
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func siteSecurityPopover(secure: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: secure ? "lock.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(secure ? Color.primary : Color.orange)
+                Text(secure ? "Connection secure" : "Connection not secure")
+                    .font(.headline)
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+
+            Divider()
+
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: trackingProtectionOn ? "checkmark.shield.fill" : "shield")
+                    .font(.system(size: 28))
+                    .foregroundStyle(trackingProtectionOn ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(
+                        trackingProtectionOn
+                            ? "DagoMail is on guard. You’re protected."
+                            : "Tracking protection is off for Browser."
+                    )
+                    .font(.callout.weight(.semibold))
+                    Text(
+                        trackingProtectionOn
+                            ? "Common trackers and ad beacons are blocked while you browse."
+                            : "Turn protection on to block common trackers and ad beacons."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.12))
+
+            Divider()
+
+            Toggle(isOn: $trackingProtectionOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(
+                        trackingProtectionOn
+                            ? "Enhanced Tracking Protection is on"
+                            : "Enhanced Tracking Protection is off"
+                    )
+                    .font(.callout)
+                    Text("If something looks broken on this site, try turning off protections.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .padding(14)
+            .onChange(of: trackingProtectionOn) { _, enabled in
+                Task {
+                    await BrowserPrivacy.setTrackingProtectionEnabled(enabled)
+                    showPrivacyStatus(
+                        enabled
+                            ? "Tracking protection on"
+                            : "Tracking protection off"
+                    )
+                }
+            }
+
+            Divider()
+
+            VStack(spacing: 0) {
+                Button {
+                    showSiteSecurityPopover = false
+                    confirmClearSiteData = true
+                } label: {
+                    HStack {
+                        Text("Clear cookies and site data")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(currentPageHost == nil)
+
+                Divider().padding(.leading, 14)
+
+                Button {
+                    showSiteSecurityPopover = false
+                    NotificationCenter.default.post(
+                        name: .dagoMailOpenSettingsTab,
+                        object: nil,
+                        userInfo: ["tab": "browser"]
+                    )
+                } label: {
+                    HStack {
+                        Text("Privacy Settings")
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(width: 320)
     }
 
     /// Back / Forward / Reload / Home — 1.5× the prior control size.
@@ -1070,6 +1401,10 @@ final class BrowserSessionController: ObservableObject {
         return created
     }
 
+    func allBridges() -> [BrowserBridge] {
+        Array(bridges.values)
+    }
+
     private func applyBridgeState(_ bridge: BrowserBridge, tabID: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         var tab = tabs[index]
@@ -1343,6 +1678,7 @@ private struct BrowserWebView: NSViewRepresentable {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.websiteDataStore = .default()
+        BrowserPrivacy.applyTrackingRulesSync(to: config)
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -1353,6 +1689,10 @@ private struct BrowserWebView: NSViewRepresentable {
 
         context.coordinator.observe(webView)
         bridge.webView = webView
+
+        Task { @MainActor in
+            await BrowserPrivacy.configure(webView.configuration)
+        }
 
         if webView.url == nil, let url = URL(string: initialURL) {
             webView.load(URLRequest(url: url))
