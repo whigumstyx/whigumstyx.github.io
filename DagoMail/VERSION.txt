@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v226-contact-card-fit
+DagoMail build stamp: 2026-12-20-dagomail-v227-tabs-reno-map

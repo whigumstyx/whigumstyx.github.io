@@ -97,10 +97,11 @@ final class MapSessionController: ObservableObject {
 
     /// Street / place query shown in the chrome and used for geocoding.
     @Published private(set) var query: String = ""
+    /// Default start: Reno, NV, a couple zoom clicks out from downtown (metro overview).
     @Published var cameraPosition: MapCameraPosition = .region(
         MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: 37.3349, longitude: -122.0090),
-            span: MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
+            center: CLLocationCoordinate2D(latitude: 39.5296, longitude: -119.8138),
+            span: MKCoordinateSpan(latitudeDelta: 0.28, longitudeDelta: 0.28)
         )
     )
     @Published private(set) var pin: MapPin?

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 private enum AppWorkspace: String, CaseIterable, Identifiable {
     case email = "Email"
@@ -32,6 +33,30 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .map: return "Search address"
         }
     }
+
+    /// Stable default order for the top chrome tabs.
+    static var defaultOrder: [AppWorkspace] { Array(allCases) }
+
+    /// Parse a persisted comma-separated rawValue list; append any new tabs not yet stored.
+    static func ordered(fromStored raw: String) -> [AppWorkspace] {
+        let parsed = raw
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .compactMap { AppWorkspace(rawValue: $0) }
+        var seen = Set<AppWorkspace>()
+        var order: [AppWorkspace] = []
+        for tab in parsed where seen.insert(tab).inserted {
+            order.append(tab)
+        }
+        for tab in defaultOrder where seen.insert(tab).inserted {
+            order.append(tab)
+        }
+        return order
+    }
+
+    static func storedOrder(from tabs: [AppWorkspace]) -> String {
+        tabs.map(\.rawValue).joined(separator: ",")
+    }
 }
 
 struct ContentView: View {
@@ -47,11 +72,22 @@ struct ContentView: View {
     /// Keep BrowserView mounted after first visit so open pages are not torn down / reloaded.
     @State private var keepBrowserMounted = false
     @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
+    /// Persisted top-tab order (comma-separated `AppWorkspace.rawValue`s).
+    @AppStorage("dagomail.workspaceTabOrder") private var workspaceTabOrderRaw =
+        AppWorkspace.storedOrder(from: AppWorkspace.defaultOrder)
+    /// Drop target while rearranging top workspace tabs.
+    @State private var workspaceTabReorderDropID: String?
     /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
     @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
     /// Mailbox / inbox / Weather-Games column widths (restored after relaunch).
     @AppStorage(ColumnLayoutStorage.mailboxWidthKey) private var mailboxColumnWidthStorage = ColumnLayoutStorage.mailboxDefault
     @AppStorage(ColumnLayoutStorage.messageListWidthKey) private var messageListColumnWidthStorage = ColumnLayoutStorage.messageListDefault
+
+    private static let workspaceTabDragPrefix = "dagomail.workspace-tab:"
+
+    private var orderedWorkspaceTabs: [AppWorkspace] {
+        AppWorkspace.ordered(fromStored: workspaceTabOrderRaw)
+    }
 
     private var mailboxColumnWidth: CGFloat {
         get { CGFloat(mailboxColumnWidthStorage) }
@@ -311,41 +347,150 @@ struct ContentView: View {
         folderCounts[.inbox] ?? 0
     }
 
-    /// Email / Calendar / Browser / Calculator / Map — leading toolbar controls.
+    /// Email / Calendar / Browser / Calculator / Map — leading toolbar controls (drag to rearrange).
     private var workspaceTabs: some View {
         HStack(spacing: 4) {
-            ForEach(AppWorkspace.allCases) { tab in
-                let active = workspace == tab
-                Button {
-                    workspaceRaw = tab.rawValue
-                } label: {
-                    HStack(spacing: 6) {
-                        workspaceTabLeadingIcon(for: tab)
-                        Text(tab.rawValue)
-                            .font(appearance.workspaceTabFont)
-                            .foregroundStyle(tabLabelForeground(active: active))
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(tabBackground(active: active))
-                    .overlay {
-                        if appearance.themeTemplate == .tron {
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .strokeBorder(
-                                    active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronLine,
-                                    lineWidth: 1
-                                )
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 6, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .help(tab == .email && totalUnreadEmailCount > 0
-                      ? "Email — \(totalUnreadEmailCount) unread"
-                      : tab.rawValue)
+            ForEach(orderedWorkspaceTabs) { tab in
+                workspaceTabChip(tab)
             }
         }
+    }
+
+    private func workspaceTabChip(_ tab: AppWorkspace) -> some View {
+        let active = workspace == tab
+        let reorderTargeted = workspaceTabReorderDropID == tab.id
+        let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 6
+        return Button {
+            workspaceRaw = tab.rawValue
+        } label: {
+            HStack(spacing: 6) {
+                workspaceTabLeadingIcon(for: tab)
+                Text(tab.rawValue)
+                    .font(appearance.workspaceTabFont)
+                    .foregroundStyle(tabLabelForeground(active: active || reorderTargeted))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(tabBackground(active: active, reorderTargeted: reorderTargeted))
+            .overlay {
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(
+                        workspaceTabBorderColor(active: active, reorderTargeted: reorderTargeted),
+                        lineWidth: reorderTargeted ? 1.5 : (appearance.themeTemplate == .tron ? 1 : 0)
+                    )
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(workspaceTabHelp(for: tab))
+        .onDrag {
+            makeWorkspaceTabDragProvider(for: tab)
+        }
+        .onDrop(
+            of: [.plainText, .text, .utf8PlainText],
+            isTargeted: Binding(
+                get: { workspaceTabReorderDropID == tab.id },
+                set: { targeted in
+                    if targeted {
+                        workspaceTabReorderDropID = tab.id
+                    } else if workspaceTabReorderDropID == tab.id {
+                        workspaceTabReorderDropID = nil
+                    }
+                }
+            )
+        ) { providers in
+            handleWorkspaceTabReorderDrop(providers: providers, before: tab)
+        }
+    }
+
+    private func workspaceTabHelp(for tab: AppWorkspace) -> String {
+        let base: String
+        if tab == .email && totalUnreadEmailCount > 0 {
+            base = "Email — \(totalUnreadEmailCount) unread"
+        } else {
+            base = tab.rawValue
+        }
+        return "\(base). Drag to rearrange."
+    }
+
+    private func workspaceTabBorderColor(active: Bool, reorderTargeted: Bool) -> Color {
+        if reorderTargeted {
+            return appearance.mailboxIconColor
+        }
+        if appearance.themeTemplate == .tron {
+            return active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronLine
+        }
+        return .clear
+    }
+
+    private static func workspaceTabDragPayload(for tab: AppWorkspace) -> String {
+        workspaceTabDragPrefix + tab.rawValue
+    }
+
+    private static func workspaceTab(fromDragPayload raw: String) -> AppWorkspace? {
+        guard raw.hasPrefix(workspaceTabDragPrefix) else { return nil }
+        return AppWorkspace(rawValue: String(raw.dropFirst(workspaceTabDragPrefix.count)))
+    }
+
+    private func makeWorkspaceTabDragProvider(for tab: AppWorkspace) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let payload = Self.workspaceTabDragPayload(for: tab)
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.plainText.identifier,
+            visibility: .all
+        ) { completion in
+            completion(payload.data(using: .utf8), nil)
+            return nil
+        }
+        return provider
+    }
+
+    private func handleWorkspaceTabReorderDrop(
+        providers: [NSItemProvider],
+        before target: AppWorkspace
+    ) -> Bool {
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+        }) else { return false }
+
+        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+            let raw: String?
+            if let string = item as? String {
+                raw = string
+            } else if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let data = item as? NSData {
+                raw = String(data: data as Data, encoding: .utf8)
+            } else {
+                raw = nil
+            }
+            guard let raw,
+                  let dragged = Self.workspaceTab(
+                    fromDragPayload: raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                  )
+            else { return }
+            DispatchQueue.main.async {
+                moveWorkspaceTab(dragged, before: target)
+                workspaceTabReorderDropID = nil
+            }
+        }
+        return true
+    }
+
+    private func moveWorkspaceTab(_ tab: AppWorkspace, before target: AppWorkspace) {
+        guard tab != target else { return }
+        var order = orderedWorkspaceTabs
+        guard let from = order.firstIndex(of: tab) else { return }
+        order.remove(at: from)
+        guard let to = order.firstIndex(of: target) else {
+            order.append(tab)
+            workspaceTabOrderRaw = AppWorkspace.storedOrder(from: order)
+            return
+        }
+        order.insert(tab, at: to)
+        workspaceTabOrderRaw = AppWorkspace.storedOrder(from: order)
     }
 
     @ViewBuilder
@@ -405,7 +550,10 @@ struct ContentView: View {
         return active ? Color.primary : Color.secondary
     }
 
-    private func tabBackground(active: Bool) -> Color {
+    private func tabBackground(active: Bool, reorderTargeted: Bool = false) -> Color {
+        if reorderTargeted {
+            return appearance.mailboxIconColor.opacity(0.22)
+        }
         if appearance.themeTemplate == .tron {
             return active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronCyan.opacity(0.08)
         }
