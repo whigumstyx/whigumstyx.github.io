@@ -1674,6 +1674,11 @@ final class BrowserBridge: ObservableObject {
     private var faviconHostKey: String?
     private var faviconGeneration = 0
 
+    /// Attach / replace the retained WKWebView (setter is private; NSViewRepresentable uses this).
+    func attachWebView(_ webView: WKWebView?) {
+        retainedWebView = webView
+    }
+
     func load(_ url: URL) {
         retainedWebView?.load(URLRequest(url: url))
     }
@@ -1786,7 +1791,7 @@ final class BrowserBridge: ObservableObject {
           return nodes[0].href || '';
         })()
         """
-        await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
             webView.evaluateJavaScript(script) { result, _ in
                 guard let href = result as? String,
                       !href.isEmpty,
@@ -1906,7 +1911,7 @@ private struct BrowserWebView: NSViewRepresentable {
         webView.setValue(true, forKey: "drawsBackground")
 
         context.coordinator.observe(webView)
-        bridge.retainedWebView = webView
+        bridge.attachWebView(webView)
 
         Task { @MainActor in
             await BrowserPrivacy.configure(webView.configuration)
@@ -1920,7 +1925,7 @@ private struct BrowserWebView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         if bridge.retainedWebView !== webView {
-            bridge.retainedWebView = webView
+            bridge.attachWebView(webView)
         }
         context.coordinator.bridge = bridge
         context.coordinator.onOpenInNewTab = onOpenInNewTab
