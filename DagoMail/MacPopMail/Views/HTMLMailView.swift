@@ -19,9 +19,7 @@ struct HTMLMailView: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsBackForwardNavigationGestures = false
-        webView.onSelectionEnded = { [weak coordinator = context.coordinator] text in
-            coordinator?.handlePossibleAddressSelection(text)
-        }
+        // Selection is cached for the right-click menu only — do not auto-open Map.
         return webView
     }
 
@@ -74,19 +72,6 @@ struct HTMLMailView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var lastSignature: String?
-        /// Avoid re-opening the same selection while the user adjusts it.
-        private var lastOpenedSelection = ""
-
-        func handlePossibleAddressSelection(_ text: String) {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard MapSessionController.looksLikePostalAddress(trimmed) else { return }
-            let normalized = MapSessionController.normalizedQuery(trimmed)
-            guard normalized != lastOpenedSelection else { return }
-            lastOpenedSelection = normalized
-            Task { @MainActor in
-                MapSessionController.shared.revealAddress(normalized)
-            }
-        }
 
         func webView(
             _ webView: WKWebView,
@@ -146,9 +131,8 @@ struct HTMLMailView: NSViewRepresentable {
     }
 }
 
-/// WKWebView that reports text selection after mouse-up / key-up so postal addresses can open the Map tab.
+/// WKWebView that caches text selection for the right-click Search / Map menu.
 final class MailHTMLWebView: WKWebView {
-    var onSelectionEnded: ((String) -> Void)?
     /// Last non-empty selection (used by the context menu; JS read is async).
     private var cachedSelection = ""
 
@@ -168,6 +152,8 @@ final class MailHTMLWebView: WKWebView {
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
+        // Prefer a fresh selection read before the menu appears (async cache may lag).
+        reportSelectionSoon()
         insertSelectionSearchMenus(into: menu)
     }
 
@@ -257,12 +243,7 @@ final class MailHTMLWebView: WKWebView {
                 "(function(){try{return String(window.getSelection().toString()||'').trim()}catch(e){return ''}})()"
             ) { [weak self] result, _ in
                 guard let text = result as? String else { return }
-                if !text.isEmpty {
-                    self?.cachedSelection = text
-                    self?.onSelectionEnded?(text)
-                } else {
-                    self?.cachedSelection = ""
-                }
+                self?.cachedSelection = text.isEmpty ? "" : text
             }
         }
     }

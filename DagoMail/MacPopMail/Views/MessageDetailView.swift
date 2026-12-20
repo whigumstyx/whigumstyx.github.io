@@ -273,15 +273,11 @@ struct MessageDetailView: View {
     }
 }
 
-/// Plain-text mail body with selection that opens postal addresses on the Map tab.
+/// Plain-text mail body; Map opens only via the right-click selection menu.
 private struct PlainMailBodyView: NSViewRepresentable {
     let text: String
     let fontName: String
     let fontSize: Double
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -306,9 +302,7 @@ private struct PlainMailBodyView: NSViewRepresentable {
             width: scroll.contentSize.width,
             height: CGFloat.greatestFiniteMagnitude
         )
-        textView.onSelectionEnded = { context.coordinator.handleSelection($0) }
         scroll.documentView = textView
-        context.coordinator.textView = textView
         return scroll
     }
 
@@ -319,7 +313,6 @@ private struct PlainMailBodyView: NSViewRepresentable {
         }
         textView.font = Self.nsFont(named: fontName, size: fontSize)
         textView.textColor = NSColor.labelColor
-        textView.onSelectionEnded = { context.coordinator.handleSelection($0) }
         let width = max(scrollView.contentSize.width, 100)
         textView.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         textView.frame.size.width = width
@@ -332,39 +325,9 @@ private struct PlainMailBodyView: NSViewRepresentable {
         }
         return NSFont(name: name, size: point) ?? NSFont.systemFont(ofSize: point)
     }
-
-    final class Coordinator {
-        weak var textView: MapAwareTextView?
-        private var lastOpened = ""
-
-        func handleSelection(_ text: String) {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard MapSessionController.looksLikePostalAddress(trimmed) else { return }
-            let normalized = MapSessionController.normalizedQuery(trimmed)
-            guard normalized != lastOpened else { return }
-            lastOpened = normalized
-            Task { @MainActor in
-                MapSessionController.shared.revealAddress(normalized)
-            }
-        }
-    }
 }
 
 private final class MapAwareTextView: NSTextView {
-    var onSelectionEnded: ((String) -> Void)?
-
-    override func mouseUp(with event: NSEvent) {
-        super.mouseUp(with: event)
-        reportSelection()
-    }
-
-    override func keyUp(with event: NSEvent) {
-        super.keyUp(with: event)
-        if event.modifierFlags.contains(.shift) {
-            reportSelection()
-        }
-    }
-
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu(title: "")
         let text = currentSelectionText()
@@ -453,11 +416,5 @@ private final class MapAwareTextView: NSTextView {
               range.length > 0,
               let swiftRange = Range(range, in: value) else { return "" }
         return String(value[swiftRange])
-    }
-
-    private func reportSelection() {
-        let text = currentSelectionText()
-        guard !text.isEmpty else { return }
-        onSelectionEnded?(text)
     }
 }

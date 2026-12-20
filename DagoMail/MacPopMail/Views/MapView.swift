@@ -3,7 +3,7 @@ import CoreLocation
 import MapKit
 import SwiftUI
 
-/// Dedicated workspace that shows a MapKit map. Email address selections open here.
+/// Dedicated workspace that shows a MapKit map. Opens from right-click menus, contacts, and map links.
 struct MapWorkspaceView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject private var session = MapSessionController.shared

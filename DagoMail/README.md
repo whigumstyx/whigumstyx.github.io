@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v222/DagoMail-v222.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v223/DagoMail-v223.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v222-selection-menus`
+3. Confirm `VERSION.txt` says `dagomail-v223-map-via-menu-only`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -34,7 +34,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs (Email / Address Book / Calendar / Browser / Calculator / Map) use the same icon tint as Inbox; font and size are under **Fonts** in the mailbox sidebar (and Settings → Appearance).
 
-**Map:** The Map tab shows a MapKit map. Selecting a street address in an email body opens that place zoomed and centered on the Map tab. Contact postal addresses and Apple/Google Maps links do the same. Right-click a selected **address** or **phone number** for **Search for Company Website** (DuckDuckGo) and **Show on Map** / **Find Address on Map**. Right-click a **website** for **Open Website** and **Find on Map**.
+**Map:** The Map tab shows a MapKit map. Highlighting address text in an email does **not** open Map by itself — use the right-click menu. Right-click a selected **address** or **phone number** for **Search for Company Website** (DuckDuckGo) and **Show on Map** / **Find Address on Map**. Right-click a **website** for **Open Website** and **Find on Map**. Contact postal addresses and Apple/Google Maps links still open Map directly.
 
 **Browser persistence:** After you open the Browser tab, switching to Email (or another workspace) and back keeps open pages in place — they are not reloaded. Page tabs show each site’s favicon when available.
 
