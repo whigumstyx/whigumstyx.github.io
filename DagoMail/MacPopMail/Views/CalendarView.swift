@@ -56,12 +56,14 @@ struct CalendarView: View {
 
             VStack(spacing: 0) {
                 eventFilterBar
-                paneDivider.frame(height: 1)
+                hairlineRule
                 upcomingEventsTable
-                paneDivider.frame(height: 1)
+                hairlineRule
                 calendarChromeHeader
-                paneDivider.frame(height: 1)
+                hairlineRule
                 mainCalendarPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(appearance.themeTemplate.listBackground)
@@ -105,11 +107,21 @@ struct CalendarView: View {
         }
     }
 
+    /// Vertical rule between calendar columns.
     private var paneDivider: some View {
         Rectangle()
             .fill(appearance.themeTemplate.hairline)
             .frame(width: 1)
             .frame(maxHeight: .infinity)
+    }
+
+    /// Horizontal rule between stacked calendar panes (fixed 1pt — never grows).
+    private var hairlineRule: some View {
+        Rectangle()
+            .fill(appearance.themeTemplate.hairline)
+            .frame(maxWidth: .infinity)
+            .frame(height: 1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Sidebar (mini calendar stays at bottom)
@@ -331,6 +343,14 @@ struct CalendarView: View {
 
     private var upcomingEventsTable: some View {
         let rows = calendarStore.filteredAgendaEvents()
+        let visible = Array(rows.prefix(8))
+        // Hug content so the agenda strip cannot steal vertical space from the month grid.
+        let rowHeight: CGFloat = 28
+        let emptyHeight: CGFloat = 36
+        let listHeight: CGFloat = rows.isEmpty
+            ? emptyHeight
+            : min(CGFloat(visible.count) * rowHeight, 120)
+
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 tableHeader("Title")
@@ -344,13 +364,12 @@ struct CalendarView: View {
                 Text("No matching events")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(rows.prefix(8), id: \.occurrenceKey) { event in
+                        ForEach(visible, id: \.occurrenceKey) { event in
                             Button {
                                 calendarStore.selectedEventID = event.id
                                 calendarStore.selectDay(event.start)
@@ -362,6 +381,7 @@ struct CalendarView: View {
                                     tableCell(agendaDate(event.end), fixedWidth: 140)
                                     tableCell(event.category == "None" ? "" : event.category, fixedWidth: 120)
                                 }
+                                .frame(height: rowHeight)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -369,9 +389,12 @@ struct CalendarView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 120)
             }
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 28 + listHeight, alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(-1)
         .background(appearance.themeTemplate.listBackground)
     }
 

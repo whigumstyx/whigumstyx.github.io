@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v220-event-window-drag
+DagoMail build stamp: 2026-12-20-dagomail-v221-calendar-headspace
