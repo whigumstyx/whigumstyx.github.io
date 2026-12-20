@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v215-build-fix
+DagoMail build stamp: 2026-12-20-dagomail-v216-opaque-unread-badge

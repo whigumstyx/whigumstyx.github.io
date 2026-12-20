@@ -372,7 +372,7 @@ struct ContentView: View {
         }
     }
 
-    /// Solid white circle (60% transparent) with unread count, matching the Email tab font.
+    /// Opaque white circle with unread count, matching the Email tab font.
     /// Drawn on top of the envelope; hidden when unread is 0.
     private var emailUnreadBadge: some View {
         let count = totalUnreadEmailCount
@@ -387,7 +387,7 @@ struct ContentView: View {
             .frame(width: diameter, height: diameter)
             .background(
                 Circle()
-                    .fill(Color.white.opacity(0.4)) // 60% transparent
+                    .fill(Color.white)
             )
             .accessibilityHidden(true)
     }
