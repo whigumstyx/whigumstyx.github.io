@@ -152,8 +152,7 @@ final class MailHTMLWebView: WKWebView {
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
-        // Prefer a fresh selection read before the menu appears (async cache may lag).
-        reportSelectionSoon()
+        // Do not evaluate JavaScript here — it can throw during menu presentation.
         insertSelectionSearchMenus(into: menu)
     }
 
@@ -168,6 +167,12 @@ final class MailHTMLWebView: WKWebView {
             return
         }
 
+        func insert(_ item: NSMenuItem, at index: inout Int) {
+            let at = max(0, min(index, menu.numberOfItems))
+            menu.insertItem(item, at: at)
+            index = at + 1
+        }
+
         var insertAt = 0
         switch kind {
         case .address, .phone:
@@ -178,8 +183,7 @@ final class MailHTMLWebView: WKWebView {
             )
             web.target = self
             web.representedObject = text
-            menu.insertItem(web, at: insertAt)
-            insertAt += 1
+            insert(web, at: &insertAt)
 
             let map = NSMenuItem(
                 title: kind == .phone ? "Find Address on Map" : "Show on Map",
@@ -188,8 +192,7 @@ final class MailHTMLWebView: WKWebView {
             )
             map.target = self
             map.representedObject = text
-            menu.insertItem(map, at: insertAt)
-            insertAt += 1
+            insert(map, at: &insertAt)
 
         case .website:
             let open = NSMenuItem(
@@ -199,8 +202,7 @@ final class MailHTMLWebView: WKWebView {
             )
             open.target = self
             open.representedObject = text
-            menu.insertItem(open, at: insertAt)
-            insertAt += 1
+            insert(open, at: &insertAt)
 
             let map = NSMenuItem(
                 title: "Find on Map",
@@ -209,11 +211,10 @@ final class MailHTMLWebView: WKWebView {
             )
             map.target = self
             map.representedObject = text
-            menu.insertItem(map, at: insertAt)
-            insertAt += 1
+            insert(map, at: &insertAt)
         }
 
-        menu.insertItem(.separator(), at: insertAt)
+        insert(NSMenuItem.separator(), at: &insertAt)
     }
 
     @objc private func searchCompanyWebsiteMenuAction(_ sender: NSMenuItem) {

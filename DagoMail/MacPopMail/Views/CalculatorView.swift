@@ -70,9 +70,12 @@ final class CalculatorWebBridge: ObservableObject {
     }
 
     func loadCalculator(into webView: WKWebView) {
-        if let url = Self.bundledCalculatorURL {
-            let readAccess = url.deletingLastPathComponent()
-            webView.loadFileURL(url, allowingReadAccessTo: readAccess)
+        if let url = Self.bundledCalculatorURL,
+           let data = try? Data(contentsOf: url),
+           let html = String(data: data, encoding: .utf8) {
+            // loadHTMLString + directory baseURL is more reliable for relative assets
+            // (ti85.png) than loadFileURL under the app sandbox.
+            webView.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
             return
         }
         // Fallback if the resource wasn’t copied into the app bundle.
@@ -103,8 +106,7 @@ private struct CalculatorWebView: NSViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
-        webView.allowsMagnification = true
-        webView.setValue(false, forKey: "drawsBackground")
+        webView.allowsMagnification = false
         bridge.webView = webView
         context.coordinator.bridge = bridge
         bridge.isLoading = true
