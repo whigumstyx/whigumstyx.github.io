@@ -90,6 +90,9 @@ struct EventEditorView: View {
                     .allowsHitTesting(false)
             }
         }
+        // Flatten first so nested controls fade together; 10% transparent (90% opaque).
+        .compositingGroup()
+        .opacity(0.9)
         .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
         .dropDestination(for: URL.self) { urls, _ in
             importAttachmentURLs(urls)
