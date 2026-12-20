@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v202/DagoMail-v202.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v203/DagoMail-v203.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v202-build-fixes`
+3. Confirm `VERSION.txt` says `dagomail-v203-html-calculator`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -48,7 +48,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
-**Toolbar:** **Email** | **Calendar** | **Browser** | **Calculator** sit on the leading edge of the main toolbar row (larger labels); the inbox column header shows the current folder name. Mail actions live on the same customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows Thunderbird-style header: avatar, sender, subject, To, Reply-To (plus folder and time). Swipe left on inbox rows for circular Reply / Reply All / Forward actions, with Delete under Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; **drag to rearrange**; right-click **Pin Tab** / Unpin, Add to Favorites, Duplicate Tab — pinned tabs stay on the left), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. New blank tabs focus the address field for typing. **Calculator** embeds the free [TI-85 online graphing calculator](https://ti84calcpro.com/ti-85-calculator-online/) (reload / open in Browser from the chrome bar).
+**Toolbar:** **Email** | **Calendar** | **Browser** | **Calculator** sit on the leading edge of the main toolbar row (larger labels); the inbox column header shows the current folder name. Mail actions live on the same customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows Thunderbird-style header: avatar, sender, subject, To, Reply-To (plus folder and time). Swipe left on inbox rows for circular Reply / Reply All / Forward actions, with Delete under Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; **drag to rearrange**; right-click **Pin Tab** / Unpin, Add to Favorites, Duplicate Tab — pinned tabs stay on the left), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. New blank tabs focus the address field for typing. **Calculator** is a built-in TI-85–style HTML graphing calculator (home screen, Y=/WINDOW/ZOOM/TRACE/GRAPH, DEG/RAD, 2nd functions) — works offline.
 
 **Calendar:** Click a day in Month view or the mini calendar to select it (mini month follows). Thunderbird-style layout — **New Event** button, calendars list, mini month (bottom of left column), upcoming-events filter/table, Day/Week/Multiweek/Month grid with week numbers, and a **Tasks** right pane. New Event form matches Thunderbird (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees). Events and tasks are stored locally on this Mac.
 

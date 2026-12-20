@@ -2,11 +2,9 @@ import AppKit
 import SwiftUI
 import WebKit
 
-/// Dedicated workspace for the free TI-85 graphing calculator emulator (ti84calcpro.com).
+/// Dedicated workspace for the built-in TI-85–style HTML graphing calculator.
 struct CalculatorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
-
-    static let calculatorURL = URL(string: "https://ti84calcpro.com/ti-85-calculator-online/")!
 
     @StateObject private var bridge = CalculatorWebBridge()
 
@@ -20,7 +18,7 @@ struct CalculatorView: View {
                 Text("TI-85 Calculator")
                     .font(appearance.uiFontHeadline)
 
-                Text("Online emulator")
+                Text("Built-in")
                     .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
 
@@ -39,18 +37,6 @@ struct CalculatorView: View {
                 .buttonStyle(.borderless)
                 .disabled(bridge.isLoading)
                 .help("Reload calculator")
-
-                Button {
-                    NotificationCenter.default.post(
-                        name: .dagoMailOpenBrowserURL,
-                        object: nil,
-                        userInfo: ["url": Self.calculatorURL.absoluteString]
-                    )
-                } label: {
-                    Label("Open in Browser", systemImage: "safari")
-                }
-                .buttonStyle(.borderless)
-                .help("Open this calculator in the Browser workspace")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -61,7 +47,7 @@ struct CalculatorView: View {
                     .frame(height: 1)
             }
 
-            CalculatorWebView(bridge: bridge, url: Self.calculatorURL)
+            CalculatorWebView(bridge: bridge)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(appearance.windowBackground)
@@ -75,33 +61,54 @@ final class CalculatorWebBridge: ObservableObject {
 
     weak var webView: WKWebView?
 
-    func reload() {
-        if let webView, webView.url != nil {
-            webView.reload()
-        } else {
-            webView?.load(URLRequest(url: CalculatorView.calculatorURL))
+    static var bundledCalculatorURL: URL? {
+        Bundle.main.url(
+            forResource: "ti85",
+            withExtension: "html",
+            subdirectory: "Calculator"
+        ) ?? Bundle.main.url(forResource: "ti85", withExtension: "html")
+    }
+
+    func loadCalculator(into webView: WKWebView) {
+        if let url = Self.bundledCalculatorURL {
+            let readAccess = url.deletingLastPathComponent()
+            webView.loadFileURL(url, allowingReadAccessTo: readAccess)
+            return
         }
+        // Fallback if the resource wasn’t copied into the app bundle.
+        let html = """
+        <!DOCTYPE html><html><body style="font:16px -apple-system;padding:24px;background:#1c1e22;color:#eee">
+        <h1>Calculator resource missing</h1>
+        <p>Rebuild the app so <code>Calculator/ti85.html</code> is included in Resources.</p>
+        </body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    func reload() {
+        guard let webView else { return }
+        isLoading = true
+        loadCalculator(into: webView)
     }
 }
 
 private struct CalculatorWebView: NSViewRepresentable {
     @ObservedObject var bridge: CalculatorWebBridge
-    let url: URL
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        config.websiteDataStore = .default()
+        config.websiteDataStore = .nonPersistent()
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
-        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsBackForwardNavigationGestures = false
         webView.allowsMagnification = true
-        webView.setValue(true, forKey: "drawsBackground")
+        webView.setValue(false, forKey: "drawsBackground")
         bridge.webView = webView
         context.coordinator.bridge = bridge
-        webView.load(URLRequest(url: url))
         bridge.isLoading = true
+        bridge.loadCalculator(into: webView)
         return webView
     }
 
@@ -145,11 +152,16 @@ private struct CalculatorWebView: NSViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
-            // Keep calculator navigation in this pane; open external links in Browser.
-            if navigationAction.navigationType == .linkActivated,
-               let destination = navigationAction.request.url,
-               let host = destination.host?.lowercased(),
-               !host.contains("ti84calcpro.com") {
+            guard let destination = navigationAction.request.url else {
+                decisionHandler(.allow)
+                return
+            }
+            // Keep the local calculator in-pane; send anything else to Browser.
+            if destination.isFileURL || destination.scheme == "about" {
+                decisionHandler(.allow)
+                return
+            }
+            if navigationAction.navigationType == .linkActivated {
                 NotificationCenter.default.post(
                     name: .dagoMailOpenBrowserURL,
                     object: nil,
@@ -158,7 +170,7 @@ private struct CalculatorWebView: NSViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
-            decisionHandler(.allow)
+            decisionHandler(.cancel)
         }
     }
 }

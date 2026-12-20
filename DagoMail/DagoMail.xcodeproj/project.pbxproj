@@ -79,6 +79,7 @@
 		2C2A683A04E04111AF31E6A0 /* MailImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC27 /* MailImportService.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
+		2C2A683A04E04111AF31E6AE /* ti85.html in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC35 /* ti85.html */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -156,6 +157,7 @@
 		A2B3C4D5E6F74899AABBCC27 /* MailImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailImportService.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC35 /* ti85.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = ti85.html; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -291,10 +293,19 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
+		A11111111111111111111108 /* Calculator */ = {
+			isa = PBXGroup;
+			children = (
+				A2B3C4D5E6F74899AABBCC35 /* ti85.html */,
+			);
+			path = Calculator;
+			sourceTree = "<group>";
+		};
 		A11111111111111111111107 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
 				A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */,
+				A11111111111111111111108 /* Calculator */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -359,6 +370,7 @@
 			files = (
 				4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */,
 				4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */,
+				2C2A683A04E04111AF31E6AE /* ti85.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

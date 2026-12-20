@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>TI-85 Calculator</title>
+<style>
+  :root {
+    --body: #3a3d42;
+    --body-edge: #2a2c30;
+    --lcd-bg: #a8b89a;
+    --lcd-ink: #1a2418;
+    --lcd-dim: #5a6850;
+    --key-dark: #2b2e33;
+    --key-mid: #4a5560;
+    --key-blue: #3d5a80;
+    --key-white: #d8dce0;
+    --key-black: #1a1c1f;
+    --accent: #c45c26;
+    --2nd: #c9a227;
+    --label: #d6c27a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: linear-gradient(160deg, #1c1e22 0%, #2f333a 45%, #1a1c20 100%);
+    font-family: "Avenir Next", "Segoe UI", Helvetica, Arial, sans-serif;
+    color: #eee;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .stage {
+    min-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }
+  .calc {
+    width: min(420px, 100%);
+    background: linear-gradient(180deg, #4a4e55 0%, var(--body) 18%, var(--body-edge) 100%);
+    border-radius: 28px 28px 36px 36px;
+    padding: 18px 16px 22px;
+    box-shadow:
+      0 0 0 2px #1a1b1e,
+      0 18px 40px rgba(0,0,0,.45),
+      inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .brand {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 0 8px 10px;
+    letter-spacing: .04em;
+  }
+  .brand strong {
+    font-size: 15px;
+    font-weight: 700;
+    color: #f2f2f2;
+  }
+  .brand span {
+    font-size: 11px;
+    color: #aeb4bc;
+    text-transform: uppercase;
+  }
+  .screen-bezel {
+    background: #121417;
+    border-radius: 10px;
+    padding: 10px;
+    box-shadow: inset 0 0 0 2px #0a0b0d, 0 1px 0 rgba(255,255,255,.08);
+    margin-bottom: 14px;
+  }
+  .lcd {
+    background: radial-gradient(120% 120% at 10% 0%, #b7c6a8 0%, var(--lcd-bg) 55%, #8f9f80 100%);
+    color: var(--lcd-ink);
+    border-radius: 4px;
+    min-height: 148px;
+    padding: 8px 10px 6px;
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+    position: relative;
+    overflow: hidden;
+  }
+  .status {
+    display: flex;
+    gap: 8px;
+    font-size: 10px;
+    letter-spacing: .08em;
+    color: var(--lcd-dim);
+    min-height: 14px;
+  }
+  .status .on { color: var(--lcd-ink); font-weight: 700; }
+  .lcd-main {
+    display: none;
+    height: 110px;
+  }
+  .lcd-main.active { display: block; }
+  .home-lines {
+    height: 88px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 2px;
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  .home-lines div { white-space: pre-wrap; word-break: break-all; }
+  .home-lines .expr { text-align: left; opacity: .85; }
+  .home-lines .ans { text-align: right; font-size: 18px; font-weight: 700; }
+  .edit {
+    border-top: 1px solid rgba(26,36,24,.25);
+    margin-top: 4px;
+    padding-top: 4px;
+    font-size: 14px;
+    min-height: 20px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .cursor {
+    display: inline-block;
+    width: 8px;
+    height: 14px;
+    background: var(--lcd-ink);
+    vertical-align: -2px;
+    animation: blink 1s step-end infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .graph-canvas-wrap {
+    position: relative;
+    height: 110px;
+  }
+  canvas#graph {
+    width: 100%;
+    height: 110px;
+    display: block;
+    image-rendering: pixelated;
+  }
+  .soft {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    margin-top: 6px;
+    font-size: 10px;
+    text-align: center;
+    color: var(--lcd-ink);
+  }
+  .soft span {
+    background: rgba(26,36,24,.12);
+    border-radius: 3px;
+    padding: 2px 0;
+  }
+  .pad {
+    display: grid;
+    gap: 7px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 7px;
+  }
+  .row.nav {
+    grid-template-columns: 1fr 1fr 1fr 1.2fr 1.2fr;
+  }
+  button.key {
+    appearance: none;
+    border: 0;
+    border-radius: 8px;
+    min-height: 38px;
+    padding: 4px 2px 6px;
+    background: linear-gradient(180deg, #555b64 0%, var(--key-mid) 100%);
+    color: #f5f7fa;
+    box-shadow: 0 2px 0 #1d2024, inset 0 1px 0 rgba(255,255,255,.18);
+    cursor: pointer;
+    position: relative;
+    font: 600 11px/1.1 "Avenir Next", "Segoe UI", sans-serif;
+    transition: transform .05s ease, filter .05s ease;
+  }
+  button.key:active {
+    transform: translateY(1px);
+    filter: brightness(.92);
+  }
+  button.key .sec {
+    display: block;
+    color: var(--2nd);
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    margin-bottom: 2px;
+    min-height: 10px;
+  }
+  button.key .pri {
+    display: block;
+    font-size: 12px;
+  }
+  button.key.dark {
+    background: linear-gradient(180deg, #3a3f46 0%, var(--key-dark) 100%);
+  }
+  button.key.blue {
+    background: linear-gradient(180deg, #5a7aa0 0%, var(--key-blue) 100%);
+  }
+  button.key.white {
+    background: linear-gradient(180deg, #f0f2f4 0%, var(--key-white) 100%);
+    color: #1d2126;
+  }
+  button.key.black {
+    background: linear-gradient(180deg, #2a2e34 0%, var(--key-black) 100%);
+  }
+  button.key.enter {
+    background: linear-gradient(180deg, #5a7aa0 0%, #2f4f73 100%);
+  }
+  button.key.wide {
+    grid-column: span 1;
+  }
+  button.key.armed {
+    outline: 2px solid var(--2nd);
+    outline-offset: 1px;
+  }
+  .hint {
+    margin-top: 10px;
+    text-align: center;
+    font-size: 11px;
+    color: #9aa3ad;
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="calc" id="calc">
+      <div class="brand">
+        <strong>TI-85</strong>
+        <span>Graphing Calculator</span>
+      </div>
+      <div class="screen-bezel">
+        <div class="lcd" id="lcd">
+          <div class="status" id="status"></div>
+          <div class="lcd-main active" id="view-home">
+            <div class="home-lines" id="history"></div>
+            <div class="edit" id="edit"><span class="cursor"></span></div>
+          </div>
+          <div class="lcd-main" id="view-yeq">
+            <div class="home-lines" id="yeq-lines"></div>
+            <div class="edit" id="yeq-edit"><span class="cursor"></span></div>
+          </div>
+          <div class="lcd-main" id="view-window">
+            <div class="home-lines" id="win-lines"></div>
+          </div>
+          <div class="lcd-main" id="view-graph">
+            <div class="graph-canvas-wrap"><canvas id="graph" width="360" height="110"></canvas></div>
+          </div>
+          <div class="soft" id="softkeys">
+            <span>Y=</span><span>WIN</span><span>ZOOM</span><span>TRACE</span><span>GRAPH</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pad" id="pad"></div>
+      <div class="hint">Built into DagoMail · 2nd for yellow labels · keyboard works too</div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const DEG = Math.PI / 180;
+  const state = {
+    mode: "home", // home | yeq | window | graph | trace
+    second: false,
+    angle: "DEG", // DEG | RAD
+    expr: "",
+    history: [],
+    ans: 0,
+    y1: "x^2",
+    win: { xmin: -10, xmax: 10, ymin: -10, ymax: 10 },
+    traceX: 0,
+    yeqEdit: false,
+  };
+
+  const historyEl = document.getElementById("history");
+  const editEl = document.getElementById("edit");
+  const statusEl = document.getElementById("status");
+  const yeqLines = document.getElementById("yeq-lines");
+  const yeqEdit = document.getElementById("yeq-edit");
+  const winLines = document.getElementById("win-lines");
+  const canvas = document.getElementById("graph");
+  const ctx = canvas.getContext("2d");
+
+  const views = {
+    home: document.getElementById("view-home"),
+    yeq: document.getElementById("view-yeq"),
+    window: document.getElementById("view-window"),
+    graph: document.getElementById("view-graph"),
+  };
+
+  function setView(name) {
+    state.mode = name === "trace" ? "trace" : name;
+    Object.entries(views).forEach(([k, el]) => {
+      el.classList.toggle("active", k === (name === "trace" ? "graph" : name));
+    });
+    render();
+  }
+
+  function pushHistory(expr, value) {
+    state.history.push({ expr, value });
+    if (state.history.length > 5) state.history.shift();
+  }
+
+  function tokenize(src) {
+    const s = src
+      .replace(/π/g, "pi")
+      .replace(/√/g, "sqrt")
+      .replace(/÷/g, "/")
+      .replace(/×/g, "*")
+      .replace(/\^/g, "**")
+      .replace(/(\d+(?:\.\d+)?)%/g, "($1/100)")
+      .replace(/(\d)([a-zA-Z(])/g, "$1*$2")
+      .replace(/\)(\d)/g, ")*$1")
+      .replace(/\)([a-zA-Z(])/g, ")*$1");
+    return s;
+  }
+
+  function evalExpr(raw, xVal) {
+    let src = String(raw).trim();
+    if (!src) return NaN;
+    src = src.replace(/\(-\)/g, "-");
+    src = src.replace(/Ans/gi, String(state.ans));
+    src = src.replace(/\bx\b/gi, `(${xVal ?? 0})`);
+    src = tokenize(src);
+
+    const angle = state.angle;
+    const fns = {
+      sin: (v) => Math.sin(angle === "DEG" ? v * DEG : v),
+      cos: (v) => Math.cos(angle === "DEG" ? v * DEG : v),
+      tan: (v) => Math.tan(angle === "DEG" ? v * DEG : v),
+      asin: (v) => {
+        const r = Math.asin(v);
+        return angle === "DEG" ? r / DEG : r;
+      },
+      acos: (v) => {
+        const r = Math.acos(v);
+        return angle === "DEG" ? r / DEG : r;
+      },
+      atan: (v) => {
+        const r = Math.atan(v);
+        return angle === "DEG" ? r / DEG : r;
+      },
+      ln: Math.log,
+      log: Math.log10,
+      sqrt: Math.sqrt,
+      abs: Math.abs,
+      floor: Math.floor,
+      round: Math.round,
+      pi: Math.PI,
+      e: Math.E,
+    };
+
+    // eslint-disable-next-line no-new-func
+    const fn = new Function(
+      ...Object.keys(fns),
+      `"use strict"; return (${src});`
+    );
+    const result = fn(...Object.values(fns));
+    if (typeof result !== "number" || !Number.isFinite(result)) {
+      throw new Error("Domain or syntax error");
+    }
+    return result;
+  }
+
+  function formatNum(n) {
+    if (!Number.isFinite(n)) return "Error";
+    const abs = Math.abs(n);
+    if (abs !== 0 && (abs >= 1e10 || abs < 1e-9)) return n.toExponential(6).replace(/\.?0+e/, "e");
+    const s = Number(n.toPrecision(12)).toString();
+    return s;
+  }
+
+  function insert(text) {
+    if (state.mode === "yeq" || state.yeqEdit) {
+      state.y1 += text;
+    } else if (state.mode === "home") {
+      state.expr += text;
+    }
+    state.second = false;
+    render();
+  }
+
+  function backspace() {
+    if (state.mode === "yeq" || state.yeqEdit) {
+      state.y1 = state.y1.slice(0, -1);
+    } else if (state.mode === "home") {
+      state.expr = state.expr.slice(0, -1);
+    }
+    render();
+  }
+
+  function clearEntry() {
+    if (state.mode === "yeq" || state.yeqEdit) {
+      state.y1 = "";
+    } else {
+      state.expr = "";
+    }
+    state.second = false;
+    render();
+  }
+
+  function enter() {
+    if (state.mode === "yeq") {
+      state.yeqEdit = false;
+      setView("home");
+      return;
+    }
+    if (state.mode !== "home") {
+      setView("home");
+      return;
+    }
+    try {
+      const value = evalExpr(state.expr);
+      state.ans = value;
+      pushHistory(state.expr || "Ans", value);
+      state.expr = "";
+    } catch (err) {
+      pushHistory(state.expr || "?", "Error");
+      state.expr = "";
+    }
+    state.second = false;
+    render();
+  }
+
+  function drawGraph() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const { xmin, xmax, ymin, ymax } = state.win;
+    ctx.fillStyle = "#a8b89a";
+    ctx.fillRect(0, 0, w, h);
+
+    const xToPx = (x) => ((x - xmin) / (xmax - xmin)) * w;
+    const yToPx = (y) => h - ((y - ymin) / (ymax - ymin)) * h;
+
+    ctx.strokeStyle = "rgba(26,36,24,.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(xToPx(0), 0);
+    ctx.lineTo(xToPx(0), h);
+    ctx.moveTo(0, yToPx(0));
+    ctx.lineTo(w, yToPx(0));
+    ctx.stroke();
+
+    ctx.strokeStyle = "#1a2418";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < w; i++) {
+      const x = xmin + (i / (w - 1)) * (xmax - xmin);
+      let y;
+      try { y = evalExpr(state.y1 || "0", x); } catch { y = NaN; }
+      if (!Number.isFinite(y)) { started = false; continue; }
+      const px = i;
+      const py = yToPx(y);
+      if (!started) { ctx.moveTo(px, py); started = true; }
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    if (state.mode === "trace") {
+      const x = state.traceX;
+      let y = NaN;
+      try { y = evalExpr(state.y1 || "0", x); } catch { /* ignore */ }
+      const px = xToPx(x);
+      const py = yToPx(y);
+      ctx.fillStyle = "#1a2418";
+      ctx.beginPath();
+      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = "10px monospace";
+      ctx.fillText(`X=${formatNum(x)}`, 6, 12);
+      ctx.fillText(`Y=${formatNum(y)}`, 6, 24);
+    } else {
+      ctx.fillStyle = "rgba(26,36,24,.7)";
+      ctx.font = "10px monospace";
+      ctx.fillText(`Y1=${state.y1 || "0"}`, 6, 12);
+    }
+  }
+
+  function renderWindow() {
+    const w = state.win;
+    winLines.innerHTML = [
+      `Xmin=${w.xmin}`,
+      `Xmax=${w.xmax}`,
+      `Ymin=${w.ymin}`,
+      `Ymax=${w.ymax}`,
+      `Press ZOOM 6 for ZStandard`,
+    ].map((t) => `<div>${t}</div>`).join("");
+  }
+
+  function render() {
+    statusEl.innerHTML = [
+      state.second ? '<span class="on">2nd</span>' : "",
+      `<span class="${state.angle === "DEG" ? "on" : ""}">DEG</span>`,
+      `<span class="${state.angle === "RAD" ? "on" : ""}">RAD</span>`,
+      state.mode === "trace" ? '<span class="on">TRACE</span>' : "",
+      state.mode === "graph" ? '<span class="on">GRAPH</span>' : "",
+    ].filter(Boolean).join("");
+
+    historyEl.innerHTML = state.history.map((h) =>
+      `<div class="expr">${escapeHtml(h.expr)}</div><div class="ans">${escapeHtml(String(h.value))}</div>`
+    ).join("");
+    editEl.innerHTML = `${escapeHtml(state.expr)}<span class="cursor"></span>`;
+
+    yeqLines.innerHTML = `<div>Plot1  On</div><div>\\Y1=${escapeHtml(state.y1)}</div>`;
+    yeqEdit.innerHTML = `Y1=${escapeHtml(state.y1)}<span class="cursor"></span>`;
+
+    renderWindow();
+    if (state.mode === "graph" || state.mode === "trace") drawGraph();
+
+    document.querySelectorAll("button.key").forEach((btn) => {
+      btn.classList.toggle("armed", state.second && btn.dataset.k === "2nd");
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function handle(key, isSecond) {
+    const map = {
+      "2nd": () => { state.second = !state.second; render(); },
+      mode: () => {
+        if (isSecond) {
+          state.history = [];
+          state.expr = "";
+          state.y1 = "x^2";
+          state.win = { xmin: -10, xmax: 10, ymin: -10, ymax: 10 };
+          state.ans = 0;
+          setView("home");
+        } else {
+          state.angle = state.angle === "DEG" ? "RAD" : "DEG";
+          state.second = false;
+          render();
+        }
+      },
+      del: () => backspace(),
+      clear: () => clearEntry(),
+      enter: () => enter(),
+      yeq: () => { state.yeqEdit = true; setView("yeq"); },
+      window: () => setView("window"),
+      zoom: () => {
+        state.win = { xmin: -10, xmax: 10, ymin: -10, ymax: 10 };
+        setView("graph");
+      },
+      trace: () => {
+        state.traceX = (state.win.xmin + state.win.xmax) / 2;
+        setView("trace");
+      },
+      graph: () => setView("graph"),
+      left: () => {
+        if (state.mode === "trace") {
+          const step = (state.win.xmax - state.win.xmin) / 40;
+          state.traceX = Math.max(state.win.xmin, state.traceX - step);
+          render();
+        }
+      },
+      right: () => {
+        if (state.mode === "trace") {
+          const step = (state.win.xmax - state.win.xmin) / 40;
+          state.traceX = Math.min(state.win.xmax, state.traceX + step);
+          render();
+        }
+      },
+      up: () => {},
+      down: () => {},
+      neg: () => insert("(-)"),
+      pow: () => insert(isSecond ? "pi" : "^"),
+      lparen: () => insert("("),
+      rparen: () => insert(isSecond ? ")" : ")"),
+      div: () => insert(isSecond ? "e" : "÷"),
+      mul: () => insert(isSecond ? "[" : "×"),
+      sub: () => insert(isSecond ? "]" : "-"),
+      add: () => insert("+"),
+      dot: () => insert("."),
+      ans: () => insert("Ans"),
+      xvar: () => insert("x"),
+      sin: () => insert(isSecond ? "asin(" : "sin("),
+      cos: () => insert(isSecond ? "acos(" : "cos("),
+      tan: () => insert(isSecond ? "atan(" : "tan("),
+      ln: () => insert(isSecond ? "e^(" : "ln("),
+      log: () => insert(isSecond ? "10^(" : "log("),
+      sqrt: () => insert(isSecond ? "^2" : "√("),
+      recip: () => insert("^(-1)"),
+    };
+
+    if (/^[0-9]$/.test(key)) {
+      insert(key);
+      return;
+    }
+    const fn = map[key];
+    if (fn) fn();
+  }
+
+  const layout = [
+    [
+      { k: "yeq", pri: "Y=", sec: "", cls: "blue" },
+      { k: "window", pri: "WINDOW", sec: "", cls: "blue" },
+      { k: "zoom", pri: "ZOOM", sec: "", cls: "blue" },
+      { k: "trace", pri: "TRACE", sec: "", cls: "blue" },
+      { k: "graph", pri: "GRAPH", sec: "", cls: "blue" },
+    ],
+    [
+      { k: "2nd", pri: "2nd", sec: "", cls: "dark" },
+      { k: "mode", pri: "MODE", sec: "RESET", cls: "dark" },
+      { k: "del", pri: "DEL", sec: "", cls: "dark" },
+      { k: "left", pri: "◀", sec: "", cls: "dark" },
+      { k: "right", pri: "▶", sec: "", cls: "dark" },
+    ],
+    [
+      { k: "ln", pri: "LN", sec: "eˣ", cls: "dark" },
+      { k: "sin", pri: "SIN", sec: "SIN⁻¹", cls: "dark" },
+      { k: "cos", pri: "COS", sec: "COS⁻¹", cls: "dark" },
+      { k: "tan", pri: "TAN", sec: "TAN⁻¹", cls: "dark" },
+      { k: "pow", pri: "^", sec: "π", cls: "dark" },
+    ],
+    [
+      { k: "log", pri: "LOG", sec: "10ˣ", cls: "dark" },
+      { k: "xvar", pri: "X", sec: "", cls: "dark" },
+      { k: "lparen", pri: "(", sec: "", cls: "dark" },
+      { k: "rparen", pri: ")", sec: "", cls: "dark" },
+      { k: "div", pri: "÷", sec: "e", cls: "dark" },
+    ],
+    [
+      { k: "sqrt", pri: "√", sec: "x²", cls: "dark" },
+      { k: "7", pri: "7", sec: "", cls: "white" },
+      { k: "8", pri: "8", sec: "", cls: "white" },
+      { k: "9", pri: "9", sec: "", cls: "white" },
+      { k: "mul", pri: "×", sec: "", cls: "dark" },
+    ],
+    [
+      { k: "recip", pri: "x⁻¹", sec: "", cls: "dark" },
+      { k: "4", pri: "4", sec: "", cls: "white" },
+      { k: "5", pri: "5", sec: "", cls: "white" },
+      { k: "6", pri: "6", sec: "", cls: "white" },
+      { k: "sub", pri: "−", sec: "", cls: "dark" },
+    ],
+    [
+      { k: "neg", pri: "(−)", sec: "", cls: "dark" },
+      { k: "1", pri: "1", sec: "", cls: "white" },
+      { k: "2", pri: "2", sec: "", cls: "white" },
+      { k: "3", pri: "3", sec: "", cls: "white" },
+      { k: "add", pri: "+", sec: "", cls: "dark" },
+    ],
+    [
+      { k: "clear", pri: "CLEAR", sec: "", cls: "dark" },
+      { k: "0", pri: "0", sec: "", cls: "white" },
+      { k: "dot", pri: ".", sec: "", cls: "white" },
+      { k: "ans", pri: "ANS", sec: "", cls: "dark" },
+      { k: "enter", pri: "ENTER", sec: "", cls: "enter" },
+    ],
+  ];
+
+  const pad = document.getElementById("pad");
+  layout.forEach((row) => {
+    const rowEl = document.createElement("div");
+    rowEl.className = "row";
+    row.forEach((spec) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `key ${spec.cls || ""}`;
+      btn.dataset.k = spec.k;
+      btn.innerHTML = `<span class="sec">${spec.sec || "&nbsp;"}</span><span class="pri">${spec.pri}</span>`;
+      btn.addEventListener("click", () => {
+        const second = state.second;
+        if (spec.k !== "2nd") {
+          handle(spec.k, second);
+          if (second && spec.k !== "mode") state.second = false;
+        } else {
+          handle("2nd", false);
+        }
+        render();
+      });
+      rowEl.appendChild(btn);
+    });
+    pad.appendChild(rowEl);
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const key = e.key;
+    if (key === "Enter") { e.preventDefault(); handle("enter", false); return; }
+    if (key === "Backspace") { e.preventDefault(); handle("del", false); return; }
+    if (key === "Escape") { e.preventDefault(); handle("clear", false); return; }
+    if (key === "ArrowLeft") { e.preventDefault(); handle("left", false); return; }
+    if (key === "ArrowRight") { e.preventDefault(); handle("right", false); return; }
+    if (/^[0-9.]$/.test(key)) { e.preventDefault(); insert(key); return; }
+    if (key === "+") { e.preventDefault(); insert("+"); return; }
+    if (key === "-") { e.preventDefault(); insert("-"); return; }
+    if (key === "*") { e.preventDefault(); insert("×"); return; }
+    if (key === "/") { e.preventDefault(); insert("÷"); return; }
+    if (key === "^") { e.preventDefault(); insert("^"); return; }
+    if (key === "(" || key === ")") { e.preventDefault(); insert(key); return; }
+    if (key === "x" || key === "X") { e.preventDefault(); insert("x"); return; }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
