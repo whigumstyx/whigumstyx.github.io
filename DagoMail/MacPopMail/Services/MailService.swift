@@ -284,6 +284,7 @@ final class MailService: ObservableObject {
 
             var sent = draft
             sent.folder = .sent
+            sent.originFolder = .sent
             sent.from = account.emailAddress
             sent.date = Date()
             sent.isRead = true
@@ -334,6 +335,7 @@ final class MailService: ObservableObject {
 
             var sent = draft
             sent.folder = .sent
+            sent.originFolder = .sent
             sent.from = account.emailAddress
             sent.date = Date()
             sent.isRead = true
@@ -376,6 +378,7 @@ final class MailService: ObservableObject {
 
             var sent = draft
             sent.folder = .sent
+            sent.originFolder = .sent
             sent.from = account.emailAddress
             sent.date = Date()
             sent.isRead = true
@@ -393,6 +396,7 @@ final class MailService: ObservableObject {
     func saveDraft(_ draft: MailMessage) throws {
         var copy = draft
         copy.folder = .drafts
+        copy.originFolder = .drafts
         if copy.accountID == nil {
             copy.accountID = store.account.id
         }

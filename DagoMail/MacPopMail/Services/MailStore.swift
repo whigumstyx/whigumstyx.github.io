@@ -198,6 +198,9 @@ final class MailStore: ObservableObject {
             if case .custom(let folderID) = messages[index].folder, doomed.contains(folderID) {
                 messages[index].folder = .inbox
             }
+            if case .custom(let folderID) = messages[index].originFolder, doomed.contains(folderID) {
+                messages[index].originFolder = .inbox
+            }
         }
 
         customFolders.removeAll { doomed.contains($0.id) }
@@ -234,7 +237,13 @@ final class MailStore: ObservableObject {
     @discardableResult
     func upsert(_ message: MailMessage) throws -> MailMessage {
         if let index = messages.firstIndex(where: { $0.id == message.id }) {
-            messages[index] = message
+            var updated = message
+            // Keep the original home unless the caller is re-homing (origin == folder),
+            // e.g. draft → Sent after send.
+            if message.originFolder != message.folder {
+                updated.originFolder = messages[index].originFolder
+            }
+            messages[index] = updated
         } else if let uidl = message.popUIDL,
                   let index = messages.firstIndex(where: {
                       $0.popUIDL == uidl && Self.sameAccount($0.accountID, message.accountID)
@@ -242,12 +251,21 @@ final class MailStore: ObservableObject {
             var merged = message
             merged.id = messages[index].id
             merged.isRead = messages[index].isRead
+            // Keep the original home folder across re-downloads / merges.
+            merged.originFolder = messages[index].originFolder
             if merged.accountID == nil {
                 merged.accountID = messages[index].accountID
             }
             messages[index] = merged
         } else {
-            messages.insert(message, at: 0)
+            var inserted = message
+            // First insert: pin origin to the landing folder (not Trash/Spam → Inbox).
+            if inserted.originFolder != inserted.folder,
+               inserted.folder != .trash,
+               inserted.folder != .spam {
+                inserted.originFolder = inserted.folder
+            }
+            messages.insert(inserted, at: 0)
         }
         messages.sort { $0.date > $1.date }
         try persistMessages()
@@ -263,6 +281,15 @@ final class MailStore: ObservableObject {
     func markRead(_ id: UUID, isRead: Bool = true) throws {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
         messages[index].isRead = isRead
+        // Mark as Unread from any mailbox → restore to the message’s original folder.
+        if !isRead {
+            let home = messages[index].originFolder
+            let moved = messages[index].folder != home
+            messages[index].folder = home
+            if moved, selectedMessageIDs.contains(id) || focusedMessageID == id {
+                selectedFolder = home
+            }
+        }
         try persistMessages()
     }
 

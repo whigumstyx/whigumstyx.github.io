@@ -3,6 +3,9 @@ import Foundation
 struct MailMessage: Identifiable, Codable, Hashable {
     var id: UUID
     var folder: MailFolder
+    /// Folder where this message first lived (Inbox/Sent/Drafts/custom…). Kept across moves so
+    /// Mark as Unread can restore it from Trash/Spam/etc.
+    var originFolder: MailFolder
     var from: String
     var to: String
     /// Carbon-copy recipients when known (Graph / RFC822 Cc).
@@ -46,6 +49,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
     init(
         id: UUID = UUID(),
         folder: MailFolder,
+        originFolder: MailFolder? = nil,
         from: String,
         to: String,
         cc: String = "",
@@ -71,6 +75,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
     ) {
         self.id = id
         self.folder = folder
+        self.originFolder = originFolder ?? Self.defaultOriginFolder(for: folder)
         self.from = from
         self.to = to
         self.cc = cc
@@ -95,8 +100,18 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.accountID = accountID
     }
 
+    /// For legacy messages without `originFolder`: Trash/Spam → Inbox; otherwise current folder.
+    static func defaultOriginFolder(for folder: MailFolder) -> MailFolder {
+        switch folder {
+        case .trash, .spam:
+            return .inbox
+        default:
+            return folder
+        }
+    }
+
     enum CodingKeys: String, CodingKey {
-        case id, folder, from, to, cc, replyTo, listId, listUnsubscribe, mailingListHint, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
+        case id, folder, originFolder, from, to, cc, replyTo, listId, listUnsubscribe, mailingListHint, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
         case rfcMessageID, inReplyTo, references, conversationId, accountID
     }
 
@@ -104,6 +119,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         folder = try c.decode(MailFolder.self, forKey: .folder)
+        originFolder = try c.decodeIfPresent(MailFolder.self, forKey: .originFolder)
+            ?? Self.defaultOriginFolder(for: folder)
         from = try c.decode(String.self, forKey: .from)
         to = try c.decode(String.self, forKey: .to)
         cc = try c.decodeIfPresent(String.self, forKey: .cc) ?? ""
@@ -138,6 +155,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(folder, forKey: .folder)
+        try c.encode(originFolder, forKey: .originFolder)
         try c.encode(from, forKey: .from)
         try c.encode(to, forKey: .to)
         try c.encode(cc, forKey: .cc)
