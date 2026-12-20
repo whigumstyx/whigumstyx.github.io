@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v217-unread-restore-folder
+DagoMail build stamp: 2026-12-20-dagomail-v218-larger-tab-icons

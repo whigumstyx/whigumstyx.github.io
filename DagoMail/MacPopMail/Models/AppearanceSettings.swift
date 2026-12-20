@@ -185,8 +185,9 @@ final class AppearanceSettings: ObservableObject {
     }
 
     /// Icon size paired with the top tab label (slightly smaller than the text).
+    /// Top-tab SF Symbols — larger than the label so an unread badge can’t swallow the icon.
     var workspaceTabIconPointSize: CGFloat {
-        CGFloat(max(12, workspaceTabFontSize - 1))
+        CGFloat(max(20, workspaceTabFontSize + 6))
     }
 
     var headerFont: Font {

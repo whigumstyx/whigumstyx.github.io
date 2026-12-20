@@ -350,17 +350,22 @@ struct ContentView: View {
 
     @ViewBuilder
     private func workspaceTabLeadingIcon(for tab: AppWorkspace) -> some View {
+        let iconSize = appearance.workspaceTabIconPointSize
         let icon = Image(systemName: tab.systemImage)
-            .font(.system(size: appearance.workspaceTabIconPointSize, weight: .semibold))
+            .font(.system(size: iconSize, weight: .semibold))
             .foregroundStyle(appearance.mailboxIconColor)
+            .frame(width: iconSize, height: iconSize)
 
         if tab == .email {
-            ZStack {
+            // Badge sits on the corner so the larger envelope still reads clearly.
+            ZStack(alignment: .topTrailing) {
                 icon
                 if totalUnreadEmailCount > 0 {
                     emailUnreadBadge
+                        .offset(x: 5, y: -4)
                 }
             }
+            .frame(width: iconSize + 4, height: iconSize + 2)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 totalUnreadEmailCount > 0
@@ -372,18 +377,19 @@ struct ContentView: View {
         }
     }
 
-    /// Opaque white circle with unread count, matching the Email tab font.
-    /// Drawn on top of the envelope; hidden when unread is 0.
+    /// Compact opaque white badge — sized relative to the (larger) envelope, not the tab label.
+    /// Hidden when unread is 0.
     private var emailUnreadBadge: some View {
         let count = totalUnreadEmailCount
         let label = count > 99 ? "99+" : "\(count)"
-        let pointSize = appearance.workspaceTabFontSize
-        let diameter = max(CGFloat(pointSize) + 8, 20)
+        let iconSize = appearance.workspaceTabIconPointSize
+        let diameter = max(14, min(iconSize * 0.52, 18))
+        let digitSize = max(9, diameter * 0.58)
         return Text(label)
-            .font(appearance.workspaceTabFont)
+            .font(.system(size: digitSize, weight: .semibold, design: .rounded))
             .foregroundStyle(appearance.mailboxIconColor)
             .lineLimit(1)
-            .minimumScaleFactor(0.55)
+            .minimumScaleFactor(0.5)
             .frame(width: diameter, height: diameter)
             .background(
                 Circle()
