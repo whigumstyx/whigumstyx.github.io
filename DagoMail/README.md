@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v223/DagoMail-v223.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v224/DagoMail-v224.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v223-map-via-menu-only`
+3. Confirm `VERSION.txt` says `dagomail-v224-ti85-photo`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -52,7 +52,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
-**Toolbar:** **Email** | **Calendar** | **Browser** | **Calculator** sit on the leading edge of the main toolbar row (larger labels); the inbox column header shows the current folder name. Mail actions live on the same customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows Thunderbird-style header: avatar, sender, subject, To, Reply-To (plus folder and time). Swipe left on inbox rows for circular Reply / Reply All / Forward actions, with Delete under Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; **drag to rearrange**; right-click **Pin Tab** / Unpin, Add to Favorites, Duplicate Tab — pinned tabs stay on the left), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. New blank tabs focus the address field for typing. **Calculator** is a built-in TI-85–style HTML graphing calculator (home screen, Y=/WINDOW/ZOOM/TRACE/GRAPH, DEG/RAD, 2nd functions) — works offline.
+**Toolbar:** **Email** | **Calendar** | **Browser** | **Calculator** sit on the leading edge of the main toolbar row (larger labels); the inbox column header shows the current folder name. Mail actions live on the same customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows Thunderbird-style header: avatar, sender, subject, To, Reply-To (plus folder and time). Swipe left on inbox rows for circular Reply / Reply All / Forward actions, with Delete under Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; **drag to rearrange**; right-click **Pin Tab** / Unpin, Add to Favorites, Duplicate Tab — pinned tabs stay on the left), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. New blank tabs focus the address field for typing. **Calculator** uses a photo of a TI-85 with clickable keys (2nd / ALPHA layers, Y=/WINDOW/ZOOM/TRACE/GRAPH soft keys, DEG/RAD MODE, WideMath-style scientific menus) — works offline.
 
 **Calendar:** Click a day in Month view or the mini calendar to select it (mini month follows). Thunderbird-style layout — **New Event** button, calendars list, mini month (bottom of left column), upcoming-events filter/table, Day/Week/Multiweek/Month grid with week numbers, and a **Tasks** right pane. New Event form matches Thunderbird (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees); the dialog is **90% opaque** and can be dragged by its title bar. Events and tasks are stored locally on this Mac. The selected-day title font/color (and matching nav arrows) are under Calendar → Fonts or Settings → Appearance.
 
