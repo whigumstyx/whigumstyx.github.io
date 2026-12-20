@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v229-calendar-import
+DagoMail build stamp: 2026-12-20-dagomail-v230-selected-day-fade

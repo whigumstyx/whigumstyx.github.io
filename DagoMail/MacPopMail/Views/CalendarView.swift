@@ -720,7 +720,7 @@ struct CalendarView: View {
             .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
             .background(
                 isSelected
-                    ? accentBlue.opacity(0.22)
+                    ? accentBlue.opacity(0.11)
                     : Color.primary.opacity(0.001)
             )
             .overlay {
@@ -789,7 +789,7 @@ struct CalendarView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                     isSelected
-                        ? accentBlue.opacity(0.22)
+                        ? accentBlue.opacity(0.11)
                         : appearance.themeTemplate.chromeBackground.opacity(0.35)
                 )
                 .overlay {
