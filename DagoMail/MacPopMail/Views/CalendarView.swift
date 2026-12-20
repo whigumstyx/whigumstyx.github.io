@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Thunderbird-style calendar: New Event + calendars + mini month (bottom),
 /// filter/event list + Day/Week/Multiweek/Month grid, Tasks rail.
@@ -12,6 +13,7 @@ struct CalendarView: View {
     @State private var editorDay = Date()
     @State private var newTaskTitle = ""
     @State private var tasksExpanded = true
+    @State private var importStatus: String?
 
     @AppStorage(ColumnLayoutStorage.calendarSidebarWidthKey) private var sidebarWidthStorage = ColumnLayoutStorage.calendarSidebarDefault
     @AppStorage(ColumnLayoutStorage.calendarTasksWidthKey) private var tasksWidthStorage = ColumnLayoutStorage.calendarTasksDefault
@@ -105,6 +107,75 @@ struct CalendarView: View {
                 }
             }
         }
+        .onDrop(of: [.fileURL, .calendarEvent, .data], isTargeted: nil) { providers in
+            importDroppedCalendarProviders(providers)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportCalendar)) { _ in
+            // ContentView owns the open panel; clear stale sidebar status when import starts.
+            importStatus = nil
+        }
+    }
+
+    private func importDroppedCalendarProviders(_ providers: [NSItemProvider]) -> Bool {
+        var handled = false
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                handled = true
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    let url: URL?
+                    if let urlValue = item as? URL {
+                        url = urlValue
+                    } else if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else {
+                        url = nil
+                    }
+                    guard let url else { return }
+                    let name = url.lastPathComponent.lowercased()
+                    guard name.hasSuffix(".ics")
+                            || name.hasSuffix(".ical")
+                            || name.hasSuffix(".ifb")
+                            || name.hasSuffix(".vcs")
+                            || CalendarICSImporter.isCalendarPayload(
+                                filename: url.lastPathComponent,
+                                mimeType: ""
+                            )
+                    else { return }
+                    DispatchQueue.main.async {
+                        do {
+                            let imported = try calendarStore.importICSFile(at: url)
+                            importStatus = imported.count == 1
+                                ? "Imported “\(imported[0].title)”"
+                                : "Imported \(imported.count) events"
+                        } catch {
+                            importStatus = error.localizedDescription
+                            NSSound.beep()
+                        }
+                    }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.calendarEvent.identifier)
+                        || provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
+                handled = true
+                let typeID = provider.hasItemConformingToTypeIdentifier(UTType.calendarEvent.identifier)
+                    ? UTType.calendarEvent.identifier
+                    : UTType.data.identifier
+                provider.loadDataRepresentation(forTypeIdentifier: typeID) { data, _ in
+                    guard let data else { return }
+                    DispatchQueue.main.async {
+                        do {
+                            let imported = try calendarStore.importICSData(data)
+                            importStatus = imported.count == 1
+                                ? "Imported “\(imported[0].title)”"
+                                : "Imported \(imported.count) events"
+                        } catch {
+                            importStatus = error.localizedDescription
+                            NSSound.beep()
+                        }
+                    }
+                }
+            }
+        }
+        return handled
     }
 
     /// Vertical rule between calendar columns.
@@ -140,7 +211,28 @@ struct CalendarView: View {
             .tint(accentBlue)
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            .padding(.bottom, 10)
+            .padding(.bottom, 6)
+
+            Button {
+                NotificationCenter.default.post(name: .dagoMailImportCalendar, object: nil)
+            } label: {
+                Label("Import Calendar…", systemImage: "calendar.badge.plus")
+                    .font(appearance.uiFont)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.bordered)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .help("Import .ics / .ical / .vcs invites sent by others")
+
+            if let importStatus {
+                Text(importStatus)
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+            }
 
             Text("Calendars")
                 .font(appearance.uiFontCaption.weight(.semibold))

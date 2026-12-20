@@ -7,6 +7,9 @@ struct AttachmentsPanel: View {
     /// When set (compose), chips include a Remove control.
     var onRemove: ((MailAttachment) -> Void)? = nil
 
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @State private var importStatus: String?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(
@@ -15,6 +18,13 @@ struct AttachmentsPanel: View {
             )
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+
+            if let importStatus {
+                Text(importStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
 
             ScrollView(.horizontal, showsIndicators: true) {
                 HStack(alignment: .center, spacing: 12) {
@@ -39,8 +49,9 @@ struct AttachmentsPanel: View {
     }
 
     private func attachmentChip(_ attachment: MailAttachment) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: iconName(for: attachment.mimeType))
+        let calendarInvite = CalendarICSImporter.isCalendarAttachment(attachment)
+        return HStack(spacing: 10) {
+            Image(systemName: iconName(for: attachment))
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .frame(width: 22)
@@ -50,11 +61,18 @@ struct AttachmentsPanel: View {
                     .font(.callout)
                     .lineLimit(1)
                     .help(attachment.filename)
-                Text(attachment.displaySize)
+                Text(calendarInvite ? "Calendar invite · \(attachment.displaySize)" : attachment.displaySize)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: 200, alignment: .leading)
+
+            if calendarInvite, onRemove == nil {
+                Button("Add to Calendar") { importToCalendar(attachment) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                    .help("Import this invite into DagoMail Calendar")
+            }
 
             Button("Open") { open(attachment) }
                 .buttonStyle(.bordered)
@@ -80,23 +98,52 @@ struct AttachmentsPanel: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                .strokeBorder(
+                    calendarInvite ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.08),
+                    lineWidth: 1
+                )
         )
         .draggable(attachment) {
-            Label(attachment.filename, systemImage: iconName(for: attachment.mimeType))
+            Label(attachment.filename, systemImage: iconName(for: attachment))
                 .padding(8)
         }
         .help(onRemove == nil ? "Drag into a compose window to attach" : "Pending attachment")
+        .contextMenu {
+            if calendarInvite, onRemove == nil {
+                Button("Add to Calendar") { importToCalendar(attachment) }
+            }
+            Button("Open") { open(attachment) }
+            if onRemove == nil {
+                Button("Save…") { save(attachment) }
+            }
+        }
     }
 
-    private func iconName(for mime: String) -> String {
-        let lower = mime.lowercased()
+    private func iconName(for attachment: MailAttachment) -> String {
+        if CalendarICSImporter.isCalendarAttachment(attachment) {
+            return "calendar.badge.plus"
+        }
+        let lower = attachment.mimeType.lowercased()
         if lower.hasPrefix("image/") { return "photo" }
         if lower.hasPrefix("audio/") { return "waveform" }
         if lower.hasPrefix("video/") { return "film" }
         if lower.contains("pdf") { return "doc.richtext" }
         if lower.contains("zip") || lower.contains("compressed") { return "doc.zipper" }
         return "doc"
+    }
+
+    private func importToCalendar(_ attachment: MailAttachment) {
+        do {
+            let imported = try calendarStore.importCalendarAttachment(attachment)
+            let label = imported.count == 1
+                ? "Added “\(imported[0].title)” to Calendar"
+                : "Added \(imported.count) events to Calendar"
+            importStatus = label
+            NotificationCenter.default.post(name: .dagoMailOpenCalendar, object: nil)
+        } catch {
+            importStatus = error.localizedDescription
+            NSSound.beep()
+        }
     }
 
     private func open(_ attachment: MailAttachment) {

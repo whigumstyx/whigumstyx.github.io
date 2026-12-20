@@ -230,6 +230,56 @@ final class CalendarStore: ObservableObject {
         save()
     }
 
+    /// Import one or more drafts (from `.ics` / mail invites) into the active calendar book.
+    @discardableResult
+    func importDrafts(
+        _ drafts: [CalendarICSImporter.Draft],
+        calendarID: UUID? = nil
+    ) -> [CalendarEvent] {
+        guard !drafts.isEmpty else { return [] }
+        var imported: [CalendarEvent] = []
+        for draft in drafts {
+            let event = addEvent(
+                title: draft.title,
+                start: draft.start,
+                end: draft.end,
+                allDay: draft.allDay,
+                calendarID: calendarID,
+                notes: draft.notes,
+                location: draft.location,
+                repeatRule: draft.repeatRule,
+                reminder: draft.reminder,
+                isPrivate: draft.isPrivate,
+                attendees: draft.attendees
+            )
+            imported.append(event)
+        }
+        if let first = imported.first {
+            selectedDate = Calendar.current.startOfDay(for: first.start)
+            visibleMonth = selectedDate
+            selectedEventID = first.id
+        }
+        return imported
+    }
+
+    @discardableResult
+    func importICSData(_ data: Data, calendarID: UUID? = nil) throws -> [CalendarEvent] {
+        let drafts = try CalendarICSImporter.drafts(from: data)
+        return importDrafts(drafts, calendarID: calendarID)
+    }
+
+    @discardableResult
+    func importICSFile(at url: URL, calendarID: UUID? = nil) throws -> [CalendarEvent] {
+        let data = try Data(contentsOf: url)
+        return try importICSData(data, calendarID: calendarID)
+    }
+
+    @discardableResult
+    func importCalendarAttachment(_ attachment: MailAttachment, calendarID: UUID? = nil) throws -> [CalendarEvent] {
+        let drafts = try CalendarICSImporter.drafts(from: attachment)
+        return importDrafts(drafts, calendarID: calendarID)
+    }
+
     func deleteEvent(_ id: UUID) {
         events.removeAll { $0.id == id }
         if selectedEventID == id { selectedEventID = nil }

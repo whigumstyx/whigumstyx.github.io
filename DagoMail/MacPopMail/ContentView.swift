@@ -262,6 +262,13 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenMapAddress)) { _ in
                 workspace = .map
             }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenCalendar)) { _ in
+                workspace = .calendar
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportCalendar)) { _ in
+                workspace = .calendar
+                importCalendarFilesFromPanel()
+            }
             .onSubmit(of: .search) {
                 guard workspace == .map else { return }
                 let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -721,6 +728,48 @@ struct ContentView: View {
     private func presentCompose(_ mode: ComposeMode) {
         let sessionID = ComposeSessionStore.shared.register(mode)
         openWindow(id: "compose", value: sessionID)
+    }
+
+    /// Open-panel import for `.ics` / `.ical` / `.vcs` calendar files.
+    private func importCalendarFilesFromPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [
+            UTType(filenameExtension: "ics"),
+            UTType(filenameExtension: "ical"),
+            UTType(filenameExtension: "ifb"),
+            UTType(filenameExtension: "vcs"),
+            UTType.calendarEvent,
+        ].compactMap { $0 }
+        panel.message = "Choose calendar invite files (.ics, .ical, .vcs)"
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK else { return }
+
+        var total = 0
+        var failures: [String] = []
+        for url in panel.urls {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let imported = try CalendarStore.shared.importICSFile(at: url)
+                total += imported.count
+            } catch {
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+
+        if total > 0 {
+            workspace = .calendar
+        }
+        if !failures.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = total > 0 ? "Imported \(total) event(s) with some errors" : "Couldn’t import calendar file"
+            alert.informativeText = failures.joined(separator: "\n")
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
     }
 
     /// Periodic Get Mail while an interval > 0 is selected in the Get Mail menu.

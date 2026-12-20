@@ -66,10 +66,19 @@ struct MacPopMailApp: App {
                     NotificationCenter.default.post(name: .dagoMailImportMail, object: nil)
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
+                Button("Import Calendar…") {
+                    NotificationCenter.default.post(name: .dagoMailImportCalendar, object: nil)
+                }
                 Button("Send…") {
                     NotificationCenter.default.post(name: .dagoMailSend, object: nil)
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
+            }
+            CommandMenu("Calendar") {
+                Button("Import Calendar…") {
+                    NotificationCenter.default.post(name: .dagoMailImportCalendar, object: nil)
+                }
+                .keyboardShortcut("i", modifiers: [.command, .option])
             }
             CommandMenu("Message") {
                 Button("Send…") {

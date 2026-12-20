@@ -62,6 +62,7 @@
 		2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */; };
 		2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */; };
 		2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */; };
+		2C2A683A04E04111AF31E6C1 /* CalendarICSImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC39 /* CalendarICSImporter.swift */; };
 		2C2A683A04E04111AF31E693 /* CalendarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */; };
 		2C2A683A04E04111AF31E694 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */; };
 		2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */; };
@@ -162,6 +163,7 @@
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC35 /* ti85.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = ti85.html; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC38 /* ti85.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = ti85.png; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC39 /* CalendarICSImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarICSImporter.swift; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -229,6 +231,7 @@
 				A2B3C4D5E6F74899AABBCC10 /* EmailSignature.swift */,
 				A2B3C4D5E6F74899AABBCC11 /* SignatureStore.swift */,
 				A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */,
+				A2B3C4D5E6F74899AABBCC39 /* CalendarICSImporter.swift */,
 				A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */,
 				A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */,
 				A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */,
@@ -441,6 +444,7 @@
 				2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */,
 				2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */,
 				2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */,
+				2C2A683A04E04111AF31E6C1 /* CalendarICSImporter.swift in Sources */,
 				2C2A683A04E04111AF31E693 /* CalendarStore.swift in Sources */,
 				2C2A683A04E04111AF31E694 /* CalendarView.swift in Sources */,
 				2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */,

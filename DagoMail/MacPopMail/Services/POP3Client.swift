@@ -181,13 +181,19 @@ enum RFC822Parser {
                 continue
             }
 
+            let isCalendarPart = partType.contains("text/calendar")
+                || partType.contains("application/ics")
+                || partType.contains("application/calendar")
+                || partType.contains("text/x-vcalendar")
             let looksLikeFile = filename != nil
                 && (disposition.contains("attachment")
                     || !partType.hasPrefix("text/")
                     || disposition.contains("filename=")
-                    || partType.contains("name="))
+                    || partType.contains("name=")
+                    || isCalendarPart)
             let isAttachment = disposition.contains("attachment")
                 || looksLikeFile
+                || isCalendarPart
                 || (filename != nil && !partType.hasPrefix("text/"))
             if isAttachment, let name = filename ?? optionalAttachmentName(partType) {
                 if let data = decodePartBody(partBody, encoding: encoding), !data.isEmpty {
@@ -256,6 +262,13 @@ enum RFC822Parser {
     }
 
     private static func optionalAttachmentName(_ mime: String) -> String? {
+        let lower = mime.lowercased()
+        if lower.contains("text/calendar")
+            || lower.contains("application/ics")
+            || lower.contains("application/calendar")
+            || lower.contains("text/x-vcalendar") {
+            return "invite.ics"
+        }
         if mime.hasPrefix("image/") { return "image.\(mime.split(separator: "/").last ?? "bin")" }
         if mime.hasPrefix("application/") { return "attachment.bin" }
         return nil
