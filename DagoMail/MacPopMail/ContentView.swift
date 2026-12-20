@@ -306,6 +306,11 @@ struct ContentView: View {
         }
     }
 
+    /// Unread Inbox messages (shown on the Email workspace tab badge).
+    private var totalUnreadEmailCount: Int {
+        folderCounts[.inbox] ?? 0
+    }
+
     /// Email / Calendar / Browser / Calculator / Map — leading toolbar controls.
     private var workspaceTabs: some View {
         HStack(spacing: 4) {
@@ -315,9 +320,7 @@ struct ContentView: View {
                     workspaceRaw = tab.rawValue
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: tab.systemImage)
-                            .font(.system(size: appearance.workspaceTabIconPointSize, weight: .semibold))
-                            .foregroundStyle(appearance.mailboxIconColor)
+                        workspaceTabLeadingIcon(for: tab)
                         Text(tab.rawValue)
                             .font(appearance.workspaceTabFont)
                             .foregroundStyle(tabLabelForeground(active: active))
@@ -338,9 +341,41 @@ struct ContentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: appearance.themeTemplate == .tron ? 2 : 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help(tab.rawValue)
+                .help(tab == .email && totalUnreadEmailCount > 0
+                      ? "Email — \(totalUnreadEmailCount) unread"
+                      : tab.rawValue)
             }
         }
+    }
+
+    @ViewBuilder
+    private func workspaceTabLeadingIcon(for tab: AppWorkspace) -> some View {
+        if tab == .email, totalUnreadEmailCount > 0 {
+            emailUnreadBadge
+        } else {
+            Image(systemName: tab.systemImage)
+                .font(.system(size: appearance.workspaceTabIconPointSize, weight: .semibold))
+                .foregroundStyle(appearance.mailboxIconColor)
+        }
+    }
+
+    /// Solid white circle (60% transparent) with unread count, matching the Email tab font.
+    private var emailUnreadBadge: some View {
+        let count = totalUnreadEmailCount
+        let label = count > 99 ? "99+" : "\(count)"
+        let pointSize = appearance.workspaceTabFontSize
+        let diameter = max(CGFloat(pointSize) + 10, 22)
+        return Text(label)
+            .font(appearance.workspaceTabFont)
+            .foregroundStyle(Color.black.opacity(0.85))
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
+            .frame(width: diameter, height: diameter)
+            .background(
+                Circle()
+                    .fill(Color.white.opacity(0.4)) // 60% transparent
+            )
+            .accessibilityLabel("\(count) unread emails")
     }
 
     private func tabLabelForeground(active: Bool) -> Color {
