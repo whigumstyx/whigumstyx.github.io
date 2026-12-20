@@ -164,6 +164,7 @@ struct MessageListView: View {
                 openSwipeID = nil
             }
         )
+        .id(message.id)
         .tag(message.id)
         .listRowInsets(EdgeInsets(
             top: 1,
@@ -394,7 +395,7 @@ private struct MessageRowDragModifier<Preview: View>: ViewModifier {
 
 /// Settle open/close — ease in and out (finger-follow stays un-eased while dragging).
 /// File-level: generic `SwipeableMessageRow` cannot hold static stored properties.
-private let swipeRowSettleAnimation = Animation.easeInOut(duration: 0.34)
+private let swipeRowSettleAnimation = Animation.easeInOut(duration: 0.42)
 
 /// Custom swipe reveal: Reply | Reply All | Forward | Delete.
 ///
@@ -479,14 +480,22 @@ private struct SwipeableMessageRow<Preview: View>: View {
                     revealWidth: revealWidth,
                     isOpen: isOpen,
                     onChanged: { translation in
-                        isDragging = true
-                        dragCooldownUntil = .distantFuture
-                        offset = min(0, max(-revealWidth, translation))
+                        // Finger-follow must be instantaneous — no implicit animation.
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            isDragging = true
+                            dragCooldownUntil = .distantFuture
+                            offset = min(0, max(-revealWidth, translation))
+                        }
                     },
                     onEnded: { translation, predicted in
                         isDragging = false
                         finishSwipe(translation: translation, predicted: predicted)
                         armDragCooldown()
+                    },
+                    onSwipeBegan: {
+                        onSelectRow()
                     },
                     onDismiss: {
                         close()
@@ -578,15 +587,16 @@ private struct SwipeableMessageRow<Preview: View>: View {
         let current = min(0, max(-revealWidth, translation))
         let projected = min(0, max(-revealWidth, predicted))
         let shouldOpen = projected < -(revealWidth * 0.45) || current < -(revealWidth * 0.45)
+        // Explicit ease-in/out settle after the finger lifts.
         withAnimation(swipeRowSettleAnimation) {
             if shouldOpen {
                 offset = -revealWidth
-                onOpenChange(true)
             } else {
                 offset = 0
-                onOpenChange(false)
             }
         }
+        // Keep openSwipeID in sync outside the animation block so neighbors dismiss cleanly.
+        onOpenChange(shouldOpen)
     }
 
     private var swipeActionPanel: some View {

@@ -4,17 +4,19 @@ import SwiftUI
 /// Observes horizontal mouse drags inside its bounds without becoming the hit target,
 /// so SwiftUI `List` selection clicks still reach the row.
 ///
+/// All inbox rows share **one** local event monitor (`SwipeMonitorHub`). On mouse-down the
+/// hub picks the single smallest row that contains the cursor — so a swipe never animates
+/// a neighbor, and a stuck row can’t permanently block later swipes.
+///
 /// Once a left-swipe is recognized, subsequent drag/up events are **consumed** (`nil`)
 /// so row `.draggable` / List drag-and-drop cannot steal the gesture.
-///
-/// Only one row may own an in-flight swipe (`active`). Active is claimed only after the
-/// swipe is recognized (not on every mouse-down), and stale owners are cleared aggressively
-/// so a missed mouse-up cannot permanently disable sliding.
 struct PassThroughSwipeMonitor: NSViewRepresentable {
     var revealWidth: CGFloat
     var isOpen: Bool
     var onChanged: (CGFloat) -> Void
     var onEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
+    /// Fired when a horizontal left-swipe is first recognized (select this row).
+    var onSwipeBegan: (() -> Void)?
     /// Click outside this row (or a tap on the slid message, not the action buttons) while open.
     var onDismiss: (() -> Void)?
 
@@ -24,6 +26,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         view.isOpen = isOpen
         view.onChanged = onChanged
         view.onEnded = onEnded
+        view.onSwipeBegan = onSwipeBegan
         view.onDismiss = onDismiss
         return view
     }
@@ -33,13 +36,13 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         nsView.isOpen = isOpen
         nsView.onChanged = onChanged
         nsView.onEnded = onEnded
+        nsView.onSwipeBegan = onSwipeBegan
         nsView.onDismiss = onDismiss
-        nsView.expandToSuperviewIfNeeded()
-        // SwiftUI may keep the representable alive without re-entering the window;
-        // ensure the local monitor is present whenever we have a window.
+        nsView.fitToSuperviewIfNeeded()
         if nsView.window != nil {
-            nsView.ensureMonitorInstalled()
+            SwipeMonitorHub.shared.register(nsView)
         }
+        SwipeMonitorHub.shared.clearIfMouseButtonReleased()
     }
 
     /// Accept the full row proposal — an empty NSView’s fitting size is a thin strip,
@@ -54,20 +57,178 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         return CGSize(width: max(width, 1), height: max(height, 1))
     }
 
-    final class SwipeMonitorView: NSView {
-        /// Ensures only one inbox row handles a swipe at a time.
-        private static weak var active: SwipeMonitorView?
+    /// One shared AppKit monitor for every inbox swipe row.
+    @MainActor
+    final class SwipeMonitorHub {
+        static let shared = SwipeMonitorHub()
 
+        private let views = NSHashTable<SwipeMonitorView>.weakObjects()
+        private var monitor: Any?
+        /// Row under the mouse that may become a swipe (not yet recognized).
+        private weak var candidate: SwipeMonitorView?
+        /// Row that owns a recognized in-flight swipe.
+        private weak var active: SwipeMonitorView?
+
+        private init() {}
+
+        func register(_ view: SwipeMonitorView) {
+            views.add(view)
+            ensureMonitor()
+        }
+
+        func unregister(_ view: SwipeMonitorView) {
+            views.remove(view)
+            if candidate === view { candidate = nil }
+            if active === view { active = nil }
+            if views.allObjects.isEmpty {
+                removeMonitor()
+            }
+        }
+
+        func clearIfMouseButtonReleased() {
+            guard NSEvent.pressedMouseButtons & (1 << 0) == 0 else { return }
+            if let active {
+                active.resetGestureState()
+                self.active = nil
+            }
+            if let candidate {
+                candidate.resetGestureState()
+                self.candidate = nil
+            }
+        }
+
+        private func ensureMonitor() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+                guard let self else { return event }
+                return self.handle(event) ? nil : event
+            }
+        }
+
+        private func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+            candidate = nil
+            active = nil
+        }
+
+        /// Prefer the smallest row that contains the point (most specific / frontmost-ish).
+        private func rowContaining(_ event: NSEvent) -> SwipeMonitorView? {
+            var best: SwipeMonitorView?
+            var bestArea = CGFloat.greatestFiniteMagnitude
+            for view in views.allObjects {
+                guard view.window != nil, view.containsEvent(event) else { continue }
+                let area = max(1, view.bounds.width * view.bounds.height)
+                if area < bestArea {
+                    bestArea = area
+                    best = view
+                }
+            }
+            return best
+        }
+
+        private func dismissOpenRows(except keep: SwipeMonitorView?) {
+            for view in views.allObjects where view !== keep && view.isOpen {
+                view.requestDismiss()
+            }
+        }
+
+        /// Returns `true` when the event should be discarded (swipe owns the gesture).
+        private func handle(_ event: NSEvent) -> Bool {
+            let buttonDown = NSEvent.pressedMouseButtons & (1 << 0) != 0
+
+            switch event.type {
+            case .leftMouseDown:
+                // Drop any stale ownership before arming a new candidate.
+                if let active, !buttonDown || active.window == nil {
+                    active.resetGestureState()
+                    self.active = nil
+                }
+                if let candidate, candidate.window == nil {
+                    candidate.resetGestureState()
+                    self.candidate = nil
+                }
+
+                guard let hit = rowContaining(event) else {
+                    dismissOpenRows(except: nil)
+                    candidate?.resetGestureState()
+                    candidate = nil
+                    active?.resetGestureState()
+                    active = nil
+                    return false
+                }
+
+                // Action strip on an open row — let buttons receive the click.
+                if hit.isOpen, hit.isInActionStrip(event) {
+                    candidate?.resetGestureState()
+                    candidate = nil
+                    active?.resetGestureState()
+                    active = nil
+                    return false
+                }
+
+                dismissOpenRows(except: hit)
+                if let previous = candidate, previous !== hit {
+                    previous.resetGestureState()
+                }
+                if let previous = active, previous !== hit {
+                    previous.resetGestureState()
+                    active = nil
+                }
+
+                candidate = hit
+                hit.beginTracking(event)
+                return false
+
+            case .leftMouseDragged:
+                if !buttonDown {
+                    clearIfMouseButtonReleased()
+                    return false
+                }
+                let owner = active ?? candidate
+                guard let owner else { return false }
+
+                let result = owner.continueTracking(event)
+                if result.recognized, active !== owner {
+                    active = owner
+                    // Candidate is now the active swiper.
+                    if candidate !== owner {
+                        candidate?.resetGestureState()
+                    }
+                    candidate = owner
+                }
+                if result.abandoned {
+                    if candidate === owner { candidate = nil }
+                    if active === owner { active = nil }
+                }
+                return result.consume
+
+            case .leftMouseUp:
+                let owner = active ?? candidate
+                guard let owner else { return false }
+                let consume = owner.endTracking(event)
+                candidate = nil
+                active = nil
+                return consume
+
+            default:
+                return false
+            }
+        }
+    }
+
+    final class SwipeMonitorView: NSView {
         var revealWidth: CGFloat = 200
         var isOpen = false
         var onChanged: ((CGFloat) -> Void)?
         var onEnded: ((CGFloat, CGFloat) -> Void)?
+        var onSwipeBegan: (() -> Void)?
         var onDismiss: (() -> Void)?
 
-        private var monitor: Any?
         private var tracking = false
         private var swiping = false
-        /// Open-row body click that should dismiss if it never becomes a drag.
         private var pendingTapDismiss = false
         private var startX: CGFloat = 0
         private var lastX: CGFloat = 0
@@ -83,116 +244,128 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
         override func layout() {
             super.layout()
-            expandToSuperviewIfNeeded()
+            fitToSuperviewIfNeeded()
         }
 
         override func viewDidMoveToSuperview() {
             super.viewDidMoveToSuperview()
-            expandToSuperviewIfNeeded()
+            fitToSuperviewIfNeeded()
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
-                expandToSuperviewIfNeeded()
-                ensureMonitorInstalled()
+                fitToSuperviewIfNeeded()
+                SwipeMonitorHub.shared.register(self)
             } else {
-                removeMonitor()
+                SwipeMonitorHub.shared.unregister(self)
+                resetGestureState()
             }
         }
 
-        func expandToSuperviewIfNeeded() {
+        /// Match the SwiftUI-assigned host size — do **not** expand past the row.
+        func fitToSuperviewIfNeeded() {
             guard let superview else { return }
-            if frame != superview.bounds {
-                frame = superview.bounds
+            let target = superview.bounds
+            // Only grow to fill a same-sized host (GeometryReader). Never climb to List content.
+            guard target.width > 4, target.height > 4 else { return }
+            if abs(frame.width - target.width) > 0.5 || abs(frame.height - target.height) > 0.5 {
+                frame = target
             }
         }
 
-        deinit {
-            removeMonitor()
-        }
-
-        func ensureMonitorInstalled() {
-            if monitor == nil {
-                installMonitor()
-            }
-        }
-
-        private func installMonitor() {
-            removeMonitor(clearActiveIfOwned: false)
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
-                guard let self else { return event }
-                return self.handle(event) ? nil : event
-            }
-        }
-
-        private func removeMonitor(clearActiveIfOwned: Bool = true) {
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-                self.monitor = nil
-            }
-            if clearActiveIfOwned, Self.active === self {
-                Self.active = nil
-            }
+        func resetGestureState() {
             tracking = false
             swiping = false
             pendingTapDismiss = false
+            velocityX = 0
         }
 
-        private func requestDismiss() {
+        func requestDismiss() {
             let dismiss = onDismiss
             DispatchQueue.main.async {
                 dismiss?()
             }
         }
 
-        /// Drop a global lock that isn’t mid button-press. A stuck `swiping` flag alone
-        /// used to block every other row after the first reveal.
-        private func clearStaleActiveIfNeeded() {
-            guard let active = Self.active else { return }
-            if active.window == nil || !active.tracking {
-                active.swiping = false
-                active.pendingTapDismiss = false
-                Self.active = nil
-            }
-        }
-
-        private func releaseOwnership() {
-            tracking = false
-            swiping = false
-            pendingTapDismiss = false
-            if Self.active === self {
-                Self.active = nil
-            }
-        }
-
-        private func locationInView(_ event: NSEvent) -> NSPoint? {
-            guard window != nil else { return nil }
-            if bounds.width < 2 || bounds.height < 2, let superview {
-                frame = superview.bounds
-            }
-            guard bounds.width > 4, bounds.height > 4 else { return nil }
+        func containsEvent(_ event: NSEvent) -> Bool {
+            guard window != nil else { return false }
+            fitToSuperviewIfNeeded()
+            guard bounds.width > 4, bounds.height > 4 else { return false }
             let loc = convert(event.locationInWindow, from: nil)
-            let pad: CGFloat = 4
-            let area = bounds.insetBy(dx: -pad, dy: -pad)
-            guard area.contains(loc) || (tracking && (Self.active === self || swiping)) else { return nil }
-            return loc
+            // Tight hit box — no padding — so adjacent rows don’t both claim the cursor.
+            return bounds.contains(loc)
         }
 
-        private func isInActionStrip(_ loc: NSPoint) -> Bool {
+        func isInActionStrip(_ event: NSEvent) -> Bool {
             guard revealWidth > 0 else { return false }
+            let loc = convert(event.locationInWindow, from: nil)
             return loc.x >= bounds.maxX - revealWidth
         }
 
-        private func endTracking(wasSwiping: Bool, event: NSEvent) {
+        func beginTracking(_ event: NSEvent) {
+            tracking = true
+            swiping = false
+            pendingTapDismiss = isOpen
+            startX = event.locationInWindow.x
+            lastX = startX
+            lastEventTime = event.timestamp
+            velocityX = 0
+        }
+
+        struct DragResult {
+            var consume: Bool
+            var recognized: Bool
+            var abandoned: Bool
+        }
+
+        func continueTracking(_ event: NSEvent) -> DragResult {
+            guard tracking else {
+                return DragResult(consume: false, recognized: false, abandoned: false)
+            }
+
+            let x = event.locationInWindow.x
+            let dx = x - startX
+            let absDx = abs(dx)
+            let horizontal = absDx > 4 && absDx > abs(event.deltaY) * 1.1
+            let openCloseDrag = isOpen && absDx > 10
+
+            let dt = max(0.001, event.timestamp - lastEventTime)
+            velocityX = CGFloat((x - lastX) / dt)
+            lastX = x
+            lastEventTime = event.timestamp
+
+            if !swiping {
+                if (!isOpen && horizontal && dx < 0) || openCloseDrag {
+                    swiping = true
+                    pendingTapDismiss = false
+                    let began = onSwipeBegan
+                    DispatchQueue.main.async {
+                        began?()
+                    }
+                } else if !isOpen && absDx > 4 && dx > 0 {
+                    resetGestureState()
+                    return DragResult(consume: false, recognized: false, abandoned: true)
+                } else {
+                    return DragResult(consume: false, recognized: false, abandoned: false)
+                }
+            }
+
+            let translation: CGFloat
+            if isOpen {
+                translation = min(0, max(-revealWidth, -revealWidth + dx))
+            } else {
+                translation = min(0, max(-revealWidth, dx))
+            }
+            onChanged?(translation)
+            return DragResult(consume: true, recognized: true, abandoned: false)
+        }
+
+        /// Returns whether the mouse-up should be consumed.
+        func endTracking(_ event: NSEvent) -> Bool {
+            let wasSwiping = swiping
             let dx = event.locationInWindow.x - startX
             let shouldTapDismiss = pendingTapDismiss && !wasSwiping && abs(dx) < 8
-            releaseOwnership()
-            if shouldTapDismiss {
-                requestDismiss()
-                return
-            }
-            guard wasSwiping else { return }
             let absolute: CGFloat
             if isOpen {
                 absolute = min(0, max(-revealWidth, -revealWidth + dx))
@@ -207,106 +380,18 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 predicted = min(0, max(-revealWidth, predictedDelta))
             }
             let ended = onEnded
-            // Bounce to the next run-loop turn so SwiftUI can apply isDragging=false
-            // before the next gesture arms `.draggable` again.
+            resetGestureState()
+
+            if shouldTapDismiss {
+                requestDismiss()
+                return false
+            }
+            guard wasSwiping else { return false }
+            // Next run-loop turn so SwiftUI can clear isDragging before settle animation.
             DispatchQueue.main.async {
                 ended?(absolute, predicted)
             }
-        }
-
-        /// Returns `true` when the event should be discarded (swipe owns the gesture).
-        private func handle(_ event: NSEvent) -> Bool {
-            switch event.type {
-            case .leftMouseDown:
-                clearStaleActiveIfNeeded()
-                guard let loc = locationInView(event) else {
-                    // Click outside an open row — ease it closed.
-                    if isOpen {
-                        requestDismiss()
-                    }
-                    // Any mouse-down outside this row ends a stale owner on this view.
-                    if Self.active === self {
-                        releaseOwnership()
-                    }
-                    return false
-                }
-                // Action buttons must get unmodified clicks.
-                if isOpen && isInActionStrip(loc) {
-                    releaseOwnership()
-                    return false
-                }
-                // Another row already owns a recognized in-progress swipe.
-                if let active = Self.active, active !== self, active.tracking, active.swiping {
-                    return false
-                }
-                // Candidate only — do not claim `active` until a horizontal swipe is confirmed.
-                tracking = true
-                swiping = false
-                // Open row, click on the message (not actions): tap closes; drag still closes.
-                pendingTapDismiss = isOpen
-                startX = event.locationInWindow.x
-                lastX = startX
-                lastEventTime = event.timestamp
-                velocityX = 0
-                return false
-
-            case .leftMouseDragged:
-                guard tracking else { return false }
-                if let active = Self.active, active !== self, active.tracking, active.swiping {
-                    tracking = false
-                    pendingTapDismiss = false
-                    return false
-                }
-
-                let x = event.locationInWindow.x
-                let dx = x - startX
-                let absDx = abs(dx)
-                // Recognize early so `.draggable` can’t arm first (it often wins at ~5–8pt).
-                let horizontal = absDx > 4 && absDx > abs(event.deltaY) * 1.1
-                let openCloseDrag = isOpen && absDx > 10
-
-                let dt = max(0.001, event.timestamp - lastEventTime)
-                velocityX = CGFloat((x - lastX) / dt)
-                lastX = x
-                lastEventTime = event.timestamp
-
-                if !swiping {
-                    if (!isOpen && horizontal && dx < 0) || openCloseDrag {
-                        swiping = true
-                        pendingTapDismiss = false
-                        Self.active = self
-                    } else if !isOpen && absDx > 4 && dx > 0 {
-                        tracking = false
-                        pendingTapDismiss = false
-                        return false
-                    } else {
-                        return false
-                    }
-                }
-
-                let translation: CGFloat
-                if isOpen {
-                    // Drag from fully open (−reveal) toward closed (0).
-                    translation = min(0, max(-revealWidth, -revealWidth + dx))
-                } else {
-                    translation = min(0, max(-revealWidth, dx))
-                }
-                onChanged?(translation)
-                return true
-
-            case .leftMouseUp:
-                // Always release if we were tracking / the active swiper (missed-up recovery).
-                if Self.active === self || tracking || swiping {
-                    let swiped = swiping
-                    endTracking(wasSwiping: swiped, event: event)
-                    return swiped
-                }
-                clearStaleActiveIfNeeded()
-                return false
-
-            default:
-                return false
-            }
+            return true
         }
     }
 }
