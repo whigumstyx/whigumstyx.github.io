@@ -1525,6 +1525,7 @@ final class BrowserSessionController: ObservableObject {
     func closeTab(_ id: UUID) {
         guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         tabs.remove(at: index)
+        bridges[id]?.disposeWebView()
         bridges[id] = nil
         if selectedTabID == id {
             let nextIndex = min(index, tabs.count - 1)
@@ -1569,6 +1570,9 @@ final class BrowserSessionController: ObservableObject {
                     tabs[index].title = trimmed
                 }
             }
+        }
+        for bridge in bridges.values {
+            bridge.disposeWebView()
         }
         bridges.removeAll()
         webViewEpoch += 1
@@ -1625,7 +1629,9 @@ private struct OptionalURLDragModifier: ViewModifier {
 
 @MainActor
 final class BrowserBridge: ObservableObject {
-    weak var webView: WKWebView?
+    /// Strong retain so the page survives leaving the Browser workspace (ContentView tears down BrowserView).
+    private(set) var retainedWebView: WKWebView?
+    var webView: WKWebView? { retainedWebView }
     var onStateChange: ((BrowserBridge) -> Void)?
 
     @Published var pageURL: URL?
@@ -1636,19 +1642,19 @@ final class BrowserBridge: ObservableObject {
     @Published var isSecure = false
 
     func load(_ url: URL) {
-        webView?.load(URLRequest(url: url))
+        retainedWebView?.load(URLRequest(url: url))
     }
 
     func goBack() {
-        webView?.goBack()
+        retainedWebView?.goBack()
     }
 
     func goForward() {
-        webView?.goForward()
+        retainedWebView?.goForward()
     }
 
     func reload() {
-        guard let webView else { return }
+        guard let webView = retainedWebView else { return }
         if webView.isLoading {
             webView.stopLoading()
         } else {
@@ -1656,8 +1662,21 @@ final class BrowserBridge: ObservableObject {
         }
     }
 
+    func disposeWebView() {
+        retainedWebView?.navigationDelegate = nil
+        retainedWebView?.uiDelegate = nil
+        retainedWebView?.stopLoading()
+        retainedWebView = nil
+        pageURL = nil
+        pageTitle = ""
+        canGoBack = false
+        canGoForward = false
+        isLoading = false
+        isSecure = false
+    }
+
     func refreshNavigationState() {
-        guard let webView else { return }
+        guard let webView = retainedWebView else { return }
         canGoBack = webView.canGoBack
         canGoForward = webView.canGoForward
         isLoading = webView.isLoading
@@ -1678,6 +1697,15 @@ private struct BrowserWebView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WKWebView {
+        if let existing = bridge.retainedWebView {
+            // Re-attach after leaving/returning to the Browser workspace — do not reload.
+            existing.navigationDelegate = context.coordinator
+            existing.uiDelegate = context.coordinator
+            context.coordinator.observe(existing)
+            bridge.refreshNavigationState()
+            return existing
+        }
+
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.websiteDataStore = .default()
@@ -1691,7 +1719,7 @@ private struct BrowserWebView: NSViewRepresentable {
         webView.setValue(true, forKey: "drawsBackground")
 
         context.coordinator.observe(webView)
-        bridge.webView = webView
+        bridge.retainedWebView = webView
 
         Task { @MainActor in
             await BrowserPrivacy.configure(webView.configuration)
@@ -1704,9 +1732,18 @@ private struct BrowserWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        bridge.webView = webView
+        if bridge.retainedWebView !== webView {
+            bridge.retainedWebView = webView
+        }
         context.coordinator.bridge = bridge
         context.coordinator.onOpenInNewTab = onOpenInNewTab
+    }
+
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        // Keep the WKWebView alive on the bridge so returning to Browser does not reload.
+        coordinator.invalidateObservations()
+        nsView.navigationDelegate = nil
+        nsView.uiDelegate = nil
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
@@ -1719,7 +1756,13 @@ private struct BrowserWebView: NSViewRepresentable {
             self.onOpenInNewTab = onOpenInNewTab
         }
 
+        func invalidateObservations() {
+            observations.forEach { $0.invalidate() }
+            observations = []
+        }
+
         func observe(_ webView: WKWebView) {
+            invalidateObservations()
             observations = [
                 webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
                     Task { @MainActor in self?.bridge.refreshNavigationState() }

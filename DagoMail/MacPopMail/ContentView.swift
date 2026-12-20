@@ -44,6 +44,8 @@ struct ContentView: View {
     @State private var settingsTabHint: String?
     @State private var showAttachments = false
     @State private var searchText = ""
+    /// Keep BrowserView mounted after first visit so open pages are not torn down / reloaded.
+    @State private var keepBrowserMounted = false
     @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
     /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
     @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
@@ -122,29 +124,20 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch workspace {
-                case .email:
-                    HStack(spacing: 0) {
-                        mainSplit
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        linksRail
-                    }
-                case .contacts:
-                    AddressBookView(searchText: searchText)
+            ZStack {
+                if workspace != .browser {
+                    nonBrowserWorkspace
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .calendar:
-                    CalendarView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .browser:
+                        .zIndex(0)
+                }
+
+                if keepBrowserMounted || workspace == .browser {
                     BrowserView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .calculator:
-                    CalculatorView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .map:
-                    MapWorkspaceView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .opacity(workspace == .browser ? 1 : 0)
+                        .allowsHitTesting(workspace == .browser)
+                        .accessibilityHidden(workspace != .browser)
+                        .zIndex(workspace == .browser ? 1 : 0)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -243,6 +236,9 @@ struct ContentView: View {
                    let first = store.messages(in: folder).first?.id {
                     store.selectMessages([first], focusing: first)
                 }
+                if workspace == .browser {
+                    keepBrowserMounted = true
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
                 startSend()
@@ -255,9 +251,38 @@ struct ContentView: View {
                 try? store.markRead(newValue, isRead: true)
                 Task { await mailService.ensureAttachments(for: newValue) }
             }
-            .onChange(of: workspaceRaw) { _, _ in
+            .onChange(of: workspaceRaw) { _, newValue in
                 searchText = ""
+                if newValue == AppWorkspace.browser.rawValue {
+                    keepBrowserMounted = true
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var nonBrowserWorkspace: some View {
+        switch workspace {
+        case .email:
+            HStack(spacing: 0) {
+                mainSplit
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                linksRail
+            }
+        case .contacts:
+            AddressBookView(searchText: searchText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .calendar:
+            CalendarView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .browser:
+            EmptyView()
+        case .calculator:
+            CalculatorView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .map:
+            MapWorkspaceView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

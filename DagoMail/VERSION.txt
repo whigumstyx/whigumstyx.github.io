@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v207-map-tab
+DagoMail build stamp: 2026-12-20-dagomail-v208-browser-persist
