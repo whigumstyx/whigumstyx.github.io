@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v227-tabs-reno-map
+DagoMail build stamp: 2026-12-20-dagomail-v228-workspace-persist

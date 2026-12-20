@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v227/DagoMail-v227.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v228/DagoMail-v228.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v227-tabs-reno-map`
+3. Confirm `VERSION.txt` says `dagomail-v228-workspace-persist`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -32,11 +32,11 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Settings:** Uses a left tab list — Appearance, Email signatures, Address book, Blocked senders, Calendars, Browser, **Accounts** (add/edit/remove; Get Mail checks all), Sign-in method, plus Microsoft or Identity / Receive / SMTP for the account you’re editing.
 
-**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs (Email / Address Book / Calendar / Browser / Calculator / Map) use the same icon tint as Inbox; drag a tab to rearrange (order is remembered); font and size are under **Fonts** in the mailbox sidebar (and Settings → Appearance).
+**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs use the same overlapping folder-card shape as Browser page tabs, with Inbox icon tint; drag a tab to rearrange (order is remembered); font and size are under **Fonts** in the mailbox sidebar (and Settings → Appearance).
 
 **Map:** Opens on **Reno, NV** (metro zoom). Highlighting address text in an email does **not** open Map by itself — use the right-click menu. Right-click a selected **address** or **phone number** for **Search for Company Website** (DuckDuckGo) and **Show on Map** / **Find Address on Map**. Right-click a **website** for **Open Website** and **Find on Map**. Contact postal addresses and Apple/Google Maps links still open Map directly.
 
-**Browser persistence:** After you open the Browser tab, switching to Email (or another workspace) and back keeps open pages in place — they are not reloaded. Page tabs show each site’s favicon when available.
+**Workspace persistence:** After you open a top tab (Email, Address Book, Calendar, Browser, Calculator, Map), switching away and back keeps that workspace in place — no reload/reset. Browser page tabs also keep open pages and show each site’s favicon when available.
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 

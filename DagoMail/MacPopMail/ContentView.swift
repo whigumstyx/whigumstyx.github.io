@@ -69,8 +69,10 @@ struct ContentView: View {
     @State private var settingsTabHint: String?
     @State private var showAttachments = false
     @State private var searchText = ""
-    /// Keep BrowserView mounted after first visit so open pages are not torn down / reloaded.
-    @State private var keepBrowserMounted = false
+    /// Workspaces kept alive after first visit so switching tabs doesn’t reload / reset them.
+    @State private var mountedWorkspaces: Set<AppWorkspace> = [.email]
+    /// Toolbar search text remembered per workspace tab.
+    @State private var searchTextByWorkspace: [String: String] = [:]
     @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
     /// Persisted top-tab order (comma-separated `AppWorkspace.rawValue`s).
     @AppStorage("dagomail.workspaceTabOrder") private var workspaceTabOrderRaw =
@@ -161,19 +163,27 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                if workspace != .browser {
-                    nonBrowserWorkspace
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .zIndex(0)
+                workspaceLayer(.email) {
+                    HStack(spacing: 0) {
+                        mainSplit
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        linksRail
+                    }
                 }
-
-                if keepBrowserMounted || workspace == .browser {
+                workspaceLayer(.contacts) {
+                    AddressBookView(searchText: searchText)
+                }
+                workspaceLayer(.calendar) {
+                    CalendarView()
+                }
+                workspaceLayer(.browser) {
                     BrowserView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .opacity(workspace == .browser ? 1 : 0)
-                        .allowsHitTesting(workspace == .browser)
-                        .accessibilityHidden(workspace != .browser)
-                        .zIndex(workspace == .browser ? 1 : 0)
+                }
+                workspaceLayer(.calculator) {
+                    CalculatorView()
+                }
+                workspaceLayer(.map) {
+                    MapWorkspaceView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -272,8 +282,11 @@ struct ContentView: View {
                    let first = store.messages(in: folder).first?.id {
                     store.selectMessages([first], focusing: first)
                 }
-                if workspace == .browser {
-                    keepBrowserMounted = true
+                mountedWorkspaces.insert(workspace)
+                if searchTextByWorkspace[workspaceRaw] == nil {
+                    searchTextByWorkspace[workspaceRaw] = searchText
+                } else {
+                    searchText = searchTextByWorkspace[workspaceRaw] ?? ""
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
@@ -287,38 +300,32 @@ struct ContentView: View {
                 try? store.markRead(newValue, isRead: true)
                 Task { await mailService.ensureAttachments(for: newValue) }
             }
-            .onChange(of: workspaceRaw) { _, newValue in
-                searchText = ""
-                if newValue == AppWorkspace.browser.rawValue {
-                    keepBrowserMounted = true
+            .onChange(of: searchText) { _, newValue in
+                searchTextByWorkspace[workspaceRaw] = newValue
+            }
+            .onChange(of: workspaceRaw) { oldValue, newValue in
+                searchTextByWorkspace[oldValue] = searchText
+                searchText = searchTextByWorkspace[newValue] ?? ""
+                if let tab = AppWorkspace(rawValue: newValue) {
+                    mountedWorkspaces.insert(tab)
                 }
             }
         }
     }
 
+    /// Keep each visited workspace in the hierarchy (hidden) so pages don’t reload on tab switch.
     @ViewBuilder
-    private var nonBrowserWorkspace: some View {
-        switch workspace {
-        case .email:
-            HStack(spacing: 0) {
-                mainSplit
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                linksRail
-            }
-        case .contacts:
-            AddressBookView(searchText: searchText)
+    private func workspaceLayer<Content: View>(
+        _ tab: AppWorkspace,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        if mountedWorkspaces.contains(tab) || workspace == tab {
+            content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .calendar:
-            CalendarView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .browser:
-            EmptyView()
-        case .calculator:
-            CalculatorView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .map:
-            MapWorkspaceView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(workspace == tab ? 1 : 0)
+                .allowsHitTesting(workspace == tab)
+                .accessibilityHidden(workspace != tab)
+                .zIndex(workspace == tab ? 1 : 0)
         }
     }
 
@@ -347,19 +354,56 @@ struct ContentView: View {
         folderCounts[.inbox] ?? 0
     }
 
-    /// Email / Calendar / Browser / Calculator / Map — leading toolbar controls (drag to rearrange).
+    /// Negative spacing so each workspace tab’s right flare tucks under the next (same as Browser page tabs).
+    private var workspaceTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 4 }
+
+    /// Email / Calendar / Browser / Calculator / Map — folder-card tabs (drag to rearrange).
     private var workspaceTabs: some View {
-        HStack(spacing: 4) {
-            ForEach(orderedWorkspaceTabs) { tab in
+        HStack(spacing: workspaceTabOverlap) {
+            ForEach(Array(orderedWorkspaceTabs.enumerated()), id: \.element.id) { index, tab in
                 workspaceTabChip(tab)
+                    .zIndex(workspaceTabStackZIndex(for: tab, index: index))
             }
         }
+        .padding(.leading, 2)
+        .padding(.trailing, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 0)
+    }
+
+    private func workspaceTabStackZIndex(for tab: AppWorkspace, index: Int) -> Double {
+        if workspace == tab {
+            return 1_000
+        }
+        return Double(orderedWorkspaceTabs.count - index)
     }
 
     private func workspaceTabChip(_ tab: AppWorkspace) -> some View {
         let active = workspace == tab
         let reorderTargeted = workspaceTabReorderDropID == tab.id
-        let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 6
+        let shape = FolderTabShape()
+        let fillColor: Color = {
+            if reorderTargeted {
+                return appearance.mailboxIconColor.opacity(0.22)
+            }
+            if active {
+                return Color(nsColor: .controlBackgroundColor).opacity(
+                    appearance.preferredColorScheme == .dark
+                        || appearance.themeTemplate == .italian
+                        || appearance.themeTemplate == .tron
+                        ? 0.55
+                        : 0.95
+                )
+            }
+            return Color.primary.opacity(0.1)
+        }()
+        let borderColor: Color = {
+            if reorderTargeted || active {
+                return appearance.mailboxIconColor
+            }
+            return appearance.themeTemplate.hairline.opacity(0.8)
+        }()
+
         return Button {
             workspaceRaw = tab.rawValue
         } label: {
@@ -367,21 +411,19 @@ struct ContentView: View {
                 workspaceTabLeadingIcon(for: tab)
                 Text(tab.rawValue)
                     .font(appearance.workspaceTabFont)
-                    .foregroundStyle(tabLabelForeground(active: active || reorderTargeted))
+                    .foregroundStyle(active || reorderTargeted ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(tabBackground(active: active, reorderTargeted: reorderTargeted))
-            .overlay {
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(
-                        workspaceTabBorderColor(active: active, reorderTargeted: reorderTargeted),
-                        lineWidth: reorderTargeted ? 1.5 : (appearance.themeTemplate == .tron ? 1 : 0)
-                    )
+            .padding(.leading, FolderTabShape.defaultFlare + 6)
+            .padding(.trailing, FolderTabShape.defaultFlare + 10)
+            .padding(.vertical, 7)
+            .background {
+                ZStack {
+                    shape.fill(fillColor)
+                    shape.stroke(borderColor, lineWidth: (active || reorderTargeted) ? 1.75 : 1)
+                }
             }
-            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .help(workspaceTabHelp(for: tab))
@@ -413,16 +455,6 @@ struct ContentView: View {
             base = tab.rawValue
         }
         return "\(base). Drag to rearrange."
-    }
-
-    private func workspaceTabBorderColor(active: Bool, reorderTargeted: Bool) -> Color {
-        if reorderTargeted {
-            return appearance.mailboxIconColor
-        }
-        if appearance.themeTemplate == .tron {
-            return active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronLine
-        }
-        return .clear
     }
 
     private static func workspaceTabDragPayload(for tab: AppWorkspace) -> String {
@@ -541,23 +573,6 @@ struct ContentView: View {
                     .fill(Color.white)
             )
             .accessibilityHidden(true)
-    }
-
-    private func tabLabelForeground(active: Bool) -> Color {
-        if appearance.themeTemplate == .tron {
-            return active ? AppThemeTemplate.tronPanel : AppThemeTemplate.tronCyanSoft
-        }
-        return active ? Color.primary : Color.secondary
-    }
-
-    private func tabBackground(active: Bool, reorderTargeted: Bool = false) -> Color {
-        if reorderTargeted {
-            return appearance.mailboxIconColor.opacity(0.22)
-        }
-        if appearance.themeTemplate == .tron {
-            return active ? AppThemeTemplate.tronCyan : AppThemeTemplate.tronCyan.opacity(0.08)
-        }
-        return active ? Color.primary.opacity(0.1) : Color.clear
     }
 
     /// Trailing Weather | Games column.

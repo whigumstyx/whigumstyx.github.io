@@ -1251,7 +1251,7 @@ struct BrowserView: View {
 
 /// Overlapping file-folder browser tab: rounded top + flared concave bottoms on both sides
 /// so neighboring tabs shingle (Safari / classic index-card style).
-private struct FolderTabShape: Shape {
+struct FolderTabShape: Shape {
     static let defaultFlare: CGFloat = 14
     static let defaultCornerRadius: CGFloat = 9
 
