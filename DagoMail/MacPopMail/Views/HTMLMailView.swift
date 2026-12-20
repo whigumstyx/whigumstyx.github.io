@@ -149,6 +149,8 @@ struct HTMLMailView: NSViewRepresentable {
 /// WKWebView that reports text selection after mouse-up / key-up so postal addresses can open the Map tab.
 final class MailHTMLWebView: WKWebView {
     var onSelectionEnded: ((String) -> Void)?
+    /// Last non-empty selection (used by the context menu; JS read is async).
+    private var cachedSelection = ""
 
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
@@ -164,13 +166,47 @@ final class MailHTMLWebView: WKWebView {
         }
     }
 
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        insertSearchMenuIfNeeded(into: menu)
+    }
+
+    private func insertSearchMenuIfNeeded(into menu: NSMenu) {
+        let text = cachedSelection.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard MapSessionController.isSearchableSelection(text) else { return }
+        if menu.items.contains(where: { $0.action == #selector(searchSelectionMenuAction(_:)) }) {
+            return
+        }
+        let item = NSMenuItem(
+            title: "Search",
+            action: #selector(searchSelectionMenuAction(_:)),
+            keyEquivalent: ""
+        )
+        item.target = self
+        item.representedObject = text
+        menu.insertItem(item, at: 0)
+        menu.insertItem(.separator(), at: 1)
+    }
+
+    @objc private func searchSelectionMenuAction(_ sender: NSMenuItem) {
+        let text = (sender.representedObject as? String) ?? cachedSelection
+        Task { @MainActor in
+            MapSessionController.shared.searchSelection(text)
+        }
+    }
+
     private func reportSelectionSoon() {
         DispatchQueue.main.async { [weak self] in
             self?.evaluateJavaScript(
                 "(function(){try{return String(window.getSelection().toString()||'').trim()}catch(e){return ''}})()"
             ) { [weak self] result, _ in
-                guard let text = result as? String, !text.isEmpty else { return }
-                self?.onSelectionEnded?(text)
+                guard let text = result as? String else { return }
+                if !text.isEmpty {
+                    self?.cachedSelection = text
+                    self?.onSelectionEnded?(text)
+                } else {
+                    self?.cachedSelection = ""
+                }
             }
         }
     }

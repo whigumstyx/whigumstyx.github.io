@@ -181,6 +181,30 @@ final class MapSessionController: ObservableObject {
         )
     }
 
+    /// Right-click **Search**: open a DuckDuckGo tab for the selection, then map/zoom
+    /// to the place most likely tied to that address, phone, or website.
+    func searchSelection(_ raw: String) {
+        let query = Self.normalizedQuery(raw)
+        guard !query.isEmpty else { return }
+
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "duckduckgo.com"
+        components.path = "/"
+        components.queryItems = [URLQueryItem(name: "q", value: query)]
+        if let url = components.url {
+            NotificationCenter.default.post(
+                name: .dagoMailOpenBrowserURL,
+                object: nil,
+                userInfo: ["url": url.absoluteString]
+            )
+        }
+
+        // Prefer a place/company query for websites (host without www).
+        let mapQuery = Self.mapQuery(forSelection: query)
+        revealAddress(mapQuery)
+    }
+
     /// Heuristic: selected email text that looks like a street / postal address (not an email or URL).
     nonisolated static func looksLikePostalAddress(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -194,6 +218,65 @@ final class MapSessionController: ObservableObject {
         guard trimmed.contains(where: \.isLetter) else { return false }
         let words = trimmed.split { $0.isWhitespace || $0 == "," || $0 == "\n" }.filter { !$0.isEmpty }
         return words.count >= 2
+    }
+
+    /// Digits-heavy selection that looks like a phone number (not a URL or email).
+    nonisolated static func looksLikePhoneNumber(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 32 else { return false }
+        if trimmed.contains("@") { return false }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("www.") {
+            return false
+        }
+        let allowed = CharacterSet(charactersIn: "0123456789+()- ./")
+        guard trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return false }
+        let digits = trimmed.filter(\.isNumber)
+        return digits.count >= 7 && digits.count <= 15
+    }
+
+    /// Selection that looks like a website / domain (not an email address).
+    nonisolated static func looksLikeWebsite(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 200 else { return false }
+        if trimmed.contains("@") { return false }
+        if trimmed.contains(where: \.isWhitespace) { return false }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("www.") {
+            return true
+        }
+        guard trimmed.contains("."), trimmed.contains(where: \.isLetter) else { return false }
+        let withScheme = lower.hasPrefix("http") ? trimmed : "https://\(trimmed)"
+        guard let url = URL(string: withScheme), let host = url.host, host.contains(".") else {
+            return false
+        }
+        return host.contains(where: \.isLetter)
+    }
+
+    nonisolated static func isSearchableSelection(_ text: String) -> Bool {
+        looksLikePostalAddress(text) || looksLikePhoneNumber(text) || looksLikeWebsite(text)
+    }
+
+    /// Place query for MapKit: keep addresses/phones as-is; strip scheme/www from sites.
+    nonisolated static func mapQuery(forSelection text: String) -> String {
+        let trimmed = normalizedQuery(text)
+        guard looksLikeWebsite(trimmed) else { return trimmed }
+        return hostLabel(from: trimmed) ?? trimmed
+    }
+
+    nonisolated static func hostLabel(from text: String) -> String? {
+        var candidate = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = candidate.lowercased()
+        if !lower.hasPrefix("http://"), !lower.hasPrefix("https://") {
+            candidate = "https://\(candidate)"
+        }
+        guard let url = URL(string: candidate), var host = url.host, !host.isEmpty else {
+            return nil
+        }
+        if host.lowercased().hasPrefix("www.") {
+            host = String(host.dropFirst(4))
+        }
+        return host
     }
 
     nonisolated static func normalizedQuery(_ raw: String) -> String {

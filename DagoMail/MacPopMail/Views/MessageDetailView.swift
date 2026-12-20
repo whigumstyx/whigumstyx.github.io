@@ -365,11 +365,43 @@ private final class MapAwareTextView: NSTextView {
         }
     }
 
-    private func reportSelection() {
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu(title: "")
+        let text = currentSelectionText()
+        guard MapSessionController.isSearchableSelection(text) else { return menu }
+        if menu.items.contains(where: { $0.action == #selector(searchSelectionMenuAction(_:)) }) {
+            return menu
+        }
+        let item = NSMenuItem(
+            title: "Search",
+            action: #selector(searchSelectionMenuAction(_:)),
+            keyEquivalent: ""
+        )
+        item.target = self
+        item.representedObject = text
+        menu.insertItem(item, at: 0)
+        menu.insertItem(.separator(), at: 1)
+        return menu
+    }
+
+    @objc private func searchSelectionMenuAction(_ sender: NSMenuItem) {
+        let text = (sender.representedObject as? String) ?? currentSelectionText()
+        Task { @MainActor in
+            MapSessionController.shared.searchSelection(text)
+        }
+    }
+
+    private func currentSelectionText() -> String {
         let value = string
         guard let range = selectedRanges.first as? NSRange,
               range.length > 0,
-              let swiftRange = Range(range, in: value) else { return }
-        onSelectionEnded?(String(value[swiftRange]))
+              let swiftRange = Range(range, in: value) else { return "" }
+        return String(value[swiftRange])
+    }
+
+    private func reportSelection() {
+        let text = currentSelectionText()
+        guard !text.isEmpty else { return }
+        onSelectionEnded?(text)
     }
 }
