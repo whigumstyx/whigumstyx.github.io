@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v198-top-tabs-style
+DagoMail build stamp: 2026-12-20-dagomail-v199-folder-tabs

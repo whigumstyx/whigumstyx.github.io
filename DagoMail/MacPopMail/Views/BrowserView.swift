@@ -603,9 +603,12 @@ struct BrowserView: View {
 
     // MARK: - Page tabs
 
+    /// Negative spacing so each tab’s right flare tucks under the next tab’s left flare.
+    private var pageTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 4 }
+
     private var pageTabBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: -18) {
+            HStack(spacing: pageTabOverlap) {
                 ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
                     pageTabChip(tab, index: index)
                         .zIndex(tabStackZIndex(for: tab, index: index))
@@ -614,31 +617,24 @@ struct BrowserView: View {
                 createNewTabChip
                     .zIndex(0.5)
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 22)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
+            .padding(.leading, 8)
+            .padding(.trailing, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 0)
         }
-        .background(appearance.themeTemplate.chromeBackground.opacity(0.92))
+        .background(appearance.themeTemplate.chromeBackground)
         .overlay(alignment: .bottom) {
-            // Soft “slot” shadow under the overlapping folder tabs.
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.22),
-                    Color.black.opacity(0.05),
-                    Color.clear
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 6)
-            .allowsHitTesting(false)
+            // Baseline under inactive tabs; active tab sits above this “slot”.
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline.opacity(0.85))
+                .frame(height: 1)
+                .allowsHitTesting(false)
         }
     }
 
     /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
     private var createNewTabChip: some View {
-        let shape = FolderTabShape(cornerRadius: 8, swoosh: 16)
+        let shape = FolderTabShape()
         return Button {
             pendingAddressBarSelectAll = true
             session.addHomeTab()
@@ -654,8 +650,8 @@ struct BrowserView: View {
                     .lineLimit(1)
                     .foregroundStyle(Color.primary.opacity(0.85))
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 26)
+            .padding(.leading, FolderTabShape.defaultFlare + 6)
+            .padding(.trailing, FolderTabShape.defaultFlare + 10)
             .padding(.vertical, 8)
             .contentShape(shape)
         }
@@ -664,15 +660,14 @@ struct BrowserView: View {
             ZStack {
                 shape.fill(
                     tabReorderDropAtEnd
-                        ? Color.accentColor.opacity(0.18)
-                        : appearance.themeTemplate.chromeBackground.opacity(0.92)
+                        ? appearance.mailboxIconColor.opacity(0.2)
+                        : Color.primary.opacity(0.08)
                 )
-                .shadow(color: Color.black.opacity(0.28), radius: 3, x: 2.5, y: 1.5)
                 shape
                     .stroke(
                         tabReorderDropAtEnd
-                            ? Color.accentColor.opacity(0.95)
-                            : appearance.themeTemplate.hairline.opacity(0.9),
+                            ? appearance.mailboxIconColor
+                            : appearance.themeTemplate.hairline.opacity(0.75),
                         lineWidth: tabReorderDropAtEnd ? 1.5 : 1
                     )
             }
@@ -701,25 +696,31 @@ struct BrowserView: View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
-        let shape = FolderTabShape(cornerRadius: 8, swoosh: 16)
-        let stroke = selected
-            ? appearance.accentColor.opacity(0.95)
-            : appearance.themeTemplate.hairline.opacity(0.9)
+        let shape = FolderTabShape()
         let titleMaxWidth: CGFloat = tab.isPinned ? 72 : 140
         let reorderTargeted = tabReorderDropID == tab.id
-        // Prior chrome colors: inactive matches the rail; selected is a light translucent plate.
+        let iconColor = selected || reorderTargeted
+            ? appearance.mailboxIconColor
+            : Color.secondary
         let fillColor: Color = {
             if reorderTargeted {
-                return Color.accentColor.opacity(0.18)
+                return appearance.mailboxIconColor.opacity(0.22)
             }
             if selected {
-                return Color(red: 0.96, green: 0.95, blue: 0.92).opacity(0.28)
+                // Lifted plate so the active tab reads as the front folder card.
+                return Color(nsColor: .controlBackgroundColor).opacity(
+                    appearance.preferredColorScheme == .dark || appearance.themeTemplate == .italian || appearance.themeTemplate == .tron
+                        ? 0.55
+                        : 0.95
+                )
             }
-            return appearance.themeTemplate.chromeBackground.opacity(0.92)
+            return Color.primary.opacity(0.1)
         }()
         let borderColor: Color = {
-            if reorderTargeted { return Color.accentColor.opacity(0.95) }
-            return stroke
+            if reorderTargeted || selected {
+                return appearance.mailboxIconColor
+            }
+            return appearance.themeTemplate.hairline.opacity(0.8)
         }()
 
         return HStack(spacing: 6) {
@@ -729,10 +730,10 @@ struct BrowserView: View {
                 HStack(spacing: 6) {
                     Image(systemName: tab.isPinned ? "pin.fill" : "globe")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(iconColor)
                     Text(tab.displayTitle)
                         .font(.system(size: 11, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(Color.primary)
+                        .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
                         .lineLimit(1)
                         .frame(maxWidth: titleMaxWidth, alignment: .leading)
                 }
@@ -756,21 +757,15 @@ struct BrowserView: View {
                 .help("Close tab")
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, tab.isPinned ? 22 : 28)
+        .padding(.leading, FolderTabShape.defaultFlare + 6)
+        .padding(.trailing, FolderTabShape.defaultFlare + (tab.isPinned ? 8 : 12))
         .padding(.vertical, 8)
         .background {
             ZStack {
                 shape
                     .fill(fillColor)
-                    .shadow(
-                        color: Color.black.opacity(selected ? 0.35 : 0.28),
-                        radius: selected ? 3.5 : 3,
-                        x: 2.5,
-                        y: 1.5
-                    )
                 shape
-                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.5 : 1)
+                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.75 : 1)
             }
         }
         .contentShape(shape)
@@ -1252,41 +1247,49 @@ struct BrowserView: View {
 
 // MARK: - Folder tab outline
 
-/// File-folder tab: rounded top corners + concave right “swoosh” into the baseline
-/// (matches overlapping index-card tabs).
+/// Overlapping file-folder browser tab: rounded top + flared concave bottoms on both sides
+/// so neighboring tabs shingle (Safari / classic index-card style).
 private struct FolderTabShape: Shape {
-    var cornerRadius: CGFloat = 8
-    /// Width of the bottom-right flare that tucks under the next tab.
-    var swoosh: CGFloat = 16
+    static let defaultFlare: CGFloat = 14
+    static let defaultCornerRadius: CGFloat = 9
+
+    var cornerRadius: CGFloat = FolderTabShape.defaultCornerRadius
+    /// Horizontal width of each bottom flare that tucks under the neighbor.
+    var flare: CGFloat = FolderTabShape.defaultFlare
 
     func path(in rect: CGRect) -> Path {
-        let swooshW = min(max(swoosh, 8), rect.width * 0.4)
-        let r = min(cornerRadius, rect.height / 2.5, max(0, (rect.width - swooshW) / 2))
-        let bodyRight = rect.maxX - swooshW
-        let swooshStartY = rect.maxY - swooshW * 0.95
+        let f = min(max(flare, 8), rect.width * 0.32)
+        let bodyWidth = max(0, rect.width - 2 * f)
+        let r = min(cornerRadius, rect.height / 2.4, bodyWidth / 2)
+        let left = rect.minX + f
+        let right = rect.maxX - f
 
         var path = Path()
-        // Bottom-left → left edge → rounded top-left → top → rounded top-right
-        // → down body → concave swoosh into baseline → close.
+        // Bottom-left tip → curve up into left body (concave flare).
         path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.minX + r, y: rect.minY),
-            control: CGPoint(x: rect.minX, y: rect.minY)
+        path.addCurve(
+            to: CGPoint(x: left, y: rect.minY + r),
+            control1: CGPoint(x: rect.minX + f * 0.12, y: rect.maxY),
+            control2: CGPoint(x: left, y: rect.maxY - f * 0.42)
         )
-        path.addLine(to: CGPoint(x: bodyRight - r, y: rect.minY))
+        // Rounded top-left.
         path.addQuadCurve(
-            to: CGPoint(x: bodyRight, y: rect.minY + r),
-            control: CGPoint(x: bodyRight, y: rect.minY)
+            to: CGPoint(x: left + r, y: rect.minY),
+            control: CGPoint(x: left, y: rect.minY)
         )
-        path.addLine(to: CGPoint(x: bodyRight, y: swooshStartY))
-        // Concave ski-jump: vertical edge flares right into the baseline.
+        // Top edge.
+        path.addLine(to: CGPoint(x: right - r, y: rect.minY))
+        // Rounded top-right.
+        path.addQuadCurve(
+            to: CGPoint(x: right, y: rect.minY + r),
+            control: CGPoint(x: right, y: rect.minY)
+        )
+        // Curve down into bottom-right tip (mirror of left flare).
         path.addCurve(
             to: CGPoint(x: rect.maxX, y: rect.maxY),
-            control1: CGPoint(x: bodyRight, y: rect.maxY - swooshW * 0.28),
-            control2: CGPoint(x: rect.maxX - swooshW * 0.22, y: rect.maxY)
+            control1: CGPoint(x: right, y: rect.maxY - f * 0.42),
+            control2: CGPoint(x: rect.maxX - f * 0.12, y: rect.maxY)
         )
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
         path.closeSubpath()
         return path
     }
