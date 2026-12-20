@@ -45,16 +45,14 @@ struct MessageDetailView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.horizontal, 16)
                     } else {
-                        ScrollView {
-                            Text(message.body.isEmpty ? "(No content)" : message.body)
-                                .font(appearance.bodyFont)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 24)
-                                .padding(.vertical, 16)
-                                .frame(maxWidth: 900, alignment: .leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        PlainMailBodyView(
+                            text: message.body.isEmpty ? "(No content)" : message.body,
+                            fontName: appearance.bodyFontName,
+                            fontSize: appearance.bodyFontSize
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 16)
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -272,5 +270,104 @@ struct MessageDetailView: View {
             return "Yesterday \(date.formatted(date: .omitted, time: .shortened))"
         }
         return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+/// Plain-text mail body with selection that opens postal addresses on the Map tab.
+private struct PlainMailBodyView: NSViewRepresentable {
+    let text: String
+    let fontName: String
+    let fontSize: Double
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+
+        let textView = MapAwareTextView()
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.backgroundColor = .clear
+        textView.textContainerInset = NSSize(width: 0, height: 0)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(
+            width: scroll.contentSize.width,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.onSelectionEnded = { context.coordinator.handleSelection($0) }
+        scroll.documentView = textView
+        context.coordinator.textView = textView
+        return scroll
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let textView = scrollView.documentView as? MapAwareTextView else { return }
+        if textView.string != text {
+            textView.string = text
+        }
+        textView.font = Self.nsFont(named: fontName, size: fontSize)
+        textView.textColor = NSColor.labelColor
+        textView.onSelectionEnded = { context.coordinator.handleSelection($0) }
+        let width = max(scrollView.contentSize.width, 100)
+        textView.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+        textView.frame.size.width = width
+    }
+
+    private static func nsFont(named name: String, size: Double) -> NSFont {
+        let point = CGFloat(max(10, size))
+        if name == "System" || name.isEmpty {
+            return NSFont.systemFont(ofSize: point)
+        }
+        return NSFont(name: name, size: point) ?? NSFont.systemFont(ofSize: point)
+    }
+
+    final class Coordinator {
+        weak var textView: MapAwareTextView?
+        private var lastOpened = ""
+
+        func handleSelection(_ text: String) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard MapSessionController.looksLikePostalAddress(trimmed) else { return }
+            let normalized = MapSessionController.normalizedQuery(trimmed)
+            guard normalized != lastOpened else { return }
+            lastOpened = normalized
+            MapSessionController.shared.revealAddress(normalized)
+        }
+    }
+}
+
+private final class MapAwareTextView: NSTextView {
+    var onSelectionEnded: ((String) -> Void)?
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        reportSelection()
+    }
+
+    override func keyUp(with event: NSEvent) {
+        super.keyUp(with: event)
+        if event.modifierFlags.contains(.shift) {
+            reportSelection()
+        }
+    }
+
+    private func reportSelection() {
+        let value = string
+        guard let range = selectedRanges.first as? NSRange,
+              range.length > 0,
+              let swiftRange = Range(range, in: value) else { return }
+        onSelectionEnded?(String(value[swiftRange]))
     }
 }

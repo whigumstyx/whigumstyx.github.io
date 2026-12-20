@@ -1,0 +1,259 @@
+import AppKit
+import CoreLocation
+import MapKit
+import SwiftUI
+
+/// Dedicated workspace that shows a MapKit map. Email address selections open here.
+struct MapWorkspaceView: View {
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @ObservedObject private var session = MapSessionController.shared
+
+    @State private var searchText = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            chromeBar
+            ZStack {
+                Map(position: $session.cameraPosition) {
+                    if let pin = session.pin {
+                        Marker(session.query.isEmpty ? "Location" : session.query, coordinate: pin.coordinate)
+                            .tint(appearance.accentColor)
+                    }
+                }
+                .mapStyle(.standard)
+                .mapControls {
+                    MapCompass()
+                    MapScaleView()
+                }
+
+                if session.isGeocoding {
+                    ProgressView("Finding address…")
+                        .padding(14)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(appearance.windowBackground)
+        .onAppear {
+            if !session.query.isEmpty {
+                searchText = session.query
+            }
+        }
+        .onChange(of: session.query) { _, newValue in
+            if searchText != newValue {
+                searchText = newValue
+            }
+        }
+    }
+
+    private var chromeBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "map.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(appearance.mailboxIconColor)
+
+            Text("Map")
+                .font(appearance.uiFontHeadline)
+
+            TextField("Search address", text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { goToSearch() }
+
+            Button("Go") { goToSearch() }
+                .buttonStyle(.borderedProminent)
+                .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.isGeocoding)
+
+            if let status = session.statusMessage {
+                Text(status)
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(session.lastError == nil ? .secondary : .red)
+                    .lineLimit(1)
+                    .help(status)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(appearance.themeTemplate.chromeBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+    }
+
+    private func goToSearch() {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        MapSessionController.shared.openAddress(query)
+    }
+}
+
+@MainActor
+final class MapSessionController: ObservableObject {
+    static let shared = MapSessionController()
+
+    /// Street / place query shown in the chrome and used for geocoding.
+    @Published private(set) var query: String = ""
+    @Published var cameraPosition: MapCameraPosition = .region(
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 37.3349, longitude: -122.0090),
+            span: MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
+        )
+    )
+    @Published private(set) var pin: MapPin?
+    @Published private(set) var isGeocoding = false
+    @Published private(set) var statusMessage: String?
+    @Published private(set) var lastError: String?
+
+    /// Zoomed-in span when opening a specific address (~street-level).
+    private static let focusedSpan = MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+
+    private var searchGeneration = 0
+    private var activeSearch: MKLocalSearch?
+
+    private init() {}
+
+    /// Look up an address and zoom/center the map on the result.
+    func openAddress(_ raw: String) {
+        let address = Self.normalizedQuery(raw)
+        guard !address.isEmpty else { return }
+
+        query = address
+        statusMessage = "Looking up…"
+        lastError = nil
+        isGeocoding = true
+
+        searchGeneration += 1
+        let generation = searchGeneration
+        activeSearch?.cancel()
+
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = address
+        let search = MKLocalSearch(request: request)
+        activeSearch = search
+        search.start { [weak self] response, error in
+            Task { @MainActor in
+                guard let self, generation == self.searchGeneration else { return }
+                self.isGeocoding = false
+                self.activeSearch = nil
+                if let error {
+                    self.lastError = error.localizedDescription
+                    self.statusMessage = "Couldn’t find that address"
+                    return
+                }
+                guard let item = response?.mapItems.first else {
+                    self.lastError = "No results"
+                    self.statusMessage = "No map results"
+                    return
+                }
+                let coordinate = item.placemark.coordinate
+                self.pin = MapPin(id: UUID(), coordinate: coordinate, title: address)
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    self.cameraPosition = .region(
+                        MKCoordinateRegion(center: coordinate, span: Self.focusedSpan)
+                    )
+                }
+                let label = [
+                    item.name,
+                    item.placemark.locality,
+                    item.placemark.administrativeArea
+                ]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                self.statusMessage = label.isEmpty ? "Centered on address" : label.joined(separator: ", ")
+                self.lastError = nil
+            }
+        }
+    }
+
+    /// Geocode + ask ContentView to switch to the Map workspace.
+    func revealAddress(_ raw: String) {
+        let address = Self.normalizedQuery(raw)
+        guard !address.isEmpty else { return }
+        openAddress(address)
+        NotificationCenter.default.post(
+            name: .dagoMailOpenMapAddress,
+            object: nil,
+            userInfo: ["address": address]
+        )
+    }
+
+    /// Heuristic: selected email text that looks like a street / postal address (not an email or URL).
+    static func looksLikePostalAddress(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 8, trimmed.count <= 240 else { return false }
+        if trimmed.contains("@") { return false }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("www.") {
+            return false
+        }
+        guard trimmed.contains(where: \.isNumber) else { return false }
+        guard trimmed.contains(where: \.isLetter) else { return false }
+        let words = trimmed.split { $0.isWhitespace || $0 == "," || $0 == "\n" }.filter { !$0.isEmpty }
+        return words.count >= 2
+    }
+
+    static func normalizedQuery(_ raw: String) -> String {
+        raw
+            .replacingOccurrences(of: "\u{00a0}", with: " ")
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Pull a place query out of common maps URLs (Apple / Google).
+    static func addressQuery(fromMapURL url: URL) -> String? {
+        let host = (url.host ?? "").lowercased()
+        let path = url.path
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+
+        if host.contains("maps.apple.com") || host == "maps.apple.com" {
+            if let q = items.first(where: { $0.name == "q" || $0.name == "address" })?.value,
+               !q.isEmpty {
+                return q
+            }
+        }
+
+        if host.contains("google.") && (path.contains("/maps") || host.contains("maps.google")) {
+            if let q = items.first(where: { $0.name == "q" || $0.name == "query" })?.value,
+               !q.isEmpty {
+                return q
+            }
+            // /maps/place/Some+Place/@lat,lng
+            if let range = path.range(of: "/place/") {
+                let rest = String(path[range.upperBound...])
+                let place = rest.split(separator: "/").first.map(String.init) ?? rest
+                let decoded = place.removingPercentEncoding?.replacingOccurrences(of: "+", with: " ")
+                if let decoded, !decoded.isEmpty, !decoded.hasPrefix("@") {
+                    return decoded
+                }
+            }
+        }
+
+        if url.scheme?.lowercased() == "maps" {
+            if let q = items.first(where: { $0.name == "q" || $0.name == "address" })?.value,
+               !q.isEmpty {
+                return q
+            }
+        }
+        return nil
+    }
+}
+
+struct MapPin: Identifiable, Equatable {
+    let id: UUID
+    let coordinate: CLLocationCoordinate2D
+    let title: String
+
+    static func == (lhs: MapPin, rhs: MapPin) -> Bool {
+        lhs.id == rhs.id
+            && lhs.coordinate.latitude == rhs.coordinate.latitude
+            && lhs.coordinate.longitude == rhs.coordinate.longitude
+            && lhs.title == rhs.title
+    }
+}

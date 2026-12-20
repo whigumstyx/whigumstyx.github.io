@@ -32,7 +32,7 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(headerFontSize, forKey: Keys.headerFontSize) }
     }
 
-    /// Email / Address Book / Calendar / Browser workspace tabs in the top chrome.
+    /// Email / Address Book / Calendar / Browser / Calculator / Map workspace tabs in the top chrome.
     @Published var workspaceTabFontName: String {
         didSet { UserDefaults.standard.set(workspaceTabFontName, forKey: Keys.workspaceTabFontName) }
     }

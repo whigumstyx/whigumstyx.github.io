@@ -351,9 +351,28 @@ struct ContactInfoFieldsView: View {
     private var addressesReader: some View {
         ForEach(draft.addresses.filter { !$0.isBlank }) { address in
             labeledStatic(label: address.label.title) {
-                Text(address.formattedMultiline)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    let query = address.formattedSingleLine
+                    guard !query.isEmpty else { return }
+                    MapSessionController.shared.revealAddress(query)
+                } label: {
+                    Text(address.formattedMultiline)
+                        .foregroundStyle(accent)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Show on Map")
+                .contextMenu {
+                    Button("Show on Map") {
+                        MapSessionController.shared.revealAddress(address.formattedSingleLine)
+                    }
+                    Button("Copy Address") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(address.formattedSingleLine, forType: .string)
+                    }
+                }
             }
         }
     }

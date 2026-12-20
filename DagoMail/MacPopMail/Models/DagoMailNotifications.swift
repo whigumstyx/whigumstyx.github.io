@@ -14,4 +14,7 @@ extension Notification.Name {
     /// Open a URL in the built-in Browser workspace as a new page tab and switch to it.
     /// `userInfo["url"]` should be a `String` or `URL`.
     static let dagoMailOpenBrowserURL = Notification.Name("com.whigumstyx.MacPopMail.openBrowserURL")
+    /// Switch to the Map workspace. Optional `userInfo["address"]` string is geocoded by MapSessionController
+    /// before or when this is posted (ContentView only flips the tab).
+    static let dagoMailOpenMapAddress = Notification.Name("com.whigumstyx.MacPopMail.openMapAddress")
 }

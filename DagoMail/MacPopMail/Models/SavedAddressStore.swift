@@ -100,6 +100,13 @@ struct ContactPostalAddress: Identifiable, Codable, Hashable {
     var formattedMultiline: String {
         [street, cityStateZIP, country].filter { !$0.isEmpty }.joined(separator: "\n")
     }
+
+    var formattedSingleLine: String {
+        [street, cityStateZIP, country]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+    }
 }
 
 enum ContactIMService: String, Codable, CaseIterable, Identifiable, Hashable {

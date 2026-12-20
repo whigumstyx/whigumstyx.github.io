@@ -501,6 +501,11 @@ struct AddressBookView: View {
                     }
                 }
             }
+            if let postal = contact.addresses.first(where: { !$0.isBlank }) {
+                circularAction(title: "Map", systemImage: "map.fill") {
+                    MapSessionController.shared.revealAddress(postal.formattedSingleLine)
+                }
+            }
         }
         .padding(.top, 4)
     }

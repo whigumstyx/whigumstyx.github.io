@@ -7,6 +7,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case calendar = "Calendar"
     case browser = "Browser"
     case calculator = "Calculator"
+    case map = "Map"
 
     var id: String { rawValue }
 
@@ -17,6 +18,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .browser: return "globe"
         case .calculator: return "plus.forwardslash.minus"
+        case .map: return "map.fill"
         }
     }
 
@@ -27,6 +29,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .calendar: return "Search calendar"
         case .browser: return "Search"
         case .calculator: return "Calculator"
+        case .map: return "Search address"
         }
     }
 }
@@ -139,6 +142,9 @@ struct ContentView: View {
                 case .calculator:
                     CalculatorView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .map:
+                    MapWorkspaceView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -214,6 +220,15 @@ struct ContentView: View {
                 BrowserSessionController.shared.openURLInNewTab(url, select: true)
                 workspace = .browser
             }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenMapAddress)) { _ in
+                workspace = .map
+            }
+            .onSubmit(of: .search) {
+                guard workspace == .map else { return }
+                let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !query.isEmpty else { return }
+                MapSessionController.shared.openAddress(query)
+            }
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
             }
@@ -266,7 +281,7 @@ struct ContentView: View {
         }
     }
 
-    /// Email / Calendar / Browser / Calculator — leading toolbar controls, sized up from the old header chips.
+    /// Email / Calendar / Browser / Calculator / Map — leading toolbar controls.
     private var workspaceTabs: some View {
         HStack(spacing: 4) {
             ForEach(AppWorkspace.allCases) { tab in

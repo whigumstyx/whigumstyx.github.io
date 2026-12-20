@@ -12,17 +12,20 @@ struct HTMLMailView: NSViewRepresentable {
         Coordinator()
     }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> MailHTMLWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = MailHTMLWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsBackForwardNavigationGestures = false
+        webView.onSelectionEnded = { [weak coordinator = context.coordinator] text in
+            coordinator?.handlePossibleAddressSelection(text)
+        }
         return webView
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ webView: MailHTMLWebView, context: Context) {
         let signature = "\(fontFamilyCSS)|\(fontSize)|\(html)"
         // Prefer page zoom for size so inline HTML font-size styles still scale.
         let zoom = max(0.7, min(2.0, fontSize / 15.0))
@@ -71,6 +74,17 @@ struct HTMLMailView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var lastSignature: String?
+        /// Avoid re-opening the same selection while the user adjusts it.
+        private var lastOpenedSelection = ""
+
+        func handlePossibleAddressSelection(_ text: String) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard MapSessionController.looksLikePostalAddress(trimmed) else { return }
+            let normalized = MapSessionController.normalizedQuery(trimmed)
+            guard normalized != lastOpenedSelection else { return }
+            lastOpenedSelection = normalized
+            MapSessionController.shared.revealAddress(normalized)
+        }
 
         func webView(
             _ webView: WKWebView,
@@ -79,24 +93,38 @@ struct HTMLMailView: NSViewRepresentable {
         ) {
             if navigationAction.navigationType == .linkActivated,
                let url = navigationAction.request.url {
-                Self.openInDagoMailBrowser(url)
+                Self.openLink(url)
                 decisionHandler(.cancel)
                 return
             }
             decisionHandler(.allow)
         }
 
-        /// http(s) / other browseable schemes → DagoMail Browser new tab; mail/tel stay with the system.
-        private static func openInDagoMailBrowser(_ url: URL) {
+        /// http(s) / other browseable schemes → DagoMail Browser; maps URLs → Map tab; mail/tel stay with the system.
+        private static func openLink(_ url: URL) {
             let scheme = (url.scheme ?? "").lowercased()
             if scheme == "mailto" || scheme == "tel" || scheme == "sms" {
                 NSWorkspace.shared.open(url)
+                return
+            }
+            if let mapQuery = MapSessionController.addressQuery(fromMapURL: url) {
+                MapSessionController.shared.revealAddress(mapQuery)
+                return
+            }
+            if scheme == "maps" {
+                if let q = MapSessionController.addressQuery(fromMapURL: url) {
+                    MapSessionController.shared.revealAddress(q)
+                }
                 return
             }
             if scheme == "http" || scheme == "https" || scheme.isEmpty {
                 var absolute = url
                 if scheme.isEmpty, let https = URL(string: "https://\(url.absoluteString)") {
                     absolute = https
+                }
+                if let mapQuery = MapSessionController.addressQuery(fromMapURL: absolute) {
+                    MapSessionController.shared.revealAddress(mapQuery)
+                    return
                 }
                 NotificationCenter.default.post(
                     name: .dagoMailOpenBrowserURL,
@@ -106,6 +134,36 @@ struct HTMLMailView: NSViewRepresentable {
                 return
             }
             NSWorkspace.shared.open(url)
+        }
+    }
+}
+
+/// WKWebView that reports text selection after mouse-up / key-up so postal addresses can open the Map tab.
+final class MailHTMLWebView: WKWebView {
+    var onSelectionEnded: ((String) -> Void)?
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        reportSelectionSoon()
+    }
+
+    override func keyUp(with event: NSEvent) {
+        super.keyUp(with: event)
+        if event.modifierFlags.contains(.shift)
+            || event.keyCode == 123 || event.keyCode == 124
+            || event.keyCode == 125 || event.keyCode == 126 {
+            reportSelectionSoon()
+        }
+    }
+
+    private func reportSelectionSoon() {
+        DispatchQueue.main.async { [weak self] in
+            self?.evaluateJavaScript(
+                "(function(){try{return String(window.getSelection().toString()||'').trim()}catch(e){return ''}})()"
+            ) { [weak self] result, _ in
+                guard let text = result as? String, !text.isEmpty else { return }
+                self?.onSelectionEnded?(text)
+            }
         }
     }
 }
