@@ -350,21 +350,35 @@ struct ContentView: View {
 
     @ViewBuilder
     private func workspaceTabLeadingIcon(for tab: AppWorkspace) -> some View {
-        if tab == .email, totalUnreadEmailCount > 0 {
-            emailUnreadBadge
+        let icon = Image(systemName: tab.systemImage)
+            .font(.system(size: appearance.workspaceTabIconPointSize, weight: .semibold))
+            .foregroundStyle(appearance.mailboxIconColor)
+
+        if tab == .email {
+            ZStack {
+                icon
+                if totalUnreadEmailCount > 0 {
+                    emailUnreadBadge
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                totalUnreadEmailCount > 0
+                    ? "Email, \(totalUnreadEmailCount) unread"
+                    : "Email"
+            )
         } else {
-            Image(systemName: tab.systemImage)
-                .font(.system(size: appearance.workspaceTabIconPointSize, weight: .semibold))
-                .foregroundStyle(appearance.mailboxIconColor)
+            icon
         }
     }
 
     /// Solid white circle (60% transparent) with unread count, matching the Email tab font.
+    /// Drawn on top of the envelope; hidden when unread is 0.
     private var emailUnreadBadge: some View {
         let count = totalUnreadEmailCount
         let label = count > 99 ? "99+" : "\(count)"
         let pointSize = appearance.workspaceTabFontSize
-        let diameter = max(CGFloat(pointSize) + 10, 22)
+        let diameter = max(CGFloat(pointSize) + 8, 20)
         return Text(label)
             .font(appearance.workspaceTabFont)
             .foregroundStyle(Color.black.opacity(0.85))
@@ -375,7 +389,7 @@ struct ContentView: View {
                 Circle()
                     .fill(Color.white.opacity(0.4)) // 60% transparent
             )
-            .accessibilityLabel("\(count) unread emails")
+            .accessibilityHidden(true)
     }
 
     private func tabLabelForeground(active: Bool) -> Color {
