@@ -67,6 +67,7 @@
 		2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */; };
 		2C2A683A04E04111AF31E696 /* ComposeRichTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */; };
 		2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */; };
+		2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */; };
 		2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */; };
 		2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */; };
 		2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */; };
@@ -143,6 +144,7 @@
 		A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventEditorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeRichTextEditor.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedAddressStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailBlacklistStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipientAddressField.swift; sourceTree = "<group>"; };
@@ -279,6 +281,7 @@
 				A2B3C4D5E6F74899AABBCC32 /* ComposeMediaPickers.swift */,
 				A2B3C4D5E6F74899AABBCC33 /* ContactInfoEditor.swift */,
 				A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */,
+				A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */,
 				A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */,
 				A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */,
 				A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */,
@@ -424,6 +427,7 @@
 				2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E696 /* ComposeRichTextEditor.swift in Sources */,
 				2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */,
+				2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */,
 				2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */,
 				2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */,
 				2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */,

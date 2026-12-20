@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v199/DagoMail-v199.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v200/DagoMail-v200.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v199-folder-tabs`
+3. Confirm `VERSION.txt` says `dagomail-v200-ti85-calculator`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -32,7 +32,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Settings:** Uses a left tab list — Appearance, Email signatures, Address book, Blocked senders, Calendars, Browser, **Accounts** (add/edit/remove; Get Mail checks all), Sign-in method, plus Microsoft or Identity / Receive / SMTP for the account you’re editing.
 
-**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs (Email / Address Book / Calendar / Browser) use the same icon tint as Inbox; font and size are under **Fonts** in the mailbox sidebar (and Settings → Appearance).
+**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs (Email / Address Book / Calendar / Browser / Calculator) use the same icon tint as Inbox; font and size are under **Fonts** in the mailbox sidebar (and Settings → Appearance).
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 
@@ -48,7 +48,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
 
-**Toolbar:** **Email** | **Calendar** | **Browser** sit on the leading edge of the main toolbar row (larger labels); the inbox column header shows the current folder name. Mail actions live on the same customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows Thunderbird-style header: avatar, sender, subject, To, Reply-To (plus folder and time). Swipe left on inbox rows for circular Reply / Reply All / Forward actions, with Delete under Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; **drag to rearrange**; right-click **Pin Tab** / Unpin, Add to Favorites, Duplicate Tab — pinned tabs stay on the left), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. New blank tabs focus the address field for typing.
+**Toolbar:** **Email** | **Calendar** | **Browser** | **Calculator** sit on the leading edge of the main toolbar row (larger labels); the inbox column header shows the current folder name. Mail actions live on the same customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows Thunderbird-style header: avatar, sender, subject, To, Reply-To (plus folder and time). Swipe left on inbox rows for circular Reply / Reply All / Forward actions, with Delete under Forward. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; **drag to rearrange**; right-click **Pin Tab** / Unpin, Add to Favorites, Duplicate Tab — pinned tabs stay on the left), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. New blank tabs focus the address field for typing. **Calculator** embeds the free [TI-85 online graphing calculator](https://ti84calcpro.com/ti-85-calculator-online/) (reload / open in Browser from the chrome bar).
 
 **Calendar:** Click a day in Month view or the mini calendar to select it (mini month follows). Thunderbird-style layout — **New Event** button, calendars list, mini month (bottom of left column), upcoming-events filter/table, Day/Week/Multiweek/Month grid with week numbers, and a **Tasks** right pane. New Event form matches Thunderbird (Calendar/Title/Location/Category, all-day, Start/End, Repeat/Reminder, Description|Attachments|Attendees). Events and tasks are stored locally on this Mac.
 

@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v199-folder-tabs
+DagoMail build stamp: 2026-12-20-dagomail-v200-ti85-calculator

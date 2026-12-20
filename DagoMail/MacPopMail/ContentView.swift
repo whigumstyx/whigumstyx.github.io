@@ -6,6 +6,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case contacts = "Address Book"
     case calendar = "Calendar"
     case browser = "Browser"
+    case calculator = "Calculator"
 
     var id: String { rawValue }
 
@@ -15,6 +16,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .contacts: return "person.crop.rectangle.fill"
         case .calendar: return "calendar"
         case .browser: return "globe"
+        case .calculator: return "plus.forwardslash.minus"
         }
     }
 
@@ -24,6 +26,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .contacts: return "Search contacts"
         case .calendar: return "Search calendar"
         case .browser: return "Search"
+        case .calculator: return "Calculator"
         }
     }
 }
@@ -132,6 +135,9 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .browser:
                     BrowserView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .calculator:
+                    CalculatorView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -260,7 +266,7 @@ struct ContentView: View {
         }
     }
 
-    /// Email / Calendar / Browser — leading toolbar controls, sized up from the old header chips.
+    /// Email / Calendar / Browser / Calculator — leading toolbar controls, sized up from the old header chips.
     private var workspaceTabs: some View {
         HStack(spacing: 4) {
             ForEach(AppWorkspace.allCases) { tab in
