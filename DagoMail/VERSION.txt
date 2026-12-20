@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v211-email-badge-overlay
+DagoMail build stamp: 2026-12-20-dagomail-v212-badge-icon-color

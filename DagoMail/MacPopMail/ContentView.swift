@@ -381,7 +381,7 @@ struct ContentView: View {
         let diameter = max(CGFloat(pointSize) + 8, 20)
         return Text(label)
             .font(appearance.workspaceTabFont)
-            .foregroundStyle(Color.black.opacity(0.85))
+            .foregroundStyle(appearance.mailboxIconColor)
             .lineLimit(1)
             .minimumScaleFactor(0.55)
             .frame(width: diameter, height: diameter)
