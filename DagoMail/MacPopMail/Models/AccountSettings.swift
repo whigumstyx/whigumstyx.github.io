@@ -387,3 +387,9 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
         return useTLS ? .tls : .plain
     }
 }
+
+/// On-disk multi-account file (`accounts.json`).
+struct AccountsFile: Codable, Equatable {
+    var accounts: [AccountSettings]
+    var defaultAccountID: UUID?
+}

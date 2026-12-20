@@ -3,10 +3,17 @@ import Network
 import Security
 
 /// Minimal line-oriented TCP/TLS client used by POP3, IMAP, and SMTP.
+///
+/// Implicit TLS uses `NWConnection`. Plain + STARTTLS use Foundation streams so
+/// TLS can be negotiated mid-connection on macOS 14 (NWConnection.startTLS is macOS 15+).
 actor TCPClient {
     private var connection: NWConnection?
+    private var inputStream: InputStream?
+    private var outputStream: OutputStream?
+    private let streamQueue = DispatchQueue(label: "com.whigumstyx.MacPopMail.tcpstreams")
     private var buffer = Data()
     private var connectedHost: String = ""
+    private var allowInsecureTLS = false
 
     enum TCPError: LocalizedError {
         case notConnected
@@ -47,53 +54,17 @@ actor TCPClient {
         security: MailSocketSecurity,
         timeout: TimeInterval = 30
     ) async throws {
-        let allowInsecure = Self.isLoopback(host)
-        let parameters: NWParameters
+        close()
+        connectedHost = host
+        allowInsecureTLS = Self.isLoopback(host)
+        buffer = Data()
+
         switch security {
         case .tls:
-            parameters = NWParameters(
-                tls: Self.tlsOptions(allowInsecure: allowInsecure),
-                tcp: NWProtocolTCP.Options()
-            )
+            try await connectNW(host: host, port: port, useTLS: true, timeout: timeout)
         case .plain, .startTLS:
-            // STARTTLS begins as plain TCP, then upgrades.
-            parameters = .tcp
-        }
-        parameters.includePeerToPeer = false
-
-        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else {
-            throw TCPError.connectionFailed("Invalid port \(port)")
-        }
-
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
-        self.connection = connection
-        self.connectedHost = host
-        self.buffer = Data()
-
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let once = ResumeOnce()
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    guard once.mark() else { return }
-                    continuation.resume()
-                case .failed(let error):
-                    guard once.mark() else { return }
-                    continuation.resume(throwing: TCPError.connectionFailed(Self.friendlyConnectError(error, host: host)))
-                case .cancelled:
-                    guard once.mark() else { return }
-                    continuation.resume(throwing: TCPError.closed)
-                default:
-                    break
-                }
-            }
-            connection.start(queue: .global(qos: .userInitiated))
-
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                guard once.mark() else { return }
-                connection.cancel()
-                continuation.resume(throwing: TCPError.timeout)
-            }
+            // Streams so STARTTLS can upgrade later on macOS 14.
+            try await connectStreams(host: host, port: port, useTLS: false, timeout: timeout)
         }
     }
 
@@ -104,39 +75,43 @@ actor TCPClient {
 
     /// Upgrade a plain TCP connection to TLS (IMAP/SMTP STARTTLS).
     func startTLS(timeout: TimeInterval = 30) async throws {
-        guard let connection else { throw TCPError.notConnected }
-        let allowInsecure = Self.isLoopback(connectedHost)
-        let options = Self.tlsOptions(allowInsecure: allowInsecure)
-
+        // NWConnection cannot upgrade mid-stream on macOS 14 SDKs (startTLS is macOS 15+).
+        // Plain / STARTTLS connections always use Foundation streams for that reason.
+        guard let input = inputStream, let output = outputStream else {
+            throw TCPError.connectionFailed(
+                "STARTTLS requires a plain stream connection. Reconnect with STARTTLS or None security."
+            )
+        }
+        let host = connectedHost
+        let allowInsecure = allowInsecureTLS
+        buffer.removeAll(keepingCapacity: true)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let once = ResumeOnce()
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    guard once.mark() else { return }
-                    continuation.resume()
-                case .failed(let error):
-                    guard once.mark() else { return }
-                    continuation.resume(throwing: TCPError.connectionFailed(error.localizedDescription))
-                case .cancelled:
-                    guard once.mark() else { return }
-                    continuation.resume(throwing: TCPError.closed)
-                default:
-                    break
+            streamQueue.async {
+                Self.applyStreamTLS(
+                    input: input,
+                    output: output,
+                    host: host,
+                    allowInsecure: allowInsecure
+                )
+                // Handshake completes on the next I/O; probe stream status after enabling TLS.
+                if output.streamStatus == .error {
+                    let message = (output.streamError as NSError?)?.localizedDescription ?? "TLS upgrade failed."
+                    continuation.resume(throwing: TCPError.connectionFailed(message))
+                    return
                 }
-            }
-            connection.startTLS(options)
-
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                guard once.mark() else { return }
-                continuation.resume(throwing: TCPError.timeout)
+                continuation.resume()
             }
         }
+        _ = timeout
     }
 
     func send(_ string: String) async throws {
-        guard let connection else { throw TCPError.notConnected }
         guard let data = string.data(using: .utf8) else { throw TCPError.encoding }
+        if outputStream != nil {
+            try await sendStreams(data)
+            return
+        }
+        guard let connection else { throw TCPError.notConnected }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             connection.send(content: data, completion: .contentProcessed { error in
                 if let error {
@@ -207,22 +182,155 @@ actor TCPClient {
     func close() {
         connection?.cancel()
         connection = nil
+        inputStream?.close()
+        outputStream?.close()
+        inputStream = nil
+        outputStream = nil
         buffer = Data()
         connectedHost = ""
+        allowInsecureTLS = false
     }
 
-    private func extractLine() throws -> String? {
-        guard let range = buffer.range(of: Data([0x0D, 0x0A])) else { return nil }
-        let lineData = buffer.subdata(in: buffer.startIndex..<range.lowerBound)
-        buffer.removeSubrange(buffer.startIndex..<range.upperBound)
-        guard let line = String(data: lineData, encoding: .utf8)
-                ?? String(data: lineData, encoding: .isoLatin1) else {
-            throw TCPError.encoding
+    // MARK: - NWConnection (implicit TLS)
+
+    private func connectNW(host: String, port: Int, useTLS: Bool, timeout: TimeInterval) async throws {
+        let parameters: NWParameters
+        if useTLS {
+            parameters = NWParameters(
+                tls: Self.tlsOptions(allowInsecure: allowInsecureTLS),
+                tcp: NWProtocolTCP.Options()
+            )
+        } else {
+            parameters = .tcp
         }
-        return line
+        parameters.includePeerToPeer = false
+
+        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else {
+            throw TCPError.connectionFailed("Invalid port \(port)")
+        }
+
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
+        self.connection = connection
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let once = ResumeOnce()
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    guard once.mark() else { return }
+                    continuation.resume()
+                case .failed(let error):
+                    guard once.mark() else { return }
+                    continuation.resume(throwing: TCPError.connectionFailed(Self.friendlyConnectError(error, host: host)))
+                case .cancelled:
+                    guard once.mark() else { return }
+                    continuation.resume(throwing: TCPError.closed)
+                default:
+                    break
+                }
+            }
+            connection.start(queue: .global(qos: .userInitiated))
+
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                guard once.mark() else { return }
+                connection.cancel()
+                continuation.resume(throwing: TCPError.timeout)
+            }
+        }
+    }
+
+    // MARK: - Foundation streams (plain + STARTTLS)
+
+    private func connectStreams(host: String, port: Int, useTLS: Bool, timeout: TimeInterval) async throws {
+        var input: InputStream?
+        var output: OutputStream?
+        Stream.getStreamsToHost(withName: host, port: port, inputStream: &input, outputStream: &output)
+        guard let input, let output else {
+            throw TCPError.connectionFailed("Could not open TCP streams to \(host):\(port).")
+        }
+
+        let allowInsecure = Self.isLoopback(host)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            streamQueue.async {
+                if useTLS {
+                    Self.applyStreamTLS(
+                        input: input,
+                        output: output,
+                        host: host,
+                        allowInsecure: allowInsecure
+                    )
+                }
+                input.open()
+                output.open()
+
+                let deadline = Date().addingTimeInterval(timeout)
+                while true {
+                    let inStatus = input.streamStatus
+                    let outStatus = output.streamStatus
+                    if inStatus == .open && outStatus == .open {
+                        continuation.resume()
+                        return
+                    }
+                    if inStatus == .error || outStatus == .error {
+                        let message = (input.streamError ?? output.streamError)?.localizedDescription
+                            ?? "Stream connection failed."
+                        continuation.resume(throwing: TCPError.connectionFailed(
+                            allowInsecure
+                                ? "\(message) — Nothing is listening on \(host). For Proton Mail, install and open Proton Mail Bridge."
+                                : message
+                        ))
+                        return
+                    }
+                    if Date() > deadline {
+                        continuation.resume(throwing: TCPError.timeout)
+                        return
+                    }
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
+        }
+
+        self.inputStream = input
+        self.outputStream = output
+    }
+
+    private func sendStreams(_ data: Data) async throws {
+        guard let output = outputStream else { throw TCPError.notConnected }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            streamQueue.async {
+                var offset = 0
+                let bytes = [UInt8](data)
+                while offset < bytes.count {
+                    if output.streamStatus == .error || output.streamStatus == .closed {
+                        let message = (output.streamError as NSError?)?.localizedDescription ?? "Stream write failed."
+                        continuation.resume(throwing: TCPError.connectionFailed(message))
+                        return
+                    }
+                    let written = bytes.withUnsafeBytes { raw -> Int in
+                        guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return -1 }
+                        return output.write(base.advanced(by: offset), maxLength: bytes.count - offset)
+                    }
+                    if written < 0 {
+                        let message = (output.streamError as NSError?)?.localizedDescription ?? "Stream write failed."
+                        continuation.resume(throwing: TCPError.connectionFailed(message))
+                        return
+                    }
+                    if written == 0 {
+                        Thread.sleep(forTimeInterval: 0.01)
+                        continue
+                    }
+                    offset += written
+                }
+                continuation.resume()
+            }
+        }
     }
 
     private func receiveMore(timeout: TimeInterval) async throws {
+        if inputStream != nil {
+            try await receiveMoreStreams(timeout: timeout)
+            return
+        }
         guard let connection else { throw TCPError.notConnected }
         let chunk: Data = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             let once = ResumeOnce()
@@ -245,6 +353,85 @@ actor TCPClient {
         }
         if !chunk.isEmpty {
             buffer.append(chunk)
+        }
+    }
+
+    private func receiveMoreStreams(timeout: TimeInterval) async throws {
+        guard let input = inputStream else { throw TCPError.notConnected }
+        let chunk: Data = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+            streamQueue.async {
+                let deadline = Date().addingTimeInterval(timeout)
+                var scratch = [UInt8](repeating: 0, count: 64 * 1024)
+                while true {
+                    if input.hasBytesAvailable {
+                        let read = input.read(&scratch, maxLength: scratch.count)
+                        if read < 0 {
+                            let message = (input.streamError as NSError?)?.localizedDescription ?? "Stream read failed."
+                            continuation.resume(throwing: TCPError.connectionFailed(message))
+                            return
+                        }
+                        if read == 0 {
+                            continuation.resume(throwing: TCPError.closed)
+                            return
+                        }
+                        continuation.resume(returning: Data(scratch[0..<read]))
+                        return
+                    }
+                    if input.streamStatus == .error {
+                        let message = (input.streamError as NSError?)?.localizedDescription ?? "Stream read failed."
+                        continuation.resume(throwing: TCPError.connectionFailed(message))
+                        return
+                    }
+                    if input.streamStatus == .atEnd || input.streamStatus == .closed {
+                        continuation.resume(throwing: TCPError.closed)
+                        return
+                    }
+                    if Date() > deadline {
+                        continuation.resume(throwing: TCPError.timeout)
+                        return
+                    }
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
+        }
+        if !chunk.isEmpty {
+            buffer.append(chunk)
+        }
+    }
+
+    private func extractLine() throws -> String? {
+        guard let range = buffer.range(of: Data([0x0D, 0x0A])) else { return nil }
+        let lineData = buffer.subdata(in: buffer.startIndex..<range.lowerBound)
+        buffer.removeSubrange(buffer.startIndex..<range.upperBound)
+        guard let line = String(data: lineData, encoding: .utf8)
+                ?? String(data: lineData, encoding: .isoLatin1) else {
+            throw TCPError.encoding
+        }
+        return line
+    }
+
+    private static func applyStreamTLS(
+        input: InputStream,
+        output: OutputStream,
+        host: String,
+        allowInsecure: Bool
+    ) {
+        let level = StreamSocketSecurityLevel.negotiatedSSL
+        input.setProperty(level, forKey: .socketSecurityLevelKey)
+        output.setProperty(level, forKey: .socketSecurityLevelKey)
+
+        var settings: [String: Any] = [:]
+        if !host.isEmpty {
+            settings[kCFStreamSSLPeerName as String] = host as NSString
+        }
+        if allowInsecure {
+            // Proton Mail Bridge uses a local self-signed certificate.
+            settings[kCFStreamSSLValidatesCertificateChain as String] = kCFBooleanFalse!
+            settings[kCFStreamSSLPeerName as String] = kCFNull!
+        }
+        if !settings.isEmpty {
+            input.setProperty(settings, forKey: kCFStreamPropertySSLSettings as Stream.PropertyKey)
+            output.setProperty(settings, forKey: kCFStreamPropertySSLSettings as Stream.PropertyKey)
         }
     }
 

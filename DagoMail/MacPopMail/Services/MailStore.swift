@@ -394,25 +394,25 @@ final class MailStore: ObservableObject {
     private func persistMessages() throws {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let data = try encoder.encode(messages)
-        try data.write(to: messagesURL, options: .atomic)
+        try data.write(to: messagesURL, options: Data.WritingOptions.atomic)
     }
 
     private func persistAccounts() throws {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let payload = AccountsFile(accounts: accounts, defaultAccountID: defaultAccountID)
         let data = try encoder.encode(payload)
-        try data.write(to: accountsURL, options: .atomic)
+        try data.write(to: accountsURL, options: Data.WritingOptions.atomic)
         // Keep a best-effort legacy mirror so older tooling still sees something.
         if let primary = accounts.first(where: { $0.id == defaultAccountID }) ?? accounts.first {
             let legacy = try encoder.encode(primary)
-            try legacy.write(to: accountURL, options: .atomic)
+            try legacy.write(to: accountURL, options: Data.WritingOptions.atomic)
         }
     }
 
     private func persistCustomFolders() throws {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let data = try encoder.encode(customFolders)
-        try data.write(to: customFoldersURL, options: .atomic)
+        try data.write(to: customFoldersURL, options: Data.WritingOptions.atomic)
     }
 
     private func pruneOrphanCustomFolderSelection() {

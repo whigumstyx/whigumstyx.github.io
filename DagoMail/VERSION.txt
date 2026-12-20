@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v201-content-rule-store
+DagoMail build stamp: 2026-12-20-dagomail-v202-build-fixes
