@@ -36,6 +36,9 @@ struct EventEditorView: View {
 
     private let labelWidth: CGFloat = 88
 
+    /// Outer inset so labels / fields never sit on the dialog edge.
+    private let chromeInset: CGFloat = 28
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -44,20 +47,20 @@ struct EventEditorView: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 6)
+            .padding(.horizontal, chromeInset)
+            .padding(.top, 22)
+            .padding(.bottom, 10)
 
             // Title uses Month font (header), one step larger / semibold.
             TextField("New Event", text: $titleText)
                 .font(appearance.calendarMonthTitleFont)
                 .textFieldStyle(.roundedBorder)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 10)
+                .padding(.horizontal, chromeInset)
+                .padding(.bottom, 12)
 
             toolbar
-                .padding(.horizontal, 12)
-                .padding(.bottom, 10)
+                .padding(.horizontal, chromeInset)
+                .padding(.bottom, 14)
 
             // Form stays compact; description editor fills remaining height.
             VStack(alignment: .leading, spacing: 10) {
@@ -66,19 +69,24 @@ struct EventEditorView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 footerChecks
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
+            .padding(.horizontal, chromeInset)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(width: 680, height: 820)
+        .frame(width: 720, height: 840)
         .background(Color(nsColor: .windowBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .overlay {
             if isFileDropTargeted {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
-                    .padding(4)
-                    .background(Color.accentColor.opacity(0.08).padding(4))
+                    .padding(8)
+                    .background(Color.accentColor.opacity(0.08).padding(8))
                     .allowsHitTesting(false)
             }
         }
@@ -121,69 +129,129 @@ struct EventEditorView: View {
     // MARK: - Toolbar
 
     private var toolbar: some View {
-        HStack(spacing: 6) {
-            Button(action: saveAndClose) {
-                Label("Save and Close", systemImage: "square.and.arrow.down")
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+        HStack(spacing: 8) {
+            toolbarActionButton(
+                title: "Save and Close",
+                systemImage: "square.and.arrow.down",
+                selected: false,
+                role: .primary
+            ) {
+                saveAndClose()
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color(nsColor: .systemBlue))
-            .controlSize(.regular)
             .keyboardShortcut("s", modifiers: .command)
 
-            Button {
+            toolbarActionButton(
+                title: "Invite Attendees",
+                systemImage: "person.badge.plus",
+                selected: detailTab == .attendees,
+                role: .selectable
+            ) {
                 detailTab = .attendees
-            } label: {
-                Label("Invite Attendees", systemImage: "person.badge.plus")
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
 
-            Button {
+            toolbarActionButton(
+                title: "Privacy",
+                systemImage: isPrivate ? "lock.fill" : "lock",
+                selected: isPrivate,
+                role: .selectable
+            ) {
                 isPrivate.toggle()
-            } label: {
-                Label("Privacy", systemImage: isPrivate ? "lock.fill" : "lock")
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .foregroundStyle(isPrivate ? appearance.accentColor : .primary)
 
-            Button {
+            toolbarActionButton(
+                title: "Attach",
+                systemImage: "paperclip",
+                selected: detailTab == .attachments,
+                role: .selectable
+            ) {
+                detailTab = .attachments
                 pickAttachments()
-            } label: {
-                Label("Attach", systemImage: "paperclip")
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
 
-            Button(action: deleteAndClose) {
-                Label("Delete", systemImage: "trash")
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+            toolbarActionButton(
+                title: "Delete",
+                systemImage: "trash",
+                selected: false,
+                role: .destructive
+            ) {
+                deleteAndClose()
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .tint(.red)
-            .foregroundStyle(.red)
 
-            Button(action: closeEditor) {
-                Label("Cancel", systemImage: "xmark")
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+            toolbarActionButton(
+                title: "Cancel",
+                systemImage: "xmark",
+                selected: false,
+                role: .cancel
+            ) {
+                closeEditor()
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
             .keyboardShortcut(.cancelAction)
 
             Spacer(minLength: 0)
         }
+    }
+
+    private enum ToolbarButtonRole {
+        case primary
+        case selectable
+        case destructive
+        case cancel
+    }
+
+    /// Blue fill follows the current selection (Invite / Privacy / Attach), not only Save.
+    private func toolbarActionButton(
+        title: String,
+        systemImage: String,
+        selected: Bool,
+        role: ToolbarButtonRole,
+        action: @escaping () -> Void
+    ) -> some View {
+        let filled: Bool = {
+            switch role {
+            case .primary: return true
+            case .selectable: return selected
+            case .destructive, .cancel: return false
+            }
+        }()
+
+        return Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(toolbarFill(role: role, filled: filled))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(toolbarStroke(role: role, filled: filled), lineWidth: 1)
+                }
+                .foregroundStyle(toolbarForeground(role: role, filled: filled))
+        }
+        .buttonStyle(.plain)
+        .controlSize(.regular)
+        .help(title)
+    }
+
+    private func toolbarFill(role: ToolbarButtonRole, filled: Bool) -> Color {
+        if filled {
+            return role == .destructive ? Color.red.opacity(0.85) : Color(nsColor: .systemBlue)
+        }
+        return Color(nsColor: .controlBackgroundColor).opacity(0.55)
+    }
+
+    private func toolbarStroke(role: ToolbarButtonRole, filled: Bool) -> Color {
+        if filled { return Color.clear }
+        if role == .destructive { return Color.red.opacity(0.55) }
+        return Color(nsColor: .separatorColor).opacity(0.7)
+    }
+
+    private func toolbarForeground(role: ToolbarButtonRole, filled: Bool) -> Color {
+        if filled { return .white }
+        if role == .destructive { return .red }
+        return .primary
     }
 
     // MARK: - Form
@@ -305,20 +373,22 @@ struct EventEditorView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(EventEditorTab.allCases) { tab in
+                    let selected = detailTab == tab
                     Button {
                         detailTab = tab
                     } label: {
                         Text(tab.label)
-                            .font(appearance.calendarEventFont.weight(detailTab == tab ? .semibold : .regular))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .font(appearance.calendarEventFont.weight(selected ? .semibold : .regular))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
                             .background(
                                 Capsule(style: .continuous)
-                                    .fill(detailTab == tab ? Color(nsColor: .controlBackgroundColor) : Color.clear)
+                                    .fill(selected ? Color(nsColor: .systemBlue) : Color.clear)
                             )
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(selected ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
+                    .help(tab.label)
                 }
                 Spacer(minLength: 0)
             }
