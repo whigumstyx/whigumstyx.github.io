@@ -7,8 +7,11 @@ struct FontControlsPanel: View {
     var mailboxTitle: String = "Mailbox font"
     var headerTitle: String = "Header font"
     var readingTitle: String = "Reading font"
+    var topTabsTitle: String = "Top tabs font"
     /// When false, the third (reading/body) picker is omitted — e.g. Calendar where events use Month font.
     var showsReadingFont: Bool = true
+    /// When false, hide Email / Address Book / Calendar / Browser tab font controls.
+    var showsTopTabsFont: Bool = true
 
     @AppStorage private var fontControlsExpanded: Bool
 
@@ -18,7 +21,9 @@ struct FontControlsPanel: View {
         mailboxTitle: String = "Mailbox font",
         headerTitle: String = "Header font",
         readingTitle: String = "Reading font",
+        topTabsTitle: String = "Top tabs font",
         showsReadingFont: Bool = true,
+        showsTopTabsFont: Bool = true,
         defaultExpanded: Bool = true
     ) {
         self.appearance = appearance
@@ -26,7 +31,9 @@ struct FontControlsPanel: View {
         self.mailboxTitle = mailboxTitle
         self.headerTitle = headerTitle
         self.readingTitle = readingTitle
+        self.topTabsTitle = topTabsTitle
         self.showsReadingFont = showsReadingFont
+        self.showsTopTabsFont = showsTopTabsFont
         _fontControlsExpanded = AppStorage(wrappedValue: defaultExpanded, storageKey)
     }
 
@@ -58,6 +65,14 @@ struct FontControlsPanel: View {
             if fontControlsExpanded {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        if showsTopTabsFont {
+                            fontPickerBlock(
+                                title: topTabsTitle,
+                                family: $appearance.workspaceTabFontName,
+                                size: $appearance.workspaceTabFontSize,
+                                sizes: AppearanceSettings.workspaceTabSizes
+                            )
+                        }
                         fontPickerBlock(
                             title: mailboxTitle,
                             family: $appearance.uiFontName,
@@ -83,7 +98,7 @@ struct FontControlsPanel: View {
                     .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 280)
+                .frame(maxHeight: 320)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }

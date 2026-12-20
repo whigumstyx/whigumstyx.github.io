@@ -45,11 +45,7 @@ struct SidebarView: View {
                             .font(appearance.uiFont)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(
-                        appearance.themeTemplate.tintsMailboxIcons
-                            ? appearance.secondaryAccent
-                            : appearance.accentColor
-                    )
+                    .foregroundStyle(appearance.mailboxIconColor)
                     .padding(.leading, 12)
                     .selectionDisabled()
                 }
@@ -285,7 +281,7 @@ struct SidebarView: View {
                 // Italian / TRON: themed mailbox + folder icons; MacMail custom folders use secondary.
                 .foregroundStyle(
                     appearance.themeTemplate.tintsMailboxIcons || folder.isCustom
-                        ? appearance.secondaryAccent
+                        ? appearance.mailboxIconColor
                         : appearance.accentColor
                 )
         }

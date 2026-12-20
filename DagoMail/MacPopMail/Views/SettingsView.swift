@@ -452,10 +452,32 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Mailbox, header (subject/From/To/Date), and reading fonts are at the bottom of the mailbox sidebar.")
+            Text("Top tabs, mailbox, header (subject/From/To/Date), and reading fonts are at the bottom of the mailbox sidebar (Fonts). Top tab icons use the same color as the Inbox icon.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Top tabs font")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Picker("Top tabs family", selection: $appearance.workspaceTabFontName) {
+                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+
+                Picker("Top tabs size", selection: $appearance.workspaceTabFontSize) {
+                    ForEach(AppearanceSettings.workspaceTabSizes, id: \.self) { value in
+                        Text("\(Int(value)) pt").tag(value)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+            }
         }
 
         fieldGroup("Compose · Giphy") {

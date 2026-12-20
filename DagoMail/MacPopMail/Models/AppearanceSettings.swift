@@ -32,6 +32,15 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(headerFontSize, forKey: Keys.headerFontSize) }
     }
 
+    /// Email / Address Book / Calendar / Browser workspace tabs in the top chrome.
+    @Published var workspaceTabFontName: String {
+        didSet { UserDefaults.standard.set(workspaceTabFontName, forKey: Keys.workspaceTabFontName) }
+    }
+
+    @Published var workspaceTabFontSize: Double {
+        didSet { UserDefaults.standard.set(workspaceTabFontSize, forKey: Keys.workspaceTabFontSize) }
+    }
+
     @Published var themeTemplate: AppThemeTemplate {
         didSet { UserDefaults.standard.set(themeTemplate.rawValue, forKey: Keys.themeTemplate) }
     }
@@ -55,6 +64,8 @@ final class AppearanceSettings: ObservableObject {
     static let bodySizes: [Double] = [12, 13, 14, 15, 16, 18, 20, 22, 24]
     static let uiSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18]
     static let headerSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18, 20]
+    /// Default 17 = previous fixed 15pt label + two sizes.
+    static let workspaceTabSizes: [Double] = [13, 14, 15, 16, 17, 18, 19, 20, 22, 24]
 
     private enum Keys {
         static let bodyFontName = "dagomail.bodyFontName"
@@ -63,6 +74,8 @@ final class AppearanceSettings: ObservableObject {
         static let uiFontSize = "dagomail.uiFontSize"
         static let headerFontName = "dagomail.headerFontName"
         static let headerFontSize = "dagomail.headerFontSize"
+        static let workspaceTabFontName = "dagomail.workspaceTabFontName"
+        static let workspaceTabFontSize = "dagomail.workspaceTabFontSize"
         static let themeTemplate = "dagomail.themeTemplate"
     }
 
@@ -79,6 +92,12 @@ final class AppearanceSettings: ObservableObject {
             ?? "System"
         let headerSize = defaults.double(forKey: Keys.headerFontSize)
         headerFontSize = headerSize > 0 ? headerSize : (uiSize > 0 ? uiSize : 13)
+        workspaceTabFontName = defaults.string(forKey: Keys.workspaceTabFontName)
+            ?? defaults.string(forKey: Keys.uiFontName)
+            ?? "System"
+        let tabSize = defaults.double(forKey: Keys.workspaceTabFontSize)
+        // First launch / unset: two steps larger than the old hardcoded 15pt tabs.
+        workspaceTabFontSize = tabSize > 0 ? tabSize : 17
         // Italian is the app default; legacy "Default" migrates to MacMail.
         let storedTheme = defaults.string(forKey: Keys.themeTemplate)
         themeTemplate = AppThemeTemplate.fromStored(storedTheme)
@@ -95,6 +114,11 @@ final class AppearanceSettings: ObservableObject {
     var sidebarBackground: Color { themeTemplate.sidebarBackground }
     var showsLayoutOutlines: Bool { themeTemplate.showsLayoutOutlines }
     var preferredColorScheme: ColorScheme? { themeTemplate.preferredColorScheme }
+
+    /// Same tint as Inbox / mailbox SF Symbols in the sidebar.
+    var mailboxIconColor: Color {
+        themeTemplate.tintsMailboxIcons ? secondaryAccent : accentColor
+    }
 
     var bodyFont: Font {
         font(named: bodyFontName, size: bodyFontSize)
@@ -120,6 +144,16 @@ final class AppearanceSettings: ObservableObject {
 
     var uiFontCaption: Font {
         font(named: uiFontName, size: max(10, uiFontSize - 2))
+    }
+
+    /// Top workspace tab labels (Email / Address Book / Calendar / Browser).
+    var workspaceTabFont: Font {
+        font(named: workspaceTabFontName, size: workspaceTabFontSize, weight: .semibold)
+    }
+
+    /// Icon size paired with the top tab label (slightly smaller than the text).
+    var workspaceTabIconPointSize: CGFloat {
+        CGFloat(max(12, workspaceTabFontSize - 1))
     }
 
     var headerFont: Font {
@@ -180,6 +214,11 @@ final class AppearanceSettings: ObservableObject {
     func bumpUISize(_ delta: Double) {
         let next = min(22, max(10, uiFontSize + delta))
         uiFontSize = next
+    }
+
+    func bumpWorkspaceTabSize(_ delta: Double) {
+        let next = min(28, max(12, workspaceTabFontSize + delta))
+        workspaceTabFontSize = next
     }
 
     private func font(named name: String, size: Double, weight: Font.Weight = .regular) -> Font {

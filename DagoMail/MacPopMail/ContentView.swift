@@ -270,14 +270,15 @@ struct ContentView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: tab.systemImage)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: appearance.workspaceTabIconPointSize, weight: .semibold))
+                            .foregroundStyle(appearance.mailboxIconColor)
                         Text(tab.rawValue)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(appearance.workspaceTabFont)
+                            .foregroundStyle(tabLabelForeground(active: active))
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .foregroundStyle(tabForeground(active: active))
                     .background(tabBackground(active: active))
                     .overlay {
                         if appearance.themeTemplate == .tron {
@@ -296,7 +297,7 @@ struct ContentView: View {
         }
     }
 
-    private func tabForeground(active: Bool) -> Color {
+    private func tabLabelForeground(active: Bool) -> Color {
         if appearance.themeTemplate == .tron {
             return active ? AppThemeTemplate.tronPanel : AppThemeTemplate.tronCyanSoft
         }
