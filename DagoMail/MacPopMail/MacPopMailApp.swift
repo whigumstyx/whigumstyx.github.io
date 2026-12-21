@@ -5,17 +5,8 @@ final class DagoMailAppDelegate: NSObject, NSApplicationDelegate {
     private var unreadBadgeObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Safe here — NSApp is ready. Setting the icon in App.init() can crash launch.
-        // Prefer AppIcon (transparent continuous corners). Avoid square opaque logos —
-        // applicationIconImage is shown as-is without macOS re-masking the dock squircle.
-        if let named = NSImage(named: "AppIcon"), named.isValid {
-            NSApp.applicationIconImage = named
-        } else if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-                  let icns = NSImage(contentsOf: url), icns.isValid {
-            NSApp.applicationIconImage = icns
-        } else if let named = NSImage(named: "DagoMailLogo"), named.isValid {
-            NSApp.applicationIconImage = named
-        }
+        // Do not set NSApp.applicationIconImage — that bypasses macOS Dock/Finder
+        // squircle masking and shows a raw square. The asset-catalog AppIcon is enough.
 
         unreadBadgeObserver = NotificationCenter.default.addObserver(
             forName: .dagoMailUnreadInboxCountDidChange,
