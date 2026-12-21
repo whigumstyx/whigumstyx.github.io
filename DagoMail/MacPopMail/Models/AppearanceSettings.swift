@@ -239,6 +239,11 @@ final class AppearanceSettings: ObservableObject {
         font(named: headerFontName, size: headerFontSize + 1, weight: .semibold)
     }
 
+    /// Left “W 49” column — five points below Month / Event font.
+    var calendarWeekNumberFont: Font {
+        font(named: headerFontName, size: max(8, headerFontSize - 5), weight: .medium)
+    }
+
     func setCalendarSelectedDateColor(_ color: Color) {
         calendarSelectedDateColorRGB = Self.rgb(from: color) ?? calendarSelectedDateColorRGB
     }

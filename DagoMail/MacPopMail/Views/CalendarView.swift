@@ -655,8 +655,10 @@ struct CalendarView: View {
             number = ""
         }
         return Text(number)
-            .font(.system(size: 9, weight: .medium))
+            .font(appearance.calendarWeekNumberFont)
             .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .frame(width: 36)
             .frame(maxHeight: .infinity)
             .background(appearance.themeTemplate.chromeBackground.opacity(0.28))
