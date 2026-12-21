@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-21-dagomail-v240-display-settings
+DagoMail build stamp: 2026-12-21-dagomail-v241-settings-avatars

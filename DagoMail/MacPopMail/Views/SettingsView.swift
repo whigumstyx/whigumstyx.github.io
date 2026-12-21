@@ -871,11 +871,14 @@ struct SettingsView: View {
                 }
             }
         } label: {
-            ContactAvatarView(contact: contact, size: 36, showsContactMenu: false)
+            // Hard 48×48 — Menu labels otherwise grow to the NSImage’s intrinsic size.
+            ContactAvatarView(contact: contact, size: 48, showsContactMenu: false)
                 .environmentObject(savedAddresses)
+                .frame(width: 48, height: 48)
+                .clipped()
                 .overlay {
                     if photoDropTargetID == contact.id {
-                        let shape = RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous)
+                        let shape = RoundedRectangle(cornerRadius: 48 * 0.22, style: .continuous)
                         shape
                             .strokeBorder(Color.accentColor, lineWidth: 2.5)
                             .background(shape.fill(Color.accentColor.opacity(0.18)))
@@ -883,6 +886,7 @@ struct SettingsView: View {
                 }
         }
         .menuStyle(.borderlessButton)
+        .fixedSize()
         .help("Contact photo — drop an image to replace, then resize into the rounded square")
         .onDrop(
             of: ContactImageDrop.contentTypes,
