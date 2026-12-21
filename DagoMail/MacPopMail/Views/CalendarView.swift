@@ -504,6 +504,7 @@ struct CalendarView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .contextMenu { eventContextMenu(event) }
                             Divider().overlay(appearance.themeTemplate.hairline.opacity(0.5))
                         }
                     }
@@ -741,6 +742,7 @@ struct CalendarView: View {
                             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { eventContextMenu(event) }
                 }
                 if dayEvents.count > 3 {
                     Text("+\(dayEvents.count - 3) more")
@@ -769,9 +771,7 @@ struct CalendarView: View {
             .onTapGesture(count: 2) { beginNewEvent(on: day) }
             .onTapGesture(count: 1) { calendarStore.selectDay(day) }
             .contextMenu {
-                Button("New Event") {
-                    beginNewEvent(on: day)
-                }
+                dayContextMenu(day)
             }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityLabel("\(cal.component(.day, from: day))")
@@ -846,9 +846,7 @@ struct CalendarView: View {
         .onTapGesture(count: 2) { beginNewEvent(on: day) }
         .onTapGesture(count: 1) { calendarStore.selectDay(day) }
         .contextMenu {
-            Button("New Event") {
-                beginNewEvent(on: day)
-            }
+            dayContextMenu(day)
         }
     }
 
@@ -884,10 +882,29 @@ struct CalendarView: View {
             )
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            Button("Edit") { beginEdit(event) }
-            Button("Delete", role: .destructive) {
-                calendarStore.deleteEvent(event.id)
+        .contextMenu { eventContextMenu(event) }
+    }
+
+    @ViewBuilder
+    private func eventContextMenu(_ event: CalendarEvent) -> some View {
+        Button("Edit") { beginEdit(event) }
+        Button("Copy Event") {
+            calendarStore.copyEvent(event)
+        }
+        Divider()
+        Button("Delete", role: .destructive) {
+            calendarStore.deleteEvent(event.id)
+        }
+    }
+
+    @ViewBuilder
+    private func dayContextMenu(_ day: Date) -> some View {
+        Button("New Event") {
+            beginNewEvent(on: day)
+        }
+        if calendarStore.clipboardEvent != nil {
+            Button("Paste Event") {
+                _ = calendarStore.pasteEvent(on: day)
             }
         }
     }

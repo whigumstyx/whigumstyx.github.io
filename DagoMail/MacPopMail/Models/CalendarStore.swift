@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 
@@ -16,6 +17,8 @@ final class CalendarStore: ObservableObject {
     @Published var eventFilter: CalendarEventFilter = .next7Days
     @Published var eventSearch = ""
     @Published var showCompletedTasks = false
+    /// Last event put on the in-app clipboard via Copy Event (not persisted).
+    @Published private(set) var clipboardEvent: CalendarEvent?
 
     private enum Keys {
         static let calendars = "dagomail.calendars"
@@ -316,6 +319,57 @@ final class CalendarStore: ObservableObject {
         events.removeAll { $0.id == id }
         if selectedEventID == id { selectedEventID = nil }
         save()
+    }
+
+    /// Copy an event for Paste Event / the system pasteboard (title, times, details as text).
+    func copyEvent(_ event: CalendarEvent) {
+        clipboardEvent = event
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = event.allDay ? .none : .short
+        var lines = [
+            event.title,
+            event.allDay
+                ? "All day · \(formatter.string(from: event.start))"
+                : "\(formatter.string(from: event.start)) – \(formatter.string(from: event.end))",
+        ]
+        if !event.location.isEmpty {
+            lines.append("Location: \(event.location)")
+        }
+        if !event.notes.isEmpty {
+            lines.append(event.notes)
+        }
+        let text = lines.joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Paste the copied event onto `day`, preserving duration and clock time.
+    @discardableResult
+    func pasteEvent(on day: Date) -> CalendarEvent? {
+        guard let template = clipboardEvent else { return nil }
+        let cal = Calendar.current
+        let dayOffset = cal.startOfDay(for: day).timeIntervalSince(cal.startOfDay(for: template.start))
+        let pasted = addEvent(
+            title: template.title,
+            start: template.start.addingTimeInterval(dayOffset),
+            end: template.end.addingTimeInterval(dayOffset),
+            allDay: template.allDay,
+            calendarID: template.calendarID,
+            notes: template.notes,
+            location: template.location,
+            category: template.category,
+            repeatRule: template.repeatRule,
+            reminder: template.reminder,
+            isPrivate: template.isPrivate,
+            attendees: template.attendees,
+            attachments: template.attachments,
+            notifyAttendees: template.notifyAttendees,
+            separateInvitation: template.separateInvitation,
+            disallowCounter: template.disallowCounter
+        )
+        selectDay(pasted.start)
+        return pasted
     }
 
     func toggleCalendarVisibility(_ id: UUID) {
