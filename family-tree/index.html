@@ -19,7 +19,7 @@ header{padding:10px 18px 4px}
 header.compact h1{font-family:var(--tree-font),Georgia,serif;font-size:clamp(1.35rem,3.4vw,1.8rem);margin:0;color:#8a3b28;font-weight:700;letter-spacing:.01em}
 .viewbar{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin:0;padding:6px 2px}
 .viewbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;font-weight:600;color:#8a3b28}
-.viewbar select{font:inherit;padding:6px 12px;border:1.5px solid #8c3b24;border-radius:999px;background:#fffaf3;color:#6d2c1e;box-shadow:inset 0 0 0 1px rgba(198,161,91,.7)}
+.viewbar select{font:inherit;padding:6px 12px;border:1.5px solid #8c3b24;border-radius:6px;background:#fffaf3;color:#6d2c1e;box-shadow:inset 0 0 0 1px rgba(198,161,91,.7)}
 .typebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;padding:0 2px 4px}
 .typebar-label{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#8a3b28}
 .summary{margin:0;color:#4e463c;max-width:1000px}
@@ -43,7 +43,7 @@ h2::after{content:"";display:block;width:88px;height:3px;margin-top:4px;backgrou
 p.help{margin:4px 0 8px;color:#3f382f}
 p.legend{margin:8px 0 0;color:#4e463c;font-size:13px}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-button{font:inherit;font-size:14px;padding:7px 16px;border:1.5px solid #8c3b24;border-radius:999px;background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%);color:#6d2c1e;cursor:pointer;white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,252,245,.95),inset 0 0 0 1px rgba(198,161,91,.75),0 1px 0 rgba(92,42,22,.14);letter-spacing:.02em}
+button{font:inherit;font-size:14px;padding:7px 16px;border:1.5px solid #8c3b24;border-radius:6px;background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%);color:#6d2c1e;cursor:pointer;white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,252,245,.95),inset 0 0 0 1px rgba(198,161,91,.75),0 1px 0 rgba(92,42,22,.14);letter-spacing:.02em}
 button:hover{background-image:linear-gradient(180deg,#fffdf8 0%,#ecd09a 100%)}
 button.quiet{background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%);color:#6d2c1e}
 button.rel{padding:5px 12px}
@@ -186,7 +186,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The ⌖ beside the years brings that card to the top center of the view. Type, under the controls, sets the typeface for the tree and keeps that choice on this browser. The card you open or close stays where it is. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Type, under the controls, sets the typeface for the tree and keeps that choice on this browser. The card you open or close stays where it is. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -306,7 +306,7 @@ function unionLines(f, pid, label) {
   const my = year(f.m); if (my) bits.push("m. " + my);
   if (f.v) { const dv = year(f.v); bits.push(dv ? "divorced " + dv : "divorced"); }
   if (bits.length) out.push({ t: bits.join(" · "), k: 3 });
-  const l = life(s); if (l) out.push({ t: l, k: 3, aim: 1 });
+  const l = life(s); if (l) wrap(l, 12).forEach((t, i) => out.push({ t, k: 3, aim: i === 0 ? 1 : 0 }));
   return out;
 }
 function hasKids(pid) { return (UNIONS[pid] || []).some(f => f.c.length > 0); }
@@ -315,7 +315,7 @@ function linesH(lines) { let h = 0; for (const l of lines) h += LH[l.k]; return 
 function personLines(p) {
   const out = [];
   for (const t of wrap(p.n, 14)) out.push({ t, k: 1 });
-  const l = life(p); if (l) out.push({ t: l, k: 2, aim: 1 });
+  const l = life(p); if (l) wrap(l, 12).forEach((t, i) => out.push({ t, k: 2, aim: i === 0 ? 1 : 0 }));
   if (p.sc) out.push({ t: "step", k: 3 });
   for (const line of serviceLines(p)) out.push(line);
   return out;
@@ -360,6 +360,7 @@ function boxFor(p, withUnions, y, x, expanded) {
     });
   }
   h += hasKids(p.i) ? 36 : 12;
+  if (life(p) && p.r) h += 24;
   if (regions.some(r => !!(PIDX[r.id].wn && PIDX[r.id].wn.length))) h += 18;
   return { key: p.i, id: p.i, kind: "person", x, y, w: W, h, lines, regions, gen: p.g || 0, toggle: hasKids(p.i) ? (expanded ? "-" : "+") : "" };
 }
@@ -713,7 +714,7 @@ function hits() {
 function ancBox(p, extra) {
   const lines = [];
   for (const t of wrap(p.n, 14)) lines.push({ t: t, k: 1 });
-  const l = life(p); if (l) lines.push({ t: l, k: 2, aim: 1 });
+  const l = life(p); if (l) wrap(l, 12).forEach((t, i) => lines.push({ t, k: 2, aim: i === 0 ? 1 : 0 }));
   if (p.ag) lines.push({ t: "ancestor gen " + p.ag, k: 3 });
   if (extra) lines.push({ t: extra, k: 3 });
   const h = 8 + linesH(lines) + 8;
@@ -869,8 +870,8 @@ function renderTree() {
 function renderSib(n) {
   const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")", style: "cursor:pointer" });
   markNode(g, n);
-  g.appendChild(el("rect", { width: n.w, height: n.h, rx: n.h / 2, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.25 }));
-  g.appendChild(el("rect", { x: 1.6, y: 1.6, width: Math.max(0, n.w - 3.2), height: Math.max(0, n.h - 3.2), rx: Math.max(0, (n.h - 3.2) / 2), fill: "none", stroke: "#c6a15b", "stroke-width": 0.8, "pointer-events": "none" }));
+  g.appendChild(el("rect", { width: n.w, height: n.h, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.25 }));
+  g.appendChild(el("rect", { x: 1.6, y: 1.6, width: Math.max(0, n.w - 3.2), height: Math.max(0, n.h - 3.2), rx: 2.5, fill: "none", stroke: "#c6a15b", "stroke-width": 0.8, "pointer-events": "none" }));
   g.appendChild(el("text", { x: n.w / 2, y: 15, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, n.label));
   g.addEventListener("pointerdown", e => e.stopPropagation());
   g.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) toggle(n.id); });
@@ -913,17 +914,17 @@ function renderNode(n, hitset) {
     g.appendChild(el("text", { x: chip ? 12 : 16, y: base, "font-size": l.k === 1 ? 14 : l.k === 2 ? 12.5 : 11.5, "font-weight": l.k === 1 ? 700 : 400, fill: l.k === 3 ? "#5c5147" : "#2b241d", "pointer-events": "none" }, l.t));
   });
   if (!chip && PIDX[n.id] && PIDX[n.id].r) {
-    const yNum = personEnd + LH[2];
-    const xNum = photo ? col.colX - 28 : (aimY >= 0 && Math.abs(aimY - yNum) < 3 ? n.w - 32 : n.w - 8);
+    const yNum = aimY >= 0 ? aimY + 24 : personEnd + LH[2];
+    const xNum = n.w - 8;
     g.appendChild(el("text", { x: xNum, y: yNum, "font-size": 10, "text-anchor": "end", fill: "#8a7d70", "pointer-events": "none" }, "#" + PIDX[n.id].r));
   }
-  if (aimY >= 0) aimMark(g, photo ? col.colX - 16 : n.w - 18, aimY - 12, n.key || n.id);
+  if (aimY >= 0) aimMark(g, n.w - 8, aimY, n.key || n.id);
   if (wns.length > 0) {
     const noteY = n.toggle && n.kind !== "chip" ? n.h - 48 : n.h - 24;
     const bg = el("g", { transform: "translate(12," + noteY + ")", style: "cursor:pointer" });
     bg.setAttribute("data-note", wns.join(","));
-    bg.appendChild(el("rect", { width: bw, height: 18, rx: 9, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.15 }));
-    bg.appendChild(el("rect", { x: 1.5, y: 1.5, width: Math.max(0, bw - 3), height: 15, rx: 7.5, fill: "none", stroke: "#c6a15b", "stroke-width": 0.7, "pointer-events": "none" }));
+    bg.appendChild(el("rect", { width: bw, height: 18, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.15 }));
+    bg.appendChild(el("rect", { x: 1.5, y: 1.5, width: Math.max(0, bw - 3), height: 15, rx: 2.6, fill: "none", stroke: "#c6a15b", "stroke-width": 0.7, "pointer-events": "none" }));
     bg.appendChild(el("text", { x: bw / 2, y: 13, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, "⚠ note " + wns.join(", ")));
     bg.addEventListener("pointerdown", e => e.stopPropagation());
     bg.addEventListener("click", e => { e.stopPropagation(); openPopup(wns); });
@@ -965,12 +966,17 @@ function wrapScreen(g, n) {
   g.appendChild(face);
   return g;
 }
-function aimMark(parent, x, y, key) {
-  const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
+function aimMark(parent, right, midY, key) {
+  const w = 78;
+  const h = 18;
+  const top = Math.max(30, midY - 14);
+  const tg = el("g", { transform: "translate(" + (right - w) + "," + top + ")", style: "cursor:pointer" });
   tg.setAttribute("data-aim", key);
-  tg.appendChild(el("title", {}, "Bring this card to the top center"));
-  tg.appendChild(el("rect", { x: -4, y: -2, width: 24, height: 20, rx: 4, fill: "#fffdf8", "fill-opacity": "0.01", stroke: "none" }));
-  tg.appendChild(el("text", { x: 8, y: 12, "font-size": 15, "text-anchor": "middle", "font-family": "\"Segoe UI Symbol\",\"Apple Symbols\",\"Noto Sans Symbols 2\",sans-serif", fill: "#8a3b28", "pointer-events": "none" }, "⌖"));
+  tg.appendChild(el("title", {}, "Center to Top"));
+  tg.appendChild(el("rect", { width: w, height: h, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.15 }));
+  tg.appendChild(el("rect", { x: 1.4, y: 1.4, width: w - 2.8, height: h - 2.8, rx: 2.6, fill: "none", stroke: "#c6a15b", "stroke-width": 0.7, "pointer-events": "none" }));
+  tg.appendChild(el("text", { x: 11, y: 13, "font-size": 12, "text-anchor": "middle", "font-family": "\"Segoe UI Symbol\",\"Apple Symbols\",\"Noto Sans Symbols 2\",sans-serif", fill: "#6d2c1e", "pointer-events": "none" }, "⌖"));
+  tg.appendChild(el("text", { x: 20, y: 12.5, "font-size": 8.5, "font-weight": 700, fill: "#6d2c1e", "pointer-events": "none" }, "Center to Top"));
   tg.addEventListener("pointerdown", e => e.stopPropagation());
   tg.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) bringCardToTop(key); });
   parent.appendChild(tg);
@@ -991,8 +997,8 @@ function cardButton(parent, x, y, w, label, tip, fn) {
   const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
   tg.setAttribute("data-expand", label);
   tg.appendChild(el("title", {}, tip));
-  tg.appendChild(el("rect", { width: w, height: h, rx: h / 2, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.25 }));
-  tg.appendChild(el("rect", { x: 1.7, y: 1.7, width: Math.max(0, w - 3.4), height: h - 3.4, rx: (h - 3.4) / 2, fill: "none", stroke: "#c6a15b", "stroke-width": 0.8, "pointer-events": "none" }));
+  tg.appendChild(el("rect", { width: w, height: h, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.25 }));
+  tg.appendChild(el("rect", { x: 1.7, y: 1.7, width: Math.max(0, w - 3.4), height: h - 3.4, rx: 2.4, fill: "none", stroke: "#c6a15b", "stroke-width": 0.8, "pointer-events": "none" }));
   const size = label.length > 16 ? 8.5 : 10.5;
   tg.appendChild(el("text", { x: w / 2, y: 14, "font-size": size, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, label));
   tg.addEventListener("pointerdown", e => e.stopPropagation());
