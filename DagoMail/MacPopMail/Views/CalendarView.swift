@@ -727,19 +727,25 @@ struct CalendarView: View {
                         calendarStore.selectDay(day)
                         beginEdit(event)
                     } label: {
-                        Text(event.title)
-                            .font(appearance.calendarEventFont.weight(.medium))
-                            .lineLimit(1)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    // 10% transparent so the grid shows through a bit.
-                                    .fill((calendarStore.color(for: event)?.color ?? accentBlue).opacity(0.9))
-                            )
-                            .foregroundStyle(.white)
-                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        HStack(spacing: 4) {
+                            Text(event.title)
+                                .font(appearance.calendarEventFont.weight(.medium))
+                                .lineLimit(1)
+                            Text(eventChipStartTime(event))
+                                .font(appearance.calendarEventFont.weight(.medium))
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                // 20% transparent so the grid shows through.
+                                .fill((calendarStore.color(for: event)?.color ?? accentBlue).opacity(0.8))
+                        )
+                        .foregroundStyle(.white)
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .contextMenu { eventContextMenu(event) }
@@ -1055,6 +1061,14 @@ struct CalendarView: View {
         let fmt = DateFormatter()
         fmt.timeStyle = .short
         return "\(fmt.string(from: event.start)) – \(fmt.string(from: event.end))"
+    }
+
+    /// Start time shown after the title on month/multiweek event chips.
+    private func eventChipStartTime(_ event: CalendarEvent) -> String {
+        if event.allDay { return "All day" }
+        let fmt = DateFormatter()
+        fmt.timeStyle = .short
+        return fmt.string(from: event.start)
     }
 
     private func monthGridDays(for month: Date, padToSixWeeks: Bool) -> [Date?] {
