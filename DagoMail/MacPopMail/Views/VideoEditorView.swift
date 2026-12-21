@@ -471,8 +471,12 @@ final class VideoEditorSession: ObservableObject {
     @Published private(set) var player: AVPlayer?
 
     private var timeObserver: Any?
+    /// Player that owns `timeObserver` (must match for removeTimeObserver).
+    private var observedPlayer: AVPlayer?
     private var endObserver: NSObjectProtocol?
     private var accessedURLs: [URL] = []
+    /// Serializes async preview rebuilds so overlapping Tasks cannot double-remove observers.
+    private var rebuildGeneration = 0
 
     private init() {}
 
@@ -799,33 +803,49 @@ final class VideoEditorSession: ObservableObject {
 
     @discardableResult
     private func rebuildPlayerCompositionAsync() async -> Bool {
+        rebuildGeneration += 1
+        let generation = rebuildGeneration
+
         pause()
-        removeTimeObserver()
+        tearDownPlayer()
 
         guard !timeline.isEmpty else {
-            player = nil
             playhead = 0
             return false
         }
 
         do {
             let built = try await buildComposition()
+            guard generation == rebuildGeneration else { return false }
+
             let item = AVPlayerItem(asset: built.composition)
-            if let videoComposition = built.videoComposition {
+            if let videoComposition = built.videoComposition,
+               videoComposition.renderSize.width >= 2,
+               videoComposition.renderSize.height >= 2 {
                 item.videoComposition = videoComposition
             }
             let newPlayer = AVPlayer(playerItem: item)
+            guard generation == rebuildGeneration else { return false }
+
             self.player = newPlayer
             self.installTimeObserver(on: newPlayer)
             self.seek(to: min(self.playhead, self.timelineDuration))
             self.lastError = nil
             return true
         } catch {
+            guard generation == rebuildGeneration else { return false }
             self.lastError = error.localizedDescription
             self.statusMessage = "Could not build preview: \(error.localizedDescription)"
-            self.player = nil
+            tearDownPlayer()
             return false
         }
+    }
+
+    private func tearDownPlayer() {
+        removeTimeObserver()
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
     }
 
     private struct BuiltComposition {
@@ -891,12 +911,17 @@ final class VideoEditorSession: ObservableObject {
         }
 
         var videoComposition: AVMutableVideoComposition?
-        if hasVideo {
+        // 0×0 renderSize crashes the video compositor (EXC_BAD_ACCESS in a decoder Task).
+        let safeWidth = max(renderSize.width.rounded(), 16)
+        let safeHeight = max(renderSize.height.rounded(), 16)
+        let safeRender = CGSize(width: safeWidth, height: safeHeight)
+
+        if hasVideo, safeWidth >= 2, safeHeight >= 2, !pendingTransforms.isEmpty {
             for (at, preferred, natural) in pendingTransforms {
                 let fixup = Self.uprightTransform(
                     naturalSize: natural,
                     preferredTransform: preferred,
-                    renderSize: renderSize
+                    renderSize: safeRender
                 )
                 layerInstruction.setTransform(fixup, at: at)
             }
@@ -905,7 +930,7 @@ final class VideoEditorSession: ObservableObject {
             instruction.layerInstructions = [layerInstruction]
             let vc = AVMutableVideoComposition()
             vc.instructions = [instruction]
-            vc.renderSize = renderSize
+            vc.renderSize = safeRender
             vc.frameDuration = CMTime(value: 1, timescale: 30)
             videoComposition = vc
         }
@@ -916,7 +941,13 @@ final class VideoEditorSession: ObservableObject {
     /// Display size after applying the track’s preferred orientation.
     private static func uprightRenderSize(naturalSize: CGSize, preferredTransform: CGAffineTransform) -> CGSize {
         let rect = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
-        return CGSize(width: abs(rect.width), height: abs(rect.height))
+        let w = abs(rect.width)
+        let h = abs(rect.height)
+        if w < 2 || h < 2 {
+            // Fall back when metadata is missing — still avoid 0×0 compositions.
+            return CGSize(width: max(naturalSize.width, 1280), height: max(naturalSize.height, 720))
+        }
+        return CGSize(width: w, height: h)
     }
 
     /// Transform that places the oriented frame into `renderSize` (origin top-left of render).
@@ -978,12 +1009,16 @@ final class VideoEditorSession: ObservableObject {
 
     private func installTimeObserver(on player: AVPlayer) {
         removeTimeObserver()
+        observedPlayer = player
         let interval = CMTime(seconds: 0.05, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            guard let self else { return }
-            Task { @MainActor in
-                self.playhead = time.seconds
-                if time.seconds >= self.timelineDuration - 0.04 {
+            let seconds = time.seconds
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // Ignore callbacks after the observed player was torn down.
+                guard self.observedPlayer != nil else { return }
+                self.playhead = seconds
+                if seconds >= self.timelineDuration - 0.04 {
                     self.pause()
                     self.playhead = self.timelineDuration
                 }
@@ -994,18 +1029,20 @@ final class VideoEditorSession: ObservableObject {
             object: player.currentItem,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.pause()
-                self?.seek(to: self?.timelineDuration ?? 0)
+            Task { @MainActor [weak self] in
+                guard let self, self.observedPlayer != nil else { return }
+                self.pause()
+                self.seek(to: self.timelineDuration)
             }
         }
     }
 
     private func removeTimeObserver() {
-        if let timeObserver, let player {
-            player.removeTimeObserver(timeObserver)
+        if let timeObserver, let observedPlayer {
+            observedPlayer.removeTimeObserver(timeObserver)
         }
         timeObserver = nil
+        observedPlayer = nil
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
@@ -1031,5 +1068,10 @@ private struct VideoEditorPlayerView: NSViewRepresentable {
         if nsView.player !== player {
             nsView.player = player
         }
+    }
+
+    static func dismantleNSView(_ nsView: AVPlayerView, coordinator: ()) {
+        nsView.player?.pause()
+        nsView.player = nil
     }
 }
