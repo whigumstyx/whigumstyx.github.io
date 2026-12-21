@@ -168,13 +168,7 @@ struct SidebarView: View {
         HStack(spacing: 6) {
             if row.hasChildren {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        if row.isExpanded {
-                            expandedCustomIDs.remove(row.folder.id)
-                        } else {
-                            expandedCustomIDs.insert(row.folder.id)
-                        }
-                    }
+                    toggleCustomFolderExpanded(row.folder.id)
                 } label: {
                     mailFolderStateIcon(isOpen: row.isExpanded)
                         .contentShape(Rectangle())
@@ -186,20 +180,22 @@ struct SidebarView: View {
                 mailFolderStateIcon(isOpen: false)
             }
 
-            Button {
-                selection = folder
-            } label: {
-                HStack(spacing: 0) {
-                    Text(store.displayName(for: folder))
-                        .font(appearance.uiFont)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    unreadCountLabel(for: folder)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            HStack(spacing: 0) {
+                Text(store.displayName(for: folder))
+                    .font(appearance.uiFont)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                unreadCountLabel(for: folder)
             }
-            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            // Double-click opens (select + expand); single-click selects.
+            .onTapGesture(count: 2) {
+                openCustomFolder(row)
+            }
+            .onTapGesture(count: 1) {
+                selection = folder
+            }
         }
         .padding(.leading, CGFloat(row.depth) * 10)
         .tag(folder)
@@ -216,6 +212,25 @@ struct SidebarView: View {
         .contextMenu { customFolderMenu(row.folder) }
     }
 
+    /// Select the folder and expand it so its children (and open icon) appear.
+    private func openCustomFolder(_ row: CustomFolderRow) {
+        selection = row.folder.asFolder
+        guard row.hasChildren else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            expandedCustomIDs.insert(row.folder.id)
+        }
+    }
+
+    private func toggleCustomFolderExpanded(_ id: UUID) {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if expandedCustomIDs.contains(id) {
+                expandedCustomIDs.remove(id)
+            } else {
+                expandedCustomIDs.insert(id)
+            }
+        }
+    }
+
     /// Blue open/closed folder images for custom mail folders.
     private func mailFolderStateIcon(isOpen: Bool) -> some View {
         Image(isOpen ? "MailFolderOpen" : "MailFolderClosed")
@@ -228,19 +243,20 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func folderRow(_ folder: MailFolder, depth: Int) -> some View {
-        Button {
-            selection = folder
-        } label: {
-            HStack(spacing: 0) {
-                folderLabel(folder)
-                Spacer(minLength: 0)
-                unreadCountLabel(for: folder)
-            }
-            .padding(.leading, CGFloat(depth) * 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        HStack(spacing: 0) {
+            folderLabel(folder)
+            Spacer(minLength: 0)
+            unreadCountLabel(for: folder)
         }
-        .buttonStyle(.plain)
+        .padding(.leading, CGFloat(depth) * 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            selection = folder
+        }
+        .onTapGesture(count: 1) {
+            selection = folder
+        }
         .tag(folder)
         .listRowBackground(folderDropBackground(for: folder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
