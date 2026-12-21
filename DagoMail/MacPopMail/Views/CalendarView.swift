@@ -729,15 +729,16 @@ struct CalendarView: View {
                         Text(event.title)
                             .font(appearance.calendarEventFont.weight(.medium))
                             .lineLimit(1)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .fill((calendarStore.color(for: event)?.color ?? accentBlue).opacity(0.8))
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    // 10% transparent so the grid shows through a bit.
+                                    .fill((calendarStore.color(for: event)?.color ?? accentBlue).opacity(0.9))
                             )
                             .foregroundStyle(.white)
-                            .contentShape(Rectangle())
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
