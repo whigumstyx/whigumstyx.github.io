@@ -170,6 +170,8 @@ struct SavedContact: Identifiable, Codable, Hashable {
     var phones: [ContactPhoneEntry]
     var addresses: [ContactPostalAddress]
     var instantMessages: [ContactInstantMessage]
+    /// True when this card was first created from a received-mail From/Reply-To address.
+    var createdFromReceivedEmail: Bool
 
     init(
         id: UUID = UUID(),
@@ -185,7 +187,8 @@ struct SavedContact: Identifiable, Codable, Hashable {
         homepageURL: String = "",
         phones: [ContactPhoneEntry] = [],
         addresses: [ContactPostalAddress] = [],
-        instantMessages: [ContactInstantMessage] = []
+        instantMessages: [ContactInstantMessage] = [],
+        createdFromReceivedEmail: Bool = false
     ) {
         self.id = id
         self.email = SavedAddressStore.normalize(email)
@@ -209,11 +212,12 @@ struct SavedContact: Identifiable, Codable, Hashable {
         self.addresses = addresses
         self.instantMessages = instantMessages
         self.phone = nextPhones.first(where: { !$0.isBlank })?.number ?? legacyPhone
+        self.createdFromReceivedEmail = createdFromReceivedEmail
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, email, additionalEmails, displayName, imageFileName, phone, company, jobTitle, notes
-        case isCompany, homepageURL, phones, addresses, instantMessages
+        case isCompany, homepageURL, phones, addresses, instantMessages, createdFromReceivedEmail
     }
 
     init(from decoder: Decoder) throws {
@@ -240,6 +244,7 @@ struct SavedContact: Identifiable, Codable, Hashable {
         phone = decodedPhones.first(where: { !$0.isBlank })?.number ?? legacyPhone
         addresses = try c.decodeIfPresent([ContactPostalAddress].self, forKey: .addresses) ?? []
         instantMessages = try c.decodeIfPresent([ContactInstantMessage].self, forKey: .instantMessages) ?? []
+        createdFromReceivedEmail = try c.decodeIfPresent(Bool.self, forKey: .createdFromReceivedEmail) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -258,6 +263,7 @@ struct SavedContact: Identifiable, Codable, Hashable {
         try c.encode(phones, forKey: .phones)
         try c.encode(addresses, forKey: .addresses)
         try c.encode(instantMessages, forKey: .instantMessages)
+        try c.encode(createdFromReceivedEmail, forKey: .createdFromReceivedEmail)
     }
 
     /// Primary + additional, de-duplicated.
@@ -402,13 +408,17 @@ final class SavedAddressStore: ObservableObject {
 
     func remember(from header: String) {
         var next = contacts
-        guard ingest(header: header, into: &next) else { return }
+        guard ingest(header: header, into: &next, fromReceivedEmail: false) else { return }
         contacts = next.sorted { $0.email < $1.email }
     }
 
     /// Mutates `contacts` in place; returns whether anything changed.
     @discardableResult
-    private func ingest(header: String, into contacts: inout [SavedContact]) -> Bool {
+    private func ingest(
+        header: String,
+        into contacts: inout [SavedContact],
+        fromReceivedEmail: Bool
+    ) -> Bool {
         let parts = MailAddressParsing.split(header)
         guard !parts.isEmpty else { return false }
         var changed = false
@@ -416,7 +426,12 @@ final class SavedAddressStore: ObservableObject {
             let email = Self.normalize(MailAddressParsing.extract(part))
             guard Self.looksLikeEmail(email) else { continue }
             let name = MailAddressParsing.displayName(from: part) ?? ""
-            if Self.mergeAddress(email, displayName: name, into: &contacts) {
+            if Self.mergeAddress(
+                email,
+                displayName: name,
+                into: &contacts,
+                fromReceivedEmail: fromReceivedEmail
+            ) {
                 changed = true
             }
         }
@@ -429,7 +444,8 @@ final class SavedAddressStore: ObservableObject {
     private static func mergeAddress(
         _ email: String,
         displayName name: String,
-        into contacts: inout [SavedContact]
+        into contacts: inout [SavedContact],
+        fromReceivedEmail: Bool
     ) -> Bool {
         if let index = contacts.firstIndex(where: { $0.allEmails.contains(email) }) {
             if contacts[index].displayName.isEmpty, !name.isEmpty {
@@ -474,7 +490,8 @@ final class SavedAddressStore: ObservableObject {
                     email: email,
                     displayName: name.isEmpty ? prettyOrganizationName(domain) : name,
                     company: prettyOrganizationName(domain),
-                    isCompany: true
+                    isCompany: true,
+                    createdFromReceivedEmail: fromReceivedEmail
                 )
             )
             return true
@@ -485,7 +502,8 @@ final class SavedAddressStore: ObservableObject {
             SavedContact(
                 email: email,
                 displayName: name,
-                company: (domain != nil && !isPublicMailDomain(domain)) ? prettyOrganizationName(domain!) : ""
+                company: (domain != nil && !isPublicMailDomain(domain)) ? prettyOrganizationName(domain!) : "",
+                createdFromReceivedEmail: fromReceivedEmail
             )
         )
         return true
@@ -820,11 +838,11 @@ final class SavedAddressStore: ObservableObject {
         for message in messages {
             switch message.folder {
             case .sent, .drafts:
-                ingest(header: message.to, into: &next)
-                ingest(header: message.cc, into: &next)
+                ingest(header: message.to, into: &next, fromReceivedEmail: false)
+                ingest(header: message.cc, into: &next, fromReceivedEmail: false)
             case .inbox, .spam, .trash, .custom:
-                ingest(header: message.from, into: &next)
-                ingest(header: message.replyTo, into: &next)
+                ingest(header: message.from, into: &next, fromReceivedEmail: true)
+                ingest(header: message.replyTo, into: &next, fromReceivedEmail: true)
             }
         }
         guard !next.isEmpty else { return }
@@ -838,12 +856,48 @@ final class SavedAddressStore: ObservableObject {
         var next = contacts
         var changed = false
         for message in messages {
-            if ingest(header: message.from, into: &next) { changed = true }
-            if ingest(header: message.replyTo, into: &next) { changed = true }
+            if ingest(header: message.from, into: &next, fromReceivedEmail: true) { changed = true }
+            if ingest(header: message.replyTo, into: &next, fromReceivedEmail: true) { changed = true }
         }
         if Self.consolidateOrganizationContacts(in: &next) { changed = true }
         guard changed else { return }
         contacts = next.sorted { $0.email < $1.email }
+    }
+
+    /// One-shot: mark existing contacts that match received-mail senders (legacy data lacked the flag).
+    func backfillReceivedEmailOriginsIfNeeded(from messages: [MailMessage]) {
+        let key = "dagomail.contacts.backfillReceivedOrigin.v1"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        guard !messages.isEmpty, !contacts.isEmpty else { return }
+
+        var senderEmails = Set<String>()
+        for message in messages {
+            switch message.folder {
+            case .sent, .drafts:
+                continue
+            case .inbox, .spam, .trash, .custom:
+                for part in MailAddressParsing.split(message.from)
+                    + MailAddressParsing.split(message.replyTo) {
+                    let email = Self.normalize(MailAddressParsing.extract(part))
+                    if Self.looksLikeEmail(email) {
+                        senderEmails.insert(email)
+                    }
+                }
+            }
+        }
+        guard !senderEmails.isEmpty else { return }
+
+        var next = contacts
+        var changed = false
+        for index in next.indices where !next[index].createdFromReceivedEmail {
+            if next[index].allEmails.contains(where: { senderEmails.contains($0) }) {
+                next[index].createdFromReceivedEmail = true
+                changed = true
+            }
+        }
+        guard changed else { return }
+        contacts = next
     }
 
     private func persist() {

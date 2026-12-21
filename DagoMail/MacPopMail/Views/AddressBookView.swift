@@ -14,6 +14,7 @@ struct AddressBookView: View {
         case all = "All Contacts"
         case withPhotos = "With Photos"
         case withCompany = "Companies"
+        case fromReceivedEmail = "From Email"
 
         var id: String { rawValue }
 
@@ -22,6 +23,7 @@ struct AddressBookView: View {
             case .all: return "person.crop.circle"
             case .withPhotos: return "person.crop.square"
             case .withCompany: return "building.2"
+            case .fromReceivedEmail: return "envelope.fill"
             }
         }
     }
@@ -64,6 +66,8 @@ struct AddressBookView: View {
             list = list.filter {
                 !$0.company.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
+        case .fromReceivedEmail:
+            list = list.filter(\.createdFromReceivedEmail)
         }
         if !needle.isEmpty {
             list = list.filter {
@@ -183,6 +187,13 @@ struct AddressBookView: View {
                     HStack(spacing: 8) {
                         Image(systemName: list.systemImage)
                             .font(appearance.uiFont.weight(.medium))
+                            .foregroundStyle(
+                                active
+                                    ? Color.white
+                                    : (list == .fromReceivedEmail
+                                        ? appearance.mailboxIconColor
+                                        : Color.primary)
+                            )
                             .frame(width: 18)
                         Text(list.rawValue)
                             .font(appearance.uiFont.weight(active ? .semibold : .regular))
@@ -190,7 +201,7 @@ struct AddressBookView: View {
                         Spacer(minLength: 0)
                         Text("\(count(for: list))")
                             .font(appearance.uiFontCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(active ? Color.white.opacity(0.85) : Color.secondary)
                     }
                     .foregroundStyle(active ? Color.white : Color.primary)
                     .padding(.horizontal, 10)
@@ -227,6 +238,8 @@ struct AddressBookView: View {
             return savedAddresses.contacts.filter {
                 !$0.company.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }.count
+        case .fromReceivedEmail:
+            return savedAddresses.contacts.filter(\.createdFromReceivedEmail).count
         }
     }
 
@@ -315,13 +328,28 @@ struct AddressBookView: View {
 
     private func contactRow(_ contact: SavedContact, active: Bool) -> some View {
         HStack(spacing: 10) {
-            ContactAvatarView(
-                contact: contact,
-                emailFallback: contact.email,
-                size: 34,
-                showsContactMenu: false
-            )
-            .environmentObject(savedAddresses)
+            ZStack(alignment: .bottomTrailing) {
+                ContactAvatarView(
+                    contact: contact,
+                    emailFallback: contact.email,
+                    size: 34,
+                    showsContactMenu: false
+                )
+                .environmentObject(savedAddresses)
+
+                if contact.createdFromReceivedEmail {
+                    Image(systemName: "envelope.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(appearance.mailboxIconColor)
+                        .padding(2)
+                        .background(
+                            Circle()
+                                .fill(active ? selectionAccent : appearance.themeTemplate.listBackground)
+                        )
+                        .offset(x: 3, y: 3)
+                        .accessibilityLabel("Created from received email")
+                }
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(contact.sortName)

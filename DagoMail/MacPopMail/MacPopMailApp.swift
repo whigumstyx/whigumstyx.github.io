@@ -78,6 +78,7 @@ struct MacPopMailApp: App {
                     DockUnreadBadge.update(unreadInboxCount: store.unreadInboxCount)
                     Task { @MainActor in
                         SavedAddressStore.shared.seedIfEmpty(from: messages)
+                        SavedAddressStore.shared.backfillReceivedEmailOriginsIfNeeded(from: messages)
                     }
                 }
                 .onReceive(store.$messages) { _ in
