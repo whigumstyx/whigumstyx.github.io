@@ -194,7 +194,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Arrows on the connecting lines point down the tree, from parents toward their children, While the pointer is on a card, lights with a fading tail travel up toward that person's parent and down toward their children, and the arrows on those lines turn to match. Type and Size, under the controls, set one typeface and one type size for the tree, the description, and the edit window, and keep those choices on this browser. The card you open or close stays where it is, except Next line, Expand all, and Show relatives or Hide relatives, which then glide that card to the top center. Zooming in, or hovering a card while zoomed in, glides the card you hovered most recently to the top center. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Arrows on the connecting lines point down the tree, from parents toward their children, While the pointer is on a card, lights with a fading tail travel up toward that person's parent and down toward their children, and the arrows on those lines turn to match. Type and Size, under the controls, set one typeface and one type size for the tree, the description, and the edit window, and keep those choices on this browser. The card you open or close stays where it is, except Next line, Expand all, and Show relatives or Hide relatives, which then glide that card to the top center. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -668,19 +668,6 @@ function setViewTo(mode) {
     }
   }
   applyView();
-  calmK = state.view.k;
-}
-let calmK = 0.7;
-let lastHoverKey = "";
-function isZoomedIn() { return state.view.k > calmK * 1.08; }
-function centerHoveredZoom(f) {
-  const n = lastHoverKey && layout && layout.nodes.find(nn => (nn.key || nn.id) === lastHoverKey);
-  const r = vpSize();
-  if (!n) { zoomAt(f, r.width / 2, r.height / 2); return; }
-  const v = state.view;
-  const nk = Math.max(0.04, Math.min(2.5, v.k * f));
-  stopZoom();
-  animateView({ k: nk, x: r.width / 2 - (n.x + n.w / 2) * nk, y: 36 - n.y * nk }, 1100);
 }
 let zoomFrame = 0;
 let zoomGoal = null;
@@ -715,7 +702,7 @@ function glideZoom() {
   if (Math.abs(t.k - k) > 0.0015 || Math.abs(t.x - x) > 0.35 || Math.abs(t.y - y) > 0.35) zoomFrame = requestAnimationFrame(glideZoom);
   else { state.view = t; zoomGoal = null; zoomFrame = 0; applyView(); }
 }
-function zoomBy(f) { if (f > 1) centerHoveredZoom(f); else { const r = vpSize(); zoomAt(f, r.width / 2, r.height / 2); } }
+function zoomBy(f) { const r = vpSize(); zoomAt(f, r.width / 2, r.height / 2); }
 let panFrame = 0;
 let panGoal = null;
 function stopPan() {
@@ -1149,8 +1136,6 @@ function showFlowForCard(card) {
 }
 function setFlowHover(card) {
   const key = card ? card.getAttribute("data-key") : "";
-  if (key) lastHoverKey = key;
-  if (key && key !== flowHover && isZoomedIn()) bringCardToTop(key);
   if (key === flowHover) return;
   flowHover = key;
   showFlowForCard(card);
@@ -2026,13 +2011,9 @@ vp.addEventListener("pointermove", e => {
   }
 });
 function endPointer(e) {
-  const pinchStartK = pinch ? pinch.v.k : 0;
   const coast = pointers.size === 1 && drag && !pinch ? { vx: drag.vx, vy: drag.vy } : null;
   pointers.delete(e.pointerId);
-  if (pointers.size < 2) {
-    if (pinch && state.view.k > pinchStartK * 1.02 && lastHoverKey) bringCardToTop(lastHoverKey);
-    pinch = null;
-  }
+  if (pointers.size < 2) pinch = null;
   if (pointers.size === 1) {
     const [only] = Array.from(pointers.values());
     drag = { s: only, v: Object.assign({}, state.view), last: only, vx: 0, vy: 0, t: performance.now() };
@@ -2065,11 +2046,10 @@ vp.addEventListener("wheel", e => {
   dy = Math.max(-120, Math.min(120, dy));
   stopPan();
   const factor = Math.exp(-dy * 0.00065);
-  if (factor > 1.001 && lastHoverKey) centerHoveredZoom(factor);
-  else zoomAt(factor, p.x, p.y);
+  zoomAt(factor, p.x, p.y);
 }, { passive: false });
 // double tap / double click to zoom in
-vp.addEventListener("dblclick", e => { if (lastHoverKey) centerHoveredZoom(1.16); else { const p = ptPos(e); zoomAt(1.16, p.x, p.y); } });
+vp.addEventListener("dblclick", e => { const p = ptPos(e); zoomAt(1.16, p.x, p.y); });
 
 // --- fly between branches
 const BRANCHES = [
