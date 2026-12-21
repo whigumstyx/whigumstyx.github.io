@@ -26,14 +26,26 @@ enum SavedWebsiteFormat: String, CaseIterable, Identifiable {
 enum SavedWebsiteSort: String, CaseIterable, Identifiable {
     case name
     case dateCopied
+    case category
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .name: return "Name"
-        case .dateCopied: return "Date copied"
+        case .dateCopied: return "Date"
+        case .category: return "Category"
         }
+    }
+}
+
+struct SavedWebsiteCategory: Identifiable, Codable, Hashable {
+    var id: UUID
+    var name: String
+
+    init(id: UUID = UUID(), name: String) {
+        self.id = id
+        self.name = name
     }
 }
 
@@ -48,6 +60,8 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
     var fileName: String
     var savedAt: Date
     var formatRaw: String
+    /// Optional category assigned after the page is saved.
+    var categoryID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -56,7 +70,8 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
         folderName: String,
         fileName: String,
         savedAt: Date = Date(),
-        format: SavedWebsiteFormat
+        format: SavedWebsiteFormat,
+        categoryID: UUID? = nil
     ) {
         self.id = id
         self.title = title
@@ -65,10 +80,11 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
         self.fileName = fileName
         self.savedAt = savedAt
         self.formatRaw = format.rawValue
+        self.categoryID = categoryID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, urlString, folderName, fileName, savedAt, formatRaw
+        case id, title, urlString, folderName, fileName, savedAt, formatRaw, categoryID
     }
 
     init(from decoder: Decoder) throws {
@@ -80,6 +96,7 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
         savedAt = try c.decodeIfPresent(Date.self, forKey: .savedAt) ?? Date()
         formatRaw = try c.decodeIfPresent(String.self, forKey: .formatRaw)
             ?? SavedWebsiteFormat.webArchive.rawValue
+        categoryID = try c.decodeIfPresent(UUID.self, forKey: .categoryID)
         // Legacy: single file at the save-root (`DuckDuckGo.html`) with no folder.
         if let folder = try c.decodeIfPresent(String.self, forKey: .folderName), !folder.isEmpty {
             folderName = folder
@@ -92,6 +109,18 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
         } else {
             folderName = ""
         }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(urlString, forKey: .urlString)
+        try c.encode(folderName, forKey: .folderName)
+        try c.encode(fileName, forKey: .fileName)
+        try c.encode(savedAt, forKey: .savedAt)
+        try c.encode(formatRaw, forKey: .formatRaw)
+        try c.encodeIfPresent(categoryID, forKey: .categoryID)
     }
 
     var format: SavedWebsiteFormat {
@@ -122,6 +151,10 @@ final class SavedWebsitesStore: ObservableObject {
         didSet { persistRecords() }
     }
 
+    @Published private(set) var categories: [SavedWebsiteCategory] {
+        didSet { persistCategories() }
+    }
+
     @Published var preferredFormatRaw: String {
         didSet {
             UserDefaults.standard.set(preferredFormatRaw, forKey: Keys.format)
@@ -146,6 +179,7 @@ final class SavedWebsitesStore: ObservableObject {
 
     private enum Keys {
         static let records = "dagomail.savedWebsites.records"
+        static let categories = "dagomail.savedWebsites.categories"
         static let bookmark = "dagomail.savedWebsites.folderBookmark"
         static let format = "dagomail.savedWebsites.format"
         static let sort = "dagomail.savedWebsites.sort"
@@ -163,6 +197,12 @@ final class SavedWebsitesStore: ObservableObject {
 
     var hasSaveFolder: Bool { folderBookmark != nil }
 
+    var sortedCategories: [SavedWebsiteCategory] {
+        categories.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
     var sortedRecords: [SavedWebsiteRecord] {
         switch sort {
         case .name:
@@ -171,6 +211,16 @@ final class SavedWebsitesStore: ObservableObject {
             }
         case .dateCopied:
             return records.sorted { $0.savedAt > $1.savedAt }
+        case .category:
+            return records.sorted { lhs, rhs in
+                let left = categorySortKey(for: lhs.categoryID)
+                let right = categorySortKey(for: rhs.categoryID)
+                let byCategory = left.localizedCaseInsensitiveCompare(right)
+                if byCategory != .orderedSame {
+                    return byCategory == .orderedAscending
+                }
+                return lhs.displayTitle.localizedCaseInsensitiveCompare(rhs.displayTitle) == .orderedAscending
+            }
         }
     }
 
@@ -181,6 +231,12 @@ final class SavedWebsitesStore: ObservableObject {
         } else {
             records = []
         }
+        if let data = UserDefaults.standard.data(forKey: Keys.categories),
+           let decoded = try? JSONDecoder().decode([SavedWebsiteCategory].self, from: data) {
+            categories = decoded
+        } else {
+            categories = []
+        }
         preferredFormatRaw =
             UserDefaults.standard.string(forKey: Keys.format)
             ?? SavedWebsiteFormat.webArchive.rawValue
@@ -189,6 +245,7 @@ final class SavedWebsitesStore: ObservableObject {
             ?? SavedWebsiteSort.dateCopied.rawValue
         folderBookmark = UserDefaults.standard.data(forKey: Keys.bookmark)
         refreshFolderDisplayPath()
+        pruneOrphanCategoryAssignments()
     }
 
     /// Opens a folder picker and stores a security-scoped bookmark.
@@ -260,6 +317,73 @@ final class SavedWebsitesStore: ObservableObject {
             }
         }
         records.removeAll { $0.id == record.id }
+    }
+
+    /// Display name for a record’s category, or “Uncategorized”.
+    func categoryName(for categoryID: UUID?) -> String {
+        guard let categoryID,
+              let match = categories.first(where: { $0.id == categoryID }) else {
+            return "Uncategorized"
+        }
+        return match.name
+    }
+
+    @discardableResult
+    func addCategory(named name: String) -> SavedWebsiteCategory? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            lastStatusMessage = "Enter a category name."
+            return nil
+        }
+        if categories.contains(where: {
+            $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            lastStatusMessage = "“\(trimmed)” already exists."
+            return nil
+        }
+        let created = SavedWebsiteCategory(name: trimmed)
+        categories.append(created)
+        categories.sort {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+        lastStatusMessage = "Created category “\(trimmed)”."
+        return created
+    }
+
+    func renameCategory(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard let index = categories.firstIndex(where: { $0.id == id }) else { return }
+        if categories.contains(where: {
+            $0.id != id && $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            lastStatusMessage = "“\(trimmed)” already exists."
+            return
+        }
+        categories[index].name = trimmed
+        categories.sort {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    func deleteCategory(_ id: UUID) {
+        categories.removeAll { $0.id == id }
+        records = records.map { record in
+            var next = record
+            if next.categoryID == id {
+                next.categoryID = nil
+            }
+            return next
+        }
+        lastStatusMessage = "Category removed."
+    }
+
+    func setCategory(for recordID: UUID, categoryID: UUID?) {
+        guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
+        if let categoryID {
+            guard categories.contains(where: { $0.id == categoryID }) else { return }
+        }
+        records[index].categoryID = categoryID
     }
 
     /// File URL for the saved page content, plus the directory WKWebView may read.
@@ -433,6 +557,35 @@ final class SavedWebsitesStore: ObservableObject {
         if let data = try? JSONEncoder().encode(records) {
             UserDefaults.standard.set(data, forKey: Keys.records)
         }
+    }
+
+    private func persistCategories() {
+        if let data = try? JSONEncoder().encode(categories) {
+            UserDefaults.standard.set(data, forKey: Keys.categories)
+        }
+    }
+
+    private func pruneOrphanCategoryAssignments() {
+        let known = Set(categories.map(\.id))
+        var changed = false
+        for index in records.indices {
+            if let id = records[index].categoryID, !known.contains(id) {
+                records[index].categoryID = nil
+                changed = true
+            }
+        }
+        if changed {
+            persistRecords()
+        }
+    }
+
+    /// Uncategorized sorts after named categories.
+    private func categorySortKey(for categoryID: UUID?) -> String {
+        guard let categoryID,
+              let match = categories.first(where: { $0.id == categoryID }) else {
+            return "\u{FFFF}"
+        }
+        return match.name
     }
 
     private func uniqueFolderName(base: String, in root: URL) -> String {

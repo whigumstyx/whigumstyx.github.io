@@ -36,6 +36,9 @@ struct SettingsView: View {
     @State private var calendarError: String?
     @State private var giphyAPIKey = ""
     @State private var giphyKeyNote: String?
+    @State private var newSavedWebsiteCategoryName = ""
+    @State private var renamingSavedWebsiteCategoryID: UUID?
+    @State private var renamingSavedWebsiteCategoryText = ""
 
     /// Optional initial sidebar tab (e.g. `"calendars"` from the calendar sidebar link).
     var initialTabRaw: String? = nil
@@ -1141,6 +1144,18 @@ struct SettingsView: View {
         calendarError = nil
     }
 
+    private func addSavedWebsiteCategory() {
+        guard savedWebsites.addCategory(named: newSavedWebsiteCategoryName) != nil else { return }
+        newSavedWebsiteCategoryName = ""
+    }
+
+    private func commitSavedWebsiteCategoryRename() {
+        guard let id = renamingSavedWebsiteCategoryID else { return }
+        savedWebsites.renameCategory(id, to: renamingSavedWebsiteCategoryText)
+        renamingSavedWebsiteCategoryID = nil
+        renamingSavedWebsiteCategoryText = ""
+    }
+
     @ViewBuilder
     private var savedWebsitesSection: some View {
         fieldGroup("Saved websites") {
@@ -1210,6 +1225,75 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Categories")
+                    .font(.headline)
+                Text("Create categories here, then assign them to saved pages in Browser or in the list below.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 8) {
+                    TextField("New category name", text: $newSavedWebsiteCategoryName)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { addSavedWebsiteCategory() }
+                    Button("Add") {
+                        addSavedWebsiteCategory()
+                    }
+                    .disabled(newSavedWebsiteCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                if savedWebsites.categories.isEmpty {
+                    Text("No categories yet.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(savedWebsites.sortedCategories) { category in
+                        HStack(spacing: 8) {
+                            if renamingSavedWebsiteCategoryID == category.id {
+                                TextField("Category name", text: $renamingSavedWebsiteCategoryText)
+                                    .textFieldStyle(.roundedBorder)
+                                    .onSubmit { commitSavedWebsiteCategoryRename() }
+                                Button("Save") { commitSavedWebsiteCategoryRename() }
+                                    .buttonStyle(.borderless)
+                                Button("Cancel") {
+                                    renamingSavedWebsiteCategoryID = nil
+                                    renamingSavedWebsiteCategoryText = ""
+                                }
+                                .buttonStyle(.borderless)
+                            } else {
+                                Text(category.name)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                Button("Rename") {
+                                    renamingSavedWebsiteCategoryID = category.id
+                                    renamingSavedWebsiteCategoryText = category.name
+                                }
+                                .buttonStyle(.borderless)
+                                Button("Delete", role: .destructive) {
+                                    savedWebsites.deleteCategory(category.id)
+                                    if renamingSavedWebsiteCategoryID == category.id {
+                                        renamingSavedWebsiteCategoryID = nil
+                                        renamingSavedWebsiteCategoryText = ""
+                                    }
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+
             if savedWebsites.records.isEmpty {
                 Text("No saved websites yet.")
                     .font(.caption)
@@ -1223,6 +1307,10 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(record.displayTitle)
                                     .lineLimit(1)
+                                Text(savedWebsites.categoryName(for: record.categoryID))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                                 Text(record.folderDisplayName)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -1233,6 +1321,23 @@ struct SettingsView: View {
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 0)
+                            Menu {
+                                Button("Uncategorized") {
+                                    savedWebsites.setCategory(for: record.id, categoryID: nil)
+                                }
+                                if !savedWebsites.sortedCategories.isEmpty {
+                                    Divider()
+                                    ForEach(savedWebsites.sortedCategories) { category in
+                                        Button(category.name) {
+                                            savedWebsites.setCategory(for: record.id, categoryID: category.id)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Text("Category")
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
                             Button("Reveal") {
                                 savedWebsites.reveal(record)
                             }

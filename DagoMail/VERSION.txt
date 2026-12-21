@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-21-dagomail-v250-calendar-chrome
+DagoMail build stamp: 2026-12-21-dagomail-v251-saved-categories

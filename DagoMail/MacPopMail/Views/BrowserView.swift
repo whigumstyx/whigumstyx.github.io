@@ -1513,6 +1513,10 @@ struct BrowserView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .help(record.folderDisplayName)
+                    Text(savedWebsites.categoryName(for: record.categoryID))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(localTabGreen.opacity(0.95))
+                        .lineLimit(1)
                     Text(record.savedAt.formatted(date: .abbreviated, time: .shortened))
                         .font(.caption2)
                         .foregroundStyle(.secondary.opacity(0.85))
@@ -1533,6 +1537,26 @@ struct BrowserView: View {
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
+
+                Menu {
+                    Button("Uncategorized") {
+                        savedWebsites.setCategory(for: record.id, categoryID: nil)
+                    }
+                    if !savedWebsites.sortedCategories.isEmpty {
+                        Divider()
+                        ForEach(savedWebsites.sortedCategories) { category in
+                            Button(category.name) {
+                                savedWebsites.setCategory(for: record.id, categoryID: category.id)
+                            }
+                        }
+                    }
+                } label: {
+                    Text("Category")
+                        .font(.caption)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Assign a category (create categories in Settings → Saved websites)")
 
                 Spacer(minLength: 0)
 

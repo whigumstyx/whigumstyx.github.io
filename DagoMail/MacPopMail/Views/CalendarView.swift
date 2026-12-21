@@ -233,7 +233,8 @@ struct CalendarView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
-            .buttonStyle(.borderedProminent)
+            // Same bordered “tab” look as Import Calendar — dark fill, accent label; keep rounded shape.
+            .buttonStyle(.bordered)
             .tint(accentBlue)
             .padding(.horizontal, 12)
             .padding(.top, 12)
