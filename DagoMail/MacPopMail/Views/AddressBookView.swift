@@ -287,10 +287,18 @@ struct AddressBookView: View {
                                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
                                     .listRowSeparator(.hidden)
                                     .listRowBackground(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(active ? selectionAccent : Color.clear)
-                                            .padding(.horizontal, 4)
-                                            .padding(.vertical, 1)
+                                        ZStack {
+                                            // Kill the system opaque selection rectangle behind our blue pill.
+                                            Color.clear
+                                            SuppressListSelectionHighlight()
+                                                .frame(width: 0, height: 0)
+                                                .allowsHitTesting(false)
+                                                .accessibilityHidden(true)
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(active ? selectionAccent : Color.clear)
+                                                .padding(.horizontal, 4)
+                                                .padding(.vertical, 1)
+                                        }
                                     )
                             }
                         } header: {

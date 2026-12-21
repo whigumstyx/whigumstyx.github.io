@@ -348,8 +348,8 @@ struct MessageListView: View {
 }
 
 /// Finds the hosting `NSTableView` and turns off its native selection highlight so only
-/// our rounded `listRowSelection` chrome is visible behind selected inbox rows.
-private struct SuppressListSelectionHighlight: NSViewRepresentable {
+/// our rounded `listRowSelection` chrome is visible behind selected list rows.
+struct SuppressListSelectionHighlight: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
         view.isHidden = true
