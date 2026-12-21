@@ -717,8 +717,9 @@ struct BrowserView: View {
     private static let pageTabBarHeight: CGFloat = 44
 
     private var pageTabBar: some View {
-        HStack(spacing: 0) {
-            // Normal + pinned tabs grow from the left; Create New Tab stays with them.
+        let hasLocalRow = !localPageTabs.isEmpty
+        return VStack(spacing: 0) {
+            // Row 1: normal + pinned tabs grow from the left; Create New Tab stays with them.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: pageTabOverlap) {
                     ForEach(Array(regularPageTabs.enumerated()), id: \.element.id) { index, tab in
@@ -734,41 +735,44 @@ struct BrowserView: View {
                 .padding(.bottom, 0)
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
-
-            // Local saved-page tabs start on the right side of the browser.
-            if !localPageTabs.isEmpty {
+            .frame(height: Self.pageTabBarHeight)
+            .overlay(alignment: .bottom) {
                 Rectangle()
-                    .fill(appearance.themeTemplate.hairline.opacity(0.7))
-                    .frame(width: 1)
-                    .padding(.vertical, 8)
+                    .fill(appearance.themeTemplate.hairline.opacity(hasLocalRow ? 0.55 : 0.85))
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
+            }
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: pageTabOverlap) {
-                        ForEach(Array(localPageTabs.enumerated()), id: \.element.id) { index, tab in
-                            pageTabChip(tab, index: regularPageTabs.count + index)
-                                .zIndex(tabStackZIndex(for: tab, index: regularPageTabs.count + index))
+            // Row 2: green saved-page tabs, anchored to the right (new tabs append on the right).
+            if hasLocalRow {
+                GeometryReader { geo in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: pageTabOverlap) {
+                            ForEach(Array(localPageTabs.enumerated()), id: \.element.id) { index, tab in
+                                pageTabChip(tab, index: regularPageTabs.count + index)
+                                    .zIndex(tabStackZIndex(for: tab, index: regularPageTabs.count + index))
+                            }
                         }
+                        .padding(.leading, 8)
+                        .padding(.trailing, 14)
+                        .padding(.top, 6)
+                        .padding(.bottom, 0)
+                        .frame(minWidth: geo.size.width, maxHeight: .infinity, alignment: .trailing)
                     }
-                    .padding(.leading, 8)
-                    .padding(.trailing, 14)
-                    .padding(.top, 8)
-                    .padding(.bottom, 0)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
                 }
-                .frame(maxWidth: 420)
+                .frame(height: Self.pageTabBarHeight)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(appearance.themeTemplate.hairline.opacity(0.85))
+                        .frame(height: 1)
+                        .allowsHitTesting(false)
+                }
             }
         }
-        .frame(height: Self.pageTabBarHeight)
+        .frame(height: hasLocalRow ? Self.pageTabBarHeight * 2 : Self.pageTabBarHeight)
         .fixedSize(horizontal: false, vertical: true)
         .layoutPriority(1)
         .background(appearance.themeTemplate.chromeBackground)
-        .overlay(alignment: .bottom) {
-            // Baseline under inactive tabs; active tab sits above this “slot”.
-            Rectangle()
-                .fill(appearance.themeTemplate.hairline.opacity(0.85))
-                .frame(height: 1)
-                .allowsHitTesting(false)
-        }
     }
 
     /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
