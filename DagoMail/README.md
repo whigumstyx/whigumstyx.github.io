@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v268/DagoMail-v268.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v269/DagoMail-v269.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v268-hide-empty-green-row`
+3. Confirm `VERSION.txt` says `dagomail-v269-audio-editor`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -43,6 +43,8 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 **Links:** http(s) links clicked or opened from mail, Map search, Settings help, Games, Calculator, and pinned-website chrome open in the built-in **Browser** tab (mailto / tel / files still use the system).
 
 **Video Editor:** Top **Video** tab — import clips into the Project Bin, add them to the V1 timeline, preview with play/scrub, split at the playhead, reorder or delete clips, and **Export…** an MP4. Inspired by editors like Kdenlive; built natively with AVFoundation (not Flatpak).
+
+**Audio Editor:** Top **Audio** tab — Audacity-style multi-track waveforms. Import audio, mute/solo tracks, scrub the playhead, split, and **Export…** an M4A mix. Built natively with AVFoundation.
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 
