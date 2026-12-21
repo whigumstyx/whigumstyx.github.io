@@ -266,25 +266,55 @@ struct AddressBookView: View {
             } else {
                 List(selection: $selectedContactID) {
                     ForEach(sections, id: \.letter) { section in
-                        Section(section.letter) {
+                        Section {
                             ForEach(section.contacts) { contact in
-                                contactRow(contact)
+                                let active = selectedContactID == contact.id
+                                contactRow(contact, active: active)
                                     .tag(contact.id)
                                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
-                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(active ? selectionAccent : Color.clear)
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                    )
                             }
+                        } header: {
+                            Text(section.letter)
+                                .font(sectionIndexFont)
+                                .foregroundStyle(.secondary)
+                                .textCase(nil)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 10)
+                                .padding(.bottom, 2)
                         }
+                        .listSectionSeparator(.hidden)
                     }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                // Avoid the system list selection wash; the row’s blue pill is the highlight.
+                .tint(selectionAccent)
             }
         }
     }
 
-    private func contactRow(_ contact: SavedContact) -> some View {
-        let active = selectedContactID == contact.id
-        return HStack(spacing: 10) {
+    /// Alphabet index letters — 2.5× the contact-name (header) font size.
+    private var sectionIndexFont: Font {
+        let size = appearance.headerFontSize * 2.5
+        let name = appearance.headerFontName
+        if name == "System Rounded" {
+            return .system(size: size, weight: .semibold, design: .rounded)
+        }
+        if name == "System" || name.isEmpty {
+            return .system(size: size, weight: .semibold)
+        }
+        return Font.custom(name, size: size).weight(.semibold)
+    }
+
+    private func contactRow(_ contact: SavedContact, active: Bool) -> some View {
+        HStack(spacing: 10) {
             ContactAvatarView(
                 contact: contact,
                 emailFallback: contact.email,
@@ -309,10 +339,6 @@ struct AddressBookView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(active ? selectionAccent : Color.clear)
-        )
         .contentShape(Rectangle())
         .onTapGesture {
             selectedContactID = contact.id
@@ -322,15 +348,7 @@ struct AddressBookView: View {
     // MARK: - Detail
 
     private var detailCanvas: some View {
-        LinearGradient(
-            colors: [
-                appearance.themeTemplate.listBackground,
-                appearance.themeTemplate.listBackground.opacity(0.92),
-                selectionAccent.opacity(0.12)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        appearance.themeTemplate.listBackground
     }
 
     @ViewBuilder
