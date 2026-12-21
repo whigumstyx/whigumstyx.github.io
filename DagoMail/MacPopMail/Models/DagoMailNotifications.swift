@@ -21,4 +21,8 @@ extension Notification.Name {
     static let dagoMailOpenCalendar = Notification.Name("com.whigumstyx.MacPopMail.openCalendar")
     /// Mailbox / Calendar → Import Calendar… (`.ics` / `.ical` / `.vcs` files).
     static let dagoMailImportCalendar = Notification.Name("com.whigumstyx.MacPopMail.importCalendar")
+    /// MailStore finished loading or persisting messages. `userInfo["unreadInbox"]` is an `Int`.
+    static let dagoMailUnreadInboxCountDidChange = Notification.Name(
+        "com.whigumstyx.MacPopMail.unreadInboxCountDidChange"
+    )
 }

@@ -483,9 +483,9 @@ struct ContentView: View {
         }
     }
 
-    /// Unread Inbox messages (shown on the Email workspace tab badge).
+    /// Unread Inbox messages (Email workspace tab badge + Dock badge).
     private var totalUnreadEmailCount: Int {
-        folderCounts[.inbox] ?? 0
+        store.unreadInboxCount
     }
 
     /// Negative spacing so each workspace tab’s right flare tucks under the next (same as Browser page tabs).

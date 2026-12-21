@@ -91,6 +91,7 @@ final class MailStore: ObservableObject {
             customFolders = decoded.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
         pruneOrphanCustomFolderSelection()
+        publishUnreadInboxCount()
     }
 
     /// Upsert one account (by `id`) and persist.
@@ -143,6 +144,13 @@ final class MailStore: ObservableObject {
 
     func messages(in folder: MailFolder) -> [MailMessage] {
         messages.filter { $0.folder == folder }.sorted { $0.date > $1.date }
+    }
+
+    /// Unread messages currently in Inbox — used for the Email tab and Dock badge.
+    var unreadInboxCount: Int {
+        messages.reduce(0) { partial, message in
+            partial + ((message.folder == .inbox && !message.isRead) ? 1 : 0)
+        }
     }
 
     func displayName(for folder: MailFolder) -> String {
@@ -422,6 +430,15 @@ final class MailStore: ObservableObject {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let data = try encoder.encode(messages)
         try data.write(to: messagesURL, options: Data.WritingOptions.atomic)
+        publishUnreadInboxCount()
+    }
+
+    private func publishUnreadInboxCount() {
+        NotificationCenter.default.post(
+            name: .dagoMailUnreadInboxCountDidChange,
+            object: nil,
+            userInfo: ["unreadInbox": unreadInboxCount]
+        )
     }
 
     private func persistAccounts() throws {

@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 final class DagoMailAppDelegate: NSObject, NSApplicationDelegate {
+    private var unreadBadgeObserver: NSObjectProtocol?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Safe here — NSApp is ready. Setting the icon in App.init() can crash launch.
         // Prefer AppIcon (transparent continuous corners). Avoid square opaque logos —
@@ -14,6 +16,30 @@ final class DagoMailAppDelegate: NSObject, NSApplicationDelegate {
         } else if let named = NSImage(named: "DagoMailLogo"), named.isValid {
             NSApp.applicationIconImage = named
         }
+
+        unreadBadgeObserver = NotificationCenter.default.addObserver(
+            forName: .dagoMailUnreadInboxCountDidChange,
+            object: nil,
+            queue: .main
+        ) { note in
+            let count = note.userInfo?["unreadInbox"] as? Int ?? 0
+            DockUnreadBadge.update(unreadInboxCount: count)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let unreadBadgeObserver {
+            NotificationCenter.default.removeObserver(unreadBadgeObserver)
+        }
+    }
+}
+
+/// Red Dock badge with the unread Inbox count (same number as the Email top-tab badge).
+enum DockUnreadBadge {
+    static func update(unreadInboxCount: Int) {
+        let tile = NSApp.dockTile
+        tile.badgeLabel = unreadInboxCount > 0 ? "\(unreadInboxCount)" : nil
+        tile.display()
     }
 }
 
@@ -49,9 +75,13 @@ struct MacPopMailApp: App {
                 .onAppear {
                     // Defer off the first frame so the window can open before contact seeding.
                     let messages = store.messages
+                    DockUnreadBadge.update(unreadInboxCount: store.unreadInboxCount)
                     Task { @MainActor in
                         SavedAddressStore.shared.seedIfEmpty(from: messages)
                     }
+                }
+                .onReceive(store.$messages) { _ in
+                    DockUnreadBadge.update(unreadInboxCount: store.unreadInboxCount)
                 }
         }
         .commands {
