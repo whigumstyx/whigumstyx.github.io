@@ -2232,11 +2232,14 @@ final class BrowserBridge: ObservableObject {
 
     func reload() {
         guard let webView = storedWebView else { return }
-        if webView.isLoading {
+        // Stop when WKWebView is loading OR our chrome flag is stuck true.
+        if webView.isLoading || isLoading {
             webView.stopLoading()
-        } else {
-            webView.reload()
+            if isLoading { isLoading = false }
+            refreshNavigationState()
+            return
         }
+        webView.reload()
     }
 
     func disposeWebView() {
@@ -2258,12 +2261,19 @@ final class BrowserBridge: ObservableObject {
 
     func refreshNavigationState() {
         guard let webView = storedWebView else { return }
-        canGoBack = webView.canGoBack
-        canGoForward = webView.canGoForward
-        isLoading = webView.isLoading
-        pageURL = webView.url
-        pageTitle = webView.title ?? ""
-        isSecure = webView.hasOnlySecureContent
+        let back = webView.canGoBack
+        let forward = webView.canGoForward
+        let loading = webView.isLoading
+        let url = webView.url
+        let title = webView.title ?? ""
+        let secure = webView.hasOnlySecureContent
+        // Only publish changed values — reduces SwiftUI churn while pages load.
+        if canGoBack != back { canGoBack = back }
+        if canGoForward != forward { canGoForward = forward }
+        if isLoading != loading { isLoading = loading }
+        if pageURL != url { pageURL = url }
+        if pageTitle != title { pageTitle = title }
+        if isSecure != secure { isSecure = secure }
         onStateChange?(self)
         // Opportunistic cache hit while the page is still loading.
         if let url = webView.url {
@@ -2449,6 +2459,9 @@ private struct BrowserWebView: NSViewRepresentable {
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.setValue(true, forKey: "drawsBackground")
+        // Safari-like UA so sites that gate on browser detection keep loading.
+        webView.customUserAgent =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
 
         context.coordinator.observe(webView)
         bridge.attachWebView(webView)
@@ -2527,15 +2540,18 @@ private struct BrowserWebView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if bridge.isLoading { bridge.isLoading = false }
             bridge.refreshNavigationState()
             bridge.refreshFavicon()
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if bridge.isLoading { bridge.isLoading = false }
             bridge.refreshNavigationState()
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if bridge.isLoading { bridge.isLoading = false }
             bridge.refreshNavigationState()
         }
 

@@ -81,14 +81,17 @@ struct WebsiteWorkspaceView: View {
                     .controlSize(.small)
             }
 
+            // While loading: Stop (never disable). Idle: Reload.
             Button {
-                bridge.reload()
+                bridge.reloadOrStop()
             } label: {
-                Label("Reload", systemImage: "arrow.clockwise")
+                Label(
+                    bridge.isLoading ? "Stop" : "Reload",
+                    systemImage: bridge.isLoading ? "xmark" : "arrow.clockwise"
+                )
             }
             .buttonStyle(.borderless)
-            .disabled(bridge.isLoading)
-            .help("Reload website")
+            .help(bridge.isLoading ? "Stop loading" : "Reload website")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -109,6 +112,7 @@ final class WebsitePageBridge: ObservableObject {
 
     weak var webView: WKWebView?
     private var loadedURLString: String?
+    private var loadingWatchdog: Task<Void, Never>?
 
     func loadIfNeeded(urlString: String) {
         guard loadedURLString != urlString || webView?.url == nil else { return }
@@ -121,38 +125,80 @@ final class WebsitePageBridge: ObservableObject {
         let normalized = BrowserFavoritesStore.normalizedURLString(urlString)
         guard let url = URL(string: normalized) else { return }
         loadedURLString = urlString
-        if !isLoading {
-            isLoading = true
-        }
+        setLoading(true)
         webView.load(URLRequest(url: url))
+        armLoadingWatchdog()
     }
 
     func goBack() {
         guard let webView, webView.canGoBack else { return }
         webView.goBack()
+        setLoading(true)
+        armLoadingWatchdog()
     }
 
-    func reload() {
+    /// Stop if a load is in progress (or our flag is stuck); otherwise reload.
+    func reloadOrStop() {
         guard let webView else { return }
-        if !isLoading {
-            isLoading = true
+        if webView.isLoading || isLoading {
+            webView.stopLoading()
+            setLoading(false)
+            cancelLoadingWatchdog()
+            refreshNavigationState()
+            return
         }
+        setLoading(true)
         webView.reload()
+        armLoadingWatchdog()
     }
 
     /// Only publish when values change — avoids SwiftUI ↔ NSViewRepresentable feedback loops.
     func refreshNavigationState() {
         guard let webView else {
+            setLoading(false)
             if canGoBack { canGoBack = false }
-            if isLoading { isLoading = false }
             return
         }
         let back = webView.canGoBack
         let loading = webView.isLoading
         let title = webView.title ?? ""
         if canGoBack != back { canGoBack = back }
-        if isLoading != loading { isLoading = loading }
+        setLoading(loading)
         if !title.isEmpty, pageTitle != title { pageTitle = title }
+        if !loading {
+            cancelLoadingWatchdog()
+        }
+    }
+
+    func markLoadFinished() {
+        setLoading(false)
+        cancelLoadingWatchdog()
+        refreshNavigationState()
+    }
+
+    private func setLoading(_ value: Bool) {
+        if isLoading != value {
+            isLoading = value
+        }
+    }
+
+    /// Some pages leave `isLoading` true forever (long-poll / hung resources).
+    /// Clear the spinner so Stop/Reload stays usable.
+    private func armLoadingWatchdog() {
+        cancelLoadingWatchdog()
+        loadingWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 45_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            if self.isLoading {
+                // Don't stopLoading — page may still be usable; just clear chrome spinner.
+                self.setLoading(false)
+            }
+        }
+    }
+
+    private func cancelLoadingWatchdog() {
+        loadingWatchdog?.cancel()
+        loadingWatchdog = nil
     }
 }
 
@@ -160,15 +206,21 @@ private struct WebsitePageWebView: NSViewRepresentable {
     @ObservedObject var bridge: WebsitePageBridge
     let urlString: String
 
+    /// Prefer a Safari-like UA so sites that gate on browser detection keep loading.
+    private static let safariUserAgent =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
+
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.websiteDataStore = .default()
+        config.preferences.isElementFullscreenEnabled = true
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
+        webView.customUserAgent = Self.safariUserAgent
         bridge.webView = webView
         context.coordinator.bridge = bridge
         context.coordinator.observe(webView)
@@ -177,8 +229,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        // Do not re-install KVO or republish state here — that freezes the app
-        // (update → @Published → body → update → …).
+        // Do not re-install KVO or republish state here — that freezes the app.
         if bridge.webView !== webView {
             bridge.webView = webView
             context.coordinator.observe(webView)
@@ -228,17 +279,30 @@ private struct WebsitePageWebView: NSViewRepresentable {
                 },
                 webView.observe(\.title, options: [.new]) { [weak self] _, _ in
                     Task { @MainActor in self?.bridge.refreshNavigationState() }
+                },
+                webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
+                    Task { @MainActor in
+                        if view.estimatedProgress >= 1.0, !view.isLoading {
+                            self?.bridge.markLoadFinished()
+                        } else {
+                            self?.bridge.refreshNavigationState()
+                        }
+                    }
                 }
             ]
             bridge.refreshNavigationState()
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             bridge.refreshNavigationState()
         }
 
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            bridge.markLoadFinished()
+        }
+
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            bridge.refreshNavigationState()
+            bridge.markLoadFinished()
         }
 
         func webView(
@@ -246,7 +310,15 @@ private struct WebsitePageWebView: NSViewRepresentable {
             didFailProvisionalNavigation navigation: WKNavigation!,
             withError error: Error
         ) {
-            bridge.refreshNavigationState()
+            bridge.markLoadFinished()
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            decisionHandler(.allow)
         }
     }
 }

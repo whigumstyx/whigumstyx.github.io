@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-21-dagomail-v259-website-tab-freeze
+DagoMail build stamp: 2026-12-21-dagomail-v260-reload-stop
