@@ -166,7 +166,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The ⌖ beside the years brings that card to the top center of the view. The card you open or close stays where it is. Next line opens one more generation under that person. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The ⌖ beside the years brings that card to the top center of the view. The card you open or close stays where it is. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -910,11 +910,15 @@ function renderNode(n, hitset) {
     const count = descCount(n.id);
     const allOpen = descendantsOpen(n.id);
     const label = (allOpen ? "Collapse all " : "Expand all ") + count;
-    const nextW = 70;
-    const gap = 6;
     const yb = n.h - 22;
-    cardButton(g, 8, yb, nextW, "Next line", "Open one more generation", () => expandNextLine(n.id));
-    cardButton(g, 8 + nextW + gap, yb, n.w - 16 - gap - nextW, label, allOpen ? "Close every descendant" : "Open every descendant", () => toggleAllDesc(n.id));
+    if (allOpen) {
+      cardButton(g, 8, yb, n.w - 16, label, "Close every descendant", () => toggleAllDesc(n.id));
+    } else {
+      const nextW = 70;
+      const gap = 6;
+      cardButton(g, 8, yb, nextW, "Next line", "Open one more generation", () => expandNextLine(n.id));
+      cardButton(g, 8 + nextW + gap, yb, n.w - 16 - gap - nextW, label, "Open every descendant", () => toggleAllDesc(n.id));
+    }
   }
   if (!chip) g.appendChild(el("rect", { x: 10, y: 7, width: Math.max(12, col.colX - 16), height: 7, rx: 3, fill: "#fff", opacity: "0.35", "pointer-events": "none" }));
   if (n.kind !== "sib") cardButton(g, editX, col.editY, editW, "Edit", "Change this person's information", () => openEdit(n.id));
