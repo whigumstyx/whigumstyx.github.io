@@ -62,6 +62,8 @@ button:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offse
 .viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:radial-gradient(ellipse at 50% 42%, #1a3d6e 0%, #07111f 52%, #04060d 100%);box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;perspective:780px}
 .stars{position:absolute;left:-30%;top:-30%;width:160%;height:160%;pointer-events:none;z-index:0}
 .viewport svg{display:block;width:100%;height:100%;position:relative;z-index:1;transform-style:preserve-3d;transition:transform .55s ease;font-family:var(--tree-font),Georgia,serif}
+.flow{pointer-events:none}
+.flow-dot{pointer-events:none}
 .viewport.dragging svg,.viewport.dragging .screen{transition:none}
 #scene .screen{transform-box:fill-box;transform-origin:center;transform-style:preserve-3d;transition:transform .45s ease}
 #scene .slab,#scene .face,#scene .rock{transform-box:fill-box;transform-origin:center;transform-style:preserve-3d}
@@ -169,7 +171,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="treewrap">
 <div id="viewport" class="viewport">
 <canvas id="stars" class="stars" aria-hidden="true"></canvas>
-<svg id="svg" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="card-gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.38" stop-color="#ffffff" stop-opacity=".34"/><stop offset="0.5" stop-color="#ffffff" stop-opacity=".06"/><stop offset="0.62" stop-color="#fff6d2" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient><pattern id="card-paper" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="parchment.jpg" width="1" height="1" preserveAspectRatio="xMidYMid slice"/></pattern></defs><g id="scene"></g></svg>
+<svg id="svg" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="card-gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.38" stop-color="#ffffff" stop-opacity=".34"/><stop offset="0.5" stop-color="#ffffff" stop-opacity=".06"/><stop offset="0.62" stop-color="#fff6d2" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient><pattern id="card-paper" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="parchment.jpg" width="1" height="1" preserveAspectRatio="xMidYMid slice"/></pattern><filter id="flow-glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g id="scene"></g></svg>
 </div>
 </div>
 <p class="legend">Stripe colour marks the generation, in the colours of these pictures: terracotta roofs, warm tile, farmland green, sea, sky, then cathedral stone. Below Domenico that runs from his own generation to the sixth. Above him it marks the ancestor generation in the seven-generation report. The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Michael.</p>
@@ -193,7 +195,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Type and Size, under the controls, set one typeface and one type size for the tree, the description, and the edit window, and keep those choices on this browser. The card you open or close stays where it is, except Next line and Expand all, which then glide that card to the top center. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Arrows on the connecting lines point down the tree, from parents toward their children, and a small light travels with them. Type and Size, under the controls, set one typeface and one type size for the tree, the description, and the edit window, and keep those choices on this browser. The card you open or close stays where it is, except Next line and Expand all, which then glide that card to the top center. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -884,13 +886,94 @@ function combineTree(desc, ped) {
   const focus = nodes.find(n => n.kind === "person" && n.id === "P1");
   return { nodes: nodes, edges: edges, w: b.maxX - b.minX + 32, h: b.maxY - b.minY + 32, cx: focus.x + focus.w / 2, focusY: focus.y };
 }
+function flowPieces(edges) {
+  const vert = [];
+  const horiz = [];
+  for (const e of edges) {
+    if (Math.abs(e.y2 - e.y1) >= Math.abs(e.x2 - e.x1)) vert.push(e);
+    else horiz.push(e);
+  }
+  const segs = [];
+  for (const e of vert) {
+    if (e.y1 <= e.y2) segs.push({ x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2 });
+    else segs.push({ x1: e.x2, y1: e.y2, x2: e.x1, y2: e.y1 });
+  }
+  for (const e of horiz) {
+    const y = (e.y1 + e.y2) / 2;
+    const lo = Math.min(e.x1, e.x2), hi = Math.max(e.x1, e.x2);
+    const fromAbove = [];
+    const toBelow = [];
+    let spine = null;
+    for (const v of vert) {
+      const x = (v.x1 + v.x2) / 2;
+      if (x < lo - 3 || x > hi + 3) continue;
+      const top = Math.min(v.y1, v.y2), bot = Math.max(v.y1, v.y2);
+      if (top < y - 4 && Math.abs(bot - y) < 4) fromAbove.push(x);
+      else if (bot > y + 4 && Math.abs(top - y) < 4) toBelow.push(x);
+      else if (top <= y + 2 && bot >= y - 2) spine = x;
+    }
+    const add = (x1, x2) => { if (Math.abs(x2 - x1) > 8) segs.push({ x1: x1, y1: y, x2: x2, y2: y }); };
+    const interior = x => x > lo + 10 && x < hi - 10;
+    if (fromAbove.length && toBelow.some(interior) && !fromAbove.some(interior)) {
+      const sink = toBelow.reduce((a, b) => a + b, 0) / toBelow.length;
+      add(lo, sink); add(hi, sink);
+    } else if (fromAbove.length) {
+      const src = fromAbove.reduce((a, b) => a + b, 0) / fromAbove.length;
+      add(src, lo); add(src, hi);
+    } else if (spine != null) {
+      add(spine, Math.abs(spine - lo) < Math.abs(spine - hi) ? hi : lo);
+    } else add(lo, hi);
+  }
+  return segs;
+}
+function drawFlow(seg, i) {
+  const g = el("g", { class: "flow" });
+  const dx = seg.x2 - seg.x1, dy = seg.y2 - seg.y1;
+  const len = Math.hypot(dx, dy) || 1;
+  g.appendChild(el("line", { x1: seg.x1, y1: seg.y1, x2: seg.x2, y2: seg.y2, stroke: "#8eb4d4", "stroke-width": 1.6 }));
+  if (len > 22) {
+    const t = 0.72;
+    const ax = seg.x1 + dx * t, ay = seg.y1 + dy * t;
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    const arrow = el("g", { transform: "translate(" + ax + "," + ay + ") rotate(" + ang + ")" });
+    arrow.appendChild(el("path", { d: "M-4.2,-2.5 L3.2,0 L-4.2,2.5 Z", fill: "#8ee7ff" }));
+    g.appendChild(arrow);
+  }
+  if (len > 36 && !reduceMotion) {
+    const dot = el("g", { class: "flow-dot", filter: "url(#flow-glow)" });
+    const motion = document.createElementNS("http://www.w3.org/2000/svg", "animateMotion");
+    motion.setAttribute("dur", Math.max(1.8, len / 78).toFixed(2) + "s");
+    motion.setAttribute("repeatCount", "indefinite");
+    motion.setAttribute("path", "M" + seg.x1 + "," + seg.y1 + " L" + seg.x2 + "," + seg.y2);
+    motion.setAttribute("begin", "-" + ((i % 8) * 0.37).toFixed(2) + "s");
+    dot.appendChild(motion);
+    const halo = el("circle", { r: 4.2, fill: "#3ad4ff", opacity: "0.45" });
+    const grow = document.createElementNS("http://www.w3.org/2000/svg", "animate");
+    grow.setAttribute("attributeName", "r");
+    grow.setAttribute("values", "2.6;6.2;2.6");
+    grow.setAttribute("dur", "1.5s");
+    grow.setAttribute("repeatCount", "indefinite");
+    halo.appendChild(grow);
+    const fade = document.createElementNS("http://www.w3.org/2000/svg", "animate");
+    fade.setAttribute("attributeName", "opacity");
+    fade.setAttribute("values", "0.22;0.72;0.22");
+    fade.setAttribute("dur", "1.5s");
+    fade.setAttribute("repeatCount", "indefinite");
+    halo.appendChild(fade);
+    dot.appendChild(halo);
+    dot.appendChild(el("circle", { r: 1.7, fill: "#f7fdff" }));
+    g.appendChild(dot);
+  }
+  return g;
+}
 function renderTree() {
   const desc = layoutPerson("P1", state.collapsed);
   const ped = layoutParents("P1", {}, state.ancGen || 3);
   layout = combineTree(desc, ped);
   const H = hits();
   scene.textContent = "";
-  for (const e of layout.edges) scene.appendChild(el("line", { x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, stroke: "#7f97b8", "stroke-width": 1.5 }));
+  const pieces = flowPieces(layout.edges);
+  for (let i = 0; i < pieces.length; i++) scene.appendChild(drawFlow(pieces[i], i));
   for (const n of layout.nodes) scene.appendChild(renderNode(n, H.set));
   if (pending) { setViewTo(pending); pending = ""; }
 }
@@ -1063,8 +1146,8 @@ function stopExpand() {
     placeNode(g, +g.getAttribute("data-x"), +g.getAttribute("data-y"), 1);
     g.style.opacity = "";
   }
-  const lines = scene.querySelectorAll(":scope > line");
-  for (let i = 0; i < lines.length; i++) lines[i].style.opacity = "";
+  const flows = scene.querySelectorAll(":scope > .flow");
+  for (let i = 0; i < flows.length; i++) flows[i].style.opacity = "";
 }
 function findCardNode(pid) {
   if (!layout) return null;
@@ -1096,7 +1179,7 @@ function drawnParent(id) {
 }
 function playExpand(hold) {
   const groups = scene.querySelectorAll(":scope > g[data-key]");
-  const lines = scene.querySelectorAll(":scope > line");
+  const lines = scene.querySelectorAll(":scope > .flow");
   const items = [];
   for (let i = 0; i < groups.length; i++) {
     const g = groups[i];
