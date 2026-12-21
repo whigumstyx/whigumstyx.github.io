@@ -1,70 +1,136 @@
 {
-  "updated": "December 14, 2026",
+  "updated": "December 21, 2026",
   "region": "Reno, Sparks, Storey County / TRIC, Washoe County, Fernley and Lyon County",
-  "summary": "The fight over where data centers belong in the Truckee Meadows got louder this week. Regional leaders tabled the planning agency's data-center recommendations on December 10 after more than 90% of over 9,000 commenters opposed new projects, Washoe Commissioner Alexis Hill asked the incoming commission to consider a moratorium, and This Is Reno began a seven-part investigation into how Reno staff opened the door to three data centers without a public vote. Storey County commissioners vote Tuesday, December 15, on a 125-foot height permit for the 425 Battery Blvd. campus at the Tahoe-Reno Industrial Center.",
+  "summary": "The biggest new project this week was eBay's plan, announced December 18 with Carson City's mayor, for a 24.9-megawatt data center with waterless cooling on a former gravel pit along US-50 East, with construction aimed at early 2027. In Storey County, commissioners unanimously approved Microsoft's permit on December 15 to build up to 125 feet tall at 425 Battery Blvd. in the Tahoe-Reno Industrial Center, and on December 17 the utilities commission granted Microsoft's permit for the RNO12 substation that would power that campus. This Is Reno finished its seven-part investigation into how Reno allowed data centers without a public vote, Lyon County formally proposed its data center ordinance without adopting it, and nearby Churchill County adopted new data center rules.",
   "watch": [
     {
-      "when": "Tuesday, December 15, 2026",
-      "title": "Storey County Commission: SUP 2026-042",
-      "detail": "Commissioners consider a special use permit letting buildings at 425 Battery Blvd. in the Tahoe-Reno Industrial Center reach 125 feet instead of 75. Industry trackers identify the site as Microsoft's planned five-building campus."
+      "when": "Tuesday, December 29, 2026",
+      "title": "PUCN meeting: NV Energy long-term plan",
+      "detail": "DataCenterFilings reports the utilities commission's next regular meeting is December 29, and the chair planned a draft order before January 1 on NV Energy's 2026 long-term plan (Docket 26-05007), which is driven largely by data center demand. No final date for that decision is set."
+    },
+    {
+      "when": "Monday, January 4, 2027",
+      "title": "Washoe County moratorium request",
+      "detail": "Commissioner Alexis Hill has asked that a 90-day data-center moratorium be put before the new commission once it is seated. KUNR reports county staff say they need until August to draft regulations."
+    },
+    {
+      "when": "Thursday, January 7, 2027",
+      "title": "Air permit comments: SV RNO gas plant and data center at TRIC",
+      "detail": "Written comments or hearing requests on the state's proposed air permit for SV RNO's gas engines and data center at 8990 USA Parkway in the Tahoe-Reno Industrial Center close January 7."
+    },
+    {
+      "when": "Tuesday, January 12, 2027",
+      "title": "PUCN: challenge to the Switch gas plant approval",
+      "detail": "The commission plans to take up the request to reconsider its approval of the 510-megawatt ASR-IX gas plant meant to supply Switch at TRIC (Docket 26-06016). On December 15 the plant's owner, now owned by Switch, and commission staff asked that the challenge be denied."
     },
     {
       "when": "January 2027, date not set",
       "title": "Regional Governing Board special meeting",
-      "detail": "KOLO reports the board tabled the data-center recommendations until more public comment can be taken at a special meeting."
+      "detail": "The board tabled the regional data-center recommendations on December 10 until a special meeting for more public comment."
     },
     {
-      "when": "After January 4, 2027",
-      "title": "Washoe County moratorium request",
-      "detail": "Commissioner Alexis Hill asked that a data-center moratorium be put on the agenda once the new commission is seated."
+      "when": "January 2027",
+      "title": "Lyon County data center ordinance",
+      "detail": "Lyon County formally proposed its data center ordinance on December 17 without adopting it; adoption is expected at a January meeting."
     },
     {
       "when": "Monday, February 1, 2027",
       "title": "Nevada Legislature opens",
-      "detail": "The 2027 session starts February 1. The Nevada Independent reports that a Storey County bill would cut 20-year data-center abatements, including Microsoft's new ones, to 10 years, and that other proposals would pause or end the program."
-    },
-    {
-      "when": "No date set",
-      "title": "PUCN Docket 26-06016",
-      "detail": "Regulators still have to decide whether to reconsider parts of the Switch gas-plant order after the December 1 petition. Nevada News and Views reports that an air-quality permit is expected to open for public comment, and that construction cannot start until 13 other permits are filed."
-    },
-    {
-      "when": "Through August 31, 2027",
-      "title": "Reno approval pause",
-      "detail": "This Is Reno says Reno's moratorium on new data-center approvals runs through August 31, 2027, or until the city adopts regulations, and that the regional report asks local governments to act before pauses like that expire."
+      "detail": "Bills to change or repeal the state's data-center tax breaks are expected in the 2027 session."
     }
   ],
   "stories": [
     {
-      "headline": "TMRGB tables data center recommendations after over 90% of report's commenters oppose new projects",
-      "url": "https://www.kolotv.com/2026/12/11/tmrgb-tables-data-center-recommendations-after-over-90-reports-commenters-oppose-new-projects/",
-      "source": "KOLO",
-      "date": "December 11, 2026",
-      "summary": "The Truckee Meadows Regional Governing Board put off finalizing the planning agency's data-center recommendations until a special public-comment meeting, date not yet set, after residents said 24 hours was not enough to read the 137-page report and labor representatives argued against moratoriums. More than 90% of the 9,000-plus people who weighed in called for a moratorium or ban."
+      "headline": "eBay plans Carson City data center; construction to start early 2027",
+      "url": "https://www.nevadaappeal.com/news/2026/dec/18/ebay-plans-carson-city-data-center-construction-to-start-early-2027/",
+      "source": "Nevada Appeal",
+      "date": "December 18, 2026",
+      "summary": "eBay and Mayor Lori Bagwell announced a 178,942-square-foot, 24.9-megawatt data center for eBay's own use at 8013 US-50 East, with closed-loop cooling that uses no water for cooling. eBay says it will help fund a 3-million-gallon water tank and about 2.6 miles of utility mains, and the project is expected to support up to 1,000 construction jobs and about 45 permanent jobs."
     },
     {
-      "headline": "Investigation: How the city of Reno bypassed public input and allowed data centers within city limits",
-      "url": "https://thisisreno.com/2026/12/data-center-permit-controversy-reno/",
+      "headline": "Approved: 425 Battery Boulevard, Storey County",
+      "url": "https://www.zonewire.co/projects/storey-425-battery-blvd",
+      "source": "ZoneWire (Storey County meeting record)",
+      "date": "December 15, 2026",
+      "summary": "Storey County commissioners unanimously approved Special Use Permit 2026-042, letting buildings at 425 Battery Blvd. in the Tahoe-Reno Industrial Center reach 125 feet instead of 75. Planning records tie the five-building request to Microsoft."
+    },
+    {
+      "headline": "Microsoft Corporation — PUCN Docket 26-07016",
+      "url": "https://cloakanddocket.com/doc.php?id=26-07016&k=nv_psc_docket&s=NV",
+      "source": "Cloak & Docket (PUCN filing record)",
+      "date": "December 17, 2026",
+      "summary": "The Public Utilities Commission of Nevada posted an order granting Microsoft's permit to build the 345/34.5 kV RNO12 substation in Storey County, which commission staff said would serve an anticipated Microsoft data center."
+    },
+    {
+      "headline": "Colovore Accelerates Expansion with Preferred Equity Commitment of Up to $600 Million from Morgan Stanley Infrastructure Partners",
+      "url": "https://www.colovore.com/news/colovore-accelerates-expansion-with-preferred-equity-commitment-of-up-to-600-million-from-morgan-stanley-infrastructure-partners",
+      "source": "Colovore",
+      "date": "December 17, 2026",
+      "summary": "Colovore, developer of the Webb Data Center in Reno's North Valleys, announced up to $600 million from Morgan Stanley Infrastructure Partners to fund land, power and construction for planned projects including Reno."
+    },
+    {
+      "headline": "Storey County commissioner continues holding town halls on data centers",
+      "url": "https://www.kolotv.com/2026/12/18/storey-county-commissioner-continues-holding-town-halls-data-centers/",
+      "source": "KOLO",
+      "date": "December 18, 2026",
+      "summary": "At a Lockwood town hall, Commissioner Clay Mitchell heard residents' worries about traffic on the community's two highway exits and environmental effects, including from a Pyramid Lake Paiute tribal member concerned about downstream fish. Mitchell called it a balancing act between the county budget, technology and the environment."
+    },
+    {
+      "headline": "Investigation: Reno data centers after a moratorium and a new mayor",
+      "url": "https://thisisreno.com/2026/12/reno-data-center-moratorium-2/",
       "source": "This Is Reno",
-      "date": "December 11, 2026",
-      "summary": "Part 1 of a seven-part series reconstructs a January 2024 \"administrative interpretation\" that classed data centers like warehouses, made without public notice or a City Council vote, and that enabled the Webb, Oppidan and CENTRA Keystone data centers in Reno. It adds legal and political pressure on the rules Reno is now rewriting under its approval pause."
+      "date": "December 17, 2026",
+      "summary": "Part 7 of 7 says an ethics complaint over former City Manager Doug Thornley's advocacy for the Webb Data Center was dismissed, and that neighbors of the CENTRA Keystone data center were told the city could do nothing about their concerns. It reviews the growing regional opposition and what comes next under Reno's approval pause."
     },
     {
-      "headline": "Hill calls on Washoe County Commissioners to pass data center moratorium",
-      "url": "https://www.kolotv.com/2026/12/08/hill-calls-washoe-county-commissioners-pass-data-center-moratorium/",
-      "source": "KOLO",
-      "date": "December 8, 2026",
-      "summary": "Commissioner Alexis Hill said developers are eyeing Washoe County and the county lacks the data and rules to decide, and asked for a moratorium vote after the new board, with a 4-1 Democratic majority, is sworn in January 4."
+      "headline": "Lyon County reviews revised data-center standards; no vote taken",
+      "url": "https://citizenportal.ai/articles/13117853/nevada/lyon-county/lyon-county-reviews-revised-data-center-standards-no-vote-taken",
+      "source": "Citizen Portal",
+      "date": "December 17, 2026",
+      "summary": "Lyon County commissioners reviewed revisions to a proposed ordinance that would make data centers a conditional use with operating standards, including 250-foot setbacks for certain equipment; tribal and Sierra Club commenters asked for stronger provisions, and the board did not vote."
     },
     {
-      "headline": "Fernley sets Title 16 workshop, reviews data center rules and school routes",
-      "url": "https://www.fernleyreporter.com/article/6323,fernley-sets-title-16-workshop-reviews-data-center-rules-and-school-routes",
-      "source": "Fernley Reporter",
-      "date": "December 10, 2026",
-      "summary": "Fernley held a December 10 drop-in open house on its proposed data-center regulations, as Microsoft plans a campus in the city's Victory Logistics District."
+      "headline": "Churchill County adopts revised industrial-development standards after data-center debate",
+      "url": "https://citizenportal.ai/articles/13097089/nevada/churchill-county/churchill-county-adopts-revised-industrial-development-standards-after-data-center-debate",
+      "source": "Citizen Portal",
+      "date": "December 16, 2026",
+      "summary": "Nearby Churchill County commissioners approved new standards for industrial and data center development. The draft requires permits for data centers in industrial zones and sets rules such as water-efficient cooling and limits on backup generator testing hours."
     }
   ],
   "earlier": [
+    {
+      "week": "Week of December 14, 2026",
+      "stories": [
+        {
+          "headline": "TMRGB tables data center recommendations after over 90% of report's commenters oppose new projects",
+          "url": "https://www.kolotv.com/2026/12/11/tmrgb-tables-data-center-recommendations-after-over-90-reports-commenters-oppose-new-projects/",
+          "source": "KOLO",
+          "date": "December 11, 2026",
+          "summary": "The Truckee Meadows Regional Governing Board put off finalizing the planning agency's data-center recommendations until a special public-comment meeting, date not yet set, after residents said 24 hours was not enough to read the 137-page report and labor representatives argued against moratoriums. More than 90% of the 9,000-plus people who weighed in called for a moratorium or ban."
+        },
+        {
+          "headline": "Investigation: How the city of Reno bypassed public input and allowed data centers within city limits",
+          "url": "https://thisisreno.com/2026/12/data-center-permit-controversy-reno/",
+          "source": "This Is Reno",
+          "date": "December 11, 2026",
+          "summary": "Part 1 of a seven-part series reconstructs a January 2024 \"administrative interpretation\" that classed data centers like warehouses, made without public notice or a City Council vote, and that enabled the Webb, Oppidan and CENTRA Keystone data centers in Reno. It adds legal and political pressure on the rules Reno is now rewriting under its approval pause."
+        },
+        {
+          "headline": "Hill calls on Washoe County Commissioners to pass data center moratorium",
+          "url": "https://www.kolotv.com/2026/12/08/hill-calls-washoe-county-commissioners-pass-data-center-moratorium/",
+          "source": "KOLO",
+          "date": "December 8, 2026",
+          "summary": "Commissioner Alexis Hill said developers are eyeing Washoe County and the county lacks the data and rules to decide, and asked for a moratorium vote after the new board, with a 4-1 Democratic majority, is sworn in January 4."
+        },
+        {
+          "headline": "Fernley sets Title 16 workshop, reviews data center rules and school routes",
+          "url": "https://www.fernleyreporter.com/article/6323,fernley-sets-title-16-workshop-reviews-data-center-rules-and-school-routes",
+          "source": "Fernley Reporter",
+          "date": "December 10, 2026",
+          "summary": "Fernley held a December 10 drop-in open house on its proposed data-center regulations, as Microsoft plans a campus in the city's Victory Logistics District."
+        }
+      ]
+    },
     {
       "week": "Week of December 10, 2026",
       "stories": [
