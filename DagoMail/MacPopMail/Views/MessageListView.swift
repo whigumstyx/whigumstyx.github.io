@@ -378,7 +378,7 @@ private struct SuppressListSelectionHighlight: NSViewRepresentable {
     }
 }
 
-/// Applies `.draggable` only while the row is closed so DnD doesn’t eat later swipes.
+/// Applies `.draggable` on the avatar only while the row is closed so DnD doesn’t eat swipes.
 private struct MessageRowDragModifier<Preview: View>: ViewModifier {
     let enabled: Bool
     let payload: MailDragPayload
@@ -459,13 +459,6 @@ private struct SwipeableMessageRow<Preview: View>: View {
                 .background { rowChrome }
                 .offset(x: clampedOffset)
                 .allowsHitTesting(!messageBlocksActions)
-                // Drag-and-drop fights horizontal swipe — only enable while fully closed
-                // and outside the post-swipe cooldown window.
-                .modifier(MessageRowDragModifier(
-                    enabled: canDragMessage,
-                    payload: dragPayload,
-                    preview: dragPreview
-                ))
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
@@ -478,6 +471,8 @@ private struct SwipeableMessageRow<Preview: View>: View {
             GeometryReader { proxy in
                 PassThroughSwipeMonitor(
                     revealWidth: revealWidth,
+                    // Outer row pad (6) + lane pad (10) + avatar + a little gap before text.
+                    dragHandleWidth: 6 + 10 + (isThreadChild ? 32 : 40) + 6,
                     isOpen: isOpen,
                     onChanged: { translation in
                         // Finger-follow must be instantaneous — no implicit animation.
@@ -552,12 +547,17 @@ private struct SwipeableMessageRow<Preview: View>: View {
             isThreadExpanded: isThreadExpanded,
             isThreadChild: isThreadChild,
             showUnreadDot: showUnreadDot,
+            dragEnabled: canDragMessage,
+            dragPayload: dragPayload,
+            dragPreview: dragPreview,
             onToggleThread: onToggleThread,
             onSelectRow: onSelectRow
         )
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Subject / preview must not start macOS text selection while swiping.
+        .textSelection(.disabled)
     }
 
     private var rowChrome: some View {
@@ -675,7 +675,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 }
 
-private struct MessageRowContent: View {
+private struct MessageRowContent<Preview: View>: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     let message: MailMessage
@@ -684,6 +684,9 @@ private struct MessageRowContent: View {
     var isThreadExpanded: Bool = false
     var isThreadChild: Bool = false
     let showUnreadDot: Bool
+    let dragEnabled: Bool
+    let dragPayload: MailDragPayload
+    @ViewBuilder var dragPreview: () -> Preview
     var onToggleThread: (() -> Void)? = nil
     var onSelectRow: () -> Void = {}
 
@@ -733,6 +736,14 @@ private struct MessageRowContent: View {
                 }
             }
             .frame(width: isThreadChild ? 32 : 40, height: isThreadChild ? 32 : 40)
+            .contentShape(Rectangle())
+            .help(dragEnabled ? "Drag to move this message" : "")
+            // Keep Transferable drag on the avatar only — full-row drag was stealing left-swipe.
+            .modifier(MessageRowDragModifier(
+                enabled: dragEnabled,
+                payload: dragPayload,
+                preview: dragPreview
+            ))
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -777,8 +788,10 @@ private struct MessageRowContent: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.disabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.disabled)
     }
 
     private var threadDisclosureButton: some View {

@@ -8,10 +8,13 @@ import SwiftUI
 /// hub picks the single smallest row that contains the cursor — so a swipe never animates
 /// a neighbor, and a stuck row can’t permanently block later swipes.
 ///
-/// Once a left-swipe is recognized, subsequent drag/up events are **consumed** (`nil`)
-/// so row `.draggable` / List drag-and-drop cannot steal the gesture.
+/// Mouse-down on the leading avatar strip is ignored so message `.draggable` can start.
+/// Everywhere else, leftward horizontal motion is recognized early and drag/up events are
+/// **consumed** (`nil`) so text selection / Transferable drag cannot steal the swipe.
 struct PassThroughSwipeMonitor: NSViewRepresentable {
     var revealWidth: CGFloat
+    /// Leading width reserved for avatar drag-and-drop (no swipe arming).
+    var dragHandleWidth: CGFloat = 56
     var isOpen: Bool
     var onChanged: (CGFloat) -> Void
     var onEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
@@ -23,6 +26,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
     func makeNSView(context: Context) -> SwipeMonitorView {
         let view = SwipeMonitorView()
         view.revealWidth = revealWidth
+        view.dragHandleWidth = dragHandleWidth
         view.isOpen = isOpen
         view.onChanged = onChanged
         view.onEnded = onEnded
@@ -33,6 +37,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
     func updateNSView(_ nsView: SwipeMonitorView, context: Context) {
         nsView.revealWidth = revealWidth
+        nsView.dragHandleWidth = dragHandleWidth
         nsView.isOpen = isOpen
         nsView.onChanged = onChanged
         nsView.onEnded = onEnded
@@ -169,6 +174,16 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     return false
                 }
 
+                // Avatar / drag handle — leave the event alone so `.draggable` can start.
+                if !hit.isOpen, hit.isInDragHandle(event) {
+                    dismissOpenRows(except: hit)
+                    candidate?.resetGestureState()
+                    candidate = nil
+                    active?.resetGestureState()
+                    active = nil
+                    return false
+                }
+
                 dismissOpenRows(except: hit)
                 if let previous = candidate, previous !== hit {
                     previous.resetGestureState()
@@ -221,6 +236,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
     final class SwipeMonitorView: NSView {
         var revealWidth: CGFloat = 200
+        var dragHandleWidth: CGFloat = 56
         var isOpen = false
         var onChanged: ((CGFloat) -> Void)?
         var onEnded: ((CGFloat, CGFloat) -> Void)?
@@ -231,6 +247,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         private var swiping = false
         private var pendingTapDismiss = false
         private var startX: CGFloat = 0
+        private var startY: CGFloat = 0
         private var lastX: CGFloat = 0
         private var lastEventTime: TimeInterval = 0
         private var velocityX: CGFloat = 0
@@ -303,11 +320,19 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             return loc.x >= bounds.maxX - revealWidth
         }
 
+        /// Leading avatar column — used for message drag-and-drop, not swipe.
+        func isInDragHandle(_ event: NSEvent) -> Bool {
+            guard dragHandleWidth > 0 else { return false }
+            let loc = convert(event.locationInWindow, from: nil)
+            return loc.x <= bounds.minX + dragHandleWidth
+        }
+
         func beginTracking(_ event: NSEvent) {
             tracking = true
             swiping = false
             pendingTapDismiss = isOpen
             startX = event.locationInWindow.x
+            startY = event.locationInWindow.y
             lastX = startX
             lastEventTime = event.timestamp
             velocityX = 0
@@ -325,10 +350,15 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             }
 
             let x = event.locationInWindow.x
+            let y = event.locationInWindow.y
             let dx = x - startX
+            let dy = y - startY
             let absDx = abs(dx)
-            let horizontal = absDx > 4 && absDx > abs(event.deltaY) * 1.1
-            let openCloseDrag = isOpen && absDx > 10
+            let absDy = abs(dy)
+            // Recognize early so Transferable / text-drag never reaches its threshold first.
+            let leftSwipeIntent = !isOpen && dx < -2 && absDx >= absDy
+            let horizontal = absDx > 2 && absDx > absDy * 0.85
+            let openCloseDrag = isOpen && absDx > 6 && absDx >= absDy
 
             let dt = max(0.001, event.timestamp - lastEventTime)
             velocityX = CGFloat((x - lastX) / dt)
@@ -336,13 +366,17 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             lastEventTime = event.timestamp
 
             if !swiping {
-                if (!isOpen && horizontal && dx < 0) || openCloseDrag {
+                if leftSwipeIntent || (!isOpen && horizontal && dx < 0) || openCloseDrag {
                     swiping = true
                     pendingTapDismiss = false
                     let began = onSwipeBegan
                     DispatchQueue.main.async {
                         began?()
                     }
+                } else if !isOpen && absDy > 6 && absDy > absDx * 1.25 {
+                    // Clear vertical scroll / drag intent — stop watching this gesture.
+                    resetGestureState()
+                    return DragResult(consume: false, recognized: false, abandoned: true)
                 } else if !isOpen && absDx > 4 && dx > 0 {
                     resetGestureState()
                     return DragResult(consume: false, recognized: false, abandoned: true)
