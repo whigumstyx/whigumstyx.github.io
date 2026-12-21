@@ -27,11 +27,43 @@ final class CalendarStore: ObservableObject {
         load()
         if calendars.isEmpty {
             calendars = [
-                CalendarBook(name: "Home", colorRGB: CalendarBook.pastelPalette[0]),
-                CalendarBook(name: "Work", colorRGB: CalendarBook.pastelPalette[1]),
+                CalendarBook(name: "Home", colorRGB: MessageFlagColor.blue.packedRGB),
+                CalendarBook(name: "Work", colorRGB: MessageFlagColor.orange.packedRGB),
             ]
             save()
+        } else {
+            migrateCalendarColorsIfNeeded()
         }
+    }
+
+    /// Remap soft pastel calendar swatches to the email flag palette.
+    private func migrateCalendarColorsIfNeeded() {
+        let flagColors = CalendarBook.pastelPalette
+        guard !flagColors.isEmpty else { return }
+        var changed = false
+        for index in calendars.indices {
+            let rgb = calendars[index].colorRGB
+            if flagColors.contains(rgb) { continue }
+            if let legacyIndex = CalendarBook.legacyPastelPalette.firstIndex(of: rgb) {
+                calendars[index].colorRGB = flagColors[legacyIndex % flagColors.count]
+                changed = true
+                continue
+            }
+            switch calendars[index].name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "home":
+                calendars[index].colorRGB = MessageFlagColor.blue.packedRGB
+            case "work":
+                calendars[index].colorRGB = MessageFlagColor.orange.packedRGB
+            case "personal":
+                calendars[index].colorRGB = MessageFlagColor.purple.packedRGB
+            case "holidays":
+                calendars[index].colorRGB = MessageFlagColor.green.packedRGB
+            default:
+                calendars[index].colorRGB = flagColors[index % flagColors.count]
+            }
+            changed = true
+        }
+        if changed { save() }
     }
 
     var selectedEvent: CalendarEvent? {
@@ -198,7 +230,7 @@ final class CalendarStore: ObservableObject {
     ) -> CalendarEvent {
         let bookID = calendarID ?? calendars.first?.id ?? UUID()
         if calendars.first(where: { $0.id == bookID }) == nil, calendars.isEmpty {
-            calendars = [CalendarBook(id: bookID, name: "Home", colorRGB: CalendarBook.pastelPalette[0])]
+            calendars = [CalendarBook(id: bookID, name: "Home", colorRGB: MessageFlagColor.blue.packedRGB)]
         }
         let event = CalendarEvent(
             title: title.isEmpty ? "New Event" : title,

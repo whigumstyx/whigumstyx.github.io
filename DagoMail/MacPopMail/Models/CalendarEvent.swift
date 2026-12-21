@@ -244,8 +244,11 @@ struct CalendarBook: Identifiable, Codable, Hashable {
         return Color(red: r, green: g, blue: b)
     }
 
-    /// Soft pastel swatches for new/edited calendars.
-    static let pastelPalette: [UInt32] = [
+    /// Same colors as email message flags (Orange → Gray).
+    static let pastelPalette: [UInt32] = MessageFlagColor.allCases.map(\.packedRGB)
+
+    /// Pre–flag-palette soft swatches (migrated on load).
+    static let legacyPastelPalette: [UInt32] = [
         0xA8D5E5, // soft blue
         0xB8E0D2, // mint
         0xF7C5CC, // blush

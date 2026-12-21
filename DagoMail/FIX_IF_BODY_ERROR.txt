@@ -3,7 +3,7 @@ If Xcode says: Invalid redeclaration of 'body'
 You are opening an OLD unzip. Use the latest DagoMail zip:
 
 Preferred (DagoMail folder only):
-https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v242/DagoMail-v242.zip
+https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v243/DagoMail-v243.zip
 
 Fallback (full repo tag archive):
 https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
@@ -12,5 +12,5 @@ Then open:
 
   .../DagoMail/DagoMail.xcodeproj
 
-Confirm VERSION.txt says dagomail-v242-unread-dot.
+Confirm VERSION.txt says dagomail-v243-calendar-flag-colors.
 Clean Build Folder, then Run.

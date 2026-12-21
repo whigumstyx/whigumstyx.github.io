@@ -32,7 +32,7 @@ struct SettingsView: View {
     @State private var photoDropTargetID: UUID?
     @State private var selectedSettingsTab: SettingsTab = .appearance
     @State private var newCalendarName = ""
-    @State private var newCalendarColorRGB: UInt32 = CalendarBook.pastelPalette[0]
+    @State private var newCalendarColorRGB: UInt32 = MessageFlagColor.blue.packedRGB
     @State private var calendarError: String?
     @State private var giphyAPIKey = ""
     @State private var giphyKeyNote: String?
@@ -1112,10 +1112,17 @@ struct SettingsView: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .help(String(format: "#%06X", rgb))
+                .help(flagSwatchHelp(for: rgb))
             }
             Spacer(minLength: 0)
         }
+    }
+
+    private func flagSwatchHelp(for rgb: UInt32) -> String {
+        if let flag = MessageFlagColor.allCases.first(where: { $0.packedRGB == rgb }) {
+            return flag.title
+        }
+        return String(format: "#%06X", rgb)
     }
 
     private func addCalendarFromSettings() {
@@ -1123,7 +1130,7 @@ struct SettingsView: View {
         guard !trimmed.isEmpty else { return }
         _ = calendarStore.addCalendar(name: trimmed, colorRGB: newCalendarColorRGB)
         newCalendarName = ""
-        // Advance pastel for the next add so consecutive calendars differ.
+        // Advance flag color for the next add so consecutive calendars differ.
         if let index = CalendarBook.pastelPalette.firstIndex(of: newCalendarColorRGB) {
             newCalendarColorRGB = CalendarBook.pastelPalette[(index + 1) % CalendarBook.pastelPalette.count]
         }

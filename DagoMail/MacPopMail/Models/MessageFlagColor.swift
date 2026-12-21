@@ -25,19 +25,35 @@ enum MessageFlagColor: String, CaseIterable, Codable, Identifiable, Hashable {
         }
     }
 
-    var color: Color {
+    /// Packed 0xRRGGBB — same swatches used for calendars and Mail-style flags.
+    var packedRGB: UInt32 {
         switch self {
-        case .orange: return .orange
-        case .red: return .red
-        case .purple: return .purple
-        case .blue: return .blue
-        case .yellow: return .yellow
-        case .green: return .green
-        case .gray: return .gray
+        case .orange: return 0xFF9500
+        case .red: return 0xFF3B30
+        case .purple: return 0xAF52DE
+        case .blue: return 0x007AFF
+        case .yellow: return 0xFFCC00
+        case .green: return 0x34C759
+        case .gray: return 0x8E8E93
         }
     }
 
+    var color: Color {
+        let rgb = packedRGB
+        return Color(
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255
+        )
+    }
+
     var nsColor: NSColor {
-        NSColor(color)
+        let rgb = packedRGB
+        return NSColor(
+            srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255,
+            green: CGFloat((rgb >> 8) & 0xFF) / 255,
+            blue: CGFloat(rgb & 0xFF) / 255,
+            alpha: 1
+        )
     }
 }
