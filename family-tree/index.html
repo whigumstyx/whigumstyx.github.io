@@ -5,17 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <title>Genova Family Tree</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=EB+Garamond:wght@500;700&family=Libre+Bodoni:wght@500;700&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45}
+html{--tree-font:Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif}
+html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:var(--tree-font),Georgia,serif;font-size:15px;line-height:1.45}
 body{position:relative}
 body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:url("parchment.jpg") center/cover no-repeat;opacity:.5}
 body>*{position:relative;z-index:1}
 header{padding:10px 18px 4px}
-header.compact h1{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:clamp(1.35rem,3.4vw,1.8rem);margin:0;color:#8a3b28;font-weight:700;letter-spacing:.01em}
+header.compact h1{font-family:var(--tree-font),Georgia,serif;font-size:clamp(1.35rem,3.4vw,1.8rem);margin:0;color:#8a3b28;font-weight:700;letter-spacing:.01em}
 .viewbar{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin:0;padding:6px 2px}
 .viewbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;font-weight:600;color:#8a3b28}
-.viewbar select{font:inherit;padding:5px 10px;border:1.5px solid #a34a32;border-radius:999px;background:#fffdf8;color:#8a3b28}
+.viewbar select{font:inherit;padding:6px 12px;border:1.5px solid #8c3b24;border-radius:999px;background:#fffaf3;color:#6d2c1e;box-shadow:inset 0 0 0 1px rgba(198,161,91,.7)}
+.typebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;padding:0 2px 4px}
+.typebar-label{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#8a3b28}
 .summary{margin:0;color:#4e463c;max-width:1000px}
 section{padding:4px 18px 14px}
 #details{padding:0 0 8px}
@@ -31,16 +37,22 @@ section{padding:4px 18px 14px}
 .editform fieldset{margin:14px 0 0;padding:8px 12px 12px;border:1px solid #e4c48a;border-radius:10px}
 .editform legend{padding:0 6px;color:#8a3b28;font-weight:700}
 #person .dlg-actions{float:right;position:sticky;top:0;z-index:2;display:flex;gap:8px;margin:0 0 8px 12px}
-#person .dlg-actions button{background:#fffdf8}
-h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:22px;margin:12px 0 6px;color:#8a3b28;font-weight:700}
+#person .dlg-actions button{background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%)}
+h2{font-family:var(--tree-font),Georgia,serif;font-size:22px;margin:12px 0 6px;color:#8a3b28;font-weight:700}
 h2::after{content:"";display:block;width:88px;height:3px;margin-top:4px;background:linear-gradient(90deg,#c45c3e 0 28px,#e4c48a 28px 48px,#5d8f3a 48px 68px,#2f8f9a 68px)}
 p.help{margin:4px 0 8px;color:#3f382f}
 p.legend{margin:8px 0 0;color:#4e463c;font-size:13px}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-button{font:inherit;font-size:14px;padding:6px 12px;border:1.5px solid #a34a32;border-radius:999px;background:#fffdf8;color:#8a3b28;cursor:pointer}
-button:hover{background:#f8e7d4}
-button.quiet{background:#fffdf8}
-button.rel{padding:4px 10px;background:#f4f7ee;border-color:#5d8f3a;color:#2f5a24}
+button{font:inherit;font-size:14px;padding:7px 16px;border:1.5px solid #8c3b24;border-radius:999px;background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%);color:#6d2c1e;cursor:pointer;white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,252,245,.95),inset 0 0 0 1px rgba(198,161,91,.75),0 1px 0 rgba(92,42,22,.14);letter-spacing:.02em}
+button:hover{background-image:linear-gradient(180deg,#fffdf8 0%,#ecd09a 100%)}
+button.quiet{background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%);color:#6d2c1e}
+button.rel{padding:5px 12px}
+button.fontpick{padding:5px 14px;font-size:16px;line-height:1.2}
+button.fontpick[data-font="palatino"]{font-family:Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif}
+button.fontpick[data-font="bodoni"]{font-family:"Libre Bodoni",Palatino,Georgia,serif}
+button.fontpick[data-font="garamond"]{font-family:"EB Garamond",Garamond,Palatino,serif}
+button.fontpick[data-font="cormorant"]{font-family:"Cormorant Garamond",Palatino,Georgia,serif}
+button.fontpick[data-font="plain"]{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .searchrow{display:flex;flex-direction:column;gap:4px;max-width:520px}
 .searchrow label{font-size:13px;color:#8a3b28;font-weight:600}
 input[type=search]{font:inherit;padding:8px 10px;border:1.5px solid #c4a574;border-radius:10px;background:#fff;width:100%}
@@ -49,7 +61,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offse
 .treewrap{position:relative;margin-top:6px}
 .viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:radial-gradient(ellipse at 50% 42%, #1a3d6e 0%, #07111f 52%, #04060d 100%);box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;perspective:780px}
 .stars{position:absolute;left:-30%;top:-30%;width:160%;height:160%;pointer-events:none;z-index:0}
-.viewport svg{display:block;width:100%;height:100%;position:relative;z-index:1;transform-style:preserve-3d;transition:transform .55s ease}
+.viewport svg{display:block;width:100%;height:100%;position:relative;z-index:1;transform-style:preserve-3d;transition:transform .55s ease;font-family:var(--tree-font),Georgia,serif}
 .viewport.dragging svg,.viewport.dragging .screen{transition:none}
 #scene .screen{transform-box:fill-box;transform-origin:center;transform-style:preserve-3d;transition:transform .45s ease}
 #scene .slab,#scene .face,#scene .rock{transform-box:fill-box;transform-origin:center;transform-style:preserve-3d}
@@ -63,10 +75,10 @@ button:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offse
   50%{transform:rotateY(4.5deg) rotateX(-2.2deg)}
 }
 .flight{margin:10px 0 2px}
-.flight-title{margin:0 0 6px;font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:18px;color:#8a3b28;font-weight:700}
+.flight-title{margin:0 0 6px;font-family:var(--tree-font),Georgia,serif;font-size:18px;color:#8a3b28;font-weight:700}
 .flight-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 #flight-now{font-size:14px;color:#4e463c;font-style:italic}
-button.on{background:#8a3b28;color:#fffdf8;border-color:#6e2c1c}
+button.on,button.on:hover{background-color:#7a3424;background-image:linear-gradient(180deg,#9a4632 0%,#6e2c1c 100%);color:#f8efd8;border-color:#5c2416;box-shadow:inset 0 0 0 1px #e4c48a,inset 0 1px 0 rgba(255,236,200,.28)}
 #stage.is-full{background:rgba(244,239,230,.86);overflow:auto;height:100%;padding:0 12px 32px}
 #stage.is-full .stage-bar{position:sticky;top:0;z-index:5;background:#f4efe6;padding:8px 2px 8px;border-bottom:2px solid #e4c48a}
 #stage.is-full .viewport{height:calc(100vh - var(--bar, 200px));min-height:240px}
@@ -118,7 +130,7 @@ footer{padding:8px 18px 18px;color:#5c5348;font-size:12px}
 
 
 /* Menu link back to the site home, in the site's art-deco colours */
-.menubar{display:flex;align-items:center;gap:10px;padding:10px 18px;background:#0a0f1c;border-bottom:2px solid #d8b25a}
+.menubar{display:flex;align-items:center;gap:10px;padding:10px 18px;background:#0a0f1c;border-bottom:2px solid #d8b25a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .menubar .mt{color:#d8b25a;font-size:14px;letter-spacing:.08em}
 @media (max-width:600px){.menubar{padding:8px 12px}}
 p.dlg-kicker{margin:0 0 4px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:13px;color:#8a3b28;clear:both}
@@ -137,6 +149,14 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="stage-bar">
 <div class="viewbar" role="group" aria-label="Zoom, expand, and generations">
 <button id="zin" class="quiet" type="button">Zoom in</button><button id="zout" class="quiet" type="button">Zoom out</button><button id="fit" class="quiet" type="button">Fit all</button><button id="expand" class="quiet" type="button">Expand all</button><label for="gens">Generations <select id="gens" aria-label="How many generations to show"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option></select></label><button id="full" class="quiet" type="button" aria-pressed="false">Full screen</button><button id="editlog" class="quiet" type="button">Update log</button>
+</div>
+<div class="typebar" role="group" aria-label="Typeface">
+<span class="typebar-label">Type</span>
+<button type="button" class="fontpick" data-font="palatino" aria-pressed="true">Palatino</button>
+<button type="button" class="fontpick" data-font="bodoni" aria-pressed="false">Bodoni</button>
+<button type="button" class="fontpick" data-font="garamond" aria-pressed="false">Garamond</button>
+<button type="button" class="fontpick" data-font="cormorant" aria-pressed="false">Cormorant</button>
+<button type="button" class="fontpick" data-font="plain" aria-pressed="false">Plain</button>
 </div>
 </div>
 <div class="treewrap">
@@ -166,7 +186,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The ⌖ beside the years brings that card to the top center of the view. The card you open or close stays where it is. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. The ⌖ beside the years brings that card to the top center of the view. Type, under the controls, sets the typeface for the tree and keeps that choice on this browser. The card you open or close stays where it is. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -339,7 +359,7 @@ function boxFor(p, withUnions, y, x, expanded) {
       regions.push({ y: start, h: h - start, id: sid });
     });
   }
-  h += hasKids(p.i) ? 32 : 12;
+  h += hasKids(p.i) ? 36 : 12;
   if (regions.some(r => !!(PIDX[r.id].wn && PIDX[r.id].wn.length))) h += 18;
   return { key: p.i, id: p.i, kind: "person", x, y, w: W, h, lines, regions, gen: p.g || 0, toggle: hasKids(p.i) ? (expanded ? "-" : "+") : "" };
 }
@@ -849,8 +869,9 @@ function renderTree() {
 function renderSib(n) {
   const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")", style: "cursor:pointer" });
   markNode(g, n);
-  g.appendChild(el("rect", { width: n.w, height: n.h, rx: 11, fill: "#fff6d2", stroke: "#c68612" }));
-  g.appendChild(el("text", { x: n.w / 2, y: 15, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#2b241d" }, n.label));
+  g.appendChild(el("rect", { width: n.w, height: n.h, rx: n.h / 2, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.25 }));
+  g.appendChild(el("rect", { x: 1.6, y: 1.6, width: Math.max(0, n.w - 3.2), height: Math.max(0, n.h - 3.2), rx: Math.max(0, (n.h - 3.2) / 2), fill: "none", stroke: "#c6a15b", "stroke-width": 0.8, "pointer-events": "none" }));
+  g.appendChild(el("text", { x: n.w / 2, y: 15, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, n.label));
   g.addEventListener("pointerdown", e => e.stopPropagation());
   g.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) toggle(n.id); });
   return wrapScreen(g, n);
@@ -898,10 +919,12 @@ function renderNode(n, hitset) {
   }
   if (aimY >= 0) aimMark(g, photo ? col.colX - 16 : n.w - 18, aimY - 12, n.key || n.id);
   if (wns.length > 0) {
-    const bg = el("g", { transform: "translate(12," + (n.toggle && n.kind !== "chip" ? n.h - 42 : n.h - 20) + ")", style: "cursor:pointer" });
+    const noteY = n.toggle && n.kind !== "chip" ? n.h - 48 : n.h - 24;
+    const bg = el("g", { transform: "translate(12," + noteY + ")", style: "cursor:pointer" });
     bg.setAttribute("data-note", wns.join(","));
-    bg.appendChild(el("rect", { width: bw, height: 16, rx: 8, fill: "#fdfbf6", stroke: "#9C3B1E" }));
-    bg.appendChild(el("text", { x: bw / 2, y: 12, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#9C3B1E", "pointer-events": "none" }, "⚠ note " + wns.join(", ")));
+    bg.appendChild(el("rect", { width: bw, height: 18, rx: 9, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.15 }));
+    bg.appendChild(el("rect", { x: 1.5, y: 1.5, width: Math.max(0, bw - 3), height: 15, rx: 7.5, fill: "none", stroke: "#c6a15b", "stroke-width": 0.7, "pointer-events": "none" }));
+    bg.appendChild(el("text", { x: bw / 2, y: 13, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, "⚠ note " + wns.join(", ")));
     bg.addEventListener("pointerdown", e => e.stopPropagation());
     bg.addEventListener("click", e => { e.stopPropagation(); openPopup(wns); });
     g.appendChild(bg);
@@ -910,11 +933,11 @@ function renderNode(n, hitset) {
     const count = descCount(n.id);
     const allOpen = descendantsOpen(n.id);
     const label = (allOpen ? "Collapse all " : "Expand all ") + count;
-    const yb = n.h - 22;
+    const yb = n.h - 26;
     if (allOpen) {
       cardButton(g, 8, yb, n.w - 16, label, "Close every descendant", () => toggleAllDesc(n.id));
     } else {
-      const nextW = 70;
+      const nextW = 82;
       const gap = 6;
       cardButton(g, 8, yb, nextW, "Next line", "Open one more generation", () => expandNextLine(n.id));
       cardButton(g, 8 + nextW + gap, yb, n.w - 16 - gap - nextW, label, "Open every descendant", () => toggleAllDesc(n.id));
@@ -964,12 +987,14 @@ function bringCardToTop(key) {
   animateView({ k: k, x: r.width / 2 - (n.x + n.w / 2) * k, y: pad - n.y * k }, 1100);
 }
 function cardButton(parent, x, y, w, label, tip, fn) {
+  const h = 20;
   const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
   tg.setAttribute("data-expand", label);
   tg.appendChild(el("title", {}, tip));
-  tg.appendChild(el("rect", { width: w, height: 16, rx: 8, fill: "#f4f7ee", stroke: "#5d8f3a" }));
-  const size = label.length > 16 ? 8.5 : 10;
-  tg.appendChild(el("text", { x: w / 2, y: 12, "font-size": size, "font-weight": 700, "text-anchor": "middle", fill: "#2f5a24", "pointer-events": "none" }, label));
+  tg.appendChild(el("rect", { width: w, height: h, rx: h / 2, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.25 }));
+  tg.appendChild(el("rect", { x: 1.7, y: 1.7, width: Math.max(0, w - 3.4), height: h - 3.4, rx: (h - 3.4) / 2, fill: "none", stroke: "#c6a15b", "stroke-width": 0.8, "pointer-events": "none" }));
+  const size = label.length > 16 ? 8.5 : 10.5;
+  tg.appendChild(el("text", { x: w / 2, y: 14, "font-size": size, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, label));
   tg.addEventListener("pointerdown", e => e.stopPropagation());
   tg.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) fn(); });
   parent.appendChild(tg);
@@ -2074,6 +2099,46 @@ $("full").addEventListener("click", () => { if ($("stage").classList.contains("i
 document.addEventListener("fullscreenchange", onFullChange);
 document.addEventListener("webkitfullscreenchange", onFullChange);
 window.addEventListener("resize", () => { fitStage(); applyView(); });
+
+const SETTINGS_KEY = "genova-tree-settings";
+const TREE_FONTS = {
+  palatino: 'Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif',
+  bodoni: '"Libre Bodoni",Palatino,Georgia,serif',
+  garamond: '"EB Garamond",Garamond,Palatino,serif',
+  cormorant: '"Cormorant Garamond",Palatino,Georgia,serif',
+  plain: '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
+};
+function readSettings() {
+  const base = { font: "palatino" };
+  try {
+    const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+    return Object.assign(base, raw);
+  } catch (e) { return base; }
+}
+function applySettings(s) {
+  const font = TREE_FONTS[s.font] ? s.font : "palatino";
+  document.documentElement.style.setProperty("--tree-font", TREE_FONTS[font]);
+  const picks = document.querySelectorAll(".fontpick");
+  for (let i = 0; i < picks.length; i++) {
+    const on = picks[i].getAttribute("data-font") === font;
+    picks[i].classList.toggle("on", on);
+    picks[i].setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+function saveSettings(patch) {
+  const next = Object.assign(readSettings(), patch);
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch (e) {}
+  applySettings(next);
+  return next;
+}
+document.querySelectorAll(".fontpick").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const id = btn.getAttribute("data-font");
+    if (TREE_FONTS[id]) saveSettings({ font: id });
+  });
+});
+applySettings(readSettings());
 
 paintStars();
 initFlight();
