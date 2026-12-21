@@ -274,7 +274,8 @@ final class AppearanceSettings: ObservableObject {
         workspaceTabFontSize = next
     }
 
-    private func font(named name: String, size: Double, weight: Font.Weight = .regular) -> Font {
+    /// Build a SwiftUI font from a display-family name in `fontChoices`.
+    func font(named name: String, size: Double, weight: Font.Weight = .regular) -> Font {
         if name == "System" || name.isEmpty {
             return .system(size: size, weight: weight)
         }

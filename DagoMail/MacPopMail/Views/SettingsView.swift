@@ -513,7 +513,11 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Calendar selected date")
-                    .font(.caption.weight(.semibold))
+                    .font(appearance.font(
+                        named: appearance.calendarSelectedDateFontName,
+                        size: 12,
+                        weight: .semibold
+                    ))
                     .foregroundStyle(.secondary)
 
                 Text("Chrome date under Calendar (e.g. Friday, December 25, 2026). Also under Calendar → Fonts.")
@@ -1739,7 +1743,7 @@ struct SettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(appearance.font(named: family.wrappedValue, size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
 
             Text(help)
