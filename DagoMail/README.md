@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v271/DagoMail-v271.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v272/DagoMail-v272.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v271-video-crash-fix`
+3. Confirm `VERSION.txt` says `dagomail-v272-av-drag-drop`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -42,13 +42,13 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Links:** http(s) links clicked or opened from mail, Map search, Settings help, Games, Calculator, and pinned-website chrome open in the built-in **Browser** tab (mailto / tel / files still use the system).
 
-**Video Editor:** Top **Video** tab — import clips into the Project Bin, add them to the V1 timeline, preview with play/scrub, split at the playhead, reorder or delete clips, and **Export…** an MP4. Inspired by editors like Kdenlive; built natively with AVFoundation (not Flatpak).
+**Video Editor:** Top **Video** tab — import clips into the Project Bin (button or **drag files from Finder**), add them to the V1 timeline, preview with play/scrub, split at the playhead, reorder or delete clips, and **Export…** an MP4. Inspired by editors like Kdenlive; built natively with AVFoundation (not Flatpak).
 
-**Audio Editor:** Top **Audio** tab — Audacity-style multi-track waveforms. Import audio, mute/solo tracks, scrub the playhead, split, and **Export…** an M4A mix. Built natively with AVFoundation.
+**Audio Editor:** Top **Audio** tab — Audacity-style multi-track waveforms. Import audio (button or **drag files from Finder**), mute/solo tracks, scrub the playhead, split, and **Export…** an M4A mix. Built natively with AVFoundation.
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 
-**Drag & drop:** Multi-select messages (⌘/⇧ click), then drag from the **contact photo** onto a mailbox/folder in the sidebar (subject/preview is reserved for left-swipe actions). Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Drag inbox messages onto a **New Message** window to attach them as `.eml`. Drop an image onto a contact avatar (Address Book detail, contact card, or Settings) to replace the photo, then pan/resize into the rounded square. Delete key moves selected messages to Trash.
+**Drag & drop:** Multi-select messages (⌘/⇧ click), then drag from the **contact photo** onto a mailbox/folder in the sidebar (subject/preview is reserved for left-swipe actions). Drop Finder files (or drag attachment chips from a message) onto a compose window to attach them. Drag inbox messages onto a **New Message** window to attach them as `.eml`. Drop an image onto a contact avatar (Address Book detail, contact card, or Settings) to replace the photo, then pan/resize into the rounded square. On the **Video** and **Audio** tabs, drop media files from Finder to import them. Delete key moves selected messages to Trash.
 
 **Signatures:** Settings → **Email signatures** to create/edit named signatures and set a default. New Message (and reply/forward) has a **Signature** dropdown above the body.
 

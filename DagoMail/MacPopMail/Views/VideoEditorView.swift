@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 struct VideoEditorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject private var session = VideoEditorSession.shared
+    @State private var isFileDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,6 +30,27 @@ struct VideoEditorView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(appearance.windowBackground)
+        .overlay {
+            if isFileDropTargeted {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(appearance.mailboxIconColor.opacity(0.12))
+                    )
+                    .padding(10)
+                    .overlay {
+                        Label("Drop video or audio to import", systemImage: "square.and.arrow.down")
+                            .font(appearance.uiFontHeadline)
+                            .padding(12)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .allowsHitTesting(false)
+            }
+        }
+        .dropDestination(for: URL.self, isTargeted: $isFileDropTargeted) { urls, _ in
+            session.importDroppedURLs(urls)
+        }
         .onDisappear {
             session.pause()
         }
@@ -104,7 +126,7 @@ struct VideoEditorView: View {
                     Image(systemName: "film.stack")
                         .font(.system(size: 28, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text("Import video or audio to start editing.")
+                    Text("Import or drop video/audio files to start editing.")
                         .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -507,6 +529,31 @@ final class VideoEditorSession: ObservableObject {
         guard panel.runModal() == .OK else { return }
 
         Task { await importURLs(panel.urls) }
+    }
+
+    /// Finder / app drag-and-drop into the Video Editor.
+    @discardableResult
+    func importDroppedURLs(_ urls: [URL]) -> Bool {
+        let media = urls.filter(Self.isImportableMediaURL)
+        guard !media.isEmpty else {
+            statusMessage = "Drop video or audio files"
+            return false
+        }
+        Task { await importURLs(media) }
+        return true
+    }
+
+    private static let importableExtensions: Set<String> = [
+        "mp4", "mov", "m4v", "avi", "mkv", "mpeg", "mpg", "m4a", "mp3", "wav", "aiff", "aif", "aac", "caf",
+    ]
+
+    private static func isImportableMediaURL(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if importableExtensions.contains(ext) { return true }
+        if let type = UTType(filenameExtension: ext) {
+            return type.conforms(to: .audiovisualContent) || type.conforms(to: .audio) || type.conforms(to: .movie)
+        }
+        return false
     }
 
     private func importURLs(_ urls: [URL]) async {

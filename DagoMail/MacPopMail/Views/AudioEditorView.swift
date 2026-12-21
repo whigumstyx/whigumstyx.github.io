@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct AudioEditorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject private var session = AudioEditorSession.shared
+    @State private var isFileDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,6 +21,27 @@ struct AudioEditorView: View {
             }
         }
         .background(appearance.windowBackground)
+        .overlay {
+            if isFileDropTargeted {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(appearance.mailboxIconColor.opacity(0.12))
+                    )
+                    .padding(10)
+                    .overlay {
+                        Label("Drop audio files to import", systemImage: "square.and.arrow.down")
+                            .font(appearance.uiFontHeadline)
+                            .padding(12)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .allowsHitTesting(false)
+            }
+        }
+        .dropDestination(for: URL.self, isTargeted: $isFileDropTargeted) { urls, _ in
+            session.importDroppedURLs(urls)
+        }
         .onDisappear {
             session.pause()
         }
@@ -157,7 +179,7 @@ struct AudioEditorView: View {
                 .foregroundStyle(.secondary)
             Text("Audio Editor")
                 .font(appearance.uiFontHeadline)
-            Text("Import audio to create waveform tracks — edit, split, and export a mix.")
+            Text("Import or drop audio files to create waveform tracks — edit, split, and export a mix.")
                 .font(appearance.uiFontCaption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -519,6 +541,31 @@ final class AudioEditorSession: ObservableObject {
         panel.prompt = "Import"
         guard panel.runModal() == .OK else { return }
         Task { await importURLs(panel.urls) }
+    }
+
+    /// Finder / app drag-and-drop into the Audio Editor.
+    @discardableResult
+    func importDroppedURLs(_ urls: [URL]) -> Bool {
+        let media = urls.filter(Self.isImportableAudioURL)
+        guard !media.isEmpty else {
+            statusMessage = "Drop audio files (mp3, wav, m4a…)"
+            return false
+        }
+        Task { await importURLs(media) }
+        return true
+    }
+
+    private static let importableExtensions: Set<String> = [
+        "mp3", "wav", "aiff", "aif", "m4a", "aac", "caf", "flac", "ogg", "wma",
+    ]
+
+    private static func isImportableAudioURL(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if importableExtensions.contains(ext) { return true }
+        if let type = UTType(filenameExtension: ext) {
+            return type.conforms(to: .audio)
+        }
+        return false
     }
 
     private func importURLs(_ urls: [URL]) async {
