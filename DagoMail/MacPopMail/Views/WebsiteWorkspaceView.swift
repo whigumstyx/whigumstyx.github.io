@@ -34,11 +34,33 @@ struct WebsiteWorkspaceView: View {
                 .font(appearance.uiFontHeadline)
                 .lineLimit(1)
 
-            Text(site.urlString)
-                .font(appearance.uiFontCaption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .help(site.urlString)
+            if let url = URL(string: BrowserFavoritesStore.normalizedURLString(site.urlString)) {
+                Button {
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    Text(site.urlString)
+                        .font(appearance.uiFontCaption)
+                        .foregroundStyle(appearance.linkColor)
+                        .underline(true, color: appearance.linkColor.opacity(0.7))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .buttonStyle(.plain)
+                .help("Open \(site.urlString)")
+                .onHover { hovering in
+                    if hovering {
+                        NSCursor.pointingHand.push()
+                    } else {
+                        NSCursor.pop()
+                    }
+                }
+            } else {
+                Text(site.urlString)
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help(site.urlString)
+            }
 
             Spacer(minLength: 0)
 

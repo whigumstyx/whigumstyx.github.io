@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-21-dagomail-v254-event-chips
+DagoMail build stamp: 2026-12-21-dagomail-v255-website-tab-link
