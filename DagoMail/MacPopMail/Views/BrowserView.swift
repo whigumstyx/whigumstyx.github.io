@@ -446,18 +446,18 @@ struct BrowserView: View {
         let format = savedWebsites.preferredFormat
 
         if let webView = activeBridge.webView, format == .webArchive {
-            webView.createWebArchiveData { data, error in
+            webView.createWebArchiveData { result in
                 DispatchQueue.main.async {
-                    if let data {
+                    switch result {
+                    case .success(let data):
                         _ = self.savedWebsites.savePage(
                             title: title,
                             urlString: urlString,
                             data: data,
                             format: .webArchive
                         )
-                    } else {
-                        self.savedWebsites.lastStatusMessage =
-                            error?.localizedDescription ?? "Could not create web archive."
+                    case .failure(let error):
+                        self.savedWebsites.lastStatusMessage = error.localizedDescription
                         Task { await self.savedWebsites.saveRemotePage(title: title, urlString: urlString) }
                     }
                 }
