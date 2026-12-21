@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     /// Preferred sheet / Settings-window size. Keep wide enough for the sidebar + detail split.
     static let preferredWidth: CGFloat = 820
-    static let preferredHeight: CGFloat = 640
+    static let preferredHeight: CGFloat = 700
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appearance: AppearanceSettings
@@ -102,7 +102,7 @@ struct SettingsView: View {
 
         var title: String {
             switch self {
-            case .appearance: return "Appearance"
+            case .appearance: return "DagoMail display"
             case .signatures: return "Email signatures"
             case .addressBook: return "Address book"
             case .blocked: return "Blocked senders"
@@ -121,7 +121,7 @@ struct SettingsView: View {
 
         var systemImage: String {
             switch self {
-            case .appearance: return "paintpalette"
+            case .appearance: return "textformat.size"
             case .signatures: return "signature"
             case .addressBook: return "person.crop.circle"
             case .blocked: return "hand.raised"
@@ -451,7 +451,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var appearanceSection: some View {
-        fieldGroup("Appearance") {
+        fieldGroup("Theme") {
             Picker("Theme template", selection: $appearance.themeTemplate) {
                 ForEach(AppThemeTemplate.allCases) { theme in
                     Text(theme.rawValue).tag(theme)
@@ -464,39 +464,59 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Top tabs, mailbox, header (subject/From/To/Date), and reading fonts are at the bottom of the mailbox sidebar (Fonts). Top tab icons use the same color as the Inbox icon.")
+            Text("Look-and-feel for DagoMail: theme colors, fonts, and sizes. The mailbox sidebar Fonts panel edits the same values. Top tab icons use the Inbox icon color.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Top tabs font")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+        fieldGroup("Fonts") {
+            displayFontPicker(
+                title: "Top tabs",
+                help: "Email / Address Book / Calendar / Browser / Calculator / Map labels in the top chrome.",
+                family: $appearance.workspaceTabFontName,
+                size: $appearance.workspaceTabFontSize,
+                sizes: AppearanceSettings.workspaceTabSizes,
+                preview: "Email",
+                previewFont: appearance.workspaceTabFont
+            )
 
-                Picker("Top tabs family", selection: $appearance.workspaceTabFontName) {
-                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
+            displayFontPicker(
+                title: "Mailbox",
+                help: "Folder list, message list, and other mailbox UI.",
+                family: $appearance.uiFontName,
+                size: $appearance.uiFontSize,
+                sizes: AppearanceSettings.uiSizes,
+                preview: "Inbox",
+                previewFont: appearance.uiFont
+            )
 
-                Picker("Top tabs size", selection: $appearance.workspaceTabFontSize) {
-                    ForEach(AppearanceSettings.workspaceTabSizes, id: \.self) { value in
-                        Text("\(Int(value)) pt").tag(value)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-            }
+            displayFontPicker(
+                title: "Header",
+                help: "Subject / From / To / Date above the message body.",
+                family: $appearance.headerFontName,
+                size: $appearance.headerFontSize,
+                sizes: AppearanceSettings.headerSizes,
+                preview: "Subject",
+                previewFont: appearance.headerFont
+            )
+
+            displayFontPicker(
+                title: "Reading",
+                help: "Message body in the reading pane.",
+                family: $appearance.bodyFontName,
+                size: $appearance.bodyFontSize,
+                sizes: AppearanceSettings.bodySizes,
+                preview: "The quick brown fox",
+                previewFont: appearance.bodyFont
+            )
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Calendar selected date")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
-                Text("Family, size, and color for the chrome date (e.g. Friday, December 25, 2026). Also under Calendar → Fonts.")
+                Text("Chrome date under Calendar (e.g. Friday, December 25, 2026). Also under Calendar → Fonts.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1694,6 +1714,49 @@ struct SettingsView: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Family + size pickers with a live preview for Settings → DagoMail display.
+    private func displayFontPicker(
+        title: String,
+        help: String,
+        family: Binding<String>,
+        size: Binding<Double>,
+        sizes: [Double],
+        preview: String,
+        previewFont: Font
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Text(help)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Picker(title + " family", selection: family) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+
+            Picker(title + " size", selection: size) {
+                ForEach(sizes, id: \.self) { value in
+                    Text("\(Int(value)) pt").tag(value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+
+            Text(preview)
+                .font(previewFont)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
     }
 
     private func labeledField(_ title: String, text: Binding<String>, focus: Field) -> some View {
