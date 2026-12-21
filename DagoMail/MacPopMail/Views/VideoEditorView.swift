@@ -179,15 +179,17 @@ struct VideoEditorView: View {
     private var previewPane: some View {
         ZStack {
             appearance.themeTemplate.readerBackground
-            if session.player != nil {
-                VideoPlayer(player: session.player)
-                    .disabled(true)
+            if let player = session.player {
+                // AVPlayerView shows upright frames; don't use SwiftUI VideoPlayer.disabled
+                // which can swallow events and leave a frozen first frame on composition assets.
+                VideoEditorPlayerView(player: player)
+                    .allowsHitTesting(false)
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "play.rectangle")
                         .font(.system(size: 36, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text("Preview")
+                    Text(session.timeline.isEmpty ? "Preview" : "Building preview…")
                         .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)
                 }
@@ -670,18 +672,33 @@ final class VideoEditorSession: ObservableObject {
         if isPlaying {
             pause()
         } else {
-            play()
+            Task { await play() }
         }
     }
 
-    func play() {
-        guard !timeline.isEmpty else { return }
-        if player == nil {
-            rebuildPlayerComposition()
+    func play() async {
+        guard !timeline.isEmpty else {
+            statusMessage = "Add a clip to the timeline first"
+            return
         }
-        guard let player else { return }
+        if player == nil {
+            await rebuildPlayerCompositionAsync()
+        }
+        guard let player else {
+            statusMessage = lastError ?? "Preview isn’t ready — try Add to Timeline again"
+            return
+        }
         if playhead >= timelineDuration - 0.05 {
             seek(to: 0)
+        }
+        // Ensure the item is ready before playing (fixes silent no-op after rebuild).
+        if player.currentItem?.status == .failed {
+            await rebuildPlayerCompositionAsync()
+            guard let player = self.player else { return }
+            player.play()
+            isPlaying = true
+            statusMessage = nil
+            return
         }
         player.play()
         isPlaying = true
@@ -709,15 +726,16 @@ final class VideoEditorSession: ObservableObject {
 
         Task {
             do {
-                let composition = try await buildComposition()
+                let built = try await buildComposition()
                 guard let export = AVAssetExportSession(
-                    asset: composition,
+                    asset: built.composition,
                     presetName: AVAssetExportPresetHighestQuality
                 ) else {
                     throw ExportError.sessionUnavailable
                 }
                 export.outputURL = url
                 export.outputFileType = .mp4
+                export.videoComposition = built.videoComposition
                 if FileManager.default.fileExists(atPath: url.path) {
                     try FileManager.default.removeItem(at: url)
                 }
@@ -776,36 +794,46 @@ final class VideoEditorSession: ObservableObject {
     }
 
     private func rebuildPlayerComposition() {
+        Task { await rebuildPlayerCompositionAsync() }
+    }
+
+    @discardableResult
+    private func rebuildPlayerCompositionAsync() async -> Bool {
         pause()
         removeTimeObserver()
 
         guard !timeline.isEmpty else {
             player = nil
             playhead = 0
-            return
+            return false
         }
 
-        Task {
-            do {
-                let composition = try await buildComposition()
-                let item = AVPlayerItem(asset: composition)
-                let newPlayer = AVPlayer(playerItem: item)
-                await MainActor.run {
-                    self.player = newPlayer
-                    self.installTimeObserver(on: newPlayer)
-                    self.seek(to: min(self.playhead, self.timelineDuration))
-                }
-            } catch {
-                await MainActor.run {
-                    self.lastError = error.localizedDescription
-                    self.statusMessage = "Could not build preview"
-                    self.player = nil
-                }
+        do {
+            let built = try await buildComposition()
+            let item = AVPlayerItem(asset: built.composition)
+            if let videoComposition = built.videoComposition {
+                item.videoComposition = videoComposition
             }
+            let newPlayer = AVPlayer(playerItem: item)
+            self.player = newPlayer
+            self.installTimeObserver(on: newPlayer)
+            self.seek(to: min(self.playhead, self.timelineDuration))
+            self.lastError = nil
+            return true
+        } catch {
+            self.lastError = error.localizedDescription
+            self.statusMessage = "Could not build preview: \(error.localizedDescription)"
+            self.player = nil
+            return false
         }
     }
 
-    private func buildComposition() async throws -> AVMutableComposition {
+    private struct BuiltComposition {
+        let composition: AVMutableComposition
+        let videoComposition: AVMutableVideoComposition?
+    }
+
+    private func buildComposition() async throws -> BuiltComposition {
         let composition = AVMutableComposition()
         guard let videoTrack = composition.addMutableTrack(
             withMediaType: .video,
@@ -819,9 +847,15 @@ final class VideoEditorSession: ObservableObject {
         }
 
         var cursor = CMTime.zero
+        var renderSize = CGSize(width: 1280, height: 720)
+        var hasVideo = false
+        // One layer instruction for the composition track; setTransform at each clip start.
+        let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
+        var pendingTransforms: [(CMTime, CGAffineTransform, CGSize)] = []
+
         for item in timeline {
-            _ = resolveAccess(for: item)
-            let asset = AVURLAsset(url: item.sourceURL)
+            let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
+            let asset = AVURLAsset(url: fileURL)
             let inTime = CMTime(seconds: item.inPoint, preferredTimescale: 600)
             let outTime = CMTime(seconds: item.outPoint, preferredTimescale: 600)
             let range = CMTimeRange(start: inTime, end: outTime)
@@ -829,6 +863,22 @@ final class VideoEditorSession: ObservableObject {
 
             if let sourceVideo = try await asset.loadTracks(withMediaType: .video).first {
                 try videoTrack.insertTimeRange(range, of: sourceVideo, at: cursor)
+
+                // Phone clips often store pixels rotated; bake preferredTransform so preview
+                // and export are upright instead of sideways.
+                let preferred = try await sourceVideo.load(.preferredTransform)
+                let natural = try await sourceVideo.load(.naturalSize)
+                let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
+                if !hasVideo {
+                    renderSize = upright
+                } else {
+                    renderSize = CGSize(
+                        width: max(renderSize.width, upright.width),
+                        height: max(renderSize.height, upright.height)
+                    )
+                }
+                pendingTransforms.append((cursor, preferred, natural))
+                hasVideo = true
             }
             if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
                 try audioTrack.insertTimeRange(range, of: sourceAudio, at: cursor)
@@ -839,30 +889,91 @@ final class VideoEditorSession: ObservableObject {
         if cursor == .zero {
             throw ExportError.emptyTimeline
         }
-        return composition
+
+        var videoComposition: AVMutableVideoComposition?
+        if hasVideo {
+            for (at, preferred, natural) in pendingTransforms {
+                let fixup = Self.uprightTransform(
+                    naturalSize: natural,
+                    preferredTransform: preferred,
+                    renderSize: renderSize
+                )
+                layerInstruction.setTransform(fixup, at: at)
+            }
+            let instruction = AVMutableVideoCompositionInstruction()
+            instruction.timeRange = CMTimeRange(start: .zero, duration: cursor)
+            instruction.layerInstructions = [layerInstruction]
+            let vc = AVMutableVideoComposition()
+            vc.instructions = [instruction]
+            vc.renderSize = renderSize
+            vc.frameDuration = CMTime(value: 1, timescale: 30)
+            videoComposition = vc
+        }
+
+        return BuiltComposition(composition: composition, videoComposition: videoComposition)
     }
 
-    @discardableResult
-    private func resolveAccess(for item: VideoTimelineItem) -> Bool {
+    /// Display size after applying the track’s preferred orientation.
+    private static func uprightRenderSize(naturalSize: CGSize, preferredTransform: CGAffineTransform) -> CGSize {
+        let rect = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
+        return CGSize(width: abs(rect.width), height: abs(rect.height))
+    }
+
+    /// Transform that places the oriented frame into `renderSize` (origin top-left of render).
+    private static func uprightTransform(
+        naturalSize: CGSize,
+        preferredTransform: CGAffineTransform,
+        renderSize: CGSize
+    ) -> CGAffineTransform {
+        let oriented = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
+        var transform = preferredTransform
+        // preferredTransform can leave the frame in negative coordinates — shift into view.
+        transform = transform.concatenating(
+            CGAffineTransform(translationX: -oriented.origin.x, y: -oriented.origin.y)
+        )
+        let upright = CGSize(width: abs(oriented.width), height: abs(oriented.height))
+        if upright.width > 0.1, upright.height > 0.1 {
+            let scale = min(renderSize.width / upright.width, renderSize.height / upright.height)
+            let scaledW = upright.width * scale
+            let scaledH = upright.height * scale
+            let tx = (renderSize.width - scaledW) / 2
+            let ty = (renderSize.height - scaledH) / 2
+            transform = transform
+                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+                .concatenating(CGAffineTransform(translationX: tx, y: ty))
+        }
+        return transform
+    }
+
+    /// Security-scoped URL to read for a timeline clip (bookmark preferred).
+    private func resolveAccessibleURL(for item: VideoTimelineItem) -> URL? {
         if item.sourceURL.startAccessingSecurityScopedResource() {
             if !accessedURLs.contains(item.sourceURL) {
                 accessedURLs.append(item.sourceURL)
             }
-            return true
+            return item.sourceURL
         }
-        guard let bookmark = item.bookmark else { return false }
+        guard let bookmark = item.bookmark else {
+            // Non-sandbox / already-readable path
+            if FileManager.default.isReadableFile(atPath: item.sourceURL.path) {
+                return item.sourceURL
+            }
+            return nil
+        }
         var stale = false
         guard let url = try? URL(
             resolvingBookmarkData: bookmark,
             options: .withSecurityScope,
             relativeTo: nil,
             bookmarkDataIsStale: &stale
-        ) else { return false }
+        ) else { return nil }
         if url.startAccessingSecurityScopedResource() {
-            accessedURLs.append(url)
-            return true
+            if !accessedURLs.contains(url) {
+                accessedURLs.append(url)
+            }
+            return url
         }
-        return false
+        return FileManager.default.isReadableFile(atPath: url.path) ? url : nil
     }
 
     private func installTimeObserver(on player: AVPlayer) {
@@ -899,5 +1010,26 @@ final class VideoEditorSession: ObservableObject {
             NotificationCenter.default.removeObserver(endObserver)
         }
         endObserver = nil
+    }
+}
+
+// MARK: - Preview player
+
+/// Thin AVPlayerView wrapper so composition previews actually paint frames on macOS.
+private struct VideoEditorPlayerView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .none
+        view.videoGravity = .resizeAspect
+        view.player = player
+        return view
+    }
+
+    func updateNSView(_ nsView: AVPlayerView, context: Context) {
+        if nsView.player !== player {
+            nsView.player = player
+        }
     }
 }
