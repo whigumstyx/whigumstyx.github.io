@@ -7,25 +7,27 @@
 <title>Descriptions from the descendant book</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5}
+html{--tree-font:Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif;--tree-scale:1;font-size:calc(16px * var(--tree-scale))}
+html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:var(--tree-font),Georgia,serif;line-height:1.5}
+body{font-size:1em}
 body{position:relative}
 body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:url("../parchment.jpg") center/cover no-repeat;opacity:.5}
 body>*{position:relative;z-index:1}
-.menubar{display:flex;align-items:center;gap:10px;padding:10px 18px;background:#0a0f1c;border-bottom:2px solid #d8b25a}
+.menubar{display:flex;align-items:center;gap:10px;padding:10px 18px;background:#0a0f1c;border-bottom:2px solid #d8b25a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 a.menu-link{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border:1px solid #d8b25a;border-radius:6px;color:#f7e6b0;background:#111a2e;text-decoration:none;font-weight:600;font-size:15px;letter-spacing:.04em}
 a.menu-link svg{width:17px;height:17px;display:block;fill:currentColor}
 a.menu-link:hover,a.menu-link:active{background:#1d2a47}
 .menubar .mt{color:#d8b25a;font-size:14px;letter-spacing:.08em}
 .frieze{height:8px;background:linear-gradient(90deg,#c45c3e,#e4c48a 32%,#5d8f3a 58%,#2f8f9a 80%,#3d7eb8)}
 main{max-width:860px;margin:0 auto;padding:18px 18px 48px}
-h1{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:28px;margin:0 0 8px;color:#8a3b28}
+h1{font-family:inherit;font-size:1.75em;margin:0 0 8px;color:#8a3b28}
 .lead{margin:0 0 16px;color:#4e463c}
 .index{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}
-.index a{display:inline-block;padding:4px 10px;border:1px solid #e4c48a;border-radius:999px;background:#fffdf8;color:#8a3b28;text-decoration:none;font-size:14px}
+.index a{display:inline-block;padding:4px 10px;border:1px solid #e4c48a;border-radius:6px;background:#fffdf8;color:#8a3b28;text-decoration:none;font-size:.875em}
 .index a:hover{background:#f8e7d4}
 article{background:#fffdf8;border:1px solid #e4c48a;border-radius:12px;padding:14px 16px;margin:0 0 14px}
-article h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;font-size:22px;margin:0 0 8px;color:#8a3b28}
-button.edit-card{float:right;margin:0 0 8px 12px;font:inherit;font-size:14px;padding:6px 12px;border:1.5px solid #a34a32;border-radius:999px;background:#fffdf8;color:#8a3b28;cursor:pointer}
+article h2{font-family:inherit;font-size:1.375em;margin:0 0 8px;color:#8a3b28}
+button.edit-card{float:right;margin:0 0 8px 12px;font:inherit;font-size:.875em;padding:6px 12px;border:1.5px solid #8c3b24;border-radius:6px;background:#fffaf3;color:#6d2c1e;cursor:pointer}
 button.edit-card:hover{background:#f8e7d4}
 .popup{position:fixed;inset:0;background:rgba(60,36,24,.4);display:flex;align-items:center;justify-content:center;z-index:50}
 .popup[hidden]{display:none}
@@ -35,8 +37,8 @@ button.edit-card:hover{background:#f8e7d4}
 #descedit .popupcard>*{position:relative;z-index:1}
 #descedit .dlg-bar{background:rgba(255,253,248,.88)}
 .popupcard.editform{display:flex;flex-direction:column;padding:0;overflow:hidden}
-.popupcard h2{font-family:Palatino,"Palatino Linotype",Georgia,serif;margin:0 0 8px;color:#8a3b28}
-.popupcard label{display:block;margin:10px 0 4px;color:#8a3b28;font-weight:600;font-size:13px}
+.popupcard h2{font-family:inherit;margin:0 0 8px;color:#8a3b28}
+.popupcard label{display:block;margin:10px 0 4px;color:#8a3b28;font-weight:600;font-size:.8125em}
 .popupcard input,.popupcard textarea{font:inherit;width:100%;padding:8px 10px;border:1.5px solid #c4a574;border-radius:10px;background:#fff}
 .popupcard textarea{min-height:160px;resize:vertical}
 .popupcard.editform{display:flex;flex-direction:column;padding:0;overflow:hidden}
@@ -45,14 +47,14 @@ button.edit-card:hover{background:#f8e7d4}
 .popupcard .dlg-bar .row{display:flex;gap:8px;margin:0;flex:none}
 .popupcard .dlg-body{flex:1 1 auto;overflow-y:auto;padding:4px 20px 16px;min-height:0}
 .popupcard .row{display:flex;gap:8px;margin-top:16px}
-.popupcard button{font:inherit;font-size:14px;padding:6px 12px;border:1.5px solid #a34a32;border-radius:999px;background:#8a3b28;color:#fffdf8;cursor:pointer}
-.popupcard button.quiet{background:#fffdf8;color:#8a3b28}
-article h3{font-size:15px;margin:12px 0 4px;color:#6a3a28}
+.popupcard button{font:inherit;font-size:.875em;padding:6px 12px;border:1.5px solid #8c3b24;border-radius:6px;background:#8a3b28;color:#fffdf8;cursor:pointer}
+.popupcard button.quiet{background:#fffaf3;color:#6d2c1e}
+article h3{font-size:.9375em;margin:12px 0 4px;color:#6a3a28}
 article p{margin:0 0 8px}
 article ul{margin:0;padding-left:18px}
 article li{margin:0 0 4px}
 a.backlink,p.back a{color:#8a3b28;font-weight:600}
-@media (max-width:600px){main{padding:12px 12px 32px}h1{font-size:24px}}
+@media (max-width:600px){main{padding:12px 12px 32px}h1{font-size:1.5em}}
 </style>
 </head>
 <body>
@@ -846,6 +848,21 @@ $("descform").addEventListener("submit", saveDesc);
 $("desccancel").addEventListener("click", closeDescEdit);
 $("descedit").addEventListener("click", e => { if (e.target === $("descedit")) closeDescEdit(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("descedit").hidden) closeDescEdit(); });
+(function applyTreeType() {
+  const fonts = {
+    palatino: 'Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif',
+    bodoni: '"Libre Bodoni",Palatino,Georgia,serif',
+    garamond: '"EB Garamond",Garamond,Palatino,serif',
+    cormorant: '"Cormorant Garamond",Palatino,Georgia,serif',
+    plain: '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
+  };
+  const sizes = { small: 0.85, medium: 1, large: 1.2, xlarge: 1.4 };
+  try {
+    const raw = JSON.parse(localStorage.getItem("genova-tree-settings") || "{}");
+    if (raw && fonts[raw.font]) document.documentElement.style.setProperty("--tree-font", fonts[raw.font]);
+    if (raw && sizes[raw.size]) document.documentElement.style.setProperty("--tree-scale", String(sizes[raw.size]));
+  } catch (e) {}
+})();
 </script>
 </body>
 </html>

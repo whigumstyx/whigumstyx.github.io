@@ -10,27 +10,27 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=EB+Garamond:wght@500;700&family=Libre+Bodoni:wght@500;700&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
-html{--tree-font:Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif}
-html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:var(--tree-font),Georgia,serif;font-size:15px;line-height:1.45}
-body{position:relative}
+html{--tree-font:Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif;--tree-scale:1;font-size:calc(16px * var(--tree-scale))}
+html,body{margin:0;padding:0;background:#f4efe6;color:#2c261f;font-family:var(--tree-font),Georgia,serif;line-height:1.45}
+body{position:relative;font-size:0.9375em}
 body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:url("parchment.jpg") center/cover no-repeat;opacity:.5}
 body>*{position:relative;z-index:1}
 header{padding:10px 18px 4px}
 header.compact h1{font-family:var(--tree-font),Georgia,serif;font-size:clamp(1.35rem,3.4vw,1.8rem);margin:0;color:#8a3b28;font-weight:700;letter-spacing:.01em}
 .viewbar{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin:0;padding:6px 2px}
-.viewbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;font-weight:600;color:#8a3b28}
+.viewbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:.933em;font-weight:600;color:#8a3b28}
 .viewbar select{font:inherit;padding:6px 12px;border:1.5px solid #8c3b24;border-radius:6px;background:#fffaf3;color:#6d2c1e;box-shadow:inset 0 0 0 1px rgba(198,161,91,.7)}
 .typebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;padding:0 2px 4px}
-.typebar-label{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#8a3b28}
+.typebar-label{font-size:.8em;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#8a3b28}
 .summary{margin:0;color:#4e463c;max-width:1000px}
 section{padding:4px 18px 14px}
 #details{padding:0 0 8px}
 .popupcard.person{max-width:760px}
-.editform label{display:block;margin:10px 0 4px;color:#8a3b28;font-weight:600;font-size:13px}
+.editform label{display:block;margin:10px 0 4px;color:#8a3b28;font-weight:600;font-size:.867em}
 .editform input{font:inherit;width:100%;padding:8px 10px;border:1.5px solid #c4a574;border-radius:10px;background:#fff}
 .editform{display:flex;flex-direction:column;padding:0;overflow:hidden}
 .editform .dlg-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #e4c48a;background:#fffdf8;flex:none}
-.editform .dlg-bar h2{margin:0;font-size:20px}
+.editform .dlg-bar h2{margin:0;font-size:1.333em}
 .editform .dlg-bar .row{display:flex;gap:8px;margin:0;flex:none}
 .editform .dlg-body{flex:1 1 auto;overflow-y:auto;padding:4px 20px 16px;min-height:0}
 .editform .row{display:flex;gap:8px;margin-top:16px}
@@ -38,23 +38,23 @@ section{padding:4px 18px 14px}
 .editform legend{padding:0 6px;color:#8a3b28;font-weight:700}
 #person .dlg-actions{float:right;position:sticky;top:0;z-index:2;display:flex;gap:8px;margin:0 0 8px 12px}
 #person .dlg-actions button{background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%)}
-h2{font-family:var(--tree-font),Georgia,serif;font-size:22px;margin:12px 0 6px;color:#8a3b28;font-weight:700}
+h2{font-family:var(--tree-font),Georgia,serif;font-size:1.467em;margin:12px 0 6px;color:#8a3b28;font-weight:700}
 h2::after{content:"";display:block;width:88px;height:3px;margin-top:4px;background:linear-gradient(90deg,#c45c3e 0 28px,#e4c48a 28px 48px,#5d8f3a 48px 68px,#2f8f9a 68px)}
 p.help{margin:4px 0 8px;color:#3f382f}
-p.legend{margin:8px 0 0;color:#4e463c;font-size:13px}
+p.legend{margin:8px 0 0;color:#4e463c;font-size:.867em}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-button{font:inherit;font-size:14px;padding:7px 16px;border:1.5px solid #8c3b24;border-radius:6px;background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%);color:#6d2c1e;cursor:pointer;white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,252,245,.95),inset 0 0 0 1px rgba(198,161,91,.75),0 1px 0 rgba(92,42,22,.14);letter-spacing:.02em}
+button{font:inherit;font-size:.933em;padding:7px 16px;border:1.5px solid #8c3b24;border-radius:6px;background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%);color:#6d2c1e;cursor:pointer;white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,252,245,.95),inset 0 0 0 1px rgba(198,161,91,.75),0 1px 0 rgba(92,42,22,.14);letter-spacing:.02em}
 button:hover{background-image:linear-gradient(180deg,#fffdf8 0%,#ecd09a 100%)}
 button.quiet{background-color:#f6ead4;background-image:linear-gradient(180deg,#fffaf3 0%,#f3e0be 100%);color:#6d2c1e}
 button.rel{padding:5px 12px}
-button.fontpick{padding:5px 14px;font-size:16px;line-height:1.2}
+button.fontpick,button.sizepick{padding:5px 14px;font-size:1.067em;line-height:1.2}
 button.fontpick[data-font="palatino"]{font-family:Palatino,"Palatino Linotype","Book Antiqua",Georgia,serif}
 button.fontpick[data-font="bodoni"]{font-family:"Libre Bodoni",Palatino,Georgia,serif}
 button.fontpick[data-font="garamond"]{font-family:"EB Garamond",Garamond,Palatino,serif}
 button.fontpick[data-font="cormorant"]{font-family:"Cormorant Garamond",Palatino,Georgia,serif}
 button.fontpick[data-font="plain"]{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .searchrow{display:flex;flex-direction:column;gap:4px;max-width:520px}
-.searchrow label{font-size:13px;color:#8a3b28;font-weight:600}
+.searchrow label{font-size:.867em;color:#8a3b28;font-weight:600}
 input[type=search]{font:inherit;padding:8px 10px;border:1.5px solid #c4a574;border-radius:10px;background:#fff;width:100%}
 button:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offset:2px}
 .results{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
@@ -75,9 +75,9 @@ button:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offse
   50%{transform:rotateY(4.5deg) rotateX(-2.2deg)}
 }
 .flight{margin:10px 0 2px}
-.flight-title{margin:0 0 6px;font-family:var(--tree-font),Georgia,serif;font-size:18px;color:#8a3b28;font-weight:700}
+.flight-title{margin:0 0 6px;font-family:var(--tree-font),Georgia,serif;font-size:1.2em;color:#8a3b28;font-weight:700}
 .flight-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
-#flight-now{font-size:14px;color:#4e463c;font-style:italic}
+#flight-now{font-size:.933em;color:#4e463c;font-style:italic}
 button.on,button.on:hover{background-color:#7a3424;background-image:linear-gradient(180deg,#9a4632 0%,#6e2c1c 100%);color:#f8efd8;border-color:#5c2416;box-shadow:inset 0 0 0 1px #e4c48a,inset 0 1px 0 rgba(255,236,200,.28)}
 #stage.is-full{background:rgba(244,239,230,.86);overflow:auto;height:100%;padding:0 12px 32px}
 #stage.is-full .stage-bar{position:sticky;top:0;z-index:5;background:#f4efe6;padding:8px 2px 8px;border-bottom:2px solid #e4c48a}
@@ -100,16 +100,16 @@ html:has(#stage.is-full:not(:fullscreen):not(:-webkit-full-screen)){overflow:hid
 #editdlg .popupcard>*{position:relative;z-index:1}
 #editdlg .dlg-bar{background:rgba(255,253,248,.88)}
 .popupcard.editform{display:flex;flex-direction:column;padding:0;overflow:hidden}
-.popupcard h3{margin:0 0 4px;font-size:16px;color:#8d2e22}
+.popupcard h3{margin:0 0 4px;font-size:1.067em;color:#8d2e22}
 .popupcard p{margin:0 0 12px}
 dl.props{margin:0 0 8px;border-top:1px solid #ead9c4}
 dl.props>div{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid #ead9c4}
-dl.props dt{flex:0 0 150px;color:#8a3b28;font-size:13px;font-weight:600}
+dl.props dt{flex:0 0 10em;color:#8a3b28;font-size:.867em;font-weight:600}
 dl.props dd{margin:0;flex:1}
 .rels{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-.rels .lbl{color:#8a3b28;font-size:13px;font-weight:600}
+.rels .lbl{color:#8a3b28;font-size:.867em;font-weight:600}
 .tablewrap{overflow-x:auto;margin:10px 0}
-table{border-collapse:collapse;width:100%;font-size:13.5px;background:#fffdf8}
+table{border-collapse:collapse;width:100%;font-size:.9em;background:#fffdf8}
 th,td{border:1px solid #ead9c4;padding:5px 8px;text-align:left;vertical-align:top}
 th{background:#f8e7d4;color:#8a3b28;font-weight:700;white-space:nowrap}
 .updatelog{max-width:920px;display:flex;flex-direction:column;padding:0;overflow:hidden}
@@ -120,10 +120,10 @@ th{background:#f8e7d4;color:#8a3b28;font-weight:700;white-space:nowrap}
 .callout{background:#fff6d2;border:1px solid #e2c56a;border-radius:8px;padding:8px 12px;margin:8px 0}
 .callout b{display:block;margin-bottom:2px;color:#8d2e22}
 .topic td:first-child{white-space:nowrap;font-weight:600;color:#8a3b28}
-footer{padding:8px 18px 18px;color:#5c5348;font-size:12px}
+footer{padding:8px 18px 18px;color:#5c5348;font-size:.8em}
 .frieze{height:8px;background:linear-gradient(90deg,#c45c3e,#e4c48a 32%,#5d8f3a 58%,#2f8f9a 80%,#3d7eb8)}
 @media (max-width:600px){
- header{padding:12px 12px 6px}header h1{font-size:22px}section{padding:4px 12px 12px}
+ header{padding:12px 12px 6px}header h1{font-size:1.375rem}section{padding:4px 12px 12px}
  dl.props>div{flex-direction:column;gap:2px}dl.props dt{flex:none}
  button{padding:7px 11px}
 }
@@ -133,7 +133,7 @@ footer{padding:8px 18px 18px;color:#5c5348;font-size:12px}
 .menubar{display:flex;align-items:center;gap:10px;padding:10px 18px;background:#0a0f1c;border-bottom:2px solid #d8b25a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .menubar .mt{color:#d8b25a;font-size:14px;letter-spacing:.08em}
 @media (max-width:600px){.menubar{padding:8px 12px}}
-p.dlg-kicker{margin:0 0 4px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:13px;color:#8a3b28;clear:both}
+p.dlg-kicker{margin:0 0 4px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:.867em;color:#8a3b28;clear:both}
 p.bio{margin:0 0 12px}
 img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-radius:8px;border:1px solid #d6cab6;margin:0 0 10px;background:#fff}
 </style>
@@ -157,6 +157,13 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <button type="button" class="fontpick" data-font="garamond" aria-pressed="false">Garamond</button>
 <button type="button" class="fontpick" data-font="cormorant" aria-pressed="false">Cormorant</button>
 <button type="button" class="fontpick" data-font="plain" aria-pressed="false">Plain</button>
+</div>
+<div class="typebar" role="group" aria-label="Type size">
+<span class="typebar-label">Size</span>
+<button type="button" class="sizepick" data-size="small" aria-pressed="false">Small</button>
+<button type="button" class="sizepick" data-size="medium" aria-pressed="true">Medium</button>
+<button type="button" class="sizepick" data-size="large" aria-pressed="false">Large</button>
+<button type="button" class="sizepick" data-size="xlarge" aria-pressed="false">Extra large</button>
 </div>
 </div>
 <div class="treewrap">
@@ -186,7 +193,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Type, under the controls, sets the typeface for the tree and keeps that choice on this browser. The card you open or close stays where it is. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Type and Size, under the controls, set one typeface and one type size for the tree, the description, and the edit window, and keep those choices on this browser. The card you open or close stays where it is. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -251,12 +258,33 @@ const DESC = JSON.parse(document.getElementById("desc-links").textContent);
 const PPL = DATA.people, FAM = DATA.fams, DISC = DATA.disc, STEPNOTE = DATA.step;
 const STEP_PARENT = "P79";
 const GENC = ["#9C3B2E", "#C46A3A", "#5E8F32", "#2A8F86", "#2F6FA8", "#8A6A3E"];
-const W = 196, GX = 16, INDENT = 18, SGAP = 8, LH = [8, 18, 16, 15];
-const PHOTO_W = 46, PHOTO_H = 54, EDIT_W = 40;
+const BASE_W = 196, BASE_GX = 16, BASE_INDENT = 18, BASE_SGAP = 8, BASE_LH = [8, 18, 16, 15];
+const BASE_PHOTO_W = 46, BASE_PHOTO_H = 54, BASE_EDIT_W = 40;
+let fontScale = 1;
+let W = BASE_W, GX = BASE_GX, INDENT = BASE_INDENT, SGAP = BASE_SGAP, LH = BASE_LH.slice();
+let PHOTO_W = BASE_PHOTO_W, PHOTO_H = BASE_PHOTO_H, EDIT_W = BASE_EDIT_W;
+function z(n) { return Math.round(n * fontScale); }
+function fz(n) { return Math.round(n * fontScale * 10) / 10; }
+function applyTypeScale(scale) {
+  const next = scale > 0 ? scale : 1;
+  const prev = fontScale || 1;
+  fontScale = next;
+  W = z(BASE_W); GX = z(BASE_GX); INDENT = z(BASE_INDENT); SGAP = z(BASE_SGAP);
+  LH = BASE_LH.map(z);
+  PHOTO_W = z(BASE_PHOTO_W); PHOTO_H = z(BASE_PHOTO_H); EDIT_W = z(BASE_EDIT_W);
+  if (prev !== next && typeof layout !== "undefined" && layout && typeof vpSize === "function") {
+    const r = vpSize();
+    const wx = (r.width / 2 - state.view.x) / state.view.k;
+    const wy = (r.height / 2 - state.view.y) / state.view.k;
+    const ratio = next / prev;
+    state.view.x = r.width / 2 - wx * ratio * state.view.k;
+    state.view.y = r.height / 2 - wy * ratio * state.view.k;
+  }
+}
 function rightCol(hasPhoto) {
   const colW = hasPhoto ? PHOTO_W : EDIT_W;
   const colX = W - colW - 6;
-  return { colX: colX, colW: colW, editX: colX + Math.round((colW - EDIT_W) / 2), editY: hasPhoto ? 6 + PHOTO_H + 4 : 6 };
+  return { colX: colX, colW: colW, editX: colX + Math.round((colW - EDIT_W) / 2), editY: hasPhoto ? z(6) + PHOTO_H + z(4) : z(6) };
 }
 const PIDX = {}, FIDX = {}, UNIONS = {};
 for (const p of PPL) PIDX[p.i] = p;
@@ -345,7 +373,7 @@ function milFromForm() {
 }
 function boxFor(p, withUnions, y, x, expanded) {
   const lines = personLines(p); const regions = [];
-  let h = 8 + linesH(lines);
+  let h = z(8) + linesH(lines);
   regions.push({ y: 0, h: h + 2, id: p.i });
   if (withUnions) {
     const us = UNIONS[p.i] || [];
@@ -355,13 +383,13 @@ function boxFor(p, withUnions, y, x, expanded) {
       const start = h;
       lines.push({ t: "—", k: 0 });
       for (const l of ul) lines.push(l);
-      h = 8 + linesH(lines);
+      h = z(8) + linesH(lines);
       regions.push({ y: start, h: h - start, id: sid });
     });
   }
-  h += hasKids(p.i) ? 36 : 12;
-  if (life(p) && p.r) h += 24;
-  if (regions.some(r => !!(PIDX[r.id].wn && PIDX[r.id].wn.length))) h += 18;
+  h += hasKids(p.i) ? z(36) : z(12);
+  if (life(p) && p.r) h += z(24);
+  if (regions.some(r => !!(PIDX[r.id].wn && PIDX[r.id].wn.length))) h += z(18);
   return { key: p.i, id: p.i, kind: "person", x, y, w: W, h, lines, regions, gen: p.g || 0, toggle: hasKids(p.i) ? (expanded ? "-" : "+") : "" };
 }
 function shift(nodes, edges, dx, dy) {
@@ -387,7 +415,7 @@ function layoutPerson(pid, collapsed) {
   us.forEach((f, idx) => {
     const sid = spouseOf(f, pid);
     const ul = unionLines(f, pid, ordinal(idx + 1) + " marriage").concat(serviceLines(PIDX[sid]));
-    const chipH = 8 + linesH(ul) + 10 + (PIDX[sid].wn ? 18 : 0);
+    const chipH = z(8) + linesH(ul) + z(10) + (PIDX[sid].wn ? z(18) : 0);
     const chip = { key: f.i + ":" + pid, id: sid, kind: "chip", x: 0, y: 0, w: W, h: chipH, lines: ul, regions: [{ y: 0, h: 8 + linesH(ul) + 8, id: sid }], gen: p.g || 0, toggle: "" };
     items.push({ chip, grp: f.c.length ? layoutChildren(f.c, collapsed) : null });
   });
@@ -717,12 +745,12 @@ function ancBox(p, extra) {
   const l = life(p); if (l) wrap(l, 12).forEach((t, i) => lines.push({ t, k: 2, aim: i === 0 ? 1 : 0 }));
   if (p.ag) lines.push({ t: "ancestor gen " + p.ag, k: 3 });
   if (extra) lines.push({ t: extra, k: 3 });
-  const h = 8 + linesH(lines) + 8;
+  const h = z(8) + linesH(lines) + z(8);
   return { key: p.i + ":" + (extra || ""), id: p.i, kind: "person", x: 0, y: 0, w: W, h: h, lines: lines, regions: [{ y: 0, h: h, id: p.i }], gen: p.ag || p.g || 1, toggle: "" };
 }
 function sibPill(fid, label) {
-  const w = Math.max(108, label.length * 6.4 + 20);
-  return { key: "sib:" + fid, id: "sib:" + fid, kind: "sib", label: label, x: 0, y: 0, w: w, h: 22, lines: [], regions: [], gen: 1, toggle: "" };
+  const w = Math.max(z(108), label.length * 6.4 * fontScale + z(20));
+  return { key: "sib:" + fid, id: "sib:" + fid, kind: "sib", label: label, x: 0, y: 0, w: w, h: z(22), lines: [], regions: [], gen: 1, toggle: "" };
 }
 function extraRelatives(fid, childId) {
   const f = FIDX[fid];
@@ -872,7 +900,7 @@ function renderSib(n) {
   markNode(g, n);
   g.appendChild(el("rect", { width: n.w, height: n.h, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.25 }));
   g.appendChild(el("rect", { x: 1.6, y: 1.6, width: Math.max(0, n.w - 3.2), height: Math.max(0, n.h - 3.2), rx: 2.5, fill: "none", stroke: "#c6a15b", "stroke-width": 0.8, "pointer-events": "none" }));
-  g.appendChild(el("text", { x: n.w / 2, y: 15, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, n.label));
+  g.appendChild(el("text", { x: n.w / 2, y: z(15), "font-size": fz(11), "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, n.label));
   g.addEventListener("pointerdown", e => e.stopPropagation());
   g.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) toggle(n.id); });
   return wrapScreen(g, n);
@@ -882,7 +910,7 @@ function renderNode(n, hitset) {
   const chip = n.kind === "chip";
   const isSel = n.regions.some(r => r.id === state.selected);
   const wns = notesFor(n.regions.map(r => r.id));
-  const bw = Math.max(58, 40 + wns.join(", ").length * 7);
+  const bw = Math.max(z(58), z(40) + wns.join(", ").length * fz(7));
   const g = el("g", { transform: "translate(" + n.x + "," + n.y + ")" });
   markNode(g, n);
   const box = { width: n.w, height: n.h, rx: 8, fill: chip ? "#fff6d2" : "#fffdf8", stroke: isSel ? "#143a78" : "#c5b48a", "stroke-width": isSel ? 2.5 : 1.2, "pointer-events": "all", style: "cursor:pointer" };
@@ -905,27 +933,28 @@ function renderNode(n, hitset) {
   const editW = EDIT_W;
   const editX = col.editX;
   const textRight = photo ? col.colX - 8 : n.w - 10;
-  let y = 8, personEnd = 0, seenSep = false, aimY = -1;
+  let y = z(8), personEnd = 0, seenSep = false, aimY = -1;
   n.lines.forEach(l => {
     if (l.k === 0) { seenSep = true; const yy = y + 4; y += LH[0]; g.appendChild(el("line", { x1: 14, x2: textRight, y1: yy, y2: yy, stroke: "#d7c39a", "stroke-width": 1 })); return; }
     const base = y + LH[l.k] - 4; y += LH[l.k];
     if (!seenSep && !chip) personEnd = base;
     if (l.aim && (chip || !seenSep)) aimY = base;
-    g.appendChild(el("text", { x: chip ? 12 : 16, y: base, "font-size": l.k === 1 ? 14 : l.k === 2 ? 12.5 : 11.5, "font-weight": l.k === 1 ? 700 : 400, fill: l.k === 3 ? "#5c5147" : "#2b241d", "pointer-events": "none" }, l.t));
+    g.appendChild(el("text", { x: chip ? z(12) : z(16), y: base, "font-size": fz(l.k === 1 ? 14 : l.k === 2 ? 12.5 : 11.5), "font-weight": l.k === 1 ? 700 : 400, fill: l.k === 3 ? "#5c5147" : "#2b241d", "pointer-events": "none" }, l.t));
   });
   if (!chip && PIDX[n.id] && PIDX[n.id].r) {
-    const yNum = aimY >= 0 ? aimY + 24 : personEnd + LH[2];
-    const xNum = n.w - 8;
-    g.appendChild(el("text", { x: xNum, y: yNum, "font-size": 10, "text-anchor": "end", fill: "#8a7d70", "pointer-events": "none" }, "#" + PIDX[n.id].r));
+    const yNum = aimY >= 0 ? aimY + z(24) : personEnd + LH[2];
+    const xNum = n.w - z(8);
+    g.appendChild(el("text", { x: xNum, y: yNum, "font-size": fz(10), "text-anchor": "end", fill: "#8a7d70", "pointer-events": "none" }, "#" + PIDX[n.id].r));
   }
-  if (aimY >= 0) aimMark(g, n.w - 8, aimY, n.key || n.id);
+  if (aimY >= 0) aimMark(g, n.w - z(8), aimY, n.key || n.id);
   if (wns.length > 0) {
-    const noteY = n.toggle && n.kind !== "chip" ? n.h - 48 : n.h - 24;
-    const bg = el("g", { transform: "translate(12," + noteY + ")", style: "cursor:pointer" });
+    const noteH = z(18);
+    const noteY = n.toggle && n.kind !== "chip" ? n.h - z(48) : n.h - z(24);
+    const bg = el("g", { transform: "translate(" + z(12) + "," + noteY + ")", style: "cursor:pointer" });
     bg.setAttribute("data-note", wns.join(","));
-    bg.appendChild(el("rect", { width: bw, height: 18, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.15 }));
-    bg.appendChild(el("rect", { x: 1.5, y: 1.5, width: Math.max(0, bw - 3), height: 15, rx: 2.6, fill: "none", stroke: "#c6a15b", "stroke-width": 0.7, "pointer-events": "none" }));
-    bg.appendChild(el("text", { x: bw / 2, y: 13, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, "⚠ note " + wns.join(", ")));
+    bg.appendChild(el("rect", { width: bw, height: noteH, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.15 }));
+    bg.appendChild(el("rect", { x: 1.5, y: 1.5, width: Math.max(0, bw - 3), height: Math.max(0, noteH - 3), rx: 2.6, fill: "none", stroke: "#c6a15b", "stroke-width": 0.7, "pointer-events": "none" }));
+    bg.appendChild(el("text", { x: bw / 2, y: z(13), "font-size": fz(11), "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, "⚠ note " + wns.join(", ")));
     bg.addEventListener("pointerdown", e => e.stopPropagation());
     bg.addEventListener("click", e => { e.stopPropagation(); openPopup(wns); });
     g.appendChild(bg);
@@ -934,14 +963,14 @@ function renderNode(n, hitset) {
     const count = descCount(n.id);
     const allOpen = descendantsOpen(n.id);
     const label = (allOpen ? "Collapse all " : "Expand all ") + count;
-    const yb = n.h - 26;
+    const yb = n.h - z(26);
     if (allOpen) {
-      cardButton(g, 8, yb, n.w - 16, label, "Close every descendant", () => toggleAllDesc(n.id));
+      cardButton(g, z(8), yb, n.w - z(16), label, "Close every descendant", () => toggleAllDesc(n.id));
     } else {
-      const nextW = 82;
-      const gap = 6;
-      cardButton(g, 8, yb, nextW, "Next line", "Open one more generation", () => expandNextLine(n.id));
-      cardButton(g, 8 + nextW + gap, yb, n.w - 16 - gap - nextW, label, "Open every descendant", () => toggleAllDesc(n.id));
+      const nextW = z(82);
+      const gap = z(6);
+      cardButton(g, z(8), yb, nextW, "Next line", "Open one more generation", () => expandNextLine(n.id));
+      cardButton(g, z(8) + nextW + gap, yb, n.w - z(16) - gap - nextW, label, "Open every descendant", () => toggleAllDesc(n.id));
     }
   }
   if (!chip) g.appendChild(el("rect", { x: 10, y: 7, width: Math.max(12, col.colX - 16), height: 7, rx: 3, fill: "#fff", opacity: "0.35", "pointer-events": "none" }));
@@ -967,16 +996,16 @@ function wrapScreen(g, n) {
   return g;
 }
 function aimMark(parent, right, midY, key) {
-  const w = 78;
-  const h = 18;
-  const top = Math.max(30, midY - 14);
+  const w = z(78);
+  const h = z(18);
+  const top = Math.max(z(30), midY - z(14));
   const tg = el("g", { transform: "translate(" + (right - w) + "," + top + ")", style: "cursor:pointer" });
   tg.setAttribute("data-aim", key);
   tg.appendChild(el("title", {}, "Center to Top"));
   tg.appendChild(el("rect", { width: w, height: h, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.15 }));
   tg.appendChild(el("rect", { x: 1.4, y: 1.4, width: w - 2.8, height: h - 2.8, rx: 2.6, fill: "none", stroke: "#c6a15b", "stroke-width": 0.7, "pointer-events": "none" }));
-  tg.appendChild(el("text", { x: 11, y: 13, "font-size": 12, "text-anchor": "middle", "font-family": "\"Segoe UI Symbol\",\"Apple Symbols\",\"Noto Sans Symbols 2\",sans-serif", fill: "#6d2c1e", "pointer-events": "none" }, "⌖"));
-  tg.appendChild(el("text", { x: 20, y: 12.5, "font-size": 8.5, "font-weight": 700, fill: "#6d2c1e", "pointer-events": "none" }, "Center to Top"));
+  tg.appendChild(el("text", { x: z(11), y: z(13), "font-size": fz(12), "text-anchor": "middle", "font-family": "\"Segoe UI Symbol\",\"Apple Symbols\",\"Noto Sans Symbols 2\",sans-serif", fill: "#6d2c1e", "pointer-events": "none" }, "⌖"));
+  tg.appendChild(el("text", { x: z(20), y: z(12.5), "font-size": fz(8.5), "font-weight": 700, fill: "#6d2c1e", "pointer-events": "none" }, "Center to Top"));
   tg.addEventListener("pointerdown", e => e.stopPropagation());
   tg.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) bringCardToTop(key); });
   parent.appendChild(tg);
@@ -993,14 +1022,14 @@ function bringCardToTop(key) {
   animateView({ k: k, x: r.width / 2 - (n.x + n.w / 2) * k, y: pad - n.y * k }, 1100);
 }
 function cardButton(parent, x, y, w, label, tip, fn) {
-  const h = 20;
+  const h = z(20);
   const tg = el("g", { transform: "translate(" + x + "," + y + ")", style: "cursor:pointer" });
   tg.setAttribute("data-expand", label);
   tg.appendChild(el("title", {}, tip));
   tg.appendChild(el("rect", { width: w, height: h, rx: 4, fill: "#f6ead4", stroke: "#8c3b24", "stroke-width": 1.25 }));
   tg.appendChild(el("rect", { x: 1.7, y: 1.7, width: Math.max(0, w - 3.4), height: h - 3.4, rx: 2.4, fill: "none", stroke: "#c6a15b", "stroke-width": 0.8, "pointer-events": "none" }));
-  const size = label.length > 16 ? 8.5 : 10.5;
-  tg.appendChild(el("text", { x: w / 2, y: 14, "font-size": size, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, label));
+  const size = fz(label.length > 16 ? 8.5 : 10.5);
+  tg.appendChild(el("text", { x: w / 2, y: z(14), "font-size": size, "font-weight": 700, "text-anchor": "middle", fill: "#6d2c1e", "pointer-events": "none" }, label));
   tg.addEventListener("pointerdown", e => e.stopPropagation());
   tg.addEventListener("click", e => { e.stopPropagation(); if (moved < 6) fn(); });
   parent.appendChild(tg);
@@ -2114,23 +2143,32 @@ const TREE_FONTS = {
   cormorant: '"Cormorant Garamond",Palatino,Georgia,serif',
   plain: '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
 };
+const TREE_SIZES = { small: 0.85, medium: 1, large: 1.2, xlarge: 1.4 };
 function readSettings() {
-  const base = { font: "palatino" };
+  const base = { font: "palatino", size: "medium" };
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
     return Object.assign(base, raw);
   } catch (e) { return base; }
 }
-function applySettings(s) {
-  const font = TREE_FONTS[s.font] ? s.font : "palatino";
-  document.documentElement.style.setProperty("--tree-font", TREE_FONTS[font]);
-  const picks = document.querySelectorAll(".fontpick");
+function markPicks(selector, attr, value) {
+  const picks = document.querySelectorAll(selector);
   for (let i = 0; i < picks.length; i++) {
-    const on = picks[i].getAttribute("data-font") === font;
+    const on = picks[i].getAttribute(attr) === value;
     picks[i].classList.toggle("on", on);
     picks[i].setAttribute("aria-pressed", on ? "true" : "false");
   }
+}
+function applySettings(s) {
+  const font = TREE_FONTS[s.font] ? s.font : "palatino";
+  const size = TREE_SIZES[s.size] ? s.size : "medium";
+  document.documentElement.style.setProperty("--tree-font", TREE_FONTS[font]);
+  document.documentElement.style.setProperty("--tree-scale", String(TREE_SIZES[size]));
+  applyTypeScale(TREE_SIZES[size]);
+  markPicks(".fontpick", "data-font", font);
+  markPicks(".sizepick", "data-size", size);
+  if (typeof layout !== "undefined" && layout) { renderTree(); applyView(); }
 }
 function saveSettings(patch) {
   const next = Object.assign(readSettings(), patch);
@@ -2142,6 +2180,12 @@ document.querySelectorAll(".fontpick").forEach(btn => {
   btn.addEventListener("click", () => {
     const id = btn.getAttribute("data-font");
     if (TREE_FONTS[id]) saveSettings({ font: id });
+  });
+});
+document.querySelectorAll(".sizepick").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const id = btn.getAttribute("data-size");
+    if (TREE_SIZES[id]) saveSettings({ size: id });
   });
 });
 applySettings(readSettings());
