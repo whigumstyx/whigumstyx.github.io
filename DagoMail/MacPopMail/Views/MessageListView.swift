@@ -729,7 +729,6 @@ private struct MessageRowContent<Preview: View>: View {
                     Circle()
                         .fill(mailboxIconBlue)
                         .frame(width: isThreadChild ? 14 : 18, height: isThreadChild ? 14 : 18)
-                        .overlay(Circle().strokeBorder(Color(nsColor: .textBackgroundColor), lineWidth: 1.5))
                         .offset(x: -2, y: -2)
                         .allowsHitTesting(false)
                         .accessibilityLabel("Unread")
