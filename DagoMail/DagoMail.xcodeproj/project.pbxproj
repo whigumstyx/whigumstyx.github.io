@@ -67,6 +67,7 @@
 		2C2A683A04E04111AF31E6C3 /* WebsiteWorkspaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3B /* WebsiteWorkspaceStore.swift */; };
 		2C2A683A04E04111AF31E6C4 /* SavedWebsitesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3C /* SavedWebsitesStore.swift */; };
 		2C2A683A04E04111AF31E6C5 /* WebsiteWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */; };
+		2C2A683A04E04111AF31E6C6 /* VideoEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */; };
 		2C2A683A04E04111AF31E693 /* CalendarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */; };
 		2C2A683A04E04111AF31E694 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */; };
 		2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */; };
@@ -172,6 +173,7 @@
 		A2B3C4D5E6F74899AABBCC3B /* WebsiteWorkspaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteWorkspaceStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC3C /* SavedWebsitesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedWebsitesStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteWorkspaceView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEditorView.swift; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -304,6 +306,7 @@
 				A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */,
 				A2B3C4D5E6F74899AABBCC36 /* MapView.swift */,
 				A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */,
+				A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */,
 				A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */,
 				A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */,
 				A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */,
@@ -468,6 +471,7 @@
 				2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */,
 				2C2A683A04E04111AF31E6C5 /* WebsiteWorkspaceView.swift in Sources */,
+				2C2A683A04E04111AF31E6C6 /* VideoEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */,
 				2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */,
 				2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */,

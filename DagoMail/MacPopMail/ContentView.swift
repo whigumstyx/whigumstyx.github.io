@@ -7,6 +7,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case contacts = "Address Book"
     case calendar = "Calendar"
     case browser = "Browser"
+    case video = "Video"
     case calculator = "Calculator"
     case map = "Map"
 
@@ -18,6 +19,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .contacts: return "person.crop.rectangle.fill"
         case .calendar: return "calendar"
         case .browser: return "globe"
+        case .video: return "film"
         case .calculator: return "plus.forwardslash.minus"
         case .map: return "map.fill"
         }
@@ -29,6 +31,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .contacts: return "Search contacts"
         case .calendar: return "Search calendar"
         case .browser: return "Search"
+        case .video: return "Video"
         case .calculator: return "Calculator"
         case .map: return "Search address"
         }
@@ -314,6 +317,9 @@ struct ContentView: View {
                     }
                     workspaceLayer(.browser) {
                         BrowserView()
+                    }
+                    workspaceLayer(.video) {
+                        VideoEditorView()
                     }
                     workspaceLayer(.calculator) {
                         CalculatorView()

@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v257/DagoMail-v257.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v258/DagoMail-v258.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v257-saved-page-layout`
+3. Confirm `VERSION.txt` says `dagomail-v258-video-editor`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -38,7 +38,9 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Saved websites:** Settings → **Saved websites** shows the save folder location and chooses format (Web Archive or HTML). Right-click a Browser page, page tab, or favorite (or a website selection in mail) → **Save Website…** writes each page into its own subfolder named after the page. The Browser **Saved websites** pop-out column lists copies (sort by name or date) with **Open page** (opens a green-outlined local tab on the **right** side of the tab bar; light green when selected) and Reveal / Remove.
 
-**Workspace persistence:** After you open a top tab (Email, Address Book, Calendar, Browser, Calculator, Map, or a pinned website), switching away and back keeps that workspace in place — no reload/reset. Browser page tabs also keep open pages and show each site’s favicon when available.
+**Workspace persistence:** After you open a top tab (Email, Address Book, Calendar, Browser, Video, Calculator, Map, or a pinned website), switching away and back keeps that workspace in place — no reload/reset. Browser page tabs also keep open pages and show each site’s favicon when available.
+
+**Video Editor:** Top **Video** tab — import clips into the Project Bin, add them to the V1 timeline, preview with play/scrub, split at the playhead, reorder or delete clips, and **Export…** an MP4. Inspired by editors like Kdenlive; built natively with AVFoundation (not Flatpak).
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 
