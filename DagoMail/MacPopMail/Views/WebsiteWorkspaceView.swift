@@ -26,6 +26,18 @@ struct WebsiteWorkspaceView: View {
 
     private var chromeBar: some View {
         HStack(spacing: 10) {
+            Button {
+                bridge.goBack()
+            } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(!bridge.canGoBack)
+            .help("Back")
+
             Image(systemName: "globe")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(appearance.mailboxIconColor)
@@ -93,6 +105,7 @@ struct WebsiteWorkspaceView: View {
 final class WebsitePageBridge: ObservableObject {
     @Published var isLoading = false
     @Published var pageTitle = ""
+    @Published var canGoBack = false
 
     weak var webView: WKWebView?
     private var loadedURLString: String?
@@ -112,10 +125,26 @@ final class WebsitePageBridge: ObservableObject {
         webView.load(URLRequest(url: url))
     }
 
+    func goBack() {
+        guard let webView, webView.canGoBack else { return }
+        webView.goBack()
+    }
+
     func reload() {
         guard let webView else { return }
         isLoading = true
         webView.reload()
+    }
+
+    func refreshNavigationState() {
+        guard let webView else {
+            canGoBack = false
+            isLoading = false
+            return
+        }
+        canGoBack = webView.canGoBack
+        isLoading = webView.isLoading
+        pageTitle = webView.title ?? pageTitle
     }
 }
 
@@ -134,6 +163,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
         webView.allowsMagnification = true
         bridge.webView = webView
         context.coordinator.bridge = bridge
+        context.coordinator.observe(webView)
         bridge.load(urlString: urlString, force: true)
         return webView
     }
@@ -141,6 +171,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         bridge.webView = webView
         context.coordinator.bridge = bridge
+        context.coordinator.observe(webView)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -149,18 +180,39 @@ private struct WebsitePageWebView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var bridge: WebsitePageBridge
+        private var observations: [NSKeyValueObservation] = []
 
         init(bridge: WebsitePageBridge) {
             self.bridge = bridge
         }
 
+        deinit {
+            observations.forEach { $0.invalidate() }
+        }
+
+        func observe(_ webView: WKWebView) {
+            observations.forEach { $0.invalidate() }
+            observations = [
+                webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                },
+                webView.observe(\.isLoading, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                },
+                webView.observe(\.title, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.bridge.refreshNavigationState() }
+                }
+            ]
+            bridge.refreshNavigationState()
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            bridge.isLoading = false
+            bridge.refreshNavigationState()
             bridge.pageTitle = webView.title ?? ""
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            bridge.isLoading = false
+            bridge.refreshNavigationState()
         }
 
         func webView(
@@ -168,7 +220,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
             didFailProvisionalNavigation navigation: WKNavigation!,
             withError error: Error
         ) {
-            bridge.isLoading = false
+            bridge.refreshNavigationState()
         }
     }
 }
