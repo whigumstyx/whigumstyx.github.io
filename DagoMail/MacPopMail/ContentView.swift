@@ -155,12 +155,26 @@ struct ContentView: View {
     }
 
     private var mailboxColumnWidth: CGFloat {
-        get { CGFloat(mailboxColumnWidthStorage) }
+        get {
+            ColumnLayoutStorage.sanitizedWidth(
+                mailboxColumnWidthStorage,
+                min: ColumnLayoutStorage.mailboxMin,
+                max: ColumnLayoutStorage.mailboxMax,
+                default: ColumnLayoutStorage.mailboxDefault
+            )
+        }
         nonmutating set { mailboxColumnWidthStorage = Double(newValue) }
     }
 
     private var messageListColumnWidth: CGFloat {
-        get { CGFloat(messageListColumnWidthStorage) }
+        get {
+            ColumnLayoutStorage.sanitizedWidth(
+                messageListColumnWidthStorage,
+                min: ColumnLayoutStorage.messageListMin,
+                max: ColumnLayoutStorage.messageListMax,
+                default: ColumnLayoutStorage.messageListDefault
+            )
+        }
         nonmutating set { messageListColumnWidthStorage = Double(newValue) }
     }
 
@@ -292,14 +306,22 @@ struct ContentView: View {
             // Title omitted — workspace name already appears in the leading tab switcher.
             .navigationTitle("")
             .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
+            // Workspace tabs live outside the customizable toolbar so they cannot vanish
+            // into the overflow chevron (which left Calendar looking like an empty grid).
+            .safeAreaInset(edge: .top, spacing: 0) {
+                workspaceTabs
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(appearance.themeTemplate.chromeBackground)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(appearance.themeTemplate.hairline)
+                            .frame(height: 1)
+                    }
+            }
             // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
             // Keep mail item IDs present in every workspace so saved customizations
             // never call indexOfID on missing items (SwiftUI EXC_BREAKPOINT freeze).
-            // Workspace tabs sit on the leading edge of the same toolbar row.
-            .toolbar(id: "dagomail.main.v8") {
-                ToolbarItem(id: "workspace-switcher", placement: .navigation) {
-                    workspaceTabs
-                }
+            .toolbar(id: "dagomail.main.v9") {
                 MailToolbarPrimary(model: toolbarModel)
                 MailToolbarSecondary(model: toolbarModel)
             }

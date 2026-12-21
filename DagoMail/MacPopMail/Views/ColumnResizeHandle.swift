@@ -87,4 +87,17 @@ enum ColumnLayoutStorage {
     static let calendarTasksMax: CGFloat = 320
     static let savedWebsitesMin: CGFloat = 180
     static let savedWebsitesMax: CGFloat = 360
+
+    /// Coerce a persisted width back into range. Zero / NaN / junk resets to the default
+    /// so a bad AppStorage value cannot collapse a whole column (blank Calendar, etc.).
+    static func sanitizedWidth(
+        _ stored: Double,
+        min: CGFloat,
+        max: CGFloat,
+        default defaultWidth: Double
+    ) -> CGFloat {
+        let value = CGFloat(stored)
+        guard value.isFinite, value > 0 else { return CGFloat(defaultWidth) }
+        return Swift.min(max, Swift.max(min, value))
+    }
 }

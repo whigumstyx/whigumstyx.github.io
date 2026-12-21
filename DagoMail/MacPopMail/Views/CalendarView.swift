@@ -19,12 +19,26 @@ struct CalendarView: View {
     @AppStorage(ColumnLayoutStorage.calendarTasksWidthKey) private var tasksWidthStorage = ColumnLayoutStorage.calendarTasksDefault
 
     private var sidebarColumnWidth: CGFloat {
-        get { CGFloat(sidebarWidthStorage) }
+        get {
+            ColumnLayoutStorage.sanitizedWidth(
+                sidebarWidthStorage,
+                min: ColumnLayoutStorage.calendarSidebarMin,
+                max: ColumnLayoutStorage.calendarSidebarMax,
+                default: ColumnLayoutStorage.calendarSidebarDefault
+            )
+        }
         nonmutating set { sidebarWidthStorage = Double(newValue) }
     }
 
     private var tasksColumnWidth: CGFloat {
-        get { CGFloat(tasksWidthStorage) }
+        get {
+            ColumnLayoutStorage.sanitizedWidth(
+                tasksWidthStorage,
+                min: ColumnLayoutStorage.calendarTasksMin,
+                max: ColumnLayoutStorage.calendarTasksMax,
+                default: ColumnLayoutStorage.calendarTasksDefault
+            )
+        }
         nonmutating set { tasksWidthStorage = Double(newValue) }
     }
 
@@ -113,6 +127,17 @@ struct CalendarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportCalendar)) { _ in
             // ContentView owns the open panel; clear stale sidebar status when import starts.
             importStatus = nil
+        }
+        .onAppear {
+            // Rewrite collapsed / corrupt persisted widths so the next launch stays healthy.
+            let sidebar = sidebarColumnWidth
+            if abs(sidebarWidthStorage - Double(sidebar)) > 0.5 {
+                sidebarWidthStorage = Double(sidebar)
+            }
+            let tasks = tasksColumnWidth
+            if abs(tasksWidthStorage - Double(tasks)) > 0.5 {
+                tasksWidthStorage = Double(tasks)
+            }
         }
     }
 
