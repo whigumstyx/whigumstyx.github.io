@@ -2124,8 +2124,9 @@ private struct BrowserTabFaviconView: View {
 @MainActor
 final class BrowserBridge: ObservableObject {
     /// Strong retain so the page survives leaving the Browser workspace (ContentView tears down BrowserView).
-    private(set) var retainedWebView: WKWebView?
-    var webView: WKWebView? { retainedWebView }
+    /// Fully private — callers use `webView` / `attachWebView(_:)` so the setter is never accessed externally.
+    private var storedWebView: WKWebView?
+    var webView: WKWebView? { storedWebView }
     var onStateChange: ((BrowserBridge) -> Void)?
 
     @Published var pageURL: URL?
@@ -2139,9 +2140,9 @@ final class BrowserBridge: ObservableObject {
     private var faviconHostKey: String?
     private var faviconGeneration = 0
 
-    /// Attach / replace the retained WKWebView (setter is private; NSViewRepresentable uses this).
+    /// Attach / replace the retained WKWebView (NSViewRepresentable uses this).
     func attachWebView(_ webView: WKWebView?) {
-        retainedWebView = webView
+        storedWebView = webView
     }
 
     func load(_ url: URL) {
@@ -2150,11 +2151,11 @@ final class BrowserBridge: ObservableObject {
             loadLocalFile(url, allowingReadAccessTo: access)
             return
         }
-        retainedWebView?.load(URLRequest(url: url))
+        storedWebView?.load(URLRequest(url: url))
     }
 
     func loadLocalFile(_ fileURL: URL, allowingReadAccessTo readAccessURL: URL) {
-        guard let webView = retainedWebView else {
+        guard let webView = storedWebView else {
             // WebView not attached yet — BrowserWebView will load from tab.urlString.
             return
         }
@@ -2162,15 +2163,15 @@ final class BrowserBridge: ObservableObject {
     }
 
     func goBack() {
-        retainedWebView?.goBack()
+        storedWebView?.goBack()
     }
 
     func goForward() {
-        retainedWebView?.goForward()
+        storedWebView?.goForward()
     }
 
     func reload() {
-        guard let webView = retainedWebView else { return }
+        guard let webView = storedWebView else { return }
         if webView.isLoading {
             webView.stopLoading()
         } else {
@@ -2179,10 +2180,10 @@ final class BrowserBridge: ObservableObject {
     }
 
     func disposeWebView() {
-        retainedWebView?.navigationDelegate = nil
-        retainedWebView?.uiDelegate = nil
-        retainedWebView?.stopLoading()
-        retainedWebView = nil
+        storedWebView?.navigationDelegate = nil
+        storedWebView?.uiDelegate = nil
+        storedWebView?.stopLoading()
+        storedWebView = nil
         pageURL = nil
         pageTitle = ""
         canGoBack = false
@@ -2195,7 +2196,7 @@ final class BrowserBridge: ObservableObject {
     }
 
     func refreshNavigationState() {
-        guard let webView = retainedWebView else { return }
+        guard let webView = storedWebView else { return }
         canGoBack = webView.canGoBack
         canGoForward = webView.canGoForward
         isLoading = webView.isLoading
@@ -2211,7 +2212,7 @@ final class BrowserBridge: ObservableObject {
 
     /// Resolve and load the page favicon after navigation finishes.
     func refreshFavicon() {
-        guard let webView = retainedWebView else { return }
+        guard let webView = storedWebView else { return }
         guard let pageURL = webView.url,
               let scheme = pageURL.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
@@ -2364,7 +2365,7 @@ private struct BrowserWebView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WKWebView {
-        if let existing = bridge.retainedWebView {
+        if let existing = bridge.webView {
             // Re-attach after leaving/returning to the Browser workspace — do not reload.
             existing.navigationDelegate = context.coordinator
             existing.uiDelegate = context.coordinator
@@ -2406,7 +2407,7 @@ private struct BrowserWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        if bridge.retainedWebView !== webView {
+        if bridge.webView !== webView {
             bridge.attachWebView(webView)
         }
         context.coordinator.bridge = bridge

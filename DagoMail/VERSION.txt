@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v236-local-tabs-right
+DagoMail build stamp: 2026-12-20-dagomail-v237-build-fixes

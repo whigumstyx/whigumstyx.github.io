@@ -67,7 +67,11 @@ struct MapWorkspaceView: View {
             if let status = session.statusMessage {
                 Text(status)
                     .font(appearance.uiFontCaption)
-                    .foregroundStyle(session.lastError == nil ? Color.secondary : Color.red)
+                    .foregroundStyle(
+                        session.lastError == nil
+                            ? AnyShapeStyle(Color.secondary)
+                            : AnyShapeStyle(Color.red)
+                    )
                     .lineLimit(1)
                     .help(status)
             }
