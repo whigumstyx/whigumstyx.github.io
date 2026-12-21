@@ -717,7 +717,9 @@ struct BrowserView: View {
     private static let pageTabBarHeight: CGFloat = 44
 
     private var pageTabBar: some View {
-        let hasLocalRow = !localPageTabs.isEmpty
+        // Second (green) row is omitted entirely when no local saved-page tabs are open —
+        // no reserved empty strip.
+        let showGreenTabRow = !localPageTabs.isEmpty
         return VStack(spacing: 0) {
             // Row 1: normal + pinned tabs grow from the left; Create New Tab stays with them.
             ScrollView(.horizontal, showsIndicators: false) {
@@ -738,13 +740,13 @@ struct BrowserView: View {
             .frame(height: Self.pageTabBarHeight)
             .overlay(alignment: .bottom) {
                 Rectangle()
-                    .fill(appearance.themeTemplate.hairline.opacity(hasLocalRow ? 0.55 : 0.85))
+                    .fill(appearance.themeTemplate.hairline.opacity(showGreenTabRow ? 0.55 : 0.85))
                     .frame(height: 1)
                     .allowsHitTesting(false)
             }
 
-            // Row 2: green saved-page tabs, anchored to the right (new tabs append on the right).
-            if hasLocalRow {
+            // Row 2: only when at least one green saved-page tab is open.
+            if showGreenTabRow {
                 GeometryReader { geo in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: pageTabOverlap) {
@@ -769,10 +771,11 @@ struct BrowserView: View {
                 }
             }
         }
-        .frame(height: hasLocalRow ? Self.pageTabBarHeight * 2 : Self.pageTabBarHeight)
+        // Height follows content: one row when no green tabs, two when any are open.
         .fixedSize(horizontal: false, vertical: true)
         .layoutPriority(1)
         .background(appearance.themeTemplate.chromeBackground)
+        .animation(.easeInOut(duration: 0.15), value: showGreenTabRow)
     }
 
     /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
