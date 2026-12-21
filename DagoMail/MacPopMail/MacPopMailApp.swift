@@ -42,6 +42,8 @@ struct MacPopMailApp: App {
                 .environmentObject(BrowserFavoritesStore.shared)
                 .environmentObject(BrowserVisitHistoryStore.shared)
                 .environmentObject(CalendarStore.shared)
+                .environmentObject(SavedWebsitesStore.shared)
+                .environmentObject(WebsiteWorkspaceStore.shared)
                 .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 1100, minHeight: 600)
                 .onAppear {
@@ -165,6 +167,8 @@ struct MacPopMailApp: App {
             .environmentObject(BrowserFavoritesStore.shared)
             .environmentObject(BrowserVisitHistoryStore.shared)
             .environmentObject(CalendarStore.shared)
+            .environmentObject(SavedWebsitesStore.shared)
+            .environmentObject(WebsiteWorkspaceStore.shared)
             // Must match SettingsView’s preferred size — a narrower fixed frame clips the split.
             .frame(width: SettingsView.preferredWidth, height: SettingsView.preferredHeight)
         }

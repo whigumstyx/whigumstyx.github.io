@@ -374,6 +374,16 @@ private final class MapAwareTextView: NSTextView {
             menu.insertItem(open, at: insertAt)
             insertAt += 1
 
+            let save = NSMenuItem(
+                title: "Save Website…",
+                action: #selector(saveWebsiteMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            save.target = self
+            save.representedObject = text
+            menu.insertItem(save, at: insertAt)
+            insertAt += 1
+
             let map = NSMenuItem(
                 title: "Find on Map",
                 action: #selector(findOnMapMenuAction(_:)),
@@ -407,6 +417,22 @@ private final class MapAwareTextView: NSTextView {
         let text = (sender.representedObject as? String) ?? currentSelectionText()
         Task { @MainActor in
             MapSessionController.shared.openWebsiteSelection(text)
+        }
+    }
+
+    @objc private func saveWebsiteMenuAction(_ sender: NSMenuItem) {
+        let text = (sender.representedObject as? String) ?? currentSelectionText()
+        Task { @MainActor in
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            let lower = trimmed.lowercased()
+            let absolute = (lower.hasPrefix("http://") || lower.hasPrefix("https://"))
+                ? trimmed
+                : "https://\(trimmed)"
+            _ = await SavedWebsitesStore.shared.saveRemotePage(
+                title: URL(string: absolute)?.host ?? "Website",
+                urlString: absolute
+            )
         }
     }
 

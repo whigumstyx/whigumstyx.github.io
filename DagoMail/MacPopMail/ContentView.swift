@@ -59,6 +59,37 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     }
 }
 
+/// Built-in workspace or a user-pinned website top tab.
+private enum ChromeTabItem: Identifiable, Hashable {
+    case builtin(AppWorkspace)
+    case website(UUID)
+
+    static let websiteTokenPrefix = "site:"
+
+    var id: String { storageToken }
+
+    var storageToken: String {
+        switch self {
+        case .builtin(let workspace):
+            return workspace.rawValue
+        case .website(let id):
+            return Self.websiteTokenPrefix + id.uuidString
+        }
+    }
+
+    static func from(storageToken raw: String) -> ChromeTabItem? {
+        let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { return nil }
+        if token.hasPrefix(websiteTokenPrefix) {
+            let idString = String(token.dropFirst(websiteTokenPrefix.count))
+            guard let id = UUID(uuidString: idString) else { return nil }
+            return .website(id)
+        }
+        guard let workspace = AppWorkspace(rawValue: token) else { return nil }
+        return .builtin(workspace)
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject private var store: MailStore
     @EnvironmentObject private var mailService: MailService
@@ -71,24 +102,56 @@ struct ContentView: View {
     @State private var searchText = ""
     /// Workspaces kept alive after first visit so switching tabs doesn’t reload / reset them.
     @State private var mountedWorkspaces: Set<AppWorkspace> = [.email]
+    /// Pinned website top tabs kept alive after first visit.
+    @State private var mountedWebsiteIDs: Set<UUID> = []
     /// Toolbar search text remembered per workspace tab.
     @State private var searchTextByWorkspace: [String: String] = [:]
     @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
-    /// Persisted top-tab order (comma-separated `AppWorkspace.rawValue`s).
+    /// Persisted top-tab order (builtins by rawValue, websites as `site:<uuid>`).
     @AppStorage("dagomail.workspaceTabOrder") private var workspaceTabOrderRaw =
         AppWorkspace.storedOrder(from: AppWorkspace.defaultOrder)
-    /// Drop target while rearranging top workspace tabs.
+    /// Drop target while rearranging / pinning onto top workspace tabs.
     @State private var workspaceTabReorderDropID: String?
+    @State private var workspaceTabDropAtEnd = false
     /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
     @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
     /// Mailbox / inbox / Weather-Games column widths (restored after relaunch).
     @AppStorage(ColumnLayoutStorage.mailboxWidthKey) private var mailboxColumnWidthStorage = ColumnLayoutStorage.mailboxDefault
     @AppStorage(ColumnLayoutStorage.messageListWidthKey) private var messageListColumnWidthStorage = ColumnLayoutStorage.messageListDefault
 
+    @ObservedObject private var websiteWorkspaces = WebsiteWorkspaceStore.shared
+
     private static let workspaceTabDragPrefix = "dagomail.workspace-tab:"
 
-    private var orderedWorkspaceTabs: [AppWorkspace] {
-        AppWorkspace.ordered(fromStored: workspaceTabOrderRaw)
+    private var orderedChromeTabs: [ChromeTabItem] {
+        let tokens = workspaceTabOrderRaw
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var order: [ChromeTabItem] = []
+        var seen = Set<ChromeTabItem>()
+        let knownSites = Set(websiteWorkspaces.sites.map(\.id))
+
+        for token in tokens {
+            guard let item = ChromeTabItem.from(storageToken: token) else { continue }
+            if case .website(let id) = item, !knownSites.contains(id) { continue }
+            if seen.insert(item).inserted {
+                order.append(item)
+            }
+        }
+        for workspace in AppWorkspace.defaultOrder {
+            let item = ChromeTabItem.builtin(workspace)
+            if seen.insert(item).inserted {
+                order.append(item)
+            }
+        }
+        for site in websiteWorkspaces.sites {
+            let item = ChromeTabItem.website(site.id)
+            if seen.insert(item).inserted {
+                order.append(item)
+            }
+        }
+        return order
     }
 
     private var mailboxColumnWidth: CGFloat {
@@ -104,6 +167,37 @@ struct ContentView: View {
     private var workspace: AppWorkspace {
         get { AppWorkspace(rawValue: workspaceRaw) ?? .email }
         nonmutating set { workspaceRaw = newValue.rawValue }
+    }
+
+    private var activeBuiltinWorkspace: AppWorkspace? {
+        AppWorkspace(rawValue: workspaceRaw)
+    }
+
+    private var activeWebsiteID: UUID? {
+        guard let item = ChromeTabItem.from(storageToken: workspaceRaw),
+              case .website(let id) = item else { return nil }
+        return id
+    }
+
+    private var selectedChromeTab: ChromeTabItem {
+        ChromeTabItem.from(storageToken: workspaceRaw) ?? .builtin(.email)
+    }
+
+    private var chromeSearchPrompt: String {
+        switch selectedChromeTab {
+        case .builtin(let tab):
+            return tab.searchPrompt
+        case .website:
+            return "Search"
+        }
+    }
+
+    private func isShowingBuiltin(_ tab: AppWorkspace) -> Bool {
+        workspaceRaw == tab.rawValue
+    }
+
+    private func isShowingWebsite(_ id: UUID) -> Bool {
+        activeWebsiteID == id
     }
 
     private var folder: MailFolder {
@@ -136,7 +230,7 @@ struct ContentView: View {
             store: store,
             mailService: mailService,
             appearance: appearance,
-            mailActionsEnabled: workspace == .email,
+            mailActionsEnabled: activeBuiltinWorkspace == .email,
             canReply: canReply,
             hasSelection: hasSelection,
             selectedMessage: selectedMessage,
@@ -185,6 +279,11 @@ struct ContentView: View {
                 workspaceLayer(.map) {
                     MapWorkspaceView()
                 }
+                ForEach(websiteWorkspaces.sites) { site in
+                    websiteLayer(site.id) {
+                        WebsiteWorkspaceView(site: site)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .tint(appearance.accentColor)
@@ -192,7 +291,7 @@ struct ContentView: View {
             .preferredColorScheme(appearance.preferredColorScheme)
             // Title omitted — workspace name already appears in the leading tab switcher.
             .navigationTitle("")
-            .searchable(text: $searchText, placement: .toolbar, prompt: workspace.searchPrompt)
+            .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
             // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
             // Keep mail item IDs present in every workspace so saved customizations
             // never call indexOfID on missing items (SwiftUI EXC_BREAKPOINT freeze).
@@ -206,7 +305,7 @@ struct ContentView: View {
             }
             .toolbarRole(.editor)
             .safeAreaInset(edge: .bottom) {
-                if workspace == .email {
+                if activeBuiltinWorkspace == .email {
                     statusBar
                 }
             }
@@ -240,6 +339,8 @@ struct ContentView: View {
                 .environmentObject(BrowserFavoritesStore.shared)
                 .environmentObject(BrowserVisitHistoryStore.shared)
                 .environmentObject(CalendarStore.shared)
+                .environmentObject(SavedWebsitesStore.shared)
+                .environmentObject(WebsiteWorkspaceStore.shared)
                 .frame(width: SettingsView.preferredWidth, height: SettingsView.preferredHeight)
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab)) { note in
@@ -270,7 +371,7 @@ struct ContentView: View {
                 importCalendarFilesFromPanel()
             }
             .onSubmit(of: .search) {
-                guard workspace == .map else { return }
+                guard activeBuiltinWorkspace == .map else { return }
                 let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !query.isEmpty else { return }
                 MapSessionController.shared.openAddress(query)
@@ -289,7 +390,12 @@ struct ContentView: View {
                    let first = store.messages(in: folder).first?.id {
                     store.selectMessages([first], focusing: first)
                 }
-                mountedWorkspaces.insert(workspace)
+                if let builtin = activeBuiltinWorkspace {
+                    mountedWorkspaces.insert(builtin)
+                }
+                if let siteID = activeWebsiteID {
+                    mountedWebsiteIDs.insert(siteID)
+                }
                 if searchTextByWorkspace[workspaceRaw] == nil {
                     searchTextByWorkspace[workspaceRaw] = searchText
                 } else {
@@ -316,6 +422,10 @@ struct ContentView: View {
                 if let tab = AppWorkspace(rawValue: newValue) {
                     mountedWorkspaces.insert(tab)
                 }
+                if let item = ChromeTabItem.from(storageToken: newValue),
+                   case .website(let id) = item {
+                    mountedWebsiteIDs.insert(id)
+                }
             }
         }
     }
@@ -326,13 +436,30 @@ struct ContentView: View {
         _ tab: AppWorkspace,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        if mountedWorkspaces.contains(tab) || workspace == tab {
+        let visible = isShowingBuiltin(tab)
+        if mountedWorkspaces.contains(tab) || visible {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(workspace == tab ? 1 : 0)
-                .allowsHitTesting(workspace == tab)
-                .accessibilityHidden(workspace != tab)
-                .zIndex(workspace == tab ? 1 : 0)
+                .opacity(visible ? 1 : 0)
+                .allowsHitTesting(visible)
+                .accessibilityHidden(!visible)
+                .zIndex(visible ? 1 : 0)
+        }
+    }
+
+    @ViewBuilder
+    private func websiteLayer<Content: View>(
+        _ id: UUID,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let visible = isShowingWebsite(id)
+        if mountedWebsiteIDs.contains(id) || visible {
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(visible ? 1 : 0)
+                .allowsHitTesting(visible)
+                .accessibilityHidden(!visible)
+                .zIndex(visible ? 1 : 0)
         }
     }
 
@@ -364,33 +491,52 @@ struct ContentView: View {
     /// Negative spacing so each workspace tab’s right flare tucks under the next (same as Browser page tabs).
     private var workspaceTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 4 }
 
-    /// Email / Calendar / Browser / Calculator / Map — folder-card tabs (drag to rearrange).
+    /// Email / Calendar / Browser / Calculator / Map / pinned websites — folder-card tabs.
     private var workspaceTabs: some View {
         HStack(spacing: workspaceTabOverlap) {
-            ForEach(Array(orderedWorkspaceTabs.enumerated()), id: \.element.id) { index, tab in
-                workspaceTabChip(tab)
-                    .zIndex(workspaceTabStackZIndex(for: tab, index: index))
+            ForEach(Array(orderedChromeTabs.enumerated()), id: \.element.id) { index, tab in
+                chromeTabChip(tab)
+                    .zIndex(chromeTabStackZIndex(for: tab, index: index))
             }
+
+            Color.clear
+                .frame(width: 28, height: 1)
+                .onDrop(
+                    of: [.plainText, .text, .utf8PlainText, .url],
+                    isTargeted: $workspaceTabDropAtEnd
+                ) { providers in
+                    handleChromeTabBarDrop(providers: providers, before: nil)
+                }
         }
         .padding(.leading, 2)
         .padding(.trailing, 10)
         .padding(.top, 4)
         .padding(.bottom, 0)
+        .background {
+            // Whole strip accepts Browser favorite / page-tab drops.
+            Color.clear
+                .onDrop(
+                    of: [.plainText, .text, .utf8PlainText, .url],
+                    isTargeted: .constant(false)
+                ) { providers in
+                    handleChromeTabBarDrop(providers: providers, before: nil)
+                }
+        }
     }
 
-    private func workspaceTabStackZIndex(for tab: AppWorkspace, index: Int) -> Double {
-        if workspace == tab {
+    private func chromeTabStackZIndex(for tab: ChromeTabItem, index: Int) -> Double {
+        if selectedChromeTab == tab {
             return 1_000
         }
-        return Double(orderedWorkspaceTabs.count - index)
+        return Double(orderedChromeTabs.count - index)
     }
 
-    private func workspaceTabChip(_ tab: AppWorkspace) -> some View {
-        let active = workspace == tab
-        let reorderTargeted = workspaceTabReorderDropID == tab.id
+    private func chromeTabChip(_ tab: ChromeTabItem) -> some View {
+        let active = selectedChromeTab == tab
         let shape = FolderTabShape()
+        let title = chromeTabTitle(tab)
         let fillColor: Color = {
-            if reorderTargeted {
+            if workspaceTabReorderDropID == tab.id {
                 return appearance.mailboxIconColor.opacity(0.22)
             }
             if active {
@@ -405,20 +551,24 @@ struct ContentView: View {
             return Color.primary.opacity(0.1)
         }()
         let borderColor: Color = {
-            if reorderTargeted || active {
+            if workspaceTabReorderDropID == tab.id || active {
                 return appearance.mailboxIconColor
             }
             return appearance.themeTemplate.hairline.opacity(0.8)
         }()
 
         return Button {
-            workspaceRaw = tab.rawValue
+            selectChromeTab(tab)
         } label: {
             HStack(spacing: 6) {
-                workspaceTabLeadingIcon(for: tab)
-                Text(tab.rawValue)
+                chromeTabLeadingIcon(for: tab)
+                Text(title)
                     .font(appearance.workspaceTabFont)
-                    .foregroundStyle(active || reorderTargeted ? Color.primary : Color.primary.opacity(0.85))
+                    .foregroundStyle(
+                        active || workspaceTabReorderDropID == tab.id
+                            ? Color.primary
+                            : Color.primary.opacity(0.85)
+                    )
                     .lineLimit(1)
             }
             .padding(.leading, FolderTabShape.defaultFlare + 6)
@@ -427,55 +577,93 @@ struct ContentView: View {
             .background {
                 ZStack {
                     shape.fill(fillColor)
-                    shape.stroke(borderColor, lineWidth: (active || reorderTargeted) ? 1.75 : 1)
+                    shape.stroke(
+                        borderColor,
+                        lineWidth: (active || workspaceTabReorderDropID == tab.id) ? 1.75 : 1
+                    )
                 }
             }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .help(workspaceTabHelp(for: tab))
+        .help(chromeTabHelp(for: tab))
+        .contextMenu {
+            if case .website(let id) = tab {
+                Button("Remove from Top Tabs", role: .destructive) {
+                    removeWebsiteChromeTab(id)
+                }
+            }
+        }
         .onDrag {
-            makeWorkspaceTabDragProvider(for: tab)
+            makeChromeTabDragProvider(for: tab)
         }
         .onDrop(
-            of: [.plainText, .text, .utf8PlainText],
+            of: [.plainText, .text, .utf8PlainText, .url],
             isTargeted: Binding(
                 get: { workspaceTabReorderDropID == tab.id },
                 set: { targeted in
                     if targeted {
                         workspaceTabReorderDropID = tab.id
+                        workspaceTabDropAtEnd = false
                     } else if workspaceTabReorderDropID == tab.id {
                         workspaceTabReorderDropID = nil
                     }
                 }
             )
         ) { providers in
-            handleWorkspaceTabReorderDrop(providers: providers, before: tab)
+            handleChromeTabBarDrop(providers: providers, before: tab)
         }
     }
 
-    private func workspaceTabHelp(for tab: AppWorkspace) -> String {
-        let base: String
-        if tab == .email && totalUnreadEmailCount > 0 {
-            base = "Email — \(totalUnreadEmailCount) unread"
-        } else {
-            base = tab.rawValue
+    private func chromeTabTitle(_ tab: ChromeTabItem) -> String {
+        switch tab {
+        case .builtin(let workspace):
+            return workspace.rawValue
+        case .website(let id):
+            return websiteWorkspaces.site(id: id)?.displayTitle ?? "Website"
         }
-        return "\(base). Drag to rearrange."
     }
 
-    private static func workspaceTabDragPayload(for tab: AppWorkspace) -> String {
-        workspaceTabDragPrefix + tab.rawValue
+    private func chromeTabHelp(for tab: ChromeTabItem) -> String {
+        switch tab {
+        case .builtin(let workspace):
+            let base: String
+            if workspace == .email && totalUnreadEmailCount > 0 {
+                base = "Email — \(totalUnreadEmailCount) unread"
+            } else {
+                base = workspace.rawValue
+            }
+            return "\(base). Drag to rearrange. Drop a favorite or page tab here to pin a website."
+        case .website(let id):
+            let title = websiteWorkspaces.site(id: id)?.displayTitle ?? "Website"
+            return "\(title). Drag to rearrange. Right-click to remove."
+        }
     }
 
-    private static func workspaceTab(fromDragPayload raw: String) -> AppWorkspace? {
+    private func selectChromeTab(_ tab: ChromeTabItem) {
+        workspaceRaw = tab.storageToken
+        switch tab {
+        case .builtin(let workspace):
+            mountedWorkspaces.insert(workspace)
+        case .website(let id):
+            mountedWebsiteIDs.insert(id)
+        }
+    }
+
+    private static func chromeTabDragPayload(for tab: ChromeTabItem) -> String {
+        workspaceTabDragPrefix + tab.storageToken
+    }
+
+    private static func chromeTab(fromDragPayload raw: String) -> ChromeTabItem? {
         guard raw.hasPrefix(workspaceTabDragPrefix) else { return nil }
-        return AppWorkspace(rawValue: String(raw.dropFirst(workspaceTabDragPrefix.count)))
+        return ChromeTabItem.from(
+            storageToken: String(raw.dropFirst(workspaceTabDragPrefix.count))
+        )
     }
 
-    private func makeWorkspaceTabDragProvider(for tab: AppWorkspace) -> NSItemProvider {
+    private func makeChromeTabDragProvider(for tab: ChromeTabItem) -> NSItemProvider {
         let provider = NSItemProvider()
-        let payload = Self.workspaceTabDragPayload(for: tab)
+        let payload = Self.chromeTabDragPayload(for: tab)
         provider.registerDataRepresentation(
             forTypeIdentifier: UTType.plainText.identifier,
             visibility: .all
@@ -486,78 +674,175 @@ struct ContentView: View {
         return provider
     }
 
-    private func handleWorkspaceTabReorderDrop(
+    private func handleChromeTabBarDrop(
         providers: [NSItemProvider],
-        before target: AppWorkspace
+        before target: ChromeTabItem?
     ) -> Bool {
-        guard let provider = providers.first(where: {
+        if let textProvider = providers.first(where: {
             $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
-        }) else { return false }
-
-        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
-            let raw: String?
-            if let string = item as? String {
-                raw = string
-            } else if let data = item as? Data {
-                raw = String(data: data, encoding: .utf8)
-            } else if let data = item as? NSData {
-                raw = String(data: data as Data, encoding: .utf8)
-            } else {
-                raw = nil
+        }) {
+            textProvider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+                let raw = Self.string(fromDropItem: item)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                DispatchQueue.main.async {
+                    defer {
+                        workspaceTabReorderDropID = nil
+                        workspaceTabDropAtEnd = false
+                    }
+                    guard let raw else { return }
+                    if let dragged = Self.chromeTab(fromDragPayload: raw) {
+                        moveChromeTab(dragged, before: target)
+                        return
+                    }
+                    if let site = resolveWebsiteDrop(fromPlainText: raw) {
+                        pinWebsiteTab(title: site.title, urlString: site.url, before: target)
+                    }
+                }
             }
-            guard let raw,
-                  let dragged = Self.workspaceTab(
-                    fromDragPayload: raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                  )
-            else { return }
-            DispatchQueue.main.async {
-                moveWorkspaceTab(dragged, before: target)
-                workspaceTabReorderDropID = nil
-            }
+            return true
         }
-        return true
+
+        if let urlProvider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+        }) {
+            urlProvider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
+                let url: URL?
+                if let value = item as? URL {
+                    url = value
+                } else if let data = item as? Data {
+                    url = URL(dataRepresentation: data, relativeTo: nil)
+                } else {
+                    url = nil
+                }
+                guard let url else { return }
+                DispatchQueue.main.async {
+                    workspaceTabReorderDropID = nil
+                    workspaceTabDropAtEnd = false
+                    pinWebsiteTab(
+                        title: url.host ?? "Website",
+                        urlString: url.absoluteString,
+                        before: target
+                    )
+                }
+            }
+            return true
+        }
+        return false
     }
 
-    private func moveWorkspaceTab(_ tab: AppWorkspace, before target: AppWorkspace) {
-        guard tab != target else { return }
-        var order = orderedWorkspaceTabs
+    private func resolveWebsiteDrop(fromPlainText raw: String) -> (title: String, url: String)? {
+        if let tabID = BrowserDragPayload.tabID(fromDragPayload: raw),
+           let tab = BrowserSessionController.shared.tabs.first(where: { $0.id == tabID }) {
+            return (tab.displayTitle, tab.urlString)
+        }
+        if let favoriteID = BrowserDragPayload.favoriteID(fromDragPayload: raw),
+           let favorite = BrowserFavoritesStore.shared.favorites.first(where: { $0.id == favoriteID }) {
+            return (favorite.displayTitle, favorite.urlString)
+        }
+        if raw.hasPrefix(Self.workspaceTabDragPrefix) {
+            return nil
+        }
+        let normalized = BrowserFavoritesStore.normalizedURLString(raw)
+        guard !normalized.isEmpty,
+              let url = URL(string: normalized),
+              url.scheme == "http" || url.scheme == "https"
+        else { return nil }
+        return (url.host ?? "Website", normalized)
+    }
+
+    private func pinWebsiteTab(title: String, urlString: String, before target: ChromeTabItem?) {
+        guard let site = websiteWorkspaces.add(title: title, urlString: urlString) else { return }
+        let item = ChromeTabItem.website(site.id)
+        var order = orderedChromeTabs
+        if let existing = order.firstIndex(of: item) {
+            order.remove(at: existing)
+        }
+        if let target, let to = order.firstIndex(of: target) {
+            order.insert(item, at: to)
+        } else {
+            order.append(item)
+        }
+        persistChromeTabOrder(order)
+        selectChromeTab(item)
+    }
+
+    private func removeWebsiteChromeTab(_ id: UUID) {
+        if activeWebsiteID == id {
+            workspaceRaw = AppWorkspace.browser.rawValue
+        }
+        websiteWorkspaces.remove(id: id)
+        mountedWebsiteIDs.remove(id)
+        var order = orderedChromeTabs.filter {
+            if case .website(let siteID) = $0 { return siteID != id }
+            return true
+        }
+        // Ensure builtins remain present.
+        for workspace in AppWorkspace.defaultOrder {
+            let item = ChromeTabItem.builtin(workspace)
+            if !order.contains(item) {
+                order.append(item)
+            }
+        }
+        persistChromeTabOrder(order)
+    }
+
+    private func moveChromeTab(_ tab: ChromeTabItem, before target: ChromeTabItem?) {
+        if let target, tab == target { return }
+        var order = orderedChromeTabs
         guard let from = order.firstIndex(of: tab) else { return }
         order.remove(at: from)
-        guard let to = order.firstIndex(of: target) else {
+        if let target, let to = order.firstIndex(of: target) {
+            order.insert(tab, at: to)
+        } else {
             order.append(tab)
-            workspaceTabOrderRaw = AppWorkspace.storedOrder(from: order)
-            return
         }
-        order.insert(tab, at: to)
-        workspaceTabOrderRaw = AppWorkspace.storedOrder(from: order)
+        persistChromeTabOrder(order)
+    }
+
+    private func persistChromeTabOrder(_ order: [ChromeTabItem]) {
+        workspaceTabOrderRaw = order.map(\.storageToken).joined(separator: ",")
+    }
+
+    private static func string(fromDropItem item: NSSecureCoding?) -> String? {
+        if let string = item as? String { return string }
+        if let data = item as? Data { return String(data: data, encoding: .utf8) }
+        if let data = item as? NSData { return String(data: data as Data, encoding: .utf8) }
+        return nil
     }
 
     @ViewBuilder
-    private func workspaceTabLeadingIcon(for tab: AppWorkspace) -> some View {
+    private func chromeTabLeadingIcon(for tab: ChromeTabItem) -> some View {
         let iconSize = appearance.workspaceTabIconPointSize
-        let icon = Image(systemName: tab.systemImage)
-            .font(.system(size: iconSize, weight: .semibold))
-            .foregroundStyle(appearance.mailboxIconColor)
-            .frame(width: iconSize, height: iconSize)
+        switch tab {
+        case .builtin(let workspace):
+            let icon = Image(systemName: workspace.systemImage)
+                .font(.system(size: iconSize, weight: .semibold))
+                .foregroundStyle(appearance.mailboxIconColor)
+                .frame(width: iconSize, height: iconSize)
 
-        if tab == .email {
-            // Badge sits on the corner so the larger envelope still reads clearly.
-            ZStack(alignment: .topTrailing) {
-                icon
-                if totalUnreadEmailCount > 0 {
-                    emailUnreadBadge
-                        .offset(x: 5, y: -4)
+            if workspace == .email {
+                ZStack(alignment: .topTrailing) {
+                    icon
+                    if totalUnreadEmailCount > 0 {
+                        emailUnreadBadge
+                            .offset(x: 5, y: -4)
+                    }
                 }
+                .frame(width: iconSize + 4, height: iconSize + 2)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    totalUnreadEmailCount > 0
+                        ? "Email, \(totalUnreadEmailCount) unread"
+                        : "Email"
+                )
+            } else {
+                icon
             }
-            .frame(width: iconSize + 4, height: iconSize + 2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                totalUnreadEmailCount > 0
-                    ? "Email, \(totalUnreadEmailCount) unread"
-                    : "Email"
-            )
-        } else {
-            icon
+        case .website:
+            Image(systemName: "globe")
+                .font(.system(size: iconSize, weight: .semibold))
+                .foregroundStyle(appearance.mailboxIconColor)
+                .frame(width: iconSize, height: iconSize)
         }
     }
 

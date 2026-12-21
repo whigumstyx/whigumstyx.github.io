@@ -30,9 +30,11 @@ struct BrowserView: View {
     @FocusState private var addressFocused: Bool
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
-    private static let tabDragPrefix = "dagomail.tab:"
+    private static let tabDragPrefix = BrowserDragPayload.tabPrefix
     /// Drag payload for rearranging favorites on the bar.
-    private static let favoriteDragPrefix = "dagomail.favorite:"
+    private static let favoriteDragPrefix = BrowserDragPayload.favoritePrefix
+
+    @ObservedObject private var savedWebsites = SavedWebsitesStore.shared
 
     private var activeBridge: BrowserBridge {
         session.bridge(for: session.selectedTabID)
@@ -304,6 +306,11 @@ struct BrowserView: View {
         }
         .disabled(activeDragURL == nil || isCurrentPageFavorited)
 
+        Button("Save Current Website…") {
+            saveCurrentWebsiteToFolder()
+        }
+        .disabled(isActiveTabBlank)
+
         if isCurrentPageFavorited {
             Button("Remove Current Page from Favorites", role: .destructive) {
                 if let existing = favorites.favorite(matchingURL: activePageURL) {
@@ -378,6 +385,14 @@ struct BrowserView: View {
                 session.addTab(urlString: favorite.urlString, select: true)
                 addressText = favorite.urlString
             }
+            Button("Save Website…") {
+                Task {
+                    _ = await savedWebsites.saveRemotePage(
+                        title: favorite.displayTitle,
+                        urlString: favorite.urlString
+                    )
+                }
+            }
             Divider()
             Button("Remove from Favorites", role: .destructive) {
                 favorites.remove(id: favorite.id)
@@ -406,6 +421,73 @@ struct BrowserView: View {
                 ? (session.activeTab?.title ?? "")
                 : activeBridge.pageTitle
         )
+    }
+
+    private func saveCurrentWebsiteToFolder() {
+        guard !isActiveTabBlank else { return }
+        let title = activeBridge.pageTitle.isEmpty
+            ? (session.activeTab?.displayTitle ?? "Website")
+            : activeBridge.pageTitle
+        let urlString = activePageURL
+        let format = savedWebsites.preferredFormat
+
+        if let webView = activeBridge.webView, format == .webArchive {
+            webView.createWebArchiveData { data, error in
+                DispatchQueue.main.async {
+                    if let data {
+                        _ = self.savedWebsites.savePage(
+                            title: title,
+                            urlString: urlString,
+                            data: data,
+                            format: .webArchive
+                        )
+                    } else {
+                        self.savedWebsites.lastStatusMessage =
+                            error?.localizedDescription ?? "Could not create web archive."
+                        Task { await self.savedWebsites.saveRemotePage(title: title, urlString: urlString) }
+                    }
+                }
+            }
+            return
+        }
+
+        if let webView = activeBridge.webView {
+            webView.evaluateJavaScript(
+                "(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()"
+            ) { result, _ in
+                DispatchQueue.main.async {
+                    if let html = result as? String, !html.isEmpty,
+                       let data = html.data(using: .utf8) {
+                        let base: Data
+                        if let pageURL = URL(string: BrowserFavoritesStore.normalizedURLString(urlString)) {
+                            base = SavedWebsitesStore.htmlDocument(
+                                from: data,
+                                response: URLResponse(
+                                    url: pageURL,
+                                    mimeType: "text/html",
+                                    expectedContentLength: data.count,
+                                    textEncodingName: "utf-8"
+                                ),
+                                sourceURL: pageURL
+                            )
+                        } else {
+                            base = data
+                        }
+                        _ = self.savedWebsites.savePage(
+                            title: title,
+                            urlString: urlString,
+                            data: base,
+                            format: .html
+                        )
+                    } else {
+                        Task { await self.savedWebsites.saveRemotePage(title: title, urlString: urlString) }
+                    }
+                }
+            }
+            return
+        }
+
+        Task { await savedWebsites.saveRemotePage(title: title, urlString: urlString) }
     }
 
     @discardableResult
@@ -811,6 +893,20 @@ struct BrowserView: View {
         }
         .disabled(tabURL == nil || alreadyFavorite)
 
+        Button("Save Website…") {
+            if tab.id == session.selectedTabID {
+                saveCurrentWebsiteToFolder()
+            } else {
+                Task {
+                    _ = await savedWebsites.saveRemotePage(
+                        title: tab.displayTitle,
+                        urlString: tab.urlString
+                    )
+                }
+            }
+        }
+        .disabled(Self.isBlankURL(tab.urlString))
+
         Button("Duplicate Tab") {
             session.duplicateTab(tab.id, select: true)
             syncAddressFromActiveTab()
@@ -1114,6 +1210,11 @@ struct BrowserView: View {
             }
             .disabled(activeDragURL == nil || isCurrentPageFavorited)
 
+            Button("Save Website…") {
+                saveCurrentWebsiteToFolder()
+            }
+            .disabled(isActiveTabBlank)
+
             Button("Copy Address") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(activePageURL, forType: .string)
@@ -1159,6 +1260,11 @@ struct BrowserView: View {
                 addCurrentPageToFavorites()
             }
             .disabled(activeDragURL == nil || isCurrentPageFavorited)
+
+            Button("Save Website…") {
+                saveCurrentWebsiteToFolder()
+            }
+            .disabled(isActiveTabBlank)
 
             Divider()
             Button("Clear History…") {

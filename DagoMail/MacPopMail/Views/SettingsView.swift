@@ -14,6 +14,7 @@ struct SettingsView: View {
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @EnvironmentObject private var blacklist: MailBlacklistStore
     @EnvironmentObject private var browserFavorites: BrowserFavoritesStore
+    @EnvironmentObject private var savedWebsites: SavedWebsitesStore
     @EnvironmentObject private var calendarStore: CalendarStore
     @FocusState private var focusedField: Field?
     @State private var selectedSignatureID: UUID?
@@ -88,6 +89,7 @@ struct SettingsView: View {
         case blocked
         case calendars
         case browser
+        case savedWebsites
         case accounts
         case signIn
         case microsoft
@@ -106,6 +108,7 @@ struct SettingsView: View {
             case .blocked: return "Blocked senders"
             case .calendars: return "Calendars"
             case .browser: return "Browser"
+            case .savedWebsites: return "Saved websites"
             case .accounts: return "Accounts"
             case .signIn: return "Sign-in method"
             case .microsoft: return "Microsoft / Azure app"
@@ -124,6 +127,7 @@ struct SettingsView: View {
             case .blocked: return "hand.raised"
             case .calendars: return "calendar"
             case .browser: return "globe"
+            case .savedWebsites: return "folder"
             case .accounts: return "person.2"
             case .signIn: return "person.badge.key"
             case .microsoft: return "m.circle"
@@ -137,7 +141,7 @@ struct SettingsView: View {
         static func tabs(for authMethod: MailAuthMethod) -> [SettingsTab] {
             var tabs: [SettingsTab] = [
                 .appearance, .signatures, .addressBook, .blocked, .calendars, .browser,
-                .accounts, .signIn
+                .savedWebsites, .accounts, .signIn
             ]
             switch authMethod {
             case .microsoft:
@@ -325,6 +329,8 @@ struct SettingsView: View {
             calendarsSection
         case .browser:
             browserFavoritesSection
+        case .savedWebsites:
+            savedWebsitesSection
         case .accounts:
             accountsSection
         case .signIn:
@@ -1092,6 +1098,103 @@ struct SettingsView: View {
             newCalendarColorRGB = CalendarBook.pastelPalette[(index + 1) % CalendarBook.pastelPalette.count]
         }
         calendarError = nil
+    }
+
+    @ViewBuilder
+    private var savedWebsitesSection: some View {
+        fieldGroup("Saved websites") {
+            Text("Right-click a page, tab, or favorite in Browser (or a website in mail) and choose Save Website… to store a copy in this folder.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("Folder")
+                    .frame(width: 88, alignment: .trailing)
+                Text(savedWebsites.folderDisplayPath.isEmpty ? "Not set" : savedWebsites.folderDisplayPath)
+                    .foregroundStyle(savedWebsites.folderDisplayPath.isEmpty ? .secondary : .primary)
+                    .lineLimit(2)
+                    .help(savedWebsites.folderDisplayPath)
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 12) {
+                Button("Choose Folder…") {
+                    _ = savedWebsites.chooseSaveFolder()
+                }
+                Button("Open in Finder") {
+                    savedWebsites.revealSaveFolder()
+                }
+                .disabled(!savedWebsites.hasSaveFolder)
+                Button("Clear Folder", role: .destructive) {
+                    savedWebsites.clearSaveFolder()
+                }
+                .disabled(!savedWebsites.hasSaveFolder)
+                Spacer(minLength: 0)
+            }
+
+            Picker(
+                "Save format",
+                selection: Binding(
+                    get: { savedWebsites.preferredFormat },
+                    set: { savedWebsites.preferredFormat = $0 }
+                )
+            ) {
+                ForEach(SavedWebsiteFormat.allCases) { format in
+                    Text(format.title).tag(format)
+                }
+            }
+            .pickerStyle(.radioGroup)
+
+            Text("Web Archive keeps more of the live page when saving from Browser. HTML works for favorites and mail links.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if savedWebsites.records.isEmpty {
+                Text("No saved websites yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(savedWebsites.records.prefix(20)) { record in
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.richtext")
+                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(record.displayTitle)
+                                    .lineLimit(1)
+                                Text(record.urlString)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            Button("Reveal") {
+                                savedWebsites.reveal(record)
+                            }
+                            .buttonStyle(.borderless)
+                            Button("Remove", role: .destructive) {
+                                savedWebsites.remove(record)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                    if savedWebsites.records.count > 20 {
+                        Text("+\(savedWebsites.records.count - 20) more")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if let status = savedWebsites.lastStatusMessage {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder

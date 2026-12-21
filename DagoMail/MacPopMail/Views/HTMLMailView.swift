@@ -163,6 +163,7 @@ final class MailHTMLWebView: WKWebView {
             $0.action == #selector(searchCompanyWebsiteMenuAction(_:))
                 || $0.action == #selector(findOnMapMenuAction(_:))
                 || $0.action == #selector(openWebsiteMenuAction(_:))
+                || $0.action == #selector(saveWebsiteMenuAction(_:))
         }) {
             return
         }
@@ -204,6 +205,15 @@ final class MailHTMLWebView: WKWebView {
             open.representedObject = text
             insert(open, at: &insertAt)
 
+            let save = NSMenuItem(
+                title: "Save Website…",
+                action: #selector(saveWebsiteMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            save.target = self
+            save.representedObject = text
+            insert(save, at: &insertAt)
+
             let map = NSMenuItem(
                 title: "Find on Map",
                 action: #selector(findOnMapMenuAction(_:)),
@@ -235,6 +245,22 @@ final class MailHTMLWebView: WKWebView {
         let text = (sender.representedObject as? String) ?? cachedSelection
         Task { @MainActor in
             MapSessionController.shared.openWebsiteSelection(text)
+        }
+    }
+
+    @objc private func saveWebsiteMenuAction(_ sender: NSMenuItem) {
+        let text = (sender.representedObject as? String) ?? cachedSelection
+        Task { @MainActor in
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            let lower = trimmed.lowercased()
+            let absolute = (lower.hasPrefix("http://") || lower.hasPrefix("https://"))
+                ? trimmed
+                : "https://\(trimmed)"
+            _ = await SavedWebsitesStore.shared.saveRemotePage(
+                title: URL(string: absolute)?.host ?? "Website",
+                urlString: absolute
+            )
         }
     }
 
