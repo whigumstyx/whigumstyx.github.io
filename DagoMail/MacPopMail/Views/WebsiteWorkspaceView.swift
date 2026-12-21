@@ -121,7 +121,9 @@ final class WebsitePageBridge: ObservableObject {
         let normalized = BrowserFavoritesStore.normalizedURLString(urlString)
         guard let url = URL(string: normalized) else { return }
         loadedURLString = urlString
-        isLoading = true
+        if !isLoading {
+            isLoading = true
+        }
         webView.load(URLRequest(url: url))
     }
 
@@ -132,19 +134,25 @@ final class WebsitePageBridge: ObservableObject {
 
     func reload() {
         guard let webView else { return }
-        isLoading = true
+        if !isLoading {
+            isLoading = true
+        }
         webView.reload()
     }
 
+    /// Only publish when values change — avoids SwiftUI ↔ NSViewRepresentable feedback loops.
     func refreshNavigationState() {
         guard let webView else {
-            canGoBack = false
-            isLoading = false
+            if canGoBack { canGoBack = false }
+            if isLoading { isLoading = false }
             return
         }
-        canGoBack = webView.canGoBack
-        isLoading = webView.isLoading
-        pageTitle = webView.title ?? pageTitle
+        let back = webView.canGoBack
+        let loading = webView.isLoading
+        let title = webView.title ?? ""
+        if canGoBack != back { canGoBack = back }
+        if isLoading != loading { isLoading = loading }
+        if !title.isEmpty, pageTitle != title { pageTitle = title }
     }
 }
 
@@ -169,9 +177,19 @@ private struct WebsitePageWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        bridge.webView = webView
+        // Do not re-install KVO or republish state here — that freezes the app
+        // (update → @Published → body → update → …).
+        if bridge.webView !== webView {
+            bridge.webView = webView
+            context.coordinator.observe(webView)
+        }
         context.coordinator.bridge = bridge
-        context.coordinator.observe(webView)
+        webView.navigationDelegate = context.coordinator
+    }
+
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.invalidateObservations()
+        nsView.navigationDelegate = nil
     }
 
     func makeCoordinator() -> Coordinator {
@@ -181,6 +199,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var bridge: WebsitePageBridge
         private var observations: [NSKeyValueObservation] = []
+        private weak var observedWebView: WKWebView?
 
         init(bridge: WebsitePageBridge) {
             self.bridge = bridge
@@ -190,8 +209,16 @@ private struct WebsitePageWebView: NSViewRepresentable {
             observations.forEach { $0.invalidate() }
         }
 
-        func observe(_ webView: WKWebView) {
+        func invalidateObservations() {
             observations.forEach { $0.invalidate() }
+            observations = []
+            observedWebView = nil
+        }
+
+        func observe(_ webView: WKWebView) {
+            if observedWebView === webView, !observations.isEmpty { return }
+            invalidateObservations()
+            observedWebView = webView
             observations = [
                 webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
                     Task { @MainActor in self?.bridge.refreshNavigationState() }
@@ -208,7 +235,6 @@ private struct WebsitePageWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             bridge.refreshNavigationState()
-            bridge.pageTitle = webView.title ?? ""
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
