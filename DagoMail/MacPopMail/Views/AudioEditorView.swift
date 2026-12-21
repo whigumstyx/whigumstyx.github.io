@@ -486,8 +486,10 @@ final class AudioEditorSession: ObservableObject {
 
     private var player: AVPlayer?
     private var timeObserver: Any?
+    private var observedPlayer: AVPlayer?
     private var endObserver: NSObjectProtocol?
     private var accessedURLs: [URL] = []
+    private var rebuildGeneration = 0
 
     private init() {}
 
@@ -778,24 +780,28 @@ final class AudioEditorSession: ObservableObject {
     }
 
     private func rebuildPlayer() {
+        rebuildGeneration += 1
+        let generation = rebuildGeneration
         pause()
         removeTimeObserver()
-        guard tracks.contains(where: \.isAudible) else {
-            player = nil
-            return
-        }
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+        guard tracks.contains(where: \.isAudible) else { return }
         Task {
             do {
                 let composition = try await buildComposition()
+                guard generation == self.rebuildGeneration else { return }
                 let item = AVPlayerItem(asset: composition)
                 let newPlayer = AVPlayer(playerItem: item)
                 await MainActor.run {
+                    guard generation == self.rebuildGeneration else { return }
                     self.player = newPlayer
                     self.installTimeObserver(on: newPlayer)
                     self.seek(to: min(self.playhead, self.projectDuration))
                 }
             } catch {
                 await MainActor.run {
+                    guard generation == self.rebuildGeneration else { return }
                     self.lastError = error.localizedDescription
                     self.statusMessage = "Could not build mix preview"
                     self.player = nil
@@ -855,12 +861,16 @@ final class AudioEditorSession: ObservableObject {
 
     private func installTimeObserver(on player: AVPlayer) {
         removeTimeObserver()
+        observedPlayer = player
         let interval = CMTime(seconds: 0.05, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            guard let self else { return }
-            self.playhead = time.seconds
-            if time.seconds >= self.projectDuration - 0.05 {
-                self.pause()
+            let seconds = time.seconds
+            Task { @MainActor [weak self] in
+                guard let self, self.observedPlayer != nil else { return }
+                self.playhead = seconds
+                if seconds >= self.projectDuration - 0.05 {
+                    self.pause()
+                }
             }
         }
         endObserver = NotificationCenter.default.addObserver(
@@ -868,16 +878,20 @@ final class AudioEditorSession: ObservableObject {
             object: player.currentItem,
             queue: .main
         ) { [weak self] _ in
-            self?.pause()
-            self?.seek(to: self?.projectDuration ?? 0)
+            Task { @MainActor [weak self] in
+                guard let self, self.observedPlayer != nil else { return }
+                self.pause()
+                self.seek(to: self.projectDuration)
+            }
         }
     }
 
     private func removeTimeObserver() {
-        if let timeObserver, let player {
-            player.removeTimeObserver(timeObserver)
+        if let timeObserver, let observedPlayer {
+            observedPlayer.removeTimeObserver(timeObserver)
         }
         timeObserver = nil
+        observedPlayer = nil
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
