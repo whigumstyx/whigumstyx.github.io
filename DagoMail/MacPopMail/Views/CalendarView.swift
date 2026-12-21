@@ -72,14 +72,15 @@ struct CalendarView: View {
 
             VStack(spacing: 0) {
                 eventFilterBar
+                    .fixedSize(horizontal: false, vertical: true)
                 hairlineRule
                 upcomingEventsTable
                 hairlineRule
                 calendarChromeHeader
+                    .fixedSize(horizontal: false, vertical: true)
                 hairlineRule
                 mainCalendarPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .layoutPriority(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(appearance.themeTemplate.listBackground)
@@ -657,15 +658,17 @@ struct CalendarView: View {
             .background(appearance.themeTemplate.chromeBackground.opacity(0.45))
 
             ForEach(Array(rows.prefix(weeks).enumerated()), id: \.offset) { rowIndex, week in
-                HStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
                     weekNumberLabel(for: week.compactMap { $0 }.first)
                     ForEach(Array(week.enumerated()), id: \.offset) { colIndex, day in
                         monthDayCell(day)
                             .id(day.map { "day-\(cal.startOfDay(for: $0).timeIntervalSince1970)" } ?? "empty-\(rowIndex)-\(colIndex)")
                     }
                 }
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 78, maxHeight: .infinity, alignment: .top)
+                .layoutPriority(0)
             }
-            Spacer(minLength: 0)
         }
         // Stable across day selection (don't remount the grid when only selectedDate changes).
         .id("month-grid-\(gridID)")
@@ -684,8 +687,9 @@ struct CalendarView: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .frame(width: 36)
-            .frame(maxHeight: .infinity)
+            .frame(width: 36, alignment: .top)
+            .padding(.top, 8)
+            .frame(maxHeight: .infinity, alignment: .top)
             .background(appearance.themeTemplate.chromeBackground.opacity(0.28))
             .overlay(alignment: .trailing) {
                 Rectangle()

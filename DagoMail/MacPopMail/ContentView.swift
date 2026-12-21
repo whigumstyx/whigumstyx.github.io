@@ -122,6 +122,23 @@ struct ContentView: View {
     @ObservedObject private var websiteWorkspaces = WebsiteWorkspaceStore.shared
 
     private static let workspaceTabDragPrefix = "dagomail.workspace-tab:"
+    /// One-shot recovery after the Calendar-only blank window (tabs missing / columns crushed).
+    private static let chromeRestoreKey = "dagomail.chromeRestore.v250"
+
+    private static func restoreChromeIfNeeded(workspaceRaw: Binding<String>) {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: chromeRestoreKey) == nil else { return }
+        defaults.set(true, forKey: chromeRestoreKey)
+        workspaceRaw.wrappedValue = AppWorkspace.email.rawValue
+        defaults.set(
+            ColumnLayoutStorage.calendarSidebarDefault,
+            forKey: ColumnLayoutStorage.calendarSidebarWidthKey
+        )
+        defaults.set(
+            ColumnLayoutStorage.calendarTasksDefault,
+            forKey: ColumnLayoutStorage.calendarTasksWidthKey
+        )
+    }
 
     private var orderedChromeTabs: [ChromeTabItem] {
         let tokens = workspaceTabOrderRaw
@@ -270,45 +287,8 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                workspaceLayer(.email) {
-                    HStack(spacing: 0) {
-                        mainSplit
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        linksRail
-                    }
-                }
-                workspaceLayer(.contacts) {
-                    AddressBookView(searchText: searchText)
-                }
-                workspaceLayer(.calendar) {
-                    CalendarView()
-                }
-                workspaceLayer(.browser) {
-                    BrowserView()
-                }
-                workspaceLayer(.calculator) {
-                    CalculatorView()
-                }
-                workspaceLayer(.map) {
-                    MapWorkspaceView()
-                }
-                ForEach(websiteWorkspaces.sites) { site in
-                    websiteLayer(site.id) {
-                        WebsiteWorkspaceView(site: site)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .tint(appearance.accentColor)
-            .background(appearance.windowBackground)
-            .preferredColorScheme(appearance.preferredColorScheme)
-            // Title omitted — workspace name already appears in the leading tab switcher.
-            .navigationTitle("")
-            .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
-            // Workspace tabs live outside the customizable toolbar so they cannot vanish
-            // into the overflow chevron (which left Calendar looking like an empty grid).
-            .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                // Hard chrome — not toolbar / safeAreaInset (those were disappearing on macOS).
                 workspaceTabs
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(appearance.themeTemplate.chromeBackground)
@@ -317,11 +297,49 @@ struct ContentView: View {
                             .fill(appearance.themeTemplate.hairline)
                             .frame(height: 1)
                     }
+
+                ZStack {
+                    workspaceLayer(.email) {
+                        HStack(spacing: 0) {
+                            mainSplit
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            linksRail
+                        }
+                    }
+                    workspaceLayer(.contacts) {
+                        AddressBookView(searchText: searchText)
+                    }
+                    workspaceLayer(.calendar) {
+                        CalendarView()
+                    }
+                    workspaceLayer(.browser) {
+                        BrowserView()
+                    }
+                    workspaceLayer(.calculator) {
+                        CalculatorView()
+                    }
+                    workspaceLayer(.map) {
+                        MapWorkspaceView()
+                    }
+                    ForEach(websiteWorkspaces.sites) { site in
+                        websiteLayer(site.id) {
+                            WebsiteWorkspaceView(site: site)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .tint(appearance.accentColor)
+            .background(appearance.windowBackground)
+            .preferredColorScheme(appearance.preferredColorScheme)
+            // Title omitted — workspace name already appears in the leading tab switcher.
+            .navigationTitle("")
+            .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
             // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
             // Keep mail item IDs present in every workspace so saved customizations
             // never call indexOfID on missing items (SwiftUI EXC_BREAKPOINT freeze).
-            .toolbar(id: "dagomail.main.v9") {
+            .toolbar(id: "dagomail.main.v10") {
                 MailToolbarPrimary(model: toolbarModel)
                 MailToolbarSecondary(model: toolbarModel)
             }
@@ -408,6 +426,7 @@ struct ContentView: View {
                 // Do not mutate NSToolbar here — touching allowsUserCustomization /
                 // autosavesConfiguration during SwiftUI applyItemCustomizations
                 // (e.g. right after Customize Toolbar…) causes EXC_BREAKPOINT freezes.
+                Self.restoreChromeIfNeeded(workspaceRaw: $workspaceRaw)
                 if store.selectedMessageIDs.isEmpty,
                    let first = store.messages(in: folder).first?.id {
                     store.selectMessages([first], focusing: first)
