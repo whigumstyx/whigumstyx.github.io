@@ -56,143 +56,203 @@
       border-radius: 999px;
       box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
     }
+    :root { --g: 3; }
     #hud {
       position: fixed;
       z-index: 4;
-      left: 50%;
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
-      transform: translateX(-50%);
-      width: min(920px, calc(100% - 20px));
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
+      left: 0;
+      right: 0;
+      bottom: 0;
       pointer-events: none;
-      text-align: center;
     }
-    #hint, #status {
+    #hint {
+      position: fixed;
+      z-index: 4;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 88px);
+      transform: translateX(-50%);
+      width: min(720px, calc(100% - 24px));
       margin: 0;
       background: var(--panel);
       border: 1px solid rgba(240, 212, 138, 0.35);
       border-radius: 12px;
       padding: 8px 12px;
       line-height: 1.35;
+      text-align: center;
       text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+      font-size: 14px;
     }
-    #hint { font-size: 14px; }
-    #status { font-size: 13px; letter-spacing: 0.04em; color: var(--gold); }
-    #hotbar {
-      display: flex;
-      gap: 8px;
-      pointer-events: auto;
-    }
-    #hotbar { flex-wrap: wrap; justify-content: center; }
-    #hotbar button {
-      position: relative;
-      width: 62px;
-      height: 52px;
-      border-radius: 10px;
-      border: 2px solid rgba(255, 255, 255, 0.28);
-      color: #fff;
-      font: 700 11px/1.1 "Avenir Next", "Century Gothic", sans-serif;
-      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
-      cursor: pointer;
-      padding: 12px 4px 4px;
-    }
-    #hotbar .count {
-      position: absolute;
-      top: 3px;
-      right: 5px;
-      font-size: 11px;
-    }
-    #bag {
+    body[data-playing="1"] #hint { display: none; }
+    #status, #save-state {
       position: fixed;
-      z-index: 7;
+      z-index: 4;
+      left: calc(env(safe-area-inset-left, 0px) + 12px);
+      margin: 0;
+      font-size: 13px;
+      letter-spacing: 0.03em;
+      color: var(--gold);
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.65);
+    }
+    #save-state { top: calc(env(safe-area-inset-top, 0px) + 48px); }
+    #status { top: calc(env(safe-area-inset-top, 0px) + 68px); }
+    #save-state:empty { display: none; }
+    #held-name {
+      position: fixed;
+      z-index: 4;
       left: 50%;
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 118px);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + var(--g) * 26px);
       transform: translateX(-50%);
-      width: min(760px, calc(100% - 20px));
-      max-height: min(420px, calc(100% - 160px));
-      overflow: auto;
-      background: var(--panel);
-      border: 1px solid rgba(240, 212, 138, 0.45);
-      border-radius: 16px;
-      padding: 12px;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
-    }
-    #bag h2 { margin: 8px 0; font-size: 16px; }
-    #bag .bag-head { display: flex; justify-content: space-between; align-items: center; }
-    #bag button {
-      border: 0;
-      border-radius: 8px;
+      margin: 0;
       color: #fff;
-      font: 700 13px/1.2 "Avenir Next", "Century Gothic", sans-serif;
-      padding: 8px 10px;
-      cursor: pointer;
-      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+      font: 700 calc(var(--g) * 8px)/1 ui-monospace, "Courier New", monospace;
+      text-shadow: calc(var(--g) * 1px) calc(var(--g) * 1px) 0 #3f3f3f;
+      pointer-events: none;
+      white-space: nowrap;
     }
-    #pack, #recipes { display: flex; flex-wrap: wrap; gap: 8px; }
-    #recipes button { background: #3d4a40; }
-    #recipes button:disabled { opacity: 0.4; cursor: default; }
-    #bag-close, #pack-btn {
-      background: var(--gold);
-      color: var(--ink);
-      text-shadow: none;
-      border-radius: 999px;
-      font-weight: 700;
-    }
-    #pack-btn { pointer-events: auto; border: 0; padding: 8px 12px; cursor: pointer; }
-    #station {
+    body[data-screen="1"] #held-name,
+    body[data-screen="1"] #crosshair { display: none; }
+    #hotbar {
       position: fixed;
-      z-index: 8;
+      z-index: 4;
       left: 50%;
-      top: 46%;
-      transform: translate(-50%, -50%);
-      width: min(640px, calc(100% - 24px));
-      max-height: min(520px, calc(100% - 24px));
-      overflow: auto;
-      background: var(--panel);
-      border: 1px solid rgba(240, 212, 138, 0.45);
-      border-radius: 16px;
-      padding: 12px;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+      bottom: env(safe-area-inset-bottom, 0px);
+      transform: translateX(-50%);
+      width: calc(var(--g) * 182px);
+      height: calc(var(--g) * 22px);
+      pointer-events: auto;
+      image-rendering: pixelated;
     }
-    #station h2 { margin: 8px 0; font-size: 16px; }
-    #station .bag-head { display: flex; justify-content: space-between; align-items: center; }
-    #station button {
+    body[data-screen="1"] #hotbar { visibility: hidden; }
+    #hotbar {
+      background-repeat: no-repeat;
+      background-size: 100% 100%;
+    }
+    #hotbar button {
+      position: absolute;
+      width: calc(var(--g) * 20px);
+      height: calc(var(--g) * 20px);
+      top: calc(var(--g) * 1px);
+      margin: 0;
+      padding: 0;
       border: 0;
-      border-radius: 8px;
-      color: #fff;
-      font: 700 13px/1.2 "Avenir Next", "Century Gothic", sans-serif;
-      padding: 8px 10px;
+      background: transparent;
       cursor: pointer;
-      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
     }
-    #station-close {
-      background: var(--gold);
-      color: var(--ink);
-      text-shadow: none;
-      border-radius: 999px;
-    }
-    #station .pack-row { display: flex; flex-wrap: wrap; gap: 8px; }
-    #station .slots {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-    }
-    #station .slot { min-width: 0; width: 100%; min-height: 48px; }
-    #station .meter {
-      height: 8px;
-      margin: 10px 0 6px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.14);
-      overflow: hidden;
-    }
-    #station .meter > div { height: 100%; width: 0; background: var(--gold); }
-    #station .fine { margin: 4px 0 10px; color: var(--gold); font-size: 14px; }
     #hotbar button.on {
-      border-color: var(--gold);
-      box-shadow: 0 0 0 2px rgba(240, 212, 138, 0.45);
+      z-index: 2;
+      box-shadow:
+        0 0 0 calc(var(--g) * 1px) #fff,
+        0 0 0 calc(var(--g) * 2px) #fff;
+    }
+    #hotbar img, .mc-slot img, #cursor-item img {
+      position: absolute;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      pointer-events: none;
+    }
+    #hotbar img {
+      left: calc(var(--g) * 2px);
+      top: calc(var(--g) * 2px);
+      width: calc(var(--g) * 16px);
+      height: calc(var(--g) * 16px);
+    }
+    #hotbar .mc-count, .mc-count {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      color: #fff;
+      font: 700 calc(var(--g) * 8px)/1 ui-monospace, "Courier New", monospace;
+      text-shadow: calc(var(--g) * 1px) calc(var(--g) * 1px) 0 #3f3f3f;
+      pointer-events: none;
+      z-index: 3;
+    }
+    #screen {
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      background: rgba(16, 16, 16, 0.73);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #screen[hidden] { display: none; }
+    #window {
+      position: relative;
+      background-color: #c6c6c6;
+      background-repeat: repeat;
+      image-rendering: pixelated;
+      box-shadow:
+        inset calc(var(--g) * 2px) calc(var(--g) * 2px) 0 #fff,
+        inset calc(var(--g) * -2px) calc(var(--g) * -2px) 0 #555,
+        inset calc(var(--g) * 3px) calc(var(--g) * 3px) 0 #c6c6c6,
+        inset calc(var(--g) * -3px) calc(var(--g) * -3px) 0 #555;
+    }
+    .mc-label {
+      position: absolute;
+      color: #404040;
+      font: 700 calc(var(--g) * 8px)/1 ui-monospace, "Courier New", monospace;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .mc-slot {
+      position: absolute;
+      width: calc(var(--g) * 18px);
+      height: calc(var(--g) * 18px);
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: #8b8b8b;
+      box-shadow:
+        inset calc(var(--g) * 1px) calc(var(--g) * 1px) 0 #373737,
+        inset calc(var(--g) * -1px) calc(var(--g) * -1px) 0 #c6c6c6;
+      cursor: pointer;
+    }
+    .mc-slot img {
+      left: calc(var(--g) * 1px);
+      top: calc(var(--g) * 1px);
+      width: calc(var(--g) * 16px);
+      height: calc(var(--g) * 16px);
+    }
+    .mc-slot .ghost {
+      position: absolute;
+      inset: calc(var(--g) * 1px);
+      width: calc(var(--g) * 16px);
+      height: calc(var(--g) * 16px);
+      image-rendering: pixelated;
+      opacity: 0.35;
+      pointer-events: none;
+    }
+    #cursor-item {
+      position: fixed;
+      z-index: 12;
+      width: calc(var(--g) * 16px);
+      height: calc(var(--g) * 16px);
+      pointer-events: none;
+    }
+    #cursor-item[hidden] { display: none; }
+    #cursor-item img {
+      left: 0;
+      top: 0;
+      width: calc(var(--g) * 16px);
+      height: calc(var(--g) * 16px);
+    }
+    #tip {
+      position: fixed;
+      z-index: 13;
+      padding: calc(var(--g) * 2px) calc(var(--g) * 4px);
+      background: rgba(16, 0, 16, 0.94);
+      color: #fff;
+      border: calc(var(--g) * 1px) solid #5000a0;
+      box-shadow: 0 0 0 calc(var(--g) * 1px) #280040;
+      font: 700 calc(var(--g) * 8px)/1.2 ui-monospace, "Courier New", monospace;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #tip[hidden] { display: none; }
+    #mc-flame, #mc-arrow, #dago {
+      position: absolute;
+      image-rendering: pixelated;
+      pointer-events: none;
     }
     #gate {
       position: fixed;
@@ -262,13 +322,6 @@
       color: var(--gold);
       border: 1px solid rgba(240, 212, 138, 0.7);
     }
-    #save-state {
-      margin: 0;
-      font-size: 13px;
-      letter-spacing: 0.03em;
-      color: var(--gold);
-    }
-    #save-state:empty { display: none; }
     body[data-playing="1"] #gate { display: none; }
   </style>
 </head>
@@ -283,9 +336,9 @@
       <li>WASD to move, Shift to run, Space to jump</li>
       <li>Double-tap Shift to fly. Hold Space to rise and Shift to descend. Double-tap again to walk</li>
       <li>Left click breaks a block. An axe fells wood, a pick breaks stone, and a shovel digs dirt. Iron tools are the quickest</li>
-      <li>Right click a furnace to smelt ore, sand, clay, or cobble. Coal, wood, and sticks are fuel. Right click a chest to store a stack</li>
-      <li>Right click or F places the chosen block. Hold Shift and right click to place against a furnace or chest</li>
-      <li>Keys 1–9 or the scroll wheel pick a slot. E opens the pack. Torches light the caves under the grass</li>
+      <li>Right click a furnace to smelt ore, sand, clay, or cobble. Coal, wood, and sticks are fuel. Right click a chest or a bench to open it</li>
+      <li>Right click or F places the chosen block. Hold Shift and right click to place against a furnace, chest, or bench</li>
+      <li>Keys 1–9 or the scroll wheel pick a slot. E opens your inventory. Torches light the caves under the grass</li>
       <li>Esc releases the mouse. Click the yard to look around again</li>
     </ul>
     <p class="fine">One 64×64 grove, about 20 blocks tall. The stone floor stays put. A chest in the shelter holds a little ore.</p>
@@ -296,28 +349,17 @@
       <button id="folder" type="button" hidden>Choose folder</button>
     </div>
   </div>
-  <div id="station" hidden>
-    <div class="bag-head">
-      <h2 id="station-title">Furnace</h2>
-      <button id="station-close" type="button">Close</button>
-    </div>
-    <div id="station-body"></div>
+  <div id="screen" hidden>
+    <div id="window" role="dialog" aria-label="The Dago"></div>
   </div>
-  <div id="bag" hidden>
-    <div class="bag-head">
-      <h2>Pack</h2>
-      <button id="bag-close" type="button">Close</button>
-    </div>
-    <div id="pack"></div>
-    <h2>Make</h2>
-    <div id="recipes"></div>
-  </div>
+  <div id="cursor-item" hidden></div>
+  <div id="tip" hidden></div>
+  <p id="hint">WASD move · Shift run · double-tap Shift to fly · Left click breaks · Right click opens a furnace, chest, or bench, or places · Hold Shift to place against them · 1–9 slots · E inventory · Esc frees the mouse</p>
+  <p id="save-state"></p>
+  <p id="status">Loading…</p>
+  <p id="held-name"></p>
   <div id="hud">
-    <p id="hint">WASD move · Shift run · double-tap Shift to fly · Left click breaks · Right click uses a furnace or chest, or places · Hold Shift to place against them · 1–9 slots · E pack · Esc frees the mouse</p>
-    <p id="save-state"></p>
-    <p id="status">Loading…</p>
-    <button id="pack-btn" type="button">Pack</button>
-    <div id="hotbar" role="toolbar" aria-label="Items to hold"></div>
+    <div id="hotbar" role="toolbar" aria-label="Hotbar"></div>
   </div>
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js" } }

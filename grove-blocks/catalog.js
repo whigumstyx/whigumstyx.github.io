@@ -186,6 +186,114 @@ export const RECIPES = [
 export const WOOL_IDS = WOOL;
 export const STARTER_HOTBAR = [AXE, PICK, SHOVEL, HOE, TORCH, 0, 0, 0, 0];
 
+function shaped(name, out, n, w, grid, mirror) {
+  return { name, out, n, w, h: grid.length / w, grid, mirror: !!mirror };
+}
+
+function tool(name, out, mat, w, grid) {
+  return shaped(name, out, 1, w, grid.map((cell) => (cell === 1 ? mat : cell === 2 ? STICK : 0)), true);
+}
+
+const PICK_GRID = [1, 1, 1, 0, 2, 0, 0, 2, 0];
+const AXE_GRID = [1, 1, 1, 2, 0, 2];
+const SHOVEL_GRID = [1, 2, 2];
+const HOE_GRID = [1, 1, 0, 2, 0, 2];
+
+export const GRID_RECIPES = [
+  shaped("Planks", PLANKS, 4, 1, [WOOD]),
+  shaped("Sticks", STICK, 4, 1, [PLANKS, PLANKS]),
+  shaped("Torch", TORCH, 4, 1, [COAL, STICK]),
+  shaped("Bench", BENCH, 1, 2, [PLANKS, PLANKS, PLANKS, PLANKS]),
+  shaped("Stone bricks", STONE_BRICKS, 4, 2, [COBBLE, COBBLE, COBBLE, COBBLE]),
+  shaped("Sandstone", SANDSTONE, 4, 2, [SAND, SAND, SAND, SAND]),
+  shaped("Bricks", BRICKS, 4, 2, [CLAY, CLAY, CLAY, CLAY]),
+  { name: "Mossy cobble", out: MOSS, n: 1, shapeless: [[COBBLE, 1], [LEAVES, 1]] },
+  shaped("Bookshelf", BOOKSHELF, 1, 3, [PLANKS, PLANKS, PLANKS, 0, 0, 0, PLANKS, PLANKS, PLANKS]),
+  shaped("Furnace", FURNACE, 1, 3, [COBBLE, COBBLE, COBBLE, COBBLE, 0, COBBLE, COBBLE, COBBLE, COBBLE]),
+  shaped("Chest", CHEST, 1, 3, [PLANKS, PLANKS, PLANKS, PLANKS, 0, PLANKS, PLANKS, PLANKS, PLANKS]),
+  shaped("Coal block", COAL_BLOCK, 1, 3, Array(9).fill(COAL)),
+  shaped("Coal", COAL, 9, 1, [COAL_BLOCK]),
+  shaped("Iron block", IRON_BLOCK, 1, 3, Array(9).fill(IRON)),
+  shaped("Iron", IRON, 9, 1, [IRON_BLOCK]),
+  shaped("Copper block", COPPER_BLOCK, 1, 3, Array(9).fill(COPPER_INGOT)),
+  shaped("Copper", COPPER_INGOT, 9, 1, [COPPER_BLOCK]),
+  shaped("Gold block", GOLD_BLOCK, 1, 3, Array(9).fill(GOLD_INGOT)),
+  shaped("Gold", GOLD_INGOT, 9, 1, [GOLD_BLOCK]),
+  tool("Wood pick", PICK, PLANKS, 3, PICK_GRID),
+  tool("Wood axe", AXE, PLANKS, 2, AXE_GRID),
+  tool("Wood shovel", SHOVEL, PLANKS, 1, SHOVEL_GRID),
+  tool("Wood hoe", HOE, PLANKS, 2, HOE_GRID),
+  tool("Stone pick", STONE_PICK, COBBLE, 3, PICK_GRID),
+  tool("Stone axe", STONE_AXE, COBBLE, 2, AXE_GRID),
+  tool("Stone shovel", STONE_SHOVEL, COBBLE, 1, SHOVEL_GRID),
+  tool("Stone hoe", STONE_HOE, COBBLE, 2, HOE_GRID),
+  tool("Iron pick", IRON_PICK, IRON, 3, PICK_GRID),
+  tool("Iron axe", IRON_AXE, IRON, 2, AXE_GRID),
+  tool("Iron shovel", IRON_SHOVEL, IRON, 1, SHOVEL_GRID),
+  tool("Iron hoe", IRON_HOE, IRON, 2, HOE_GRID),
+];
+
+function mirrorGrid(grid, w, h) {
+  const out = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) out.push(grid[w - 1 - x + y * w]);
+  }
+  return out;
+}
+
+function matchShaped(ids, width, height, recipe) {
+  const patterns = [recipe.grid];
+  if (recipe.mirror) patterns.push(mirrorGrid(recipe.grid, recipe.w, recipe.h));
+  for (const grid of patterns) {
+    for (let oy = 0; oy <= height - recipe.h; oy++) {
+      for (let ox = 0; ox <= width - recipe.w; ox++) {
+        const cells = [];
+        let ok = true;
+        for (let y = 0; y < height && ok; y++) {
+          for (let x = 0; x < width; x++) {
+            const id = ids[x + y * width] || 0;
+            const inside = x >= ox && x < ox + recipe.w && y >= oy && y < oy + recipe.h;
+            const expect = inside ? grid[x - ox + (y - oy) * recipe.w] || 0 : 0;
+            if (id !== expect) ok = false;
+            else if (expect) cells.push(x + y * width);
+          }
+        }
+        if (ok && cells.length) return cells;
+      }
+    }
+  }
+  return null;
+}
+
+function matchShapeless(ids, recipe) {
+  const have = [];
+  ids.forEach((id, i) => {
+    if (id) have.push([id, i]);
+  });
+  const need = recipe.shapeless.reduce((sum, pair) => sum + pair[1], 0);
+  if (have.length !== need) return null;
+  const bag = Object.create(null);
+  for (const [id] of have) bag[id] = (bag[id] || 0) + 1;
+  for (const [id, n] of recipe.shapeless) {
+    if ((bag[id] || 0) !== n) return null;
+  }
+  return have.map((pair) => pair[1]);
+}
+
+export function matchCraft(ids, width, height) {
+  for (const recipe of GRID_RECIPES) {
+    if (recipe.shapeless) {
+      const cells = matchShapeless(ids, recipe);
+      if (cells) return { recipe, cells };
+      continue;
+    }
+    if (recipe.w > width || recipe.h > height) continue;
+    const cells = matchShaped(ids, width, height, recipe);
+    if (cells) return { recipe, cells };
+  }
+  return null;
+}
+
 export function isBlock(id) {
   return !!BLOCKS[id];
 }
