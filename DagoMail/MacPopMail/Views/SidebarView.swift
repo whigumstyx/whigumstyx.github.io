@@ -165,7 +165,7 @@ struct SidebarView: View {
     @ViewBuilder
     private func customFolderRow(_ row: CustomFolderRow) -> some View {
         let folder = row.folder.asFolder
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             if row.hasChildren {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) {
@@ -176,23 +176,23 @@ struct SidebarView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 22)
+                    mailFolderStateIcon(isOpen: row.isExpanded)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(row.isExpanded ? "Collapse" : "Expand")
             } else {
-                Color.clear.frame(width: 16)
+                // Leaf folders use the closed chevron+folder artwork (non-interactive).
+                mailFolderStateIcon(isOpen: false)
             }
 
             Button {
                 selection = folder
             } label: {
                 HStack(spacing: 0) {
-                    folderLabel(folder)
+                    Text(store.displayName(for: folder))
+                        .font(appearance.uiFont)
+                        .lineLimit(1)
                     Spacer(minLength: 0)
                     unreadCountLabel(for: folder)
                 }
@@ -214,6 +214,16 @@ struct SidebarView: View {
             )
         }
         .contextMenu { customFolderMenu(row.folder) }
+    }
+
+    /// Blue open/closed folder images for custom mail folders.
+    private func mailFolderStateIcon(isOpen: Bool) -> some View {
+        Image(isOpen ? "MailFolderOpen" : "MailFolderClosed")
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(height: 16)
+            .frame(minWidth: 36, alignment: .leading)
     }
 
     @ViewBuilder
