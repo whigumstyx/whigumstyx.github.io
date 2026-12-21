@@ -70,6 +70,11 @@ struct MacPopMailApp: App {
                 .environmentObject(CalendarStore.shared)
                 .environmentObject(SavedWebsitesStore.shared)
                 .environmentObject(WebsiteWorkspaceStore.shared)
+                // All SwiftUI Link / openURL actions → DagoMail Browser (not Safari).
+                .environment(\.openURL, OpenURLAction { url in
+                    _ = DagoMailLinkOpening.open(url)
+                    return .handled
+                })
                 .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 1100, minHeight: 600)
                 .onAppear {

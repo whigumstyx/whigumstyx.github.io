@@ -164,11 +164,7 @@ private struct CalculatorWebView: NSViewRepresentable {
                 return
             }
             if navigationAction.navigationType == .linkActivated {
-                NotificationCenter.default.post(
-                    name: .dagoMailOpenBrowserURL,
-                    object: nil,
-                    userInfo: ["url": destination.absoluteString]
-                )
+                DagoMailLinkOpening.open(destination)
                 decisionHandler(.cancel)
                 return
             }

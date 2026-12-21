@@ -48,7 +48,7 @@ struct WebsiteWorkspaceView: View {
 
             if let url = URL(string: BrowserFavoritesStore.normalizedURLString(site.urlString)) {
                 Button {
-                    NSWorkspace.shared.open(url)
+                    DagoMailLinkOpening.open(url)
                 } label: {
                     Text(site.urlString)
                         .font(appearance.uiFontCaption)
@@ -58,7 +58,7 @@ struct WebsiteWorkspaceView: View {
                         .truncationMode(.middle)
                 }
                 .buttonStyle(.plain)
-                .help("Open \(site.urlString)")
+                .help("Open in DagoMail Browser")
                 .onHover { hovering in
                     if hovering {
                         NSCursor.pointingHand.push()
@@ -218,6 +218,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.customUserAgent = Self.safariUserAgent
@@ -236,18 +237,20 @@ private struct WebsitePageWebView: NSViewRepresentable {
         }
         context.coordinator.bridge = bridge
         webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
         coordinator.invalidateObservations()
         nsView.navigationDelegate = nil
+        nsView.uiDelegate = nil
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(bridge: bridge)
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var bridge: WebsitePageBridge
         private var observations: [NSKeyValueObservation] = []
         private weak var observedWebView: WKWebView?
@@ -318,7 +321,28 @@ private struct WebsitePageWebView: NSViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
+            // Cmd-click / middle-button style: open the link in DagoMail Browser.
+            if navigationAction.modifierFlags.contains(.command),
+               let url = navigationAction.request.url,
+               ["http", "https"].contains((url.scheme ?? "").lowercased()) {
+                DagoMailLinkOpening.open(url)
+                decisionHandler(.cancel)
+                return
+            }
             decisionHandler(.allow)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            // target=_blank → DagoMail Browser (not the system browser).
+            if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+                DagoMailLinkOpening.open(url)
+            }
+            return nil
         }
     }
 }

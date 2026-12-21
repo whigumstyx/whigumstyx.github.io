@@ -211,11 +211,7 @@ final class MapSessionController: ObservableObject {
         components.path = "/"
         components.queryItems = [URLQueryItem(name: "q", value: q)]
         if let url = components.url {
-            NotificationCenter.default.post(
-                name: .dagoMailOpenBrowserURL,
-                object: nil,
-                userInfo: ["url": url.absoluteString]
-            )
+            DagoMailLinkOpening.open(url)
         }
     }
 
@@ -243,17 +239,7 @@ final class MapSessionController: ObservableObject {
 
     /// Open a website selection in Browser (adds https if needed).
     func openWebsiteSelection(_ raw: String) {
-        let trimmed = Self.normalizedQuery(raw)
-        guard !trimmed.isEmpty else { return }
-        let lower = trimmed.lowercased()
-        let absolute = (lower.hasPrefix("http://") || lower.hasPrefix("https://"))
-            ? trimmed
-            : "https://\(trimmed)"
-        NotificationCenter.default.post(
-            name: .dagoMailOpenBrowserURL,
-            object: nil,
-            userInfo: ["url": absolute]
-        )
+        DagoMailLinkOpening.open(urlString: raw)
     }
 
     /// Combined Search (web + map) — kept for callers that want both at once.

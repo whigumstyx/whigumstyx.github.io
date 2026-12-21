@@ -589,7 +589,7 @@ struct SettingsView: View {
                 }
                 Button("Get a key…") {
                     if let url = URL(string: "https://developers.giphy.com/dashboard/") {
-                        NSWorkspace.shared.open(url)
+                        DagoMailLinkOpening.open(url)
                     }
                 }
             }
@@ -642,7 +642,7 @@ struct SettingsView: View {
                     }
                     Button("Create Yahoo app password…") {
                         if let url = URL(string: "https://login.yahoo.com/account/security") {
-                            NSWorkspace.shared.open(url)
+                            DagoMailLinkOpening.open(url)
                         }
                     }
                 }
@@ -663,7 +663,7 @@ struct SettingsView: View {
                     }
                     Button("Open Bridge download…") {
                         if let url = URL(string: "https://proton.me/mail/bridge") {
-                            NSWorkspace.shared.open(url)
+                            DagoMailLinkOpening.open(url)
                         }
                     }
                 }
@@ -1680,7 +1680,7 @@ struct SettingsView: View {
 
             Button("Open Yahoo Account Security (app passwords)…") {
                 if let url = URL(string: "https://login.yahoo.com/account/security") {
-                    NSWorkspace.shared.open(url)
+                    DagoMailLinkOpening.open(url)
                 }
             }
         }

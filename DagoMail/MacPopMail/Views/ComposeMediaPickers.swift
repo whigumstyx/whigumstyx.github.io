@@ -212,7 +212,7 @@ struct ComposeGiphyPicker: View {
 
                 Button("Get a key…") {
                     if let url = URL(string: "https://developers.giphy.com/dashboard/") {
-                        NSWorkspace.shared.open(url)
+                        DagoMailLinkOpening.open(url)
                     }
                 }
             }

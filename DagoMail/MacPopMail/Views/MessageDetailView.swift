@@ -145,16 +145,7 @@ struct MessageDetailView: View {
     }
 
     private func openUnsubscribe(_ url: URL) {
-        let scheme = (url.scheme ?? "").lowercased()
-        if scheme == "http" || scheme == "https" {
-            NotificationCenter.default.post(
-                name: .dagoMailOpenBrowserURL,
-                object: nil,
-                userInfo: ["url": url.absoluteString]
-            )
-        } else {
-            NSWorkspace.shared.open(url)
-        }
+        DagoMailLinkOpening.open(url)
     }
 
     /// Thunderbird-style header: avatar + From / Subject / To / Reply-To, folder + time on the right.

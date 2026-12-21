@@ -87,46 +87,9 @@ struct HTMLMailView: NSViewRepresentable {
             decisionHandler(.allow)
         }
 
-        /// http(s) / other browseable schemes → DagoMail Browser; maps URLs → Map tab; mail/tel stay with the system.
+        /// http(s) → DagoMail Browser; maps → Map; mailto/tel/file → system.
         private static func openLink(_ url: URL) {
-            let scheme = (url.scheme ?? "").lowercased()
-            if scheme == "mailto" || scheme == "tel" || scheme == "sms" {
-                NSWorkspace.shared.open(url)
-                return
-            }
-            if let mapQuery = MapSessionController.addressQuery(fromMapURL: url) {
-                Task { @MainActor in
-                    MapSessionController.shared.revealAddress(mapQuery)
-                }
-                return
-            }
-            if scheme == "maps" {
-                if let q = MapSessionController.addressQuery(fromMapURL: url) {
-                    Task { @MainActor in
-                        MapSessionController.shared.revealAddress(q)
-                    }
-                }
-                return
-            }
-            if scheme == "http" || scheme == "https" || scheme.isEmpty {
-                var absolute = url
-                if scheme.isEmpty, let https = URL(string: "https://\(url.absoluteString)") {
-                    absolute = https
-                }
-                if let mapQuery = MapSessionController.addressQuery(fromMapURL: absolute) {
-                    Task { @MainActor in
-                        MapSessionController.shared.revealAddress(mapQuery)
-                    }
-                    return
-                }
-                NotificationCenter.default.post(
-                    name: .dagoMailOpenBrowserURL,
-                    object: nil,
-                    userInfo: ["url": absolute.absoluteString]
-                )
-                return
-            }
-            NSWorkspace.shared.open(url)
+            DagoMailLinkOpening.open(url)
         }
     }
 }
