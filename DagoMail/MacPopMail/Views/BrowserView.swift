@@ -702,21 +702,53 @@ struct BrowserView: View {
     /// Negative spacing so each tab’s right flare tucks under the next tab’s left flare.
     private var pageTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 4 }
 
+    private var regularPageTabs: [BrowserTabItem] {
+        session.tabs.filter { !$0.isLocal }
+    }
+
+    private var localPageTabs: [BrowserTabItem] {
+        session.tabs.filter(\.isLocal)
+    }
+
     private var pageTabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: pageTabOverlap) {
-                ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
-                    pageTabChip(tab, index: index)
-                        .zIndex(tabStackZIndex(for: tab, index: index))
+        HStack(spacing: 0) {
+            // Normal + pinned tabs grow from the left; Create New Tab stays with them.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: pageTabOverlap) {
+                    ForEach(Array(regularPageTabs.enumerated()), id: \.element.id) { index, tab in
+                        pageTabChip(tab, index: index)
+                            .zIndex(tabStackZIndex(for: tab, index: index))
+                    }
+                    createNewTabChip
+                        .zIndex(0.5)
                 }
-                // Always sits just right of the last open tab.
-                createNewTabChip
-                    .zIndex(0.5)
+                .padding(.leading, 8)
+                .padding(.trailing, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 0)
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 18)
-            .padding(.top, 8)
-            .padding(.bottom, 0)
+
+            // Local saved-page tabs start on the right side of the browser.
+            if !localPageTabs.isEmpty {
+                Rectangle()
+                    .fill(appearance.themeTemplate.hairline.opacity(0.7))
+                    .frame(width: 1)
+                    .padding(.vertical, 8)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: pageTabOverlap) {
+                        ForEach(Array(localPageTabs.enumerated()), id: \.element.id) { index, tab in
+                            pageTabChip(tab, index: regularPageTabs.count + index)
+                                .zIndex(tabStackZIndex(for: tab, index: regularPageTabs.count + index))
+                        }
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 14)
+                    .padding(.top, 8)
+                    .padding(.bottom, 0)
+                }
+                .frame(maxWidth: 420)
+            }
         }
         .background(appearance.themeTemplate.chromeBackground)
         .overlay(alignment: .bottom) {
@@ -963,13 +995,15 @@ struct BrowserView: View {
             syncAddressFromActiveTab()
         }
 
-        if tab.isPinned {
-            Button("Unpin Tab") {
-                session.setTabPinned(tab.id, pinned: false)
-            }
-        } else {
-            Button("Pin Tab") {
-                session.setTabPinned(tab.id, pinned: true)
+        if !tab.isLocal {
+            if tab.isPinned {
+                Button("Unpin Tab") {
+                    session.setTabPinned(tab.id, pinned: false)
+                }
+            } else {
+                Button("Pin Tab") {
+                    session.setTabPinned(tab.id, pinned: true)
+                }
             }
         }
 
@@ -1812,7 +1846,7 @@ final class BrowserSessionController: ObservableObject {
         addHomeTab(select: select)
     }
 
-    /// Appends a tab after the last open (unpinned) tab — never into the pinned block.
+    /// Inserts a normal tab before the local (right-side) block; local tabs append on the right.
     func addTab(
         urlString: String = BrowserSessionController.homeURL,
         title: String = "New Tab",
@@ -1825,7 +1859,14 @@ final class BrowserSessionController: ObservableObject {
             isPinned: false,
             isLocal: isLocal
         )
-        tabs.append(tab)
+        if isLocal {
+            tabs.append(tab)
+        } else if let localStart = tabs.firstIndex(where: \.isLocal) {
+            tabs.insert(tab, at: localStart)
+        } else {
+            tabs.append(tab)
+        }
+        tabs = Self.orderedTabs(tabs)
         _ = bridge(for: tab.id)
         if select {
             selectedTabID = tab.id
@@ -1838,12 +1879,12 @@ final class BrowserSessionController: ObservableObject {
         let resolved = Self.resolveURL(from: url.absoluteString)
         let hostTitle = resolved.host ?? "New Tab"
         addTab(urlString: resolved.absoluteString, title: hostTitle, select: select, isLocal: false)
-        if select, let id = tabs.last?.id {
+        if select, let id = tabs.last(where: { !$0.isLocal })?.id {
             bridge(for: id).load(resolved)
         }
     }
 
-    /// Opens a locally saved page in a new tab at the right with green local chrome.
+    /// Opens a locally saved page in a new tab on the right side with green local chrome.
     func openLocalSavedPage(
         title: String,
         fileURL: URL,
@@ -1857,6 +1898,7 @@ final class BrowserSessionController: ObservableObject {
             isLocal: true
         )
         tabs.append(tab)
+        tabs = Self.orderedTabs(tabs)
         let bridge = bridge(for: tab.id)
         if select {
             selectedTabID = tab.id
@@ -1889,21 +1931,24 @@ final class BrowserSessionController: ObservableObject {
         persist()
     }
 
-    /// Pins or unpins a tab and keeps all pinned tabs contiguous on the left.
+    /// Pins or unpins a tab and keeps pinned on the left (local tabs stay on the right).
     func setTabPinned(_ id: UUID, pinned: Bool) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         var tab = tabs[index]
         guard tab.isPinned != pinned else { return }
+        // Local saved-page tabs stay on the right — pinning clears local chrome.
+        if pinned {
+            tab.isLocal = false
+        }
         tabs.remove(at: index)
         tab.isPinned = pinned
-        // Pinned block stays contiguous on the left; unpinned start immediately after.
-        let insertAt = tabs.firstIndex(where: { !$0.isPinned }) ?? tabs.count
-        tabs.insert(tab, at: insertAt)
+        tabs.insert(tab, at: 0)
+        tabs = Self.orderedTabs(tabs)
         persist()
     }
 
-    /// Moves `id` in front of `before` (or to the end when `before` is nil).
-    /// Dropping onto a pinned/unpinned neighbor adopts that pin state (Chrome-like).
+    /// Moves `id` in front of `before` (or to the end of its group when `before` is nil).
+    /// Dropping onto a neighbor adopts that pin/local group (Chrome-like).
     func moveTab(_ id: UUID, before targetID: UUID?) {
         guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
         if let targetID, targetID == id { return }
@@ -1911,19 +1956,26 @@ final class BrowserSessionController: ObservableObject {
         var tab = tabs.remove(at: from)
         if let targetID, let target = tabs.first(where: { $0.id == targetID }) {
             tab.isPinned = target.isPinned
+            tab.isLocal = target.isLocal
+            if tab.isLocal {
+                tab.isPinned = false
+            }
         } else {
-            // Trailing drop (Create New Tab chip) → end of unpinned strip.
+            // Trailing drop (Create New Tab chip) → end of normal (non-local) strip.
             tab.isPinned = false
+            tab.isLocal = false
         }
 
         let insertAt: Int
         if let targetID, let to = tabs.firstIndex(where: { $0.id == targetID }) {
             insertAt = to
+        } else if let localStart = tabs.firstIndex(where: \.isLocal) {
+            insertAt = localStart
         } else {
             insertAt = tabs.count
         }
         tabs.insert(tab, at: min(insertAt, tabs.count))
-        tabs = Self.orderedWithPinnedFirst(tabs)
+        tabs = Self.orderedTabs(tabs)
         persist()
     }
 
@@ -1939,11 +1991,21 @@ final class BrowserSessionController: ObservableObject {
         persist()
     }
 
-    /// Pinned tabs first (stable within each group), then unpinned.
+    /// Pinned (left) → normal → local saved pages (right).
+    private static func orderedTabs(_ tabs: [BrowserTabItem]) -> [BrowserTabItem] {
+        let pinned = tabs.filter { $0.isPinned && !$0.isLocal }
+        let normal = tabs.filter { !$0.isPinned && !$0.isLocal }
+        let local = tabs.filter(\.isLocal).map { tab -> BrowserTabItem in
+            var copy = tab
+            copy.isPinned = false
+            return copy
+        }
+        return pinned + normal + local
+    }
+
+    /// Backward-compatible name used by init migration.
     private static func orderedWithPinnedFirst(_ tabs: [BrowserTabItem]) -> [BrowserTabItem] {
-        let pinned = tabs.filter(\.isPinned)
-        let unpinned = tabs.filter { !$0.isPinned }
-        return pinned + unpinned
+        orderedTabs(tabs)
     }
 
     func updateActiveTab(url: String?, title: String?) {

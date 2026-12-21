@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-20-dagomail-v235-saved-websites-column
+DagoMail build stamp: 2026-12-20-dagomail-v236-local-tabs-right
