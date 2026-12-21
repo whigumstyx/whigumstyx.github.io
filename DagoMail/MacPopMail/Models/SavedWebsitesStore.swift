@@ -15,10 +15,24 @@ enum SavedWebsiteFormat: String, CaseIterable, Identifiable {
         }
     }
 
-    var fileExtension: String {
+    var pageFileName: String {
         switch self {
-        case .webArchive: return "webarchive"
-        case .html: return "html"
+        case .webArchive: return "page.webarchive"
+        case .html: return "index.html"
+        }
+    }
+}
+
+enum SavedWebsiteSort: String, CaseIterable, Identifiable {
+    case name
+    case dateCopied
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .name: return "Name"
+        case .dateCopied: return "Date copied"
         }
     }
 }
@@ -27,7 +41,10 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
     var id: UUID
     var title: String
     var urlString: String
-    /// File name relative to the configured save folder.
+    /// Folder name relative to the configured save root (named after the page).
+    var folderName: String
+    /// File name inside `folderName` (e.g. `index.html` / `page.webarchive`).
+    /// Legacy flat saves may store a bare file name with empty `folderName`.
     var fileName: String
     var savedAt: Date
     var formatRaw: String
@@ -36,6 +53,7 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
         id: UUID = UUID(),
         title: String,
         urlString: String,
+        folderName: String,
         fileName: String,
         savedAt: Date = Date(),
         format: SavedWebsiteFormat
@@ -43,9 +61,37 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
         self.id = id
         self.title = title
         self.urlString = urlString
+        self.folderName = folderName
         self.fileName = fileName
         self.savedAt = savedAt
         self.formatRaw = format.rawValue
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, urlString, folderName, fileName, savedAt, formatRaw
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        urlString = try c.decode(String.self, forKey: .urlString)
+        fileName = try c.decode(String.self, forKey: .fileName)
+        savedAt = try c.decodeIfPresent(Date.self, forKey: .savedAt) ?? Date()
+        formatRaw = try c.decodeIfPresent(String.self, forKey: .formatRaw)
+            ?? SavedWebsiteFormat.webArchive.rawValue
+        // Legacy: single file at the save-root (`DuckDuckGo.html`) with no folder.
+        if let folder = try c.decodeIfPresent(String.self, forKey: .folderName), !folder.isEmpty {
+            folderName = folder
+        } else if fileName.contains("/") {
+            let parts = fileName.split(separator: "/", maxSplits: 1).map(String.init)
+            folderName = parts.first ?? ""
+            if parts.count > 1 {
+                fileName = parts[1]
+            }
+        } else {
+            folderName = ""
+        }
     }
 
     var format: SavedWebsiteFormat {
@@ -55,7 +101,14 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
     var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
+        if !folderName.isEmpty { return folderName }
         if let host = URL(string: urlString)?.host, !host.isEmpty { return host }
+        return fileName
+    }
+
+    /// Relative path shown next to Open (the page folder, or legacy file name).
+    var folderDisplayName: String {
+        if !folderName.isEmpty { return folderName }
         return fileName
     }
 }
@@ -75,6 +128,12 @@ final class SavedWebsitesStore: ObservableObject {
         }
     }
 
+    @Published var sortRaw: String {
+        didSet {
+            UserDefaults.standard.set(sortRaw, forKey: Keys.sort)
+        }
+    }
+
     @Published private(set) var folderDisplayPath: String = ""
     @Published var lastStatusMessage: String?
 
@@ -89,6 +148,7 @@ final class SavedWebsitesStore: ObservableObject {
         static let records = "dagomail.savedWebsites.records"
         static let bookmark = "dagomail.savedWebsites.folderBookmark"
         static let format = "dagomail.savedWebsites.format"
+        static let sort = "dagomail.savedWebsites.sort"
     }
 
     var preferredFormat: SavedWebsiteFormat {
@@ -96,7 +156,23 @@ final class SavedWebsitesStore: ObservableObject {
         set { preferredFormatRaw = newValue.rawValue }
     }
 
+    var sort: SavedWebsiteSort {
+        get { SavedWebsiteSort(rawValue: sortRaw) ?? .dateCopied }
+        set { sortRaw = newValue.rawValue }
+    }
+
     var hasSaveFolder: Bool { folderBookmark != nil }
+
+    var sortedRecords: [SavedWebsiteRecord] {
+        switch sort {
+        case .name:
+            return records.sorted {
+                $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending
+            }
+        case .dateCopied:
+            return records.sorted { $0.savedAt > $1.savedAt }
+        }
+    }
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Keys.records),
@@ -108,6 +184,9 @@ final class SavedWebsitesStore: ObservableObject {
         preferredFormatRaw =
             UserDefaults.standard.string(forKey: Keys.format)
             ?? SavedWebsiteFormat.webArchive.rawValue
+        sortRaw =
+            UserDefaults.standard.string(forKey: Keys.sort)
+            ?? SavedWebsiteSort.dateCopied.rawValue
         folderBookmark = UserDefaults.standard.data(forKey: Keys.bookmark)
         refreshFolderDisplayPath()
     }
@@ -155,30 +234,63 @@ final class SavedWebsitesStore: ObservableObject {
     }
 
     func reveal(_ record: SavedWebsiteRecord) {
-        guard let folder = resolvedFolderURL(accessing: true) else {
+        guard let root = resolvedFolderURL(accessing: true) else {
             lastStatusMessage = "Choose a save folder first."
             return
         }
-        defer { folder.stopAccessingSecurityScopedResource() }
-        let fileURL = folder.appendingPathComponent(record.fileName)
-        if FileManager.default.fileExists(atPath: fileURL.path) {
-            NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+        defer { root.stopAccessingSecurityScopedResource() }
+        let target = pageDirectoryURL(for: record, in: root) ?? contentFileURL(for: record, in: root)
+        if FileManager.default.fileExists(atPath: target.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([target])
         } else {
-            NSWorkspace.shared.open(folder)
+            NSWorkspace.shared.open(root)
             lastStatusMessage = "File missing — opened the save folder."
         }
     }
 
     func remove(_ record: SavedWebsiteRecord, deleteFile: Bool = true) {
-        if deleteFile, let folder = resolvedFolderURL(accessing: true) {
-            defer { folder.stopAccessingSecurityScopedResource() }
-            let fileURL = folder.appendingPathComponent(record.fileName)
-            try? FileManager.default.removeItem(at: fileURL)
+        if deleteFile, let root = resolvedFolderURL(accessing: true) {
+            defer { root.stopAccessingSecurityScopedResource() }
+            if let dir = pageDirectoryURL(for: record, in: root),
+               !record.folderName.isEmpty {
+                try? FileManager.default.removeItem(at: dir)
+            } else {
+                let fileURL = contentFileURL(for: record, in: root)
+                try? FileManager.default.removeItem(at: fileURL)
+            }
         }
         records.removeAll { $0.id == record.id }
     }
 
-    /// Ensures a save folder exists (prompts if needed), then writes `data` for the page.
+    /// File URL for the saved page content, plus the directory WKWebView may read.
+    /// Keeps security-scoped access alive until the next open or `stopAccessingSavedFolder()`.
+    func localOpenURLs(for record: SavedWebsiteRecord) -> (fileURL: URL, readAccessURL: URL)? {
+        stopAccessingSavedFolder()
+        guard let root = resolvedFolderURL(accessing: true) else { return nil }
+        let fileURL = contentFileURL(for: record, in: root)
+        let readAccess: URL
+        if let dir = pageDirectoryURL(for: record, in: root), !record.folderName.isEmpty {
+            readAccess = dir
+        } else {
+            readAccess = root
+        }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            root.stopAccessingSecurityScopedResource()
+            lastStatusMessage = "Saved page file is missing."
+            return nil
+        }
+        heldAccessRoot = root
+        return (fileURL, readAccess)
+    }
+
+    private var heldAccessRoot: URL?
+
+    func stopAccessingSavedFolder() {
+        heldAccessRoot?.stopAccessingSecurityScopedResource()
+        heldAccessRoot = nil
+    }
+
+    /// Ensures a save folder exists (prompts if needed), then writes `data` into a page-named folder.
     @discardableResult
     func savePage(
         title: String,
@@ -193,31 +305,47 @@ final class SavedWebsitesStore: ObservableObject {
                 return nil
             }
         }
-        guard let folder = resolvedFolderURL(accessing: true) else {
+        guard let root = resolvedFolderURL(accessing: true) else {
             lastStatusMessage = "Could not open the save folder."
             return nil
         }
-        defer { folder.stopAccessingSecurityScopedResource() }
+        defer { root.stopAccessingSecurityScopedResource() }
 
         let format = format ?? preferredFormat
-        let baseName = Self.sanitizedFileBaseName(title: title, urlString: urlString)
-        let fileName = uniqueFileName(base: baseName, ext: format.fileExtension, in: folder)
-        let fileURL = folder.appendingPathComponent(fileName)
+        let displayTitle = Self.preferredTitle(title, urlString: urlString)
+        let folderName = uniqueFolderName(
+            base: Self.sanitizedFileBaseName(title: displayTitle, urlString: urlString),
+            in: root
+        )
+        let pageFolder = root.appendingPathComponent(folderName, isDirectory: true)
+        let pageFileName = format.pageFileName
+        let fileURL = pageFolder.appendingPathComponent(pageFileName)
         do {
+            try FileManager.default.createDirectory(at: pageFolder, withIntermediateDirectories: true)
             try data.write(to: fileURL, options: .atomic)
+            // Sidecar metadata so the list can recover after a reinstall.
+            let meta: [String: String] = [
+                "title": displayTitle,
+                "url": urlString,
+                "format": format.rawValue
+            ]
+            if let metaData = try? JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted]) {
+                try? metaData.write(to: pageFolder.appendingPathComponent("info.json"), options: .atomic)
+            }
         } catch {
             lastStatusMessage = "Save failed: \(error.localizedDescription)"
             return nil
         }
 
         let record = SavedWebsiteRecord(
-            title: Self.preferredTitle(title, urlString: urlString),
+            title: displayTitle,
             urlString: urlString,
-            fileName: fileName,
+            folderName: folderName,
+            fileName: pageFileName,
             format: format
         )
         records.insert(record, at: 0)
-        lastStatusMessage = "Saved “\(record.displayTitle)” to \(folder.path)"
+        lastStatusMessage = "Saved “\(record.displayTitle)” to \(pageFolder.path)"
         return record
     }
 
@@ -229,7 +357,7 @@ final class SavedWebsitesStore: ObservableObject {
             return nil
         }
         if !hasSaveFolder {
-            let chose = await MainActor.run { chooseSaveFolder() }
+            let chose = chooseSaveFolder()
             guard chose else {
                 lastStatusMessage = "Choose a save folder in Settings → Saved websites."
                 return nil
@@ -238,27 +366,30 @@ final class SavedWebsitesStore: ObservableObject {
 
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
-            let format: SavedWebsiteFormat
-            let payload: Data
-            if preferredFormat == .webArchive {
-                // Remote fetch can’t build a true webarchive; fall back to HTML.
-                format = .html
-                payload = Self.htmlDocument(from: data, response: response, sourceURL: url)
-            } else {
-                format = .html
-                payload = Self.htmlDocument(from: data, response: response, sourceURL: url)
-            }
+            let payload = Self.htmlDocument(from: data, response: response, sourceURL: url)
             return savePage(
                 title: title.isEmpty ? (url.host ?? "Website") : title,
                 urlString: normalized,
                 data: payload,
-                format: format,
+                format: .html,
                 promptForFolderIfNeeded: false
             )
         } catch {
             lastStatusMessage = "Download failed: \(error.localizedDescription)"
             return nil
         }
+    }
+
+    private func pageDirectoryURL(for record: SavedWebsiteRecord, in root: URL) -> URL? {
+        guard !record.folderName.isEmpty else { return nil }
+        return root.appendingPathComponent(record.folderName, isDirectory: true)
+    }
+
+    private func contentFileURL(for record: SavedWebsiteRecord, in root: URL) -> URL {
+        if let dir = pageDirectoryURL(for: record, in: root) {
+            return dir.appendingPathComponent(record.fileName)
+        }
+        return root.appendingPathComponent(record.fileName)
     }
 
     private func resolvedFolderURL(accessing: Bool) -> URL? {
@@ -304,11 +435,11 @@ final class SavedWebsitesStore: ObservableObject {
         }
     }
 
-    private func uniqueFileName(base: String, ext: String, in folder: URL) -> String {
-        var candidate = "\(base).\(ext)"
+    private func uniqueFolderName(base: String, in root: URL) -> String {
+        var candidate = base
         var index = 2
-        while FileManager.default.fileExists(atPath: folder.appendingPathComponent(candidate).path) {
-            candidate = "\(base)-\(index).\(ext)"
+        while FileManager.default.fileExists(atPath: root.appendingPathComponent(candidate).path) {
+            candidate = "\(base)-\(index)"
             index += 1
         }
         return candidate
@@ -342,7 +473,6 @@ final class SavedWebsitesStore: ObservableObject {
             return .utf8
         }()
         if let html = String(data: data, encoding: encoding) ?? String(data: data, encoding: .utf8) {
-            // Ensure a base tag so relative links resolve when opened from disk.
             if html.localizedCaseInsensitiveContains("<base") {
                 return Data(html.utf8)
             }

@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v234/DagoMail-v234.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v235/DagoMail-v235.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v234-saved-websites-top-tabs`
+3. Confirm `VERSION.txt` says `dagomail-v235-saved-websites-column`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -36,7 +36,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Map:** Opens on **Reno, NV** (metro zoom). Highlighting address text in an email does **not** open Map by itself — use the right-click menu. Right-click a selected **address** or **phone number** for **Search for Company Website** (DuckDuckGo) and **Show on Map** / **Find Address on Map**. Right-click a **website** for **Open Website**, **Save Website…**, and **Find on Map**. Contact postal addresses and Apple/Google Maps links still open Map directly.
 
-**Saved websites:** Settings → **Saved websites** chooses a local folder and save format (Web Archive or HTML). Right-click a Browser page, page tab, or favorite (or a website selection in mail) → **Save Website…** writes a copy into that folder; the Settings tab lists saves with Reveal / Remove.
+**Saved websites:** Settings → **Saved websites** chooses a local folder and save format (Web Archive or HTML). Right-click a Browser page, page tab, or favorite (or a website selection in mail) → **Save Website…** writes each page into its own subfolder named after the page. The Browser **Saved websites** pop-out column lists copies (sort by name or date) with **Open page** (opens a green-outlined local tab) and Reveal / Remove.
 
 **Workspace persistence:** After you open a top tab (Email, Address Book, Calendar, Browser, Calculator, Map, or a pinned website), switching away and back keeps that workspace in place — no reload/reset. Browser page tabs also keep open pages and show each site’s favicon when available.
 

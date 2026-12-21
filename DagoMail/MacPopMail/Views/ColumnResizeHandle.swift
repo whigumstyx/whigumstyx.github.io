@@ -59,6 +59,7 @@ enum ColumnLayoutStorage {
     static let calendarSidebarWidthKey = "dagomail.layout.calendarSidebarColumnWidth"
     static let calendarTasksWidthKey = "dagomail.layout.calendarTasksColumnWidth"
     static let composeBodyHeightKey = "dagomail.layout.composeBodyHeight"
+    static let savedWebsitesWidthKey = "dagomail.layout.savedWebsitesColumnWidth"
 
     static let mailboxDefault: Double = 220
     static let messageListDefault: Double = 360
@@ -68,6 +69,7 @@ enum ColumnLayoutStorage {
     static let calendarSidebarDefault: Double = 232
     static let calendarTasksDefault: Double = 200
     static let composeBodyHeightDefault: Double = 200
+    static let savedWebsitesDefault: Double = 240
 
     static let mailboxMin: CGFloat = 180
     static let mailboxMax: CGFloat = 320
@@ -83,4 +85,6 @@ enum ColumnLayoutStorage {
     static let calendarSidebarMax: CGFloat = 320
     static let calendarTasksMin: CGFloat = 160
     static let calendarTasksMax: CGFloat = 320
+    static let savedWebsitesMin: CGFloat = 180
+    static let savedWebsitesMax: CGFloat = 360
 }

@@ -55,15 +55,29 @@ struct BrowserView: View {
         Self.favoriteURL(from: activePageURL)
     }
 
+    @AppStorage("dagomail.browser.savedWebsitesColumnExpanded") private var savedWebsitesColumnExpanded = true
+    @AppStorage(ColumnLayoutStorage.savedWebsitesWidthKey) private var savedWebsitesColumnWidthStorage =
+        ColumnLayoutStorage.savedWebsitesDefault
+
+    private var savedWebsitesColumnWidth: CGFloat {
+        get { CGFloat(savedWebsitesColumnWidthStorage) }
+        nonmutating set { savedWebsitesColumnWidthStorage = Double(newValue) }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            navigationBar
-            Divider().overlay(appearance.themeTemplate.hairline)
-            favoritesBar
-            Divider().overlay(appearance.themeTemplate.hairline)
-            pageTabBar
-            Divider().overlay(appearance.themeTemplate.hairline)
-            webStack
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                navigationBar
+                Divider().overlay(appearance.themeTemplate.hairline)
+                favoritesBar
+                Divider().overlay(appearance.themeTemplate.hairline)
+                pageTabBar
+                Divider().overlay(appearance.themeTemplate.hairline)
+                webStack
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            savedWebsitesPopOutColumn
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
@@ -774,6 +788,21 @@ struct BrowserView: View {
         return Double(session.tabs.count - index)
     }
 
+    /// Green accent for locally saved page tabs (outline always; fill when selected).
+    private var localTabGreen: Color {
+        Color(red: 0.22, green: 0.62, blue: 0.32)
+    }
+
+    private var localTabSelectedFill: Color {
+        Color(red: 0.78, green: 0.93, blue: 0.80).opacity(
+            appearance.preferredColorScheme == .dark
+                || appearance.themeTemplate == .italian
+                || appearance.themeTemplate == .tron
+                ? 0.35
+                : 0.92
+        )
+    }
+
     private func pageTabChip(_ tab: BrowserTabItem, index: Int) -> some View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
@@ -781,28 +810,48 @@ struct BrowserView: View {
         let shape = FolderTabShape()
         let titleMaxWidth: CGFloat = tab.isPinned ? 72 : 140
         let reorderTargeted = tabReorderDropID == tab.id
-        let iconColor = selected || reorderTargeted
-            ? appearance.mailboxIconColor
-            : Color.secondary
+        let iconColor: Color = {
+            if tab.isLocal {
+                return (selected || reorderTargeted) ? localTabGreen : localTabGreen.opacity(0.85)
+            }
+            return selected || reorderTargeted ? appearance.mailboxIconColor : Color.secondary
+        }()
         let fillColor: Color = {
             if reorderTargeted {
-                return appearance.mailboxIconColor.opacity(0.22)
+                return tab.isLocal
+                    ? localTabGreen.opacity(0.22)
+                    : appearance.mailboxIconColor.opacity(0.22)
             }
             if selected {
+                if tab.isLocal {
+                    return localTabSelectedFill
+                }
                 // Lifted plate so the active tab reads as the front folder card.
                 return Color(nsColor: .controlBackgroundColor).opacity(
-                    appearance.preferredColorScheme == .dark || appearance.themeTemplate == .italian || appearance.themeTemplate == .tron
+                    appearance.preferredColorScheme == .dark
+                        || appearance.themeTemplate == .italian
+                        || appearance.themeTemplate == .tron
                         ? 0.55
                         : 0.95
                 )
             }
+            // Unselected local tabs share the same fill as normal tabs.
             return Color.primary.opacity(0.1)
         }()
         let borderColor: Color = {
+            if tab.isLocal {
+                return localTabGreen
+            }
             if reorderTargeted || selected {
                 return appearance.mailboxIconColor
             }
             return appearance.themeTemplate.hairline.opacity(0.8)
+        }()
+        let borderWidth: CGFloat = {
+            if tab.isLocal {
+                return (selected || reorderTargeted) ? 1.75 : 1.35
+            }
+            return (selected || reorderTargeted) ? 1.75 : 1
         }()
 
         return HStack(spacing: 6) {
@@ -849,14 +898,16 @@ struct BrowserView: View {
                 shape
                     .fill(fillColor)
                 shape
-                    .stroke(borderColor, lineWidth: (selected || reorderTargeted) ? 1.75 : 1)
+                    .stroke(borderColor, lineWidth: borderWidth)
             }
         }
         .contentShape(shape)
         .help(
-            tab.isPinned
-                ? "Pinned — \(tab.displayTitle). Drag to rearrange."
-                : "\(tab.displayTitle). Drag to rearrange."
+            tab.isLocal
+                ? "Local saved page — \(tab.displayTitle)."
+                : tab.isPinned
+                    ? "Pinned — \(tab.displayTitle). Drag to rearrange."
+                    : "\(tab.displayTitle). Drag to rearrange."
         )
         .onDrag {
             makeTabDragProvider(for: tab, url: tabURL)
@@ -1243,7 +1294,7 @@ struct BrowserView: View {
                     bridge: bridge,
                     initialURL: tab.urlString,
                     onOpenInNewTab: { url in
-                        session.addTab(urlString: url.absoluteString, select: true)
+                        session.addTab(urlString: url.absoluteString, select: true, isLocal: false)
                         addressText = url.absoluteString
                     }
                 )
@@ -1278,6 +1329,208 @@ struct BrowserView: View {
                 showFavoritesManager = true
             }
         }
+    }
+
+    /// Trailing pop-out listing websites copied into the local save folder.
+    @ViewBuilder
+    private var savedWebsitesPopOutColumn: some View {
+        if savedWebsitesColumnExpanded {
+            HStack(spacing: 0) {
+                ColumnResizeHandle(
+                    width: Binding(
+                        get: { savedWebsitesColumnWidth },
+                        set: { savedWebsitesColumnWidth = $0 }
+                    ),
+                    minWidth: ColumnLayoutStorage.savedWebsitesMin,
+                    maxWidth: ColumnLayoutStorage.savedWebsitesMax,
+                    growsWithPositiveTranslation: false,
+                    hairline: appearance.themeTemplate.hairline,
+                    helpText: "Drag to resize saved websites"
+                )
+
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(localTabGreen)
+                        Text("Saved websites")
+                            .font(appearance.uiFontHeadline)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                savedWebsitesColumnExpanded = false
+                            }
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Collapse saved websites")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+
+                    Divider().overlay(appearance.themeTemplate.hairline)
+
+                    Picker(
+                        "Sort",
+                        selection: Binding(
+                            get: { savedWebsites.sort },
+                            set: { savedWebsites.sort = $0 }
+                        )
+                    ) {
+                        ForEach(SavedWebsiteSort.allCases) { sort in
+                            Text(sort.title).tag(sort)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+
+                    if !savedWebsites.hasSaveFolder {
+                        Text("Choose a save folder in Settings → Saved websites.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(12)
+                        Spacer(minLength: 0)
+                    } else if savedWebsites.sortedRecords.isEmpty {
+                        Text("No saved websites yet.\nRight-click a page → Save Website…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(12)
+                        Spacer(minLength: 0)
+                    } else {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                ForEach(savedWebsites.sortedRecords) { record in
+                                    savedWebsiteRow(record)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                        }
+                    }
+
+                    if let status = savedWebsites.lastStatusMessage {
+                        Divider().overlay(appearance.themeTemplate.hairline)
+                        Text(status)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                            .padding(10)
+                    }
+                }
+                .frame(
+                    minWidth: ColumnLayoutStorage.savedWebsitesMin,
+                    idealWidth: savedWebsitesColumnWidth,
+                    maxWidth: ColumnLayoutStorage.savedWebsitesMax
+                )
+                .frame(maxHeight: .infinity)
+                .background(appearance.themeTemplate.chromeBackground)
+            }
+        } else {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    savedWebsitesColumnExpanded = true
+                }
+            } label: {
+                VStack(spacing: 12) {
+                    Image(systemName: "chevron.left")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 14)
+                    Text("Saved")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .rotationEffect(.degrees(-90))
+                        .fixedSize()
+                        .frame(width: 14, height: 56)
+                    Image(systemName: "folder.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(localTabGreen)
+                    Spacer(minLength: 0)
+                }
+                .frame(width: 36)
+                .frame(maxHeight: .infinity)
+                .background(appearance.themeTemplate.chromeBackground)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(appearance.themeTemplate.hairline)
+                        .frame(width: 1)
+                }
+            }
+            .buttonStyle(.plain)
+            .help("Show saved websites")
+        }
+    }
+
+    private func savedWebsiteRow(_ record: SavedWebsiteRecord) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "folder")
+                    .foregroundStyle(localTabGreen)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(record.displayTitle)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(2)
+                    Text(record.folderDisplayName)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help(record.folderDisplayName)
+                    Text(record.savedAt.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary.opacity(0.85))
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 8) {
+                Button("Open page") {
+                    openSavedWebsite(record)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(localTabGreen)
+                .controlSize(.small)
+
+                Button("Reveal") {
+                    savedWebsites.reveal(record)
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+
+                Spacer(minLength: 0)
+
+                Button(role: .destructive) {
+                    savedWebsites.remove(record)
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .help("Remove saved website")
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(localTabGreen.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    private func openSavedWebsite(_ record: SavedWebsiteRecord) {
+        guard let urls = savedWebsites.localOpenURLs(for: record) else { return }
+        session.openLocalSavedPage(
+            title: record.displayTitle,
+            fileURL: urls.fileURL,
+            readAccessURL: urls.readAccessURL,
+            select: true
+        )
+        addressText = urls.fileURL.absoluteString
     }
 
     private var isActiveTabBlank: Bool {
@@ -1411,21 +1664,25 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var title: String
     /// Pinned tabs stay on the left of the tab bar.
     var isPinned: Bool
+    /// Opened from a locally saved website folder — green outline chrome.
+    var isLocal: Bool
 
     init(
         id: UUID = UUID(),
         urlString: String,
         title: String = "New Tab",
-        isPinned: Bool = false
+        isPinned: Bool = false,
+        isLocal: Bool = false
     ) {
         self.id = id
         self.urlString = urlString
         self.title = title
         self.isPinned = isPinned
+        self.isLocal = isLocal
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, urlString, title, isPinned
+        case id, urlString, title, isPinned, isLocal
     }
 
     init(from decoder: Decoder) throws {
@@ -1434,6 +1691,7 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         urlString = try c.decode(String.self, forKey: .urlString)
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? "New Tab"
         isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+        isLocal = try c.decodeIfPresent(Bool.self, forKey: .isLocal) ?? false
     }
 
     var displayTitle: String {
@@ -1442,7 +1700,13 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         if urlString == BrowserSessionController.blankURL || urlString.isEmpty {
             return "New Tab"
         }
-        if let host = URL(string: urlString)?.host, !host.isEmpty { return host }
+        if let url = URL(string: urlString) {
+            if url.isFileURL {
+                let name = url.deletingLastPathComponent().lastPathComponent
+                if !name.isEmpty, name != "/" { return name }
+            }
+            if let host = url.host, !host.isEmpty { return host }
+        }
         return "New Tab"
     }
 }
@@ -1552,9 +1816,15 @@ final class BrowserSessionController: ObservableObject {
     func addTab(
         urlString: String = BrowserSessionController.homeURL,
         title: String = "New Tab",
-        select: Bool = true
+        select: Bool = true,
+        isLocal: Bool = false
     ) {
-        let tab = BrowserTabItem(urlString: urlString, title: title, isPinned: false)
+        let tab = BrowserTabItem(
+            urlString: urlString,
+            title: title,
+            isPinned: false,
+            isLocal: isLocal
+        )
         tabs.append(tab)
         _ = bridge(for: tab.id)
         if select {
@@ -1567,17 +1837,44 @@ final class BrowserSessionController: ObservableObject {
     func openURLInNewTab(_ url: URL, select: Bool = true) {
         let resolved = Self.resolveURL(from: url.absoluteString)
         let hostTitle = resolved.host ?? "New Tab"
-        addTab(urlString: resolved.absoluteString, title: hostTitle, select: select)
+        addTab(urlString: resolved.absoluteString, title: hostTitle, select: select, isLocal: false)
         if select, let id = tabs.last?.id {
-            bridge(for: id).webView?.load(URLRequest(url: resolved))
+            bridge(for: id).load(resolved)
         }
+    }
+
+    /// Opens a locally saved page in a new tab at the right with green local chrome.
+    func openLocalSavedPage(
+        title: String,
+        fileURL: URL,
+        readAccessURL: URL,
+        select: Bool = true
+    ) {
+        let tab = BrowserTabItem(
+            urlString: fileURL.absoluteString,
+            title: title,
+            isPinned: false,
+            isLocal: true
+        )
+        tabs.append(tab)
+        let bridge = bridge(for: tab.id)
+        if select {
+            selectedTabID = tab.id
+        }
+        persist()
+        bridge.loadLocalFile(fileURL, allowingReadAccessTo: readAccessURL)
     }
 
     /// Inserts an unpinned copy after the source (or just after the pinned block if the source is pinned).
     func duplicateTab(_ id: UUID, select: Bool = true) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         let source = tabs[index]
-        let copy = BrowserTabItem(urlString: source.urlString, title: source.title, isPinned: false)
+        let copy = BrowserTabItem(
+            urlString: source.urlString,
+            title: source.title,
+            isPinned: false,
+            isLocal: source.isLocal
+        )
         let insertAt: Int
         if source.isPinned {
             insertAt = tabs.lastIndex(where: \.isPinned).map { $0 + 1 } ?? tabs.count
@@ -1786,7 +2083,20 @@ final class BrowserBridge: ObservableObject {
     }
 
     func load(_ url: URL) {
+        if url.isFileURL {
+            let access = url.deletingLastPathComponent()
+            loadLocalFile(url, allowingReadAccessTo: access)
+            return
+        }
         retainedWebView?.load(URLRequest(url: url))
+    }
+
+    func loadLocalFile(_ fileURL: URL, allowingReadAccessTo readAccessURL: URL) {
+        guard let webView = retainedWebView else {
+            // WebView not attached yet — BrowserWebView will load from tab.urlString.
+            return
+        }
+        webView.loadFileURL(fileURL, allowingReadAccessTo: readAccessURL)
     }
 
     func goBack() {
@@ -2024,7 +2334,11 @@ private struct BrowserWebView: NSViewRepresentable {
         }
 
         if webView.url == nil, let url = URL(string: initialURL) {
-            webView.load(URLRequest(url: url))
+            if url.isFileURL {
+                webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+            } else {
+                webView.load(URLRequest(url: url))
+            }
         }
         return webView
     }

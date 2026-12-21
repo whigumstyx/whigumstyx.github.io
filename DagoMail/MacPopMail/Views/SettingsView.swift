@@ -1103,20 +1103,38 @@ struct SettingsView: View {
     @ViewBuilder
     private var savedWebsitesSection: some View {
         fieldGroup("Saved websites") {
-            Text("Right-click a page, tab, or favorite in Browser (or a website in mail) and choose Save Website… to store a copy in this folder.")
+            Text("Right-click a page, tab, or favorite in Browser (or a website in mail) and choose Save Website… Each page is stored in its own subfolder named after the page. Open copies from the Browser’s Saved websites column.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("Folder")
-                    .frame(width: 88, alignment: .trailing)
-                Text(savedWebsites.folderDisplayPath.isEmpty ? "Not set" : savedWebsites.folderDisplayPath)
-                    .foregroundStyle(savedWebsites.folderDisplayPath.isEmpty ? .secondary : .primary)
-                    .lineLimit(2)
-                    .help(savedWebsites.folderDisplayPath)
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Save folder location")
+                    .font(.headline)
+
+                if savedWebsites.folderDisplayPath.isEmpty {
+                    Text("Not set — choose a folder below. Saved websites are written here.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(savedWebsites.folderDisplayPath)
+                        .font(.body.monospaced())
+                        .textSelection(.enabled)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(savedWebsites.folderDisplayPath)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
 
             HStack(spacing: 12) {
                 Button("Choose Folder…") {
@@ -1157,15 +1175,19 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(savedWebsites.records.prefix(20)) { record in
+                    ForEach(savedWebsites.sortedRecords.prefix(20)) { record in
                         HStack(spacing: 8) {
-                            Image(systemName: "doc.richtext")
+                            Image(systemName: "folder")
                                 .foregroundStyle(.secondary)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(record.displayTitle)
                                     .lineLimit(1)
-                                Text(record.urlString)
+                                Text(record.folderDisplayName)
                                     .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Text(record.urlString)
+                                    .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
