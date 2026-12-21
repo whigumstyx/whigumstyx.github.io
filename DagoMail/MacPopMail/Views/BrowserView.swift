@@ -310,6 +310,8 @@ struct BrowserView: View {
         .contextMenu {
             favoritesContextMenu
         }
+        .frame(height: 34)
+        .fixedSize(horizontal: false, vertical: true)
         .help("Drop a web address to save it. Drag favorites to rearrange.")
     }
 
@@ -710,6 +712,10 @@ struct BrowserView: View {
         session.tabs.filter(\.isLocal)
     }
 
+    /// Keep page tabs a fixed chrome height so horizontal ScrollViews cannot steal
+    /// vertical space from the web view (which pushed the strip mid-window).
+    private static let pageTabBarHeight: CGFloat = 44
+
     private var pageTabBar: some View {
         HStack(spacing: 0) {
             // Normal + pinned tabs grow from the left; Create New Tab stays with them.
@@ -726,6 +732,7 @@ struct BrowserView: View {
                 .padding(.trailing, 10)
                 .padding(.top, 8)
                 .padding(.bottom, 0)
+                .frame(maxHeight: .infinity, alignment: .bottom)
             }
 
             // Local saved-page tabs start on the right side of the browser.
@@ -746,10 +753,14 @@ struct BrowserView: View {
                     .padding(.trailing, 14)
                     .padding(.top, 8)
                     .padding(.bottom, 0)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 .frame(maxWidth: 420)
             }
         }
+        .frame(height: Self.pageTabBarHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
         .background(appearance.themeTemplate.chromeBackground)
         .overlay(alignment: .bottom) {
             // Baseline under inactive tabs; active tab sits above this “slot”.
@@ -2164,9 +2175,15 @@ final class BrowserBridge: ObservableObject {
     private var faviconHostKey: String?
     private var faviconGeneration = 0
 
+    /// Queued until `attachWebView` when Open page races ahead of NSView creation.
+    private var pendingLocalLoad: (fileURL: URL, readAccessURL: URL)?
+
     /// Attach / replace the retained WKWebView (NSViewRepresentable uses this).
     func attachWebView(_ webView: WKWebView?) {
         storedWebView = webView
+        guard let webView, let pending = pendingLocalLoad else { return }
+        pendingLocalLoad = nil
+        Self.applyLocalFileLoad(fileURL: pending.fileURL, readAccessURL: pending.readAccessURL, in: webView)
     }
 
     func load(_ url: URL) {
@@ -2175,12 +2192,31 @@ final class BrowserBridge: ObservableObject {
             loadLocalFile(url, allowingReadAccessTo: access)
             return
         }
+        pendingLocalLoad = nil
         storedWebView?.load(URLRequest(url: url))
     }
 
     func loadLocalFile(_ fileURL: URL, allowingReadAccessTo readAccessURL: URL) {
+        pendingLocalLoad = (fileURL, readAccessURL)
         guard let webView = storedWebView else {
-            // WebView not attached yet — BrowserWebView will load from tab.urlString.
+            // WebView not attached yet — flushed from attachWebView / makeNSView.
+            return
+        }
+        pendingLocalLoad = nil
+        Self.applyLocalFileLoad(fileURL: fileURL, readAccessURL: readAccessURL, in: webView)
+    }
+
+    /// Loads HTML via `loadFileURL`, or `.webarchive` via the archive MIME type
+    /// (`loadFileURL` leaves webarchives blank in WKWebView).
+    static func applyLocalFileLoad(fileURL: URL, readAccessURL: URL, in webView: WKWebView) {
+        if fileURL.pathExtension.lowercased() == "webarchive" {
+            guard let data = try? Data(contentsOf: fileURL) else { return }
+            webView.load(
+                data,
+                mimeType: "application/x-webarchive",
+                characterEncodingName: "utf-8",
+                baseURL: readAccessURL
+            )
             return
         }
         webView.loadFileURL(fileURL, allowingReadAccessTo: readAccessURL)
@@ -2208,6 +2244,7 @@ final class BrowserBridge: ObservableObject {
         storedWebView?.uiDelegate = nil
         storedWebView?.stopLoading()
         storedWebView = nil
+        pendingLocalLoad = nil
         pageURL = nil
         pageTitle = ""
         canGoBack = false
@@ -2420,9 +2457,14 @@ private struct BrowserWebView: NSViewRepresentable {
             await BrowserPrivacy.configure(webView.configuration)
         }
 
+        // attachWebView may have flushed a pending local open; only load if still blank.
         if webView.url == nil, let url = URL(string: initialURL) {
             if url.isFileURL {
-                webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+                BrowserBridge.applyLocalFileLoad(
+                    fileURL: url,
+                    readAccessURL: url.deletingLastPathComponent(),
+                    in: webView
+                )
             } else {
                 webView.load(URLRequest(url: url))
             }
