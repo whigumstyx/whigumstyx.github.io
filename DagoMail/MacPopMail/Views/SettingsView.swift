@@ -306,11 +306,17 @@ struct SettingsView: View {
     private var settingsTabList: some View {
         List(selection: $selectedSettingsTab) {
             ForEach(availableSettingsTabs) { tab in
-                Label(tab.title, systemImage: tab.systemImage)
-                    .tag(tab)
+                Label {
+                    Text(tab.title)
+                } icon: {
+                    Image(systemName: tab.systemImage)
+                        .foregroundStyle(appearance.mailboxIconColor)
+                }
+                .tag(tab)
             }
         }
         .listStyle(.sidebar)
+        .listItemTint(appearance.mailboxIconColor)
         .scrollContentBackground(.hidden)
     }
 
