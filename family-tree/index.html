@@ -195,7 +195,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="searchrow"><label for="search">Search by name</label><input id="search" type="search" placeholder="Type at least two letters, for example Kochevar" autocomplete="off"></div>
 <div id="results" class="results"></div>
 <p class="summary">Descendants of Domenico Genova (b. 1881, Carini, Sicily) and his two wives, with his ancestors drawn above him through seven generations. The descendant part is 95 people over six generations, from two Descendant reports. The ancestor report adds 488 people: 127 direct ancestors and 361 siblings, half-siblings and other spouses. The reports give no street addresses. A photograph is shown in a person's info box only when a report includes one.</p>
-<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Arrows on the connecting lines point down the tree, from parents toward their children, and a small light travels along that person's lines while the pointer is on their card. Type and Size, under the controls, set one typeface and one type size for the tree, the description, and the edit window, and keep those choices on this browser. The card you open or close stays where it is, except Next line and Expand all, which then glide that card to the top center. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
+<p class="help">Click or tap a person or a spouse for details. Ancestors sit above Domenico. The nearest three generations are open; Expand all opens all seven, and his descendants sit below. Center to Top, beside the years, brings that card to the top center of the view. Arrows on the connecting lines point down the tree, from parents toward their children, While the pointer is on a card, lights with a fading tail travel up toward that person's parent and down toward their children. Type and Size, under the controls, set one typeface and one type size for the tree, the description, and the edit window, and keep those choices on this browser. The card you open or close stays where it is, except Next line and Expand all, which then glide that card to the top center. Next line opens one more generation under that person, and hides once every descendant under that card is already open. Expand all opens every descendant and Collapse all closes them; the number on that button is how many descendants they have. Edit changes that person's name, birth, death, occupation, and military service. Your name on the form is optional. Each save is listed in Update log with the date, family member, IP address, and city. Create PDF downloads that table, and Create PDF and print also opens the print dialog. The relatives button under an ancestral couple shows brothers, sisters and other spouses. Drag to pan. A swipe in any direction glides across the chart. Use the wheel, pinch or the buttons to zoom. The Fly buttons move to a branch, or play through that branch one screen at a time. Parents, Children and the sibling buttons step from one person to the next. Dashed boxes are single marriages of someone who married more than once, and children hang under the marriage they came from. A ⚠ note link opens a short explanation only when clicked or tapped. Full screen fills the screen with the tree, keeps these controls at the top, and opens a person's info in a dialog when their card is clicked.</p>
 
 </div>
 </section>
@@ -954,32 +954,44 @@ function pointNearCard(px, py, x, y, w, h) {
   const iy = Math.max(y - 8, Math.min(py, y + h + 8));
   return Math.abs(px - ix) < 0.6 && Math.abs(py - iy) < 0.6;
 }
-function addFlowDot(g) {
-  if (g.querySelector(".flow-dot")) return;
-  const s = flowSeg(g);
-  if (s.len < 10) return;
-  const dot = el("g", { class: "flow-dot", filter: "url(#flow-glow)" });
-  const motion = document.createElementNS("http://www.w3.org/2000/svg", "animateMotion");
-  motion.setAttribute("dur", Math.max(1.6, s.len / 78).toFixed(2) + "s");
-  motion.setAttribute("repeatCount", "indefinite");
-  motion.setAttribute("path", "M" + s.x1 + "," + s.y1 + " L" + s.x2 + "," + s.y2);
-  dot.appendChild(motion);
-  const halo = el("circle", { r: 4.2, fill: "#3ad4ff", opacity: "0.45" });
-  const grow = document.createElementNS("http://www.w3.org/2000/svg", "animate");
-  grow.setAttribute("attributeName", "r");
-  grow.setAttribute("values", "2.6;6.2;2.6");
-  grow.setAttribute("dur", "1.5s");
-  grow.setAttribute("repeatCount", "indefinite");
-  halo.appendChild(grow);
-  const fade = document.createElementNS("http://www.w3.org/2000/svg", "animate");
-  fade.setAttribute("attributeName", "opacity");
-  fade.setAttribute("values", "0.22;0.72;0.22");
-  fade.setAttribute("dur", "1.5s");
-  fade.setAttribute("repeatCount", "indefinite");
-  halo.appendChild(fade);
-  dot.appendChild(halo);
-  dot.appendChild(el("circle", { r: 1.7, fill: "#f7fdff" }));
-  g.appendChild(dot);
+function addFlowDot(g, x1, y1, x2, y2) {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  if (len < 10) return;
+  const dur = Math.max(1.6, len / 78);
+  const path = "M" + x1 + "," + y1 + " L" + x2 + "," + y2;
+  const tail = 7;
+  const span = Math.min(0.28, 36 / len);
+  for (let i = tail; i >= 0; i--) {
+    const t = i / tail;
+    const dot = el("g", { class: "flow-dot", filter: "url(#flow-glow)" });
+    const motion = document.createElementNS("http://www.w3.org/2000/svg", "animateMotion");
+    motion.setAttribute("dur", dur.toFixed(2) + "s");
+    motion.setAttribute("repeatCount", "indefinite");
+    motion.setAttribute("path", path);
+    motion.setAttribute("begin", (i * span / tail * dur).toFixed(3) + "s");
+    dot.appendChild(motion);
+    if (i === 0) {
+      const halo = el("circle", { r: 4.2, fill: "#3ad4ff", opacity: "0.45" });
+      const grow = document.createElementNS("http://www.w3.org/2000/svg", "animate");
+      grow.setAttribute("attributeName", "r");
+      grow.setAttribute("values", "2.6;6.2;2.6");
+      grow.setAttribute("dur", "1.5s");
+      grow.setAttribute("repeatCount", "indefinite");
+      halo.appendChild(grow);
+      const fade = document.createElementNS("http://www.w3.org/2000/svg", "animate");
+      fade.setAttribute("attributeName", "opacity");
+      fade.setAttribute("values", "0.22;0.72;0.22");
+      fade.setAttribute("dur", "1.5s");
+      fade.setAttribute("repeatCount", "indefinite");
+      halo.appendChild(fade);
+      dot.appendChild(halo);
+      dot.appendChild(el("circle", { r: 1.8, fill: "#f7fdff" }));
+    } else {
+      const fade = (1 - t) * (1 - t);
+      dot.appendChild(el("circle", { r: (1.55 * (1 - t) + 0.28).toFixed(2), fill: "#8eebff", opacity: (0.62 * fade).toFixed(2) }));
+    }
+    g.appendChild(dot);
+  }
 }
 function clearFlowDots() {
   const dots = scene.querySelectorAll(".flow-dot");
@@ -994,43 +1006,113 @@ function cardGroup(node) {
   }
   return null;
 }
+function flowCards() {
+  const out = [];
+  const nodes = scene.querySelectorAll(":scope > g[data-key]");
+  for (let i = 0; i < nodes.length; i++) {
+    const g = nodes[i];
+    const key = g.getAttribute("data-key");
+    const n = layout.nodes.find(nn => (nn.key || nn.id) === key);
+    out.push({ g: g, kind: n ? n.kind : "person", x: +g.getAttribute("data-x"), y: +g.getAttribute("data-y"), w: +g.getAttribute("data-w"), h: +g.getAttribute("data-h") });
+  }
+  return out;
+}
+function cardAtPoint(px, py, boxes, ignore) {
+  for (let i = 0; i < boxes.length; i++) {
+    const c = boxes[i];
+    if (c.g === ignore) continue;
+    if (pointNearCard(px, py, c.x, c.y, c.w, c.h)) return c;
+  }
+  return null;
+}
 function showFlowForCard(card) {
   clearFlowDots();
   if (!card || reduceMotion) return;
   const x = +card.getAttribute("data-x"), y = +card.getAttribute("data-y");
   const w = +card.getAttribute("data-w"), h = +card.getAttribute("data-h");
-  const flows = scene.querySelectorAll(":scope > .flow");
-  const chosen = [];
-  for (let i = 0; i < flows.length; i++) {
-    const s = flowSeg(flows[i]);
-    if (pointNearCard(s.x1, s.y1, x, y, w, h) || pointNearCard(s.x2, s.y2, x, y, w, h)) chosen.push(flows[i]);
-  }
-  const buses = [];
-  for (const g of chosen) {
-    const s = flowSeg(g);
-    if (s.y2 < y + h - 6) continue;
-    for (let i = 0; i < flows.length; i++) {
-      const t = flowSeg(flows[i]);
-      if (Math.abs(t.y1 - s.y2) > 6 || Math.abs(t.y2 - s.y2) > 6) continue;
-      const lo = Math.min(t.x1, t.x2), hi = Math.max(t.x1, t.x2);
-      if (s.x2 >= lo - 4 && s.x2 <= hi + 4) buses.push(flows[i]);
-    }
-  }
-  for (const bus of buses) {
-    const b = flowSeg(bus);
-    const lo = Math.min(b.x1, b.x2), hi = Math.max(b.x1, b.x2);
-    for (let i = 0; i < flows.length; i++) {
-      const t = flowSeg(flows[i]);
-      if (Math.abs(t.x1 - t.x2) > 4 || t.y2 <= t.y1) continue;
-      if (Math.abs(t.y1 - b.y1) < 6 && t.x1 >= lo - 4 && t.x1 <= hi + 4) chosen.push(flows[i]);
-    }
-  }
+  const flows = [];
+  const all = scene.querySelectorAll(":scope > .flow");
+  for (let i = 0; i < all.length; i++) flows.push(all[i]);
+  const boxes = flowCards();
   const seen = new Set();
-  for (const g of chosen.concat(buses)) {
-    if (seen.has(g)) continue;
-    seen.add(g);
-    addFlowDot(g);
+  const paths = [];
+  const push = (g, x1, y1, x2, y2) => {
+    const key = g.getAttribute("data-x1") + ":" + g.getAttribute("data-y1") + ":" + x1 + ":" + y1 + ":" + x2 + ":" + y2;
+    if (seen.has(key) || Math.hypot(x2 - x1, y2 - y1) < 8) return;
+    seen.add(key);
+    paths.push({ g: g, x1: x1, y1: y1, x2: x2, y2: y2 });
+  };
+  const extendDown = (cx, cy, cw, ch, depth) => {
+    for (let i = 0; i < flows.length; i++) {
+      const g = flows[i];
+      const s = flowSeg(g);
+      if (!(pointNearCard(s.x1, s.y1, cx, cy, cw, ch) && s.y2 >= cy + ch - 8)) continue;
+      push(g, s.x1, s.y1, s.x2, s.y2);
+      for (let j = 0; j < flows.length; j++) {
+        const bus = flows[j];
+        const b = flowSeg(bus);
+        if (Math.abs(b.y1 - b.y2) > 5 || Math.abs(b.y1 - s.y2) > 6) continue;
+        const lo = Math.min(b.x1, b.x2), hi = Math.max(b.x1, b.x2);
+        if (s.x2 < lo - 4 || s.x2 > hi + 4) continue;
+        push(bus, b.x1, b.y1, b.x2, b.y2);
+        for (let k = 0; k < flows.length; k++) {
+          const drop = flows[k];
+          const d = flowSeg(drop);
+          if (Math.abs(d.x1 - d.x2) > 4 || d.y2 <= d.y1 + 4) continue;
+          if (Math.abs(d.y1 - b.y1) > 6 || d.x1 < lo - 4 || d.x1 > hi + 4) continue;
+          if (Math.hypot(d.x1 - s.x2, d.y1 - s.y2) < 5) continue;
+          push(drop, d.x1, d.y1, d.x2, d.y2);
+          if (depth > 0) continue;
+          const hit = cardAtPoint(d.x2, d.y2, boxes, card);
+          if (hit && hit.kind === "chip") extendDown(hit.x, hit.y, hit.w, hit.h, depth + 1);
+        }
+      }
+    }
+  };
+  const climbedPts = new Set();
+  const extendUp = (px, py) => {
+    const here = Math.round(px) + ":" + Math.round(py);
+    if (climbedPts.has(here)) return;
+    climbedPts.add(here);
+    let climbed = false;
+    for (let i = 0; i < flows.length; i++) {
+      const g = flows[i];
+      const s = flowSeg(g);
+      if (Math.abs(s.x1 - s.x2) > 4 || s.y1 >= s.y2 - 4) continue;
+      if (Math.hypot(s.x2 - px, s.y2 - py) > 8) continue;
+      push(g, s.x2, s.y2, s.x1, s.y1);
+      climbed = true;
+      const hit = cardAtPoint(s.x1, s.y1, boxes, card);
+      if (hit && hit.kind === "chip") {
+        for (let j = 0; j < flows.length; j++) {
+          const up = flows[j];
+          const u = flowSeg(up);
+          if (!(pointNearCard(u.x2, u.y2, hit.x, hit.y, hit.w, hit.h) && u.y1 <= hit.y + 8)) continue;
+          push(up, u.x2, u.y2, u.x1, u.y1);
+          extendUp(u.x1, u.y1);
+        }
+      }
+    }
+    if (climbed) return;
+    for (let i = 0; i < flows.length; i++) {
+      const bus = flows[i];
+      const b = flowSeg(bus);
+      if (Math.abs(b.y1 - b.y2) > 5 || Math.abs(b.y1 - py) > 6) continue;
+      const lo = Math.min(b.x1, b.x2), hi = Math.max(b.x1, b.x2);
+      if (px < lo - 4 || px > hi + 4) continue;
+      push(bus, px, py, b.x1, b.y1);
+      extendUp(b.x1, b.y1);
+    }
+  };
+  extendDown(x, y, w, h, 0);
+  for (let i = 0; i < flows.length; i++) {
+    const g = flows[i];
+    const s = flowSeg(g);
+    if (!(pointNearCard(s.x2, s.y2, x, y, w, h) && s.y1 <= y + 8)) continue;
+    push(g, s.x2, s.y2, s.x1, s.y1);
+    extendUp(s.x1, s.y1);
   }
+  for (let i = 0; i < paths.length; i++) addFlowDot(paths[i].g, paths[i].x1, paths[i].y1, paths[i].x2, paths[i].y2);
 }
 function setFlowHover(card) {
   const key = card ? card.getAttribute("data-key") : "";
