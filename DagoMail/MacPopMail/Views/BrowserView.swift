@@ -857,7 +857,7 @@ struct BrowserView: View {
         Double(session.tabs.count - index)
     }
 
-    /// Green accent for locally saved page tabs.
+    /// Green accent for locally saved page tabs (icon and outline).
     private var localTabGreen: Color {
         Color(red: 0.22, green: 0.62, blue: 0.32)
     }
@@ -875,32 +875,30 @@ struct BrowserView: View {
             }
             return selected || reorderTargeted ? appearance.mailboxIconColor : Color.secondary
         }()
+        let darkChrome = appearance.preferredColorScheme == .dark
+            || appearance.themeTemplate == .italian
+            || appearance.themeTemplate == .tron
+        // Regular tabs outline in blue; saved-page tabs outline in green.
+        let outlineColor: Color = tab.isLocal
+            ? localTabGreen
+            : Color(red: 0, green: 122 / 255, blue: 1)
         let fillColor: Color = {
             if reorderTargeted {
-                return tab.isLocal
-                    ? localTabGreen.opacity(0.22)
-                    : appearance.mailboxIconColor.opacity(0.22)
+                return outlineColor.opacity(0.28)
             }
             if selected {
-                // Lifted plate so the active tab reads as the front folder card.
-                return Color(nsColor: .controlBackgroundColor).opacity(
-                    appearance.preferredColorScheme == .dark
-                        || appearance.themeTemplate == .italian
-                        || appearance.themeTemplate == .tron
-                        ? 0.55
-                        : 0.95
-                )
+                // Frosted plate: a pale wash over the tab chrome.
+                return Color.white.opacity(darkChrome ? 0.2 : 0.62)
             }
-            // Unselected local tabs share the same fill as normal tabs.
             return Color.primary.opacity(0.1)
         }()
         let borderColor: Color = {
-            if reorderTargeted {
-                return tab.isLocal ? localTabGreen : appearance.mailboxIconColor
+            if reorderTargeted || selected {
+                return outlineColor
             }
-            return appearance.themeTemplate.hairline.opacity(0.8)
+            return outlineColor.opacity(0.82)
         }()
-        let borderWidth: CGFloat = reorderTargeted ? 1.75 : 1
+        let borderWidth: CGFloat = (selected || reorderTargeted) ? 2.25 : 1.5
 
         return HStack(spacing: 6) {
             Button {
@@ -954,6 +952,9 @@ struct BrowserView: View {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
                 shape.fill(fillColor)
+                if selected && !reorderTargeted {
+                    shape.fill(outlineColor.opacity(darkChrome ? 0.14 : 0.1))
+                }
                 shape.stroke(borderColor, lineWidth: borderWidth)
             }
         }
@@ -2273,7 +2274,7 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var title: String
     /// Pinned tabs stay on the left of the tab bar.
     var isPinned: Bool
-    /// Opened from a locally saved website folder — green icon.
+    /// Opened from a locally saved website folder — green icon and green outline.
     var isLocal: Bool
 
     init(
