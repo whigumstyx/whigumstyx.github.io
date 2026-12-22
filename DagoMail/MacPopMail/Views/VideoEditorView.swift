@@ -9,6 +9,9 @@ struct VideoEditorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject private var session = VideoEditorSession.shared
     @State private var isFileDropTargeted = false
+    @State private var channelResizeBases: [UUID: CGFloat] = [:]
+    @State private var clipEdit: TimelineClipEdit?
+    @State private var frozenTimelineDuration: TimeInterval?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -201,25 +204,48 @@ struct VideoEditorView: View {
     }
 
     private var previewPane: some View {
-        ZStack {
-            appearance.themeTemplate.readerBackground
-            if let player = session.player {
-                // AVPlayerView shows upright frames; don't use SwiftUI VideoPlayer.disabled
-                // which can swallow events and leave a frozen first frame on composition assets.
-                VideoEditorPlayerView(player: player)
-                    .allowsHitTesting(false)
-            } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "play.rectangle")
-                        .font(.system(size: 36, weight: .light))
-                        .foregroundStyle(.secondary)
-                    Text(session.timeline.isEmpty ? "Preview" : "Building preview…")
-                        .font(appearance.uiFontCaption)
-                        .foregroundStyle(.secondary)
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                appearance.themeTemplate.readerBackground
+                if session.timeline.isEmpty {
+                    previewPlaceholder("Preview")
+                } else if session.channelPlayers.isEmpty && session.player == nil {
+                    previewPlaceholder("Building preview…")
+                } else {
+                    // First channel is the base layer; later channels stack on top.
+                    ForEach(session.channelOrder, id: \.self) { channelID in
+                        if session.channelShowsVideo(channelID, at: session.playhead),
+                           let player = session.channelPlayers[channelID] {
+                            PreviewChannelLayer(
+                                channelID: channelID,
+                                player: player,
+                                canvas: geo.size,
+                                layout: session.layout(for: channelID),
+                                selected: session.selectedChannelID == channelID,
+                                accent: appearance.mailboxIconColor,
+                                onSelect: { session.selectChannel(channelID) },
+                                onChange: { session.updateLayout($0) }
+                            )
+                        }
+                    }
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
         .clipShape(Rectangle())
+    }
+
+    private func previewPlaceholder(_ title: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "play.rectangle")
+                .font(.system(size: 36, weight: .light))
+                .foregroundStyle(.secondary)
+            Text(title)
+                .font(appearance.uiFontCaption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var transportBar: some View {
@@ -321,11 +347,13 @@ struct VideoEditorView: View {
             .padding(.vertical, 6)
 
             GeometryReader { geo in
-                let labelWidth: CGFloat = 92
+                let labelWidth: CGFloat = 168
                 let width = max(geo.size.width - labelWidth - 24, 1)
-                let duration = max(session.timelineDuration, 0.001)
+                let duration = max(frozenTimelineDuration ?? session.timelineDuration, 0.001)
                 let pixelsPerSecond = width / duration
-                let rowHeight: CGFloat = 54
+                let rowsHeight = session.channelOrder.reduce(CGFloat(0)) { partial, channelID in
+                    partial + session.rowHeight(for: channelID) + 10
+                }
 
                 ScrollView {
                     ZStack(alignment: .topLeading) {
@@ -363,7 +391,7 @@ struct VideoEditorView: View {
                                         index: index,
                                         labelWidth: labelWidth,
                                         pixelsPerSecond: pixelsPerSecond,
-                                        rowHeight: rowHeight
+                                        rowHeight: session.rowHeight(for: channelID)
                                     )
                                 }
                             }
@@ -379,11 +407,12 @@ struct VideoEditorView: View {
                             .offset(x: labelWidth + 12 + CGFloat(session.playhead) * pixelsPerSecond)
                             .allowsHitTesting(false)
                     }
-                    .frame(minHeight: max(geo.size.height, 28 + CGFloat(max(session.channelOrder.count, 1)) * (rowHeight + 6) + 16))
+                    .frame(minHeight: max(geo.size.height, 28 + max(rowsHeight, 64) + 16))
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
+                                guard clipEdit == nil else { return }
                                 let x = min(max(value.location.x - labelWidth - 12, 0), width)
                                 session.seek(to: TimeInterval(x / pixelsPerSecond))
                             }
@@ -407,30 +436,107 @@ struct VideoEditorView: View {
             .filter { $0.binClipID == channelID }
             .sorted { $0.timelineStart < $1.timelineStart }
         let name = items.first?.displayName ?? "Clip"
-        return HStack(spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(channelLabel(channelID: channelID, index: index))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text(name)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-            }
-            .frame(width: labelWidth, alignment: .leading)
+        let selected = session.selectedChannelID == channelID
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Text(channelLabel(channelID: channelID, index: index))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(name)
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    channelVideoPreview(channelID: channelID, height: max(rowHeight - 22, 28))
+                }
+                .frame(width: labelWidth, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { session.selectChannel(channelID) }
 
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.primary.opacity(0.04))
-                ForEach(items) { item in
-                    let clipWidth = max(CGFloat(item.trimmedDuration) * pixelsPerSecond - 2, 28)
-                    timelineClipChip(item, width: clipWidth)
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                    ForEach(items) { item in
+                        let clipWidth = max(CGFloat(item.trimmedDuration) * pixelsPerSecond, 28)
+                        timelineClipChip(
+                            item,
+                            width: clipWidth,
+                            height: max(rowHeight - 10, 36),
+                            pixelsPerSecond: pixelsPerSecond
+                        )
                         .offset(x: CGFloat(item.timelineStart) * pixelsPerSecond)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: rowHeight)
+            }
+            .frame(height: rowHeight)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(selected ? appearance.mailboxIconColor.opacity(0.8) : Color.clear, lineWidth: 1)
+            )
+
+            channelResizeHandle(channelID: channelID, rowHeight: rowHeight)
+        }
+    }
+
+    @ViewBuilder
+    private func channelVideoPreview(channelID: UUID, height: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.black.opacity(0.82))
+            if let player = session.channelRowPlayers[channelID] {
+                VideoEditorPlayerView(player: player)
+                    .allowsHitTesting(false)
+            } else if let image = session.channelThumbnails[channelID] {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            } else if session.bin.first(where: { $0.id == channelID })?.isAudioOnly == true {
+                Image(systemName: "waveform")
+                    .foregroundStyle(.secondary)
+            } else {
+                Image(systemName: "film")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+
+    private func channelResizeHandle(channelID: UUID, rowHeight: CGFloat) -> some View {
+        Rectangle()
+            .fill(appearance.themeTemplate.hairline.opacity(0.7))
+            .frame(height: 6)
+            .overlay(
+                Capsule()
+                    .fill(Color.secondary.opacity(0.7))
+                    .frame(width: 28, height: 3)
+            )
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        let base = channelResizeBases[channelID] ?? rowHeight
+                        if channelResizeBases[channelID] == nil {
+                            channelResizeBases[channelID] = rowHeight
+                        }
+                        session.setRowHeight(base + value.translation.height, for: channelID)
+                    }
+                    .onEnded { _ in
+                        channelResizeBases[channelID] = nil
+                    }
+            )
+            .help("Drag to resize this channel’s video")
+            .onHover { hovering in
+                if hovering {
+                    NSCursor.resizeUpDown.push()
+                } else {
+                    NSCursor.pop()
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: rowHeight)
-        }
-        .frame(height: rowHeight)
     }
 
     private func channelLabel(channelID: UUID, index: Int) -> String {
@@ -438,12 +544,15 @@ struct VideoEditorView: View {
         return audioOnly ? "A\(index + 1)" : "V\(index + 1)"
     }
 
-    private func timelineClipChip(_ item: VideoTimelineItem, width: CGFloat) -> some View {
+    private func timelineClipChip(
+        _ item: VideoTimelineItem,
+        width: CGFloat,
+        height: CGFloat,
+        pixelsPerSecond: CGFloat
+    ) -> some View {
         let selected = session.selectedTimelineID == item.id
-        return Button {
-            session.selectedTimelineID = item.id
-            session.seek(to: session.startTime(of: item.id) ?? session.playhead)
-        } label: {
+        let handleWidth: CGFloat = 8
+        return ZStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayName)
                     .font(.system(size: 11, weight: .semibold))
@@ -452,9 +561,9 @@ struct VideoEditorView: View {
                     .font(.system(size: 9).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .frame(width: width, alignment: .leading)
+            .frame(width: width, height: height, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(
@@ -470,8 +579,23 @@ struct VideoEditorView: View {
                         lineWidth: selected ? 1.5 : 1
                     )
             )
+            .contentShape(Rectangle())
+            .highPriorityGesture(clipDragGesture(item, mode: .move, pixelsPerSecond: pixelsPerSecond))
+
+            HStack(spacing: 0) {
+                clipEdgeHandle(item, mode: .trimStart, width: handleWidth, height: height, pixelsPerSecond: pixelsPerSecond)
+                Spacer(minLength: 0)
+                clipEdgeHandle(item, mode: .trimEnd, width: handleWidth, height: height, pixelsPerSecond: pixelsPerSecond)
+            }
+            .frame(width: width, height: height)
         }
-        .buttonStyle(.plain)
+        .frame(width: width, height: height)
+        .onTapGesture {
+            session.selectedTimelineID = item.id
+            session.selectChannel(item.binClipID)
+            session.seek(to: session.startTime(of: item.id) ?? session.playhead)
+        }
+        .help("Drag to move this clip on its channel. Drag either edge to shorten or lengthen it.")
         .contextMenu {
             Button("Split at Playhead") { session.splitAtPlayhead() }
             Button("Delete", role: .destructive) {
@@ -479,6 +603,62 @@ struct VideoEditorView: View {
                 session.deleteSelectedTimelineClip()
             }
         }
+    }
+
+    private func clipEdgeHandle(
+        _ item: VideoTimelineItem,
+        mode: TimelineClipEdit.Mode,
+        width: CGFloat,
+        height: CGFloat,
+        pixelsPerSecond: CGFloat
+    ) -> some View {
+        RoundedRectangle(cornerRadius: 2, style: .continuous)
+            .fill(appearance.mailboxIconColor.opacity(session.selectedTimelineID == item.id ? 0.95 : 0.55))
+            .frame(width: width, height: max(height - 10, 16))
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .highPriorityGesture(clipDragGesture(item, mode: mode, pixelsPerSecond: pixelsPerSecond))
+            .onHover { hovering in
+                if hovering {
+                    NSCursor.resizeLeftRight.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+            .help(mode == .trimStart ? "Drag to shorten or lengthen the start" : "Drag to shorten or lengthen the end")
+    }
+
+    private func clipDragGesture(
+        _ item: VideoTimelineItem,
+        mode: TimelineClipEdit.Mode,
+        pixelsPerSecond: CGFloat
+    ) -> some Gesture {
+        DragGesture(minimumDistance: 2)
+            .onChanged { value in
+                if clipEdit?.id != item.id || clipEdit?.mode != mode {
+                    clipEdit = TimelineClipEdit(id: item.id, mode: mode, original: item)
+                    frozenTimelineDuration = max(session.timelineDuration, 0.001)
+                    session.selectedTimelineID = item.id
+                    session.selectChannel(item.binClipID)
+                }
+                guard let edit = clipEdit else { return }
+                let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
+                session.previewClipEdit(edit, deltaSeconds: delta)
+            }
+            .onEnded { value in
+                let moved = abs(value.translation.width) >= 2
+                if moved, let edit = clipEdit {
+                    let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
+                    session.previewClipEdit(edit, deltaSeconds: delta)
+                    session.commitClipEdit()
+                } else {
+                    session.selectedTimelineID = item.id
+                    session.selectChannel(item.binClipID)
+                    session.seek(to: session.startTime(of: item.id) ?? session.playhead)
+                }
+                clipEdit = nil
+                frozenTimelineDuration = nil
+            }
     }
 }
 
@@ -539,6 +719,54 @@ struct VideoTimelineItem: Identifiable, Equatable {
     }
 }
 
+/// In-progress move or edge-trim of one timeline clip. Trim changes source in/out, not speed.
+struct TimelineClipEdit: Equatable {
+    enum Mode: Equatable {
+        case move
+        case trimStart
+        case trimEnd
+    }
+
+    var id: UUID
+    var mode: Mode
+    var original: VideoTimelineItem
+}
+
+/// Preview placement for one timeline channel, in unit coordinates of the canvas.
+struct VideoChannelLayout: Equatable {
+    var channelID: UUID
+    var x: CGFloat
+    var y: CGFloat
+    var width: CGFloat
+    var height: CGFloat
+    var rowHeight: CGFloat
+
+    static func base(channelID: UUID) -> VideoChannelLayout {
+        VideoChannelLayout(channelID: channelID, x: 0, y: 0, width: 1, height: 1, rowHeight: 78)
+    }
+
+    static func pictureInPicture(channelID: UUID, index: Int) -> VideoChannelLayout {
+        let size: CGFloat = 0.34
+        let nudge = CGFloat(max(index - 1, 0)) * 0.04
+        return VideoChannelLayout(
+            channelID: channelID,
+            x: max(0.02, 1 - size - 0.04 - nudge),
+            y: max(0.02, 1 - size - 0.04 - nudge),
+            width: size,
+            height: size,
+            rowHeight: 78
+        )
+    }
+
+    mutating func clamp() {
+        width = min(max(width, 0.12), 1)
+        height = min(max(height, 0.12), 1)
+        x = min(max(x, 0), 1 - width)
+        y = min(max(y, 0), 1 - height)
+        rowHeight = min(max(rowHeight, 52), 220)
+    }
+}
+
 // MARK: - Session
 
 @MainActor
@@ -549,13 +777,20 @@ final class VideoEditorSession: ObservableObject {
     @Published private(set) var timeline: [VideoTimelineItem] = []
     /// One channel per Project Bin file that has been placed on the timeline.
     @Published private(set) var channelOrder: [UUID] = []
+    @Published private(set) var channelLayouts: [UUID: VideoChannelLayout] = [:]
+    @Published private(set) var channelPlayers: [UUID: AVPlayer] = [:]
+    /// Separate players so each timeline row can show the same channel video live.
+    @Published private(set) var channelRowPlayers: [UUID: AVPlayer] = [:]
+    @Published private(set) var channelThumbnails: [UUID: NSImage] = [:]
     @Published var selectedBinID: UUID?
     @Published var selectedTimelineID: UUID?
+    @Published var selectedChannelID: UUID?
     @Published private(set) var playhead: TimeInterval = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var isExporting = false
     @Published private(set) var statusMessage: String?
     @Published private(set) var lastError: String?
+    /// Mixed timeline audio and clock. Video layers use `channelPlayers`.
     @Published private(set) var player: AVPlayer?
 
     private var timeObserver: Any?
@@ -565,6 +800,8 @@ final class VideoEditorSession: ObservableObject {
     private var accessedURLs: [URL] = []
     /// Serializes async preview rebuilds so overlapping Tasks cannot double-remove observers.
     private var rebuildGeneration = 0
+    private var thumbnailGeneration = 0
+    private var lastThumbnailRefresh: TimeInterval = -1
 
     private init() {}
 
@@ -714,6 +951,63 @@ final class VideoEditorSession: ObservableObject {
         statusMessage = "Removed clip from timeline"
     }
 
+    /// Live preview of a move or edge trim. Does not rebuild playback until `commitClipEdit()`.
+    func previewClipEdit(_ edit: TimelineClipEdit, deltaSeconds: TimeInterval) {
+        guard let index = timeline.firstIndex(where: { $0.id == edit.id }) else { return }
+        let original = edit.original
+        let sourceDuration = sourceDuration(for: original)
+        let minDuration: TimeInterval = 0.1
+        let neighbors = timeline.filter { $0.binClipID == original.binClipID && $0.id != original.id }
+        let previousEnd = neighbors
+            .filter { $0.timelineStart + $0.trimmedDuration <= original.timelineStart + 0.001 }
+            .map { $0.timelineStart + $0.trimmedDuration }
+            .max() ?? 0
+        let nextStart = neighbors
+            .filter { $0.timelineStart >= original.timelineStart + original.trimmedDuration - 0.001 }
+            .map(\.timelineStart)
+            .min()
+
+        var item = original
+        switch edit.mode {
+        case .move:
+            var start = original.timelineStart + deltaSeconds
+            let latest = (nextStart ?? .greatestFiniteMagnitude) - original.trimmedDuration
+            start = min(max(start, previousEnd), max(previousEnd, latest))
+            start = max(0, start)
+            item.timelineStart = start
+        case .trimStart:
+            // Right edge stays put. Dragging left reveals earlier source; dragging right hides the head.
+            let earliestStart = max(previousEnd, original.timelineStart - original.inPoint)
+            let latestStart = original.timelineStart + original.trimmedDuration - minDuration
+            let start = min(max(original.timelineStart + deltaSeconds, earliestStart), latestStart)
+            let shift = start - original.timelineStart
+            item.timelineStart = start
+            item.inPoint = original.inPoint + shift
+        case .trimEnd:
+            // Left edge stays put. Length is limited by the source file, not by speeding the clip up.
+            let maxOutBySource = sourceDuration
+            let maxOutByNeighbor = original.inPoint + ((nextStart ?? .greatestFiniteMagnitude) - original.timelineStart)
+            let maxOut = min(maxOutBySource, maxOutByNeighbor)
+            let minOut = original.inPoint + minDuration
+            item.outPoint = min(max(original.outPoint + deltaSeconds, minOut), max(minOut, maxOut))
+        }
+        timeline[index] = item
+        playhead = min(playhead, max(timelineDuration, 0))
+    }
+
+    func commitClipEdit() {
+        playhead = min(playhead, timelineDuration)
+        rebuildPlayerComposition()
+        statusMessage = "Updated clip on its channel"
+    }
+
+    private func sourceDuration(for item: VideoTimelineItem) -> TimeInterval {
+        if let clip = bin.first(where: { $0.id == item.binClipID }) {
+            return max(clip.duration, item.outPoint)
+        }
+        return max(item.outPoint, item.inPoint)
+    }
+
     func moveSelectedTimelineClip(by offset: Int) {
         guard let id = selectedTimelineID,
               let item = timeline.first(where: { $0.id == id }),
@@ -765,6 +1059,8 @@ final class VideoEditorSession: ObservableObject {
     private func placeClipOnTimeline(from clip: VideoBinClip) -> VideoTimelineItem {
         if !channelOrder.contains(clip.id) {
             channelOrder.append(clip.id)
+            ensureChannelLayout(for: clip.id)
+            selectedChannelID = clip.id
         }
         let start = timeline
             .filter { $0.binClipID == clip.id }
@@ -786,6 +1082,59 @@ final class VideoEditorSession: ObservableObject {
     private func pruneEmptyChannels() {
         channelOrder.removeAll { channelID in
             !timeline.contains { $0.binClipID == channelID }
+        }
+        let live = Set(channelOrder)
+        channelLayouts = channelLayouts.filter { live.contains($0.key) }
+        channelThumbnails = channelThumbnails.filter { live.contains($0.key) }
+        if let selectedChannelID, !live.contains(selectedChannelID) {
+            self.selectedChannelID = channelOrder.last
+        }
+    }
+
+    func layout(for channelID: UUID) -> VideoChannelLayout {
+        channelLayouts[channelID] ?? VideoChannelLayout.base(channelID: channelID)
+    }
+
+    func rowHeight(for channelID: UUID) -> CGFloat {
+        layout(for: channelID).rowHeight
+    }
+
+    func updateLayout(_ layout: VideoChannelLayout) {
+        var next = layout
+        next.clamp()
+        channelLayouts[layout.channelID] = next
+    }
+
+    func setRowHeight(_ height: CGFloat, for channelID: UUID) {
+        var next = layout(for: channelID)
+        next.rowHeight = height
+        next.clamp()
+        channelLayouts[channelID] = next
+    }
+
+    func selectChannel(_ channelID: UUID) {
+        selectedChannelID = channelID
+        if selectedTimelineID == nil || timeline.first(where: { $0.id == selectedTimelineID })?.binClipID != channelID {
+            selectedTimelineID = timeline.first(where: { $0.binClipID == channelID })?.id
+        }
+    }
+
+    func channelShowsVideo(_ channelID: UUID, at time: TimeInterval) -> Bool {
+        guard channelPlayers[channelID] != nil else { return false }
+        return timeline.contains { item in
+            item.binClipID == channelID
+                && time >= item.timelineStart
+                && time < item.timelineStart + item.trimmedDuration
+        } || (abs(time - timelineDuration) < 0.02 && timeline.contains { $0.binClipID == channelID && abs(($0.timelineStart + $0.trimmedDuration) - timelineDuration) < 0.05 })
+    }
+
+    private func ensureChannelLayout(for channelID: UUID) {
+        guard channelLayouts[channelID] == nil else { return }
+        let index = channelOrder.firstIndex(of: channelID) ?? 0
+        if index == 0 || channelOrder.count == 1 {
+            channelLayouts[channelID] = .base(channelID: channelID)
+        } else {
+            channelLayouts[channelID] = .pictureInPicture(channelID: channelID, index: index)
         }
     }
 
@@ -818,11 +1167,15 @@ final class VideoEditorSession: ObservableObject {
     func seek(to time: TimeInterval) {
         let clamped = min(max(0, time), max(timelineDuration, 0))
         playhead = clamped
-        player?.seek(
-            to: CMTime(seconds: clamped, preferredTimescale: 600),
-            toleranceBefore: .zero,
-            toleranceAfter: .zero
-        )
+        let target = CMTime(seconds: clamped, preferredTimescale: 600)
+        player?.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        for channelPlayer in channelPlayers.values {
+            channelPlayer.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        for channelPlayer in channelRowPlayers.values {
+            channelPlayer.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        refreshChannelThumbnails(force: true)
     }
 
     func seekToStart() {
@@ -863,18 +1216,39 @@ final class VideoEditorSession: ObservableObject {
             await rebuildPlayerCompositionAsync()
             guard let player = self.player else { return }
             player.play()
+            playChannelPlayers()
             isPlaying = true
             statusMessage = nil
             return
         }
         player.play()
+        playChannelPlayers()
         isPlaying = true
         statusMessage = nil
     }
 
     func pause() {
         player?.pause()
+        pauseChannelPlayers()
         isPlaying = false
+    }
+
+    private func playChannelPlayers() {
+        for channelPlayer in channelPlayers.values {
+            channelPlayer.play()
+        }
+        for channelPlayer in channelRowPlayers.values {
+            channelPlayer.play()
+        }
+    }
+
+    private func pauseChannelPlayers() {
+        for channelPlayer in channelPlayers.values {
+            channelPlayer.pause()
+        }
+        for channelPlayer in channelRowPlayers.values {
+            channelPlayer.pause()
+        }
     }
 
     func exportMovie() {
@@ -975,6 +1349,7 @@ final class VideoEditorSession: ObservableObject {
 
         guard !timeline.isEmpty else {
             playhead = 0
+            channelThumbnails = [:]
             return false
         }
 
@@ -992,6 +1367,10 @@ final class VideoEditorSession: ObservableObject {
             guard generation == rebuildGeneration else { return false }
 
             self.player = newPlayer
+            let builtChannels = await self.buildChannelPlayers()
+            self.channelPlayers = builtChannels.preview
+            self.channelRowPlayers = builtChannels.rows
+            guard generation == rebuildGeneration else { return false }
             self.installTimeObserver(on: newPlayer)
             self.seek(to: min(self.playhead, self.timelineDuration))
             self.lastError = nil
@@ -1010,6 +1389,143 @@ final class VideoEditorSession: ObservableObject {
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
+        for channelPlayer in channelPlayers.values {
+            channelPlayer.pause()
+            channelPlayer.replaceCurrentItem(with: nil)
+        }
+        for channelPlayer in channelRowPlayers.values {
+            channelPlayer.pause()
+            channelPlayer.replaceCurrentItem(with: nil)
+        }
+        channelPlayers = [:]
+        channelRowPlayers = [:]
+    }
+
+    /// Preview and row each need their own player; one AVPlayer cannot drive two views.
+    private func buildChannelPlayers() async -> (preview: [UUID: AVPlayer], rows: [UUID: AVPlayer]) {
+        var preview: [UUID: AVPlayer] = [:]
+        var rows: [UUID: AVPlayer] = [:]
+        for channelID in channelOrder {
+            if let player = await makeChannelPlayer(channelID: channelID) {
+                preview[channelID] = player
+            }
+            if let player = await makeChannelPlayer(channelID: channelID) {
+                rows[channelID] = player
+            }
+        }
+        return (preview, rows)
+    }
+
+    private func makeChannelPlayer(channelID: UUID) async -> AVPlayer? {
+        guard let composition = try? await buildChannelVideoComposition(channelID: channelID) else { return nil }
+        let item = AVPlayerItem(asset: composition.asset)
+        if let videoComposition = composition.videoComposition {
+            item.videoComposition = videoComposition
+        }
+        let channelPlayer = AVPlayer(playerItem: item)
+        channelPlayer.isMuted = true
+        return channelPlayer
+    }
+
+    private struct ChannelVideoComposition {
+        let asset: AVMutableComposition
+        let videoComposition: AVMutableVideoComposition?
+    }
+
+    private func buildChannelVideoComposition(channelID: UUID) async throws -> ChannelVideoComposition? {
+        let items = timeline
+            .filter { $0.binClipID == channelID }
+            .sorted { $0.timelineStart < $1.timelineStart }
+        let composition = AVMutableComposition()
+        guard let videoTrack = composition.addMutableTrack(
+            withMediaType: .video,
+            preferredTrackID: kCMPersistentTrackID_Invalid
+        ) else { return nil }
+
+        var pending: [(CMTime, CGAffineTransform, CGSize)] = []
+        var renderSize = CGSize(width: 1280, height: 720)
+        var inserted = false
+
+        for item in items {
+            let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
+            let asset = AVURLAsset(url: fileURL)
+            guard let sourceVideo = try await asset.loadTracks(withMediaType: .video).first else { continue }
+            let range = CMTimeRange(
+                start: CMTime(seconds: item.inPoint, preferredTimescale: 600),
+                end: CMTime(seconds: item.outPoint, preferredTimescale: 600)
+            )
+            guard range.duration.seconds > 0 else { continue }
+            let at = CMTime(seconds: item.timelineStart, preferredTimescale: 600)
+            try videoTrack.insertTimeRange(range, of: sourceVideo, at: at)
+            let preferred = try await sourceVideo.load(.preferredTransform)
+            let natural = try await sourceVideo.load(.naturalSize)
+            let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
+            if !inserted {
+                renderSize = upright
+            }
+            pending.append((at, preferred, natural))
+            inserted = true
+        }
+        guard inserted else { return nil }
+
+        let safeRender = CGSize(
+            width: max(renderSize.width.rounded(), 16),
+            height: max(renderSize.height.rounded(), 16)
+        )
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
+        for (at, preferred, natural) in pending {
+            layer.setTransform(
+                Self.uprightTransform(
+                    naturalSize: natural,
+                    preferredTransform: preferred,
+                    renderSize: safeRender,
+                    destination: CGRect(origin: .zero, size: safeRender)
+                ),
+                at: at
+            )
+        }
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = CMTimeRange(start: .zero, duration: composition.duration)
+        instruction.layerInstructions = [layer]
+        let vc = AVMutableVideoComposition()
+        vc.instructions = [instruction]
+        vc.renderSize = safeRender
+        vc.frameDuration = CMTime(value: 1, timescale: 30)
+        return ChannelVideoComposition(asset: composition, videoComposition: vc)
+    }
+
+    private func refreshChannelThumbnails(force: Bool) {
+        let now = playhead
+        if !force, abs(now - lastThumbnailRefresh) < 0.2 { return }
+        lastThumbnailRefresh = now
+        thumbnailGeneration += 1
+        let generation = thumbnailGeneration
+        let snapshot = timeline
+        let order = channelOrder
+        Task {
+            var images: [UUID: NSImage] = [:]
+            for channelID in order {
+                guard let item = snapshot.first(where: {
+                    $0.binClipID == channelID
+                        && now >= $0.timelineStart
+                        && now < $0.timelineStart + $0.trimmedDuration
+                }) ?? snapshot.last(where: { $0.binClipID == channelID && abs(now - timelineDuration) < 0.05 }) else {
+                    continue
+                }
+                let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
+                let asset = AVURLAsset(url: fileURL)
+                let generator = AVAssetImageGenerator(asset: asset)
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 480, height: 270)
+                let sourceTime = item.inPoint + max(0, now - item.timelineStart)
+                let cm = CMTime(seconds: min(sourceTime, max(item.outPoint - 0.04, item.inPoint)), preferredTimescale: 600)
+                if let cg = try? await generator.image(at: cm).image {
+                    images[channelID] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                }
+            }
+            guard generation == thumbnailGeneration else { return }
+            channelThumbnails = images
+        }
     }
 
     private struct BuiltComposition {
@@ -1026,7 +1542,7 @@ final class VideoEditorSession: ObservableObject {
         var hasVideo = false
         var insertedMedia = false
         var layerInstructions: [AVMutableVideoCompositionLayerInstruction] = []
-        var pendingTransforms: [(AVMutableVideoCompositionLayerInstruction, CMTime, CGAffineTransform, CGSize)] = []
+        var pendingTransforms: [(AVMutableVideoCompositionLayerInstruction, UUID, CMTime, CGAffineTransform, CGSize)] = []
 
         // V1 is the bottom layer; later channels composite on top while they have a clip.
         for channelID in channelOrder {
@@ -1076,7 +1592,7 @@ final class VideoEditorSession: ObservableObject {
                             height: max(renderSize.height, upright.height)
                         )
                     }
-                    pendingTransforms.append((layer, at, preferred, natural))
+                    pendingTransforms.append((layer, channelID, at, preferred, natural))
                     hasVideo = true
                     insertedMedia = true
                     let clipEnd = item.timelineStart + range.duration.seconds
@@ -1124,11 +1640,19 @@ final class VideoEditorSession: ObservableObject {
         let safeRender = CGSize(width: safeWidth, height: safeHeight)
 
         if hasVideo, safeWidth >= 2, safeHeight >= 2, !layerInstructions.isEmpty {
-            for (layer, at, preferred, natural) in pendingTransforms {
+            for (layer, channelID, at, preferred, natural) in pendingTransforms {
+                let layout = layout(for: channelID)
+                let destination = CGRect(
+                    x: layout.x * safeRender.width,
+                    y: layout.y * safeRender.height,
+                    width: layout.width * safeRender.width,
+                    height: layout.height * safeRender.height
+                )
                 let fixup = Self.uprightTransform(
                     naturalSize: natural,
                     preferredTransform: preferred,
-                    renderSize: safeRender
+                    renderSize: safeRender,
+                    destination: destination
                 )
                 layer.setTransform(fixup, at: at)
             }
@@ -1158,11 +1682,12 @@ final class VideoEditorSession: ObservableObject {
         return CGSize(width: w, height: h)
     }
 
-    /// Transform that places the oriented frame into `renderSize` (origin top-left of render).
+    /// Transform that places the oriented frame into `destination` on the render canvas.
     private static func uprightTransform(
         naturalSize: CGSize,
         preferredTransform: CGAffineTransform,
-        renderSize: CGSize
+        renderSize: CGSize,
+        destination: CGRect
     ) -> CGAffineTransform {
         let oriented = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
         var transform = preferredTransform
@@ -1171,12 +1696,15 @@ final class VideoEditorSession: ObservableObject {
             CGAffineTransform(translationX: -oriented.origin.x, y: -oriented.origin.y)
         )
         let upright = CGSize(width: abs(oriented.width), height: abs(oriented.height))
+        let box = destination.width >= 2 && destination.height >= 2
+            ? destination
+            : CGRect(origin: .zero, size: renderSize)
         if upright.width > 0.1, upright.height > 0.1 {
-            let scale = min(renderSize.width / upright.width, renderSize.height / upright.height)
+            let scale = min(box.width / upright.width, box.height / upright.height)
             let scaledW = upright.width * scale
             let scaledH = upright.height * scale
-            let tx = (renderSize.width - scaledW) / 2
-            let ty = (renderSize.height - scaledH) / 2
+            let tx = box.minX + (box.width - scaledW) / 2
+            let ty = box.minY + (box.height - scaledH) / 2
             transform = transform
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(translationX: tx, y: ty))
@@ -1226,6 +1754,8 @@ final class VideoEditorSession: ObservableObject {
                 // Ignore callbacks after the observed player was torn down.
                 guard self.observedPlayer != nil else { return }
                 self.playhead = seconds
+                self.syncChannelPlayers(to: seconds)
+                self.refreshChannelThumbnails(force: false)
                 if seconds >= self.timelineDuration - 0.04 {
                     self.pause()
                     self.playhead = self.timelineDuration
@@ -1245,6 +1775,24 @@ final class VideoEditorSession: ObservableObject {
         }
     }
 
+    private func syncChannelPlayers(to seconds: TimeInterval) {
+        guard isPlaying else { return }
+        let players = Array(channelPlayers.values) + Array(channelRowPlayers.values)
+        for channelPlayer in players {
+            let current = channelPlayer.currentTime().seconds
+            if current.isFinite, abs(current - seconds) > 0.12 {
+                channelPlayer.seek(
+                    to: CMTime(seconds: seconds, preferredTimescale: 600),
+                    toleranceBefore: .zero,
+                    toleranceAfter: .zero
+                )
+            }
+            if channelPlayer.rate == 0 {
+                channelPlayer.play()
+            }
+        }
+    }
+
     private func removeTimeObserver() {
         if let timeObserver, let observedPlayer {
             observedPlayer.removeTimeObserver(timeObserver)
@@ -1259,6 +1807,72 @@ final class VideoEditorSession: ObservableObject {
 }
 
 // MARK: - Preview player
+
+/// One channel’s video in the preview canvas. Drag to move; drag the corner to resize.
+private struct PreviewChannelLayer: View {
+    let channelID: UUID
+    let player: AVPlayer
+    let canvas: CGSize
+    let layout: VideoChannelLayout
+    let selected: Bool
+    let accent: Color
+    let onSelect: () -> Void
+    let onChange: (VideoChannelLayout) -> Void
+
+    @State private var moveOrigin: VideoChannelLayout?
+    @State private var resizeOrigin: VideoChannelLayout?
+
+    var body: some View {
+        let width = max(layout.width * canvas.width, 48)
+        let height = max(layout.height * canvas.height, 36)
+        ZStack(alignment: .bottomTrailing) {
+            VideoEditorPlayerView(player: player)
+                .allowsHitTesting(false)
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { value in
+                            onSelect()
+                            let origin = moveOrigin ?? layout
+                            if moveOrigin == nil { moveOrigin = layout }
+                            var next = origin
+                            next.x = origin.x + value.translation.width / max(canvas.width, 1)
+                            next.y = origin.y + value.translation.height / max(canvas.height, 1)
+                            onChange(next)
+                        }
+                        .onEnded { _ in moveOrigin = nil }
+                )
+                .onTapGesture { onSelect() }
+
+            if selected {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 14, height: 14)
+                    .padding(6)
+                    .gesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { value in
+                                let origin = resizeOrigin ?? layout
+                                if resizeOrigin == nil { resizeOrigin = layout }
+                                var next = origin
+                                next.width = origin.width + value.translation.width / max(canvas.width, 1)
+                                next.height = origin.height + value.translation.height / max(canvas.height, 1)
+                                onChange(next)
+                            }
+                            .onEnded { _ in resizeOrigin = nil }
+                    )
+                    .help("Drag to resize this channel’s video")
+            }
+        }
+        .frame(width: width, height: height)
+        .overlay(
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .strokeBorder(selected ? accent : Color.white.opacity(0.35), lineWidth: selected ? 2 : 1)
+        )
+        .offset(x: layout.x * canvas.width, y: layout.y * canvas.height)
+    }
+}
 
 /// Thin AVPlayerView wrapper so composition previews actually paint frames on macOS.
 private struct VideoEditorPlayerView: NSViewRepresentable {
