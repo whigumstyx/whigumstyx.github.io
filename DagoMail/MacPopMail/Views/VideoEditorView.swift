@@ -40,7 +40,7 @@ struct VideoEditorView: View {
                     )
                     .padding(10)
                     .overlay {
-                        Label("Drop video or audio to import", systemImage: "square.and.arrow.down")
+                        Label("Drop video or audio onto the bin and timeline", systemImage: "square.and.arrow.down")
                             .font(appearance.uiFontHeadline)
                             .padding(12)
                             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -531,10 +531,11 @@ final class VideoEditorSession: ObservableObject {
         panel.prompt = "Import"
         guard panel.runModal() == .OK else { return }
 
-        Task { await importURLs(panel.urls) }
+        Task { await importURLs(panel.urls, placeOnTimeline: false) }
     }
 
     /// Finder / app drag-and-drop into the Video Editor.
+    /// Timeline-capable files land in the Project Bin and on the timeline together.
     @discardableResult
     func importDroppedURLs(_ urls: [URL]) -> Bool {
         let media = urls.filter(Self.isImportableMediaURL)
@@ -542,7 +543,7 @@ final class VideoEditorSession: ObservableObject {
             statusMessage = "Drop video or audio files"
             return false
         }
-        Task { await importURLs(media) }
+        Task { await importURLs(media, placeOnTimeline: true) }
         return true
     }
 
@@ -559,9 +560,10 @@ final class VideoEditorSession: ObservableObject {
         return false
     }
 
-    private func importURLs(_ urls: [URL]) async {
+    private func importURLs(_ urls: [URL], placeOnTimeline: Bool) async {
         lastError = nil
         var added = 0
+        var placed = 0
         for url in urls {
             let accessed = url.startAccessingSecurityScopedResource()
             if accessed {
@@ -592,13 +594,31 @@ final class VideoEditorSession: ObservableObject {
                 bin.append(clip)
                 selectedBinID = clip.id
                 added += 1
+                if placeOnTimeline {
+                    let item = VideoTimelineItem(
+                        binClipID: clip.id,
+                        displayName: clip.displayName,
+                        sourceURL: clip.url,
+                        inPoint: 0,
+                        outPoint: clip.duration,
+                        bookmark: clip.bookmark
+                    )
+                    timeline.append(item)
+                    selectedTimelineID = item.id
+                    placed += 1
+                }
             } catch {
                 lastError = error.localizedDescription
                 statusMessage = "Could not import \(url.lastPathComponent)"
             }
         }
         if added > 0 {
-            statusMessage = "Imported \(added) clip\(added == 1 ? "" : "s")"
+            if placed > 0 {
+                statusMessage = "Imported \(added) clip\(added == 1 ? "" : "s") to the bin and timeline"
+                rebuildPlayerComposition()
+            } else {
+                statusMessage = "Imported \(added) clip\(added == 1 ? "" : "s")"
+            }
             lastError = nil
         }
     }
