@@ -913,7 +913,7 @@ function drawFlow(seg) {
     const ang = Math.atan2(dy, dx) * 180 / Math.PI;
     const arrow = el("g", { class: "flow-arrow", transform: "translate(" + ax + "," + ay + ") rotate(" + ang + ")" });
     arrow.setAttribute("data-home", arrow.getAttribute("transform"));
-    arrow.appendChild(el("path", { d: "M-4.2,-2.5 L3.2,0 L-4.2,2.5 Z", fill: "#e23b2f" }));
+    arrow.appendChild(el("path", { d: "M-4.2,-2.5 L3.2,0 L-4.2,2.5 Z", fill: "#e23b2f", stroke: "#ffffff", "stroke-width": 1.8, "stroke-linejoin": "round", "paint-order": "stroke fill", "vector-effect": "non-scaling-stroke" }));
     g.appendChild(arrow);
   }
   return g;
