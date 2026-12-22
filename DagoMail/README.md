@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v288/DagoMail-v288.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v289/DagoMail-v289.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v288-active-tab-browser-font`
+3. Confirm `VERSION.txt` says `dagomail-v289-left-tab-overlap`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -32,7 +32,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Settings:** Uses a left tab list — **DagoMail display** (theme, fonts, sizes), Email signatures, Address book, Blocked senders, Calendars, Browser, **Saved websites**, **Accounts** (add/edit/remove; Get Mail checks all), Sign-in method, plus Microsoft or Identity / Receive / SMTP for the account you’re editing.
 
-**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs use the same overlapping folder-card shape as Browser page tabs. The active top tab has a tinted background in the Inbox icon color and a white icon; drag a tab to rearrange (order is remembered); font and size are under Settings → **DagoMail display** (and the mailbox sidebar **Fonts** panel). Right-click a top tab for **Rename…** (and **Reset Name** after a custom label). Drag a Browser **favorite** or **page tab** onto the top tab bar to pin that site as its own top tab (like Map); right-click a pinned website tab to rename or remove it.
+**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs use the same overlapping folder-card shape as Browser page tabs. Each tab overlaps the tab on its right, including when the tab on the right is active. The active top tab has a tinted background in the Inbox icon color and a white icon; drag a tab to rearrange (order is remembered); font and size are under Settings → **DagoMail display** (and the mailbox sidebar **Fonts** panel). Right-click a top tab for **Rename…** (and **Reset Name** after a custom label). Drag a Browser **favorite** or **page tab** onto the top tab bar to pin that site as its own top tab (like Map); right-click a pinned website tab to rename or remove it.
 
 **Map:** Opens on **Reno, NV** (metro zoom). Highlighting address text in an email does **not** open Map by itself — use the right-click menu. Right-click a selected **address** or **phone number** for **Search for Company Website** (DuckDuckGo) and **Show on Map** / **Find Address on Map**. Right-click a **website** for **Open Website**, **Save Website…**, and **Find on Map**. Contact postal addresses and Apple/Google Maps links still open Map directly.
 

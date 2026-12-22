@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v288-active-tab-browser-font
+DagoMail build stamp: 2026-12-22-dagomail-v289-left-tab-overlap

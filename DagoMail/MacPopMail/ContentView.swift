@@ -550,12 +550,12 @@ struct ContentView: View {
         store.unreadInboxCount
     }
 
-    /// Negative spacing so each workspace tab’s right side overlaps the next (same as Browser page tabs).
-    private var workspaceTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 2 }
+    /// Each workspace tab overlaps the tab on its right, including when that tab is active.
+    private var workspaceTabOverlap: CGFloat { FolderTabShape.defaultFlare * 2 }
 
     /// Email / Calendar / Browser / Calculator / Map / pinned websites — folder-card tabs.
     private var workspaceTabs: some View {
-        HStack(spacing: workspaceTabOverlap) {
+        OverlappingTabLayout(overlap: workspaceTabOverlap) {
             ForEach(Array(orderedChromeTabs.enumerated()), id: \.element.id) { index, tab in
                 chromeTabChip(tab)
                     .zIndex(chromeTabStackZIndex(for: tab, index: index))
@@ -636,6 +636,7 @@ struct ContentView: View {
             .padding(.vertical, 7)
             .background {
                 ZStack {
+                    shape.fill(appearance.themeTemplate.chromeBackground)
                     shape.fill(fillColor)
                     shape.stroke(
                         borderColor,

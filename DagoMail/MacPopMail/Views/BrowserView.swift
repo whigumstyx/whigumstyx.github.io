@@ -719,8 +719,8 @@ struct BrowserView: View {
 
     // MARK: - Page tabs
 
-    /// Negative spacing so each tab’s right side overlaps the next tab.
-    private var pageTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 2 }
+    /// Each page tab overlaps the tab on its right, including when that tab is active.
+    private var pageTabOverlap: CGFloat { FolderTabShape.defaultFlare * 2 }
 
     private var regularPageTabs: [BrowserTabItem] {
         session.tabs.filter { !$0.isLocal }
@@ -741,7 +741,7 @@ struct BrowserView: View {
         return VStack(spacing: 0) {
             // Row 1: normal + pinned tabs grow from the left; Create New Tab stays with them.
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: pageTabOverlap) {
+                OverlappingTabLayout(overlap: pageTabOverlap) {
                     ForEach(Array(regularPageTabs.enumerated()), id: \.element.id) { index, tab in
                         pageTabChip(tab, index: index)
                             .zIndex(tabStackZIndex(for: tab, index: index))
@@ -767,7 +767,7 @@ struct BrowserView: View {
             if showGreenTabRow {
                 GeometryReader { geo in
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: pageTabOverlap) {
+                        OverlappingTabLayout(overlap: pageTabOverlap) {
                             ForEach(Array(localPageTabs.enumerated()), id: \.element.id) { index, tab in
                                 pageTabChip(tab, index: regularPageTabs.count + index)
                                     .zIndex(tabStackZIndex(for: tab, index: regularPageTabs.count + index))
@@ -822,6 +822,7 @@ struct BrowserView: View {
         .buttonStyle(.plain)
         .background {
             ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
                 shape.fill(
                     tabReorderDropAtEnd
                         ? appearance.mailboxIconColor.opacity(0.2)
@@ -948,10 +949,9 @@ struct BrowserView: View {
         .padding(.vertical, 8)
         .background {
             ZStack {
-                shape
-                    .fill(fillColor)
-                shape
-                    .stroke(borderColor, lineWidth: borderWidth)
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(fillColor)
+                shape.stroke(borderColor, lineWidth: borderWidth)
             }
         }
         .contentShape(shape)
@@ -2146,6 +2146,36 @@ private final class BrowserAddressSuggestionKeys {
         onUp = nil
         onDown = nil
         onEscape = nil
+    }
+}
+
+/// Places tabs left to right. Each tab overlaps the tab on its right.
+/// Draw order is controlled by each child’s zIndex, so the left tab stays in front
+/// even when the tab on its right is active.
+struct OverlappingTabLayout: Layout {
+    var overlap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let height = sizes.map(\.height).max() ?? 0
+        var width = sizes.reduce(CGFloat.zero) { $0 + $1.width }
+        if sizes.count > 1 {
+            width -= overlap * CGFloat(sizes.count - 1)
+        }
+        return CGSize(width: max(0, width), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            subview.place(
+                at: CGPoint(x: x, y: bounds.maxY),
+                anchor: .bottomLeading,
+                proposal: ProposedViewSize(width: size.width, height: size.height)
+            )
+            x += size.width - overlap
+        }
     }
 }
 
