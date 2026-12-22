@@ -8,6 +8,10 @@ struct AudioEditorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject private var session = AudioEditorSession.shared
     @State private var isFileDropTargeted = false
+    @State private var rowFrames: [UUID: CGRect] = [:]
+    @State private var dropInsertIndex: Int?
+    @State private var draggingClipID: UUID?
+    @State private var isDraggingClip = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -161,7 +165,7 @@ struct AudioEditorView: View {
             }
             .buttonStyle(.borderless)
             .disabled(session.selectedTrackID == nil)
-            .help("Split the selected track at the playhead")
+            .help("Split the selected waveform at the playhead")
 
             Button {
                 session.deleteSelectedTrack()
@@ -202,11 +206,52 @@ struct AudioEditorView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(session.tracks) { track in
                         trackRow(track)
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: AudioRowFrameKey.self,
+                                        value: [track.id: geo.frame(in: .named("audioTrackList"))]
+                                    )
+                                }
+                            )
+                    }
+                }
+                .coordinateSpace(name: "audioTrackList")
+                .onPreferenceChange(AudioRowFrameKey.self) { rowFrames = $0 }
+                .overlay(alignment: .topLeading) {
+                    if let y = dropLineY {
+                        dropInsertionLine
+                            .offset(y: y - 1.5)
                     }
                 }
             }
+            .scrollDisabled(isDraggingClip)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var dropInsertionLine: some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: AudioTrackRow.sidebarWidth)
+            Rectangle()
+                .fill(appearance.mailboxIconColor)
+                .frame(height: 3)
+                .shadow(color: appearance.mailboxIconColor.opacity(0.7), radius: 2, y: 0)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var dropLineY: CGFloat? {
+        guard let index = dropInsertIndex else { return nil }
+        let ordered = session.tracks.compactMap { track -> (UUID, CGRect)? in
+            guard let frame = rowFrames[track.id] else { return nil }
+            return (track.id, frame)
+        }
+        .sorted { $0.1.minY < $1.1.minY }
+        guard !ordered.isEmpty else { return nil }
+        if index <= 0 { return ordered[0].1.minY }
+        if index >= ordered.count { return ordered[ordered.count - 1].1.maxY }
+        return (ordered[index - 1].1.maxY + ordered[index].1.minY) / 2
     }
 
     private var timeRuler: some View {
@@ -258,13 +303,44 @@ struct AudioEditorView: View {
             track: track,
             playhead: session.playhead,
             projectDuration: max(session.projectDuration, 0.1),
-            selected: session.selectedTrackID == track.id,
-            onSelect: { session.selectedTrackID = track.id },
+            selectedTrack: session.selectedTrackID == track.id,
+            selectedClipID: session.selectedClipID,
+            draggingClipID: draggingClipID,
+            onSelectTrack: { session.selectedTrackID = track.id },
+            onSelectClip: { clipID in
+                session.selectedTrackID = track.id
+                session.selectedClipID = clipID
+            },
             onToggleMute: { session.toggleMute(track.id) },
             onToggleSolo: { session.toggleSolo(track.id) },
             onGain: { session.setGain(track.id, gain: $0) },
-            onSeek: { session.seek(to: $0) }
+            onSeek: { session.seek(to: $0) },
+            onClipDragChanged: { clipID, locationY in
+                draggingClipID = clipID
+                isDraggingClip = true
+                session.selectedTrackID = track.id
+                session.selectedClipID = clipID
+                dropInsertIndex = insertionIndex(forY: locationY)
+            },
+            onClipDragEnded: {
+                if let clipID = draggingClipID, let index = dropInsertIndex {
+                    session.moveClip(clipID, insertRowAt: index)
+                }
+                draggingClipID = nil
+                dropInsertIndex = nil
+                isDraggingClip = false
+            }
         )
+    }
+
+    private func insertionIndex(forY y: CGFloat) -> Int {
+        let ordered = session.tracks.compactMap { track -> CGRect? in rowFrames[track.id] }
+            .sorted { $0.minY < $1.minY }
+        guard !ordered.isEmpty else { return 0 }
+        for (index, frame) in ordered.enumerated() {
+            if y < frame.midY { return index }
+        }
+        return ordered.count
     }
 
     private func playheadLine(height: CGFloat) -> some View {
@@ -279,21 +355,33 @@ struct AudioEditorView: View {
     }
 }
 
+private struct AudioRowFrameKey: PreferenceKey {
+    static var defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
 // MARK: - Track row
 
 private struct AudioTrackRow: View {
-    static let sidebarWidth: CGFloat = 168
-    static let rowHeight: CGFloat = 96
+    static let sidebarWidth: CGFloat = 228
+    static let rowHeight: CGFloat = 124
 
     let track: AudioTrack
     let playhead: TimeInterval
     let projectDuration: TimeInterval
-    let selected: Bool
-    var onSelect: () -> Void
+    let selectedTrack: Bool
+    let selectedClipID: UUID?
+    let draggingClipID: UUID?
+    var onSelectTrack: () -> Void
+    var onSelectClip: (UUID) -> Void
     var onToggleMute: () -> Void
     var onToggleSolo: () -> Void
     var onGain: (Float) -> Void
     var onSeek: (TimeInterval) -> Void
+    var onClipDragChanged: (UUID, CGFloat) -> Void
+    var onClipDragEnded: () -> Void
 
     @EnvironmentObject private var appearance: AppearanceSettings
 
@@ -310,7 +398,7 @@ private struct AudioTrackRow: View {
         }
         .frame(height: Self.rowHeight)
         .background(
-            selected
+            selectedTrack
                 ? appearance.mailboxIconColor.opacity(0.10)
                 : appearance.themeTemplate.listBackground
         )
@@ -320,23 +408,23 @@ private struct AudioTrackRow: View {
                 .frame(height: 1)
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: onSelect)
+        .onTapGesture(perform: onSelectTrack)
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(track.displayName)
                 .font(appearance.uiFont)
                 .lineLimit(1)
                 .help(track.displayName)
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button(action: onToggleMute) {
                     Text("M")
-                        .font(.system(size: 10, weight: .bold))
-                        .frame(width: 22, height: 20)
+                        .font(.system(size: 16, weight: .bold))
+                        .frame(width: 36, height: 32)
                         .background(
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .fill(track.isMuted ? Color.orange.opacity(0.85) : Color.primary.opacity(0.08))
                         )
                 }
@@ -345,25 +433,28 @@ private struct AudioTrackRow: View {
 
                 Button(action: onToggleSolo) {
                     Text("S")
-                        .font(.system(size: 10, weight: .bold))
-                        .frame(width: 22, height: 20)
+                        .font(.system(size: 16, weight: .bold))
+                        .frame(width: 36, height: 32)
                         .background(
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .fill(track.isSolo ? Color.green.opacity(0.85) : Color.primary.opacity(0.08))
                         )
                 }
                 .buttonStyle(.plain)
                 .help("Solo")
 
-                Text(AudioEditorSession.formatTime(track.trimmedDuration))
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                EditorDigitalTimeText(
+                    text: AudioEditorSession.formatTime(track.timelineEnd),
+                    color: .secondary,
+                    digitHeight: 18
+                )
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: 8) {
                 Image(systemName: "speaker.wave.2.fill")
-                    .font(.system(size: 9))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 22)
                 Slider(
                     value: Binding(
                         get: { Double(track.gain) },
@@ -371,11 +462,11 @@ private struct AudioTrackRow: View {
                     ),
                     in: 0...1.5
                 )
-                .controlSize(.mini)
+                .controlSize(.regular)
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .frame(maxHeight: .infinity, alignment: .topLeading)
         .background(appearance.themeTemplate.chromeBackground.opacity(0.55))
         .overlay(alignment: .trailing) {
@@ -387,42 +478,87 @@ private struct AudioTrackRow: View {
 
     private var waveform: some View {
         GeometryReader { geo in
-            let width = geo.size.width
+            let width = max(geo.size.width, 1)
             let height = geo.size.height
             ZStack(alignment: .leading) {
-                // Audacity-like track plate
                 Color(nsColor: .controlBackgroundColor).opacity(
                     appearance.preferredColorScheme == .dark ? 0.25 : 0.65
                 )
 
-                WaveformCanvas(peaks: track.peaks, color: waveBlue.opacity(track.isMuted ? 0.35 : 0.9))
-                    .padding(.vertical, 8)
-                    .opacity(track.isAudible ? 1 : 0.4)
+                ForEach(track.clips) { clip in
+                    clipView(clip, laneWidth: width, laneHeight: height)
+                }
 
-                // Clip extent vs project
-                let clipWidth = CGFloat(track.trimmedDuration / projectDuration) * width
-                Rectangle()
-                    .strokeBorder(waveBlue.opacity(0.45), lineWidth: selected ? 1.5 : 0.5)
-                    .frame(width: max(clipWidth, 2), height: height - 4)
-                    .padding(.vertical, 2)
+                ForEach(splitLineXs(laneWidth: width), id: \.self) { x in
+                    Rectangle()
+                        .fill(Color.white.opacity(0.92))
+                        .frame(width: 2, height: height - 6)
+                        .offset(x: x - 1)
+                        .allowsHitTesting(false)
+                }
 
-                // Playhead
                 let x = CGFloat(playhead / projectDuration) * width
                 Rectangle()
                     .fill(Color.red)
                     .frame(width: 1.5, height: height)
                     .offset(x: x)
+                    .allowsHitTesting(false)
             }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        onSelect()
-                        let ratio = min(max(0, value.location.x / max(width, 1)), 1)
-                        onSeek(Double(ratio) * projectDuration)
-                    }
-            )
         }
+    }
+
+    private func splitLineXs(laneWidth: CGFloat) -> [CGFloat] {
+        let ordered = track.clips.sorted { $0.timelineStart < $1.timelineStart }
+        guard ordered.count > 1 else { return [] }
+        var xs: [CGFloat] = []
+        for index in 0..<(ordered.count - 1) {
+            let left = ordered[index]
+            let right = ordered[index + 1]
+            let leftEnd = left.timelineStart + left.duration
+            if abs(right.timelineStart - leftEnd) < 0.02 {
+                xs.append(CGFloat(leftEnd / projectDuration) * laneWidth)
+            }
+        }
+        return xs
+    }
+
+    private func clipView(_ clip: AudioClip, laneWidth: CGFloat, laneHeight: CGFloat) -> some View {
+        let startX = CGFloat(clip.timelineStart / projectDuration) * laneWidth
+        let clipWidth = max(CGFloat(clip.duration / projectDuration) * laneWidth, 3)
+        let selected = selectedClipID == clip.id
+        return ZStack {
+            WaveformCanvas(
+                peaks: clip.displayPeaks,
+                color: waveBlue.opacity(track.isMuted ? 0.35 : 0.9)
+            )
+            .padding(.vertical, 8)
+            .opacity(track.isAudible ? 1 : 0.4)
+
+            Rectangle()
+                .strokeBorder(waveBlue.opacity(selected ? 0.95 : 0.45), lineWidth: selected ? 2 : 0.5)
+        }
+        .frame(width: clipWidth, height: laneHeight - 4)
+        .padding(.vertical, 2)
+        .opacity(draggingClipID == clip.id ? 0.45 : 1)
+        .offset(x: startX)
+        .contentShape(Rectangle())
+        .gesture(
+            SpatialTapGesture()
+                .onEnded { event in
+                    onSelectClip(clip.id)
+                    let ratio = min(max(0, event.location.x / max(clipWidth, 1)), 1)
+                    onSeek(clip.timelineStart + Double(ratio) * clip.duration)
+                }
+        )
+        .gesture(
+            DragGesture(minimumDistance: 6, coordinateSpace: .named("audioTrackList"))
+                .onChanged { value in
+                    onClipDragChanged(clip.id, value.location.y)
+                }
+                .onEnded { _ in
+                    onClipDragEnded()
+                }
+        )
     }
 }
 
@@ -434,16 +570,15 @@ private struct WaveformCanvas: View {
         Canvas { context, size in
             let samples = peaks.isEmpty ? [Float](repeating: 0.15, count: 64) : peaks
             let midY = size.height / 2
-            let step = size.width / CGFloat(max(samples.count - 1, 1))
+            let step = size.width / CGFloat(max(samples.count, 1))
             var path = Path()
             for (index, peak) in samples.enumerated() {
-                let x = CGFloat(index) * step
+                let x = CGFloat(index) * step + step * 0.5
                 let amp = CGFloat(min(max(peak, 0), 1)) * (midY - 2)
                 path.move(to: CGPoint(x: x, y: midY - amp))
                 path.addLine(to: CGPoint(x: x, y: midY + amp))
             }
-            context.stroke(path, with: .color(color), lineWidth: 1.1)
-            // Center line
+            context.stroke(path, with: .color(color), lineWidth: max(0.7, min(1.15, step * 0.85)))
             var center = Path()
             center.move(to: CGPoint(x: 0, y: midY))
             center.addLine(to: CGPoint(x: size.width, y: midY))
@@ -454,45 +589,75 @@ private struct WaveformCanvas: View {
 
 // MARK: - Models
 
-struct AudioTrack: Identifiable, Hashable {
+struct AudioClip: Identifiable, Hashable {
     let id: UUID
-    var displayName: String
     var sourceURL: URL
     var inPoint: TimeInterval
     var outPoint: TimeInterval
+    var timelineStart: TimeInterval
+    var sourceDuration: TimeInterval
+    var peaks: [Float]
+    var bookmark: Data?
+
+    var duration: TimeInterval { max(0, outPoint - inPoint) }
+
+    var displayPeaks: [Float] {
+        guard !peaks.isEmpty, sourceDuration > 0 else { return peaks }
+        let start = min(peaks.count - 1, max(0, Int((inPoint / sourceDuration) * Double(peaks.count))))
+        let end = min(peaks.count, max(start + 1, Int((outPoint / sourceDuration) * Double(peaks.count))))
+        return Array(peaks[start..<end])
+    }
+
+    init(
+        id: UUID = UUID(),
+        sourceURL: URL,
+        inPoint: TimeInterval = 0,
+        outPoint: TimeInterval,
+        timelineStart: TimeInterval = 0,
+        sourceDuration: TimeInterval,
+        peaks: [Float] = [],
+        bookmark: Data? = nil
+    ) {
+        self.id = id
+        self.sourceURL = sourceURL
+        self.inPoint = inPoint
+        self.outPoint = outPoint
+        self.timelineStart = timelineStart
+        self.sourceDuration = sourceDuration
+        self.peaks = peaks
+        self.bookmark = bookmark
+    }
+}
+
+struct AudioTrack: Identifiable, Hashable {
+    let id: UUID
+    var displayName: String
+    var clips: [AudioClip]
     var gain: Float
     var isMuted: Bool
     var isSolo: Bool
-    var peaks: [Float]
-    var bookmark: Data?
     /// When true for the current mix, the track contributes to playback.
     var isAudible: Bool
 
-    var trimmedDuration: TimeInterval { max(0, outPoint - inPoint) }
+    var timelineEnd: TimeInterval {
+        clips.map { $0.timelineStart + $0.duration }.max() ?? 0
+    }
 
     init(
         id: UUID = UUID(),
         displayName: String,
-        sourceURL: URL,
-        inPoint: TimeInterval = 0,
-        outPoint: TimeInterval,
+        clips: [AudioClip],
         gain: Float = 1,
         isMuted: Bool = false,
         isSolo: Bool = false,
-        peaks: [Float] = [],
-        bookmark: Data? = nil,
         isAudible: Bool = true
     ) {
         self.id = id
         self.displayName = displayName
-        self.sourceURL = sourceURL
-        self.inPoint = inPoint
-        self.outPoint = outPoint
+        self.clips = clips
         self.gain = gain
         self.isMuted = isMuted
         self.isSolo = isSolo
-        self.peaks = peaks
-        self.bookmark = bookmark
         self.isAudible = isAudible
     }
 }
@@ -505,6 +670,7 @@ final class AudioEditorSession: ObservableObject {
 
     @Published private(set) var tracks: [AudioTrack] = []
     @Published var selectedTrackID: UUID?
+    @Published var selectedClipID: UUID?
     @Published private(set) var playhead: TimeInterval = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var isExporting = false
@@ -517,11 +683,12 @@ final class AudioEditorSession: ObservableObject {
     private var endObserver: NSObjectProtocol?
     private var accessedURLs: [URL] = []
     private var rebuildGeneration = 0
+    private var rowTrackIDs: [UUID: CMPersistentTrackID] = [:]
 
     private init() {}
 
     var projectDuration: TimeInterval {
-        tracks.map(\.trimmedDuration).max() ?? 0
+        tracks.map(\.timelineEnd).max() ?? 0
     }
 
     static func formatTime(_ seconds: TimeInterval) -> String {
@@ -594,17 +761,23 @@ final class AudioEditorSession: ObservableObject {
                     includingResourceValuesForKeys: nil,
                     relativeTo: nil
                 )
-                let peaks = await Self.loadPeaks(url: url, sampleCount: 240)
-                let track = AudioTrack(
-                    displayName: url.deletingPathExtension().lastPathComponent,
+                let sampleCount = min(8192, max(2048, Int(duration * 80)))
+                let peaks = await Self.loadPeaks(url: url, duration: duration, sampleCount: sampleCount)
+                let clip = AudioClip(
                     sourceURL: url,
                     outPoint: duration,
+                    sourceDuration: duration,
                     peaks: peaks,
                     bookmark: bookmark
+                )
+                let track = AudioTrack(
+                    displayName: url.deletingPathExtension().lastPathComponent,
+                    clips: [clip]
                 )
                 tracks.append(track)
                 refreshAudibleFlags()
                 selectedTrackID = track.id
+                selectedClipID = clip.id
                 added += 1
             } catch {
                 lastError = error.localizedDescription
@@ -622,6 +795,7 @@ final class AudioEditorSession: ObservableObject {
         guard let id = selectedTrackID else { return }
         tracks.removeAll { $0.id == id }
         selectedTrackID = tracks.first?.id
+        selectedClipID = tracks.first?.clips.first?.id
         playhead = min(playhead, projectDuration)
         refreshAudibleFlags()
         rebuildPlayer()
@@ -632,61 +806,101 @@ final class AudioEditorSession: ObservableObject {
         guard let index = tracks.firstIndex(where: { $0.id == id }) else { return }
         tracks[index].isMuted.toggle()
         refreshAudibleFlags()
-        rebuildPlayer()
+        applyMix()
     }
 
     func toggleSolo(_ id: UUID) {
         guard let index = tracks.firstIndex(where: { $0.id == id }) else { return }
         tracks[index].isSolo.toggle()
         refreshAudibleFlags()
-        rebuildPlayer()
+        applyMix()
     }
 
     func setGain(_ id: UUID, gain: Float) {
         guard let index = tracks.firstIndex(where: { $0.id == id }) else { return }
         tracks[index].gain = min(max(gain, 0), 1.5)
-        rebuildPlayer()
+        applyMix()
     }
 
     func splitSelectedAtPlayhead() {
-        guard let id = selectedTrackID,
-              let index = tracks.firstIndex(where: { $0.id == id }) else { return }
-        let track = tracks[index]
-        let local = playhead
-        guard local > track.inPoint + 0.05, local < track.outPoint - 0.05 else {
-            statusMessage = "Playhead is outside the selected track"
+        guard let trackID = selectedTrackID,
+              let trackIndex = tracks.firstIndex(where: { $0.id == trackID }) else { return }
+        let clips = tracks[trackIndex].clips
+        let clipIndex: Int?
+        if let selectedClipID,
+           let index = clips.firstIndex(where: { $0.id == selectedClipID }),
+           playhead > clips[index].timelineStart + 0.05,
+           playhead < clips[index].timelineStart + clips[index].duration - 0.05 {
+            clipIndex = index
+        } else {
+            clipIndex = clips.firstIndex(where: {
+                playhead > $0.timelineStart + 0.05 && playhead < $0.timelineStart + $0.duration - 0.05
+            })
+        }
+        guard let clipIndex else {
+            statusMessage = "Playhead is outside the selected waveform"
             return
         }
-        // Split relative to project time for tracks aligned at time zero.
-        let splitAt = min(max(local, track.inPoint + 0.05), track.outPoint - 0.05)
-        let leftTrack = AudioTrack(
-            displayName: "\(track.displayName) (A)",
-            sourceURL: track.sourceURL,
-            inPoint: track.inPoint,
-            outPoint: splitAt,
-            gain: track.gain,
-            isMuted: track.isMuted,
-            isSolo: track.isSolo,
-            peaks: Array(track.peaks.prefix(max(1, track.peaks.count / 2))),
-            bookmark: track.bookmark
+        let clip = clips[clipIndex]
+        let local = playhead - clip.timelineStart
+        let splitSource = min(max(clip.inPoint + local, clip.inPoint + 0.05), clip.outPoint - 0.05)
+        let left = AudioClip(
+            sourceURL: clip.sourceURL,
+            inPoint: clip.inPoint,
+            outPoint: splitSource,
+            timelineStart: clip.timelineStart,
+            sourceDuration: clip.sourceDuration,
+            peaks: clip.peaks,
+            bookmark: clip.bookmark
         )
-        let rightTrack = AudioTrack(
-            displayName: "\(track.displayName) (B)",
-            sourceURL: track.sourceURL,
-            inPoint: splitAt,
-            outPoint: track.outPoint,
-            gain: track.gain,
-            isMuted: track.isMuted,
-            isSolo: track.isSolo,
-            peaks: Array(track.peaks.suffix(max(1, track.peaks.count / 2))),
-            bookmark: track.bookmark
+        let right = AudioClip(
+            sourceURL: clip.sourceURL,
+            inPoint: splitSource,
+            outPoint: clip.outPoint,
+            timelineStart: clip.timelineStart + (splitSource - clip.inPoint),
+            sourceDuration: clip.sourceDuration,
+            peaks: clip.peaks,
+            bookmark: clip.bookmark
         )
-        tracks.remove(at: index)
-        tracks.insert(contentsOf: [leftTrack, rightTrack], at: index)
-        selectedTrackID = rightTrack.id
-        refreshAudibleFlags()
+        tracks[trackIndex].clips.remove(at: clipIndex)
+        tracks[trackIndex].clips.insert(contentsOf: [left, right], at: clipIndex)
+        selectedClipID = right.id
         rebuildPlayer()
         statusMessage = "Split at \(Self.formatTime(playhead))"
+    }
+
+    func moveClip(_ clipID: UUID, insertRowAt rawIndex: Int) {
+        guard let sourceIndex = tracks.firstIndex(where: { $0.clips.contains(where: { $0.id == clipID }) }),
+              let clipIndex = tracks[sourceIndex].clips.firstIndex(where: { $0.id == clipID }) else { return }
+
+        // Dropping onto the source row's own edges is a no-op when that clip is the whole row.
+        if tracks[sourceIndex].clips.count == 1,
+           rawIndex == sourceIndex || rawIndex == sourceIndex + 1 {
+            statusMessage = "Drag the section between rows, or above / below a row"
+            return
+        }
+
+        let clip = tracks[sourceIndex].clips.remove(at: clipIndex)
+        let source = tracks[sourceIndex]
+        var insertAt = min(max(0, rawIndex), tracks.count)
+        if tracks[sourceIndex].clips.isEmpty {
+            tracks.remove(at: sourceIndex)
+            if sourceIndex < insertAt { insertAt -= 1 }
+        }
+        insertAt = min(max(0, insertAt), tracks.count)
+        let newTrack = AudioTrack(
+            displayName: source.displayName,
+            clips: [clip],
+            gain: source.gain,
+            isMuted: source.isMuted,
+            isSolo: source.isSolo
+        )
+        tracks.insert(newTrack, at: insertAt)
+        selectedTrackID = newTrack.id
+        selectedClipID = clip.id
+        refreshAudibleFlags()
+        rebuildPlayer()
+        statusMessage = "Moved section to a new row"
     }
 
     private func refreshAudibleFlags() {
@@ -743,6 +957,7 @@ final class AudioEditorSession: ObservableObject {
         player.play()
         isPlaying = true
         statusMessage = nil
+        applyMix()
     }
 
     func pause() {
@@ -766,15 +981,16 @@ final class AudioEditorSession: ObservableObject {
 
         Task {
             do {
-                let composition = try await buildComposition()
+                let built = try await buildComposition()
                 guard let export = AVAssetExportSession(
-                    asset: composition,
+                    asset: built.composition,
                     presetName: AVAssetExportPresetAppleM4A
                 ) else {
                     throw AudioExportError.sessionUnavailable
                 }
                 export.outputURL = url
                 export.outputFileType = .m4a
+                export.audioMix = built.mix
                 if FileManager.default.fileExists(atPath: url.path) {
                     try FileManager.default.removeItem(at: url)
                 }
@@ -833,24 +1049,33 @@ final class AudioEditorSession: ObservableObject {
     }
 
     private func rebuildPlayer() {
+        let shouldResume = isPlaying
         rebuildGeneration += 1
         let generation = rebuildGeneration
-        pause()
+        player?.pause()
+        isPlaying = false
         removeTimeObserver()
         player?.replaceCurrentItem(with: nil)
         player = nil
-        guard tracks.contains(where: \.isAudible) else { return }
+        rowTrackIDs = [:]
+        guard tracks.contains(where: { !$0.clips.isEmpty }) else { return }
         Task {
             do {
-                let composition = try await buildComposition()
+                let built = try await buildComposition()
                 guard generation == self.rebuildGeneration else { return }
-                let item = AVPlayerItem(asset: composition)
+                let item = AVPlayerItem(asset: built.composition)
+                item.audioMix = built.mix
                 let newPlayer = AVPlayer(playerItem: item)
                 await MainActor.run {
                     guard generation == self.rebuildGeneration else { return }
+                    self.rowTrackIDs = built.trackIDs
                     self.player = newPlayer
                     self.installTimeObserver(on: newPlayer)
                     self.seek(to: min(self.playhead, self.projectDuration))
+                    if shouldResume {
+                        newPlayer.play()
+                        self.isPlaying = true
+                    }
                 }
             } catch {
                 await MainActor.run {
@@ -863,39 +1088,82 @@ final class AudioEditorSession: ObservableObject {
         }
     }
 
-    private func buildComposition() async throws -> AVMutableComposition {
+    private func applyMix() {
+        guard let item = player?.currentItem else { return }
+        item.audioMix = makeAudioMix(trackIDs: rowTrackIDs)
+    }
+
+    private func makeAudioMix(trackIDs: [UUID: CMPersistentTrackID]) -> AVMutableAudioMix {
+        let mix = AVMutableAudioMix()
+        let anySolo = tracks.contains(where: \.isSolo)
+        var inputs: [AVAudioMixInputParameters] = []
+        for track in tracks {
+            guard let trackID = trackIDs[track.id] else { continue }
+            let params = AVMutableAudioMixInputParameters()
+            params.trackID = trackID
+            let audible: Bool
+            if track.isMuted {
+                audible = false
+            } else if anySolo {
+                audible = track.isSolo
+            } else {
+                audible = true
+            }
+            params.setVolume(audible ? track.gain : 0, at: .zero)
+            inputs.append(params)
+        }
+        mix.inputParameters = inputs
+        return mix
+    }
+
+    private struct BuiltComposition {
+        let composition: AVMutableComposition
+        let trackIDs: [UUID: CMPersistentTrackID]
+        let mix: AVMutableAudioMix
+    }
+
+    private func buildComposition() async throws -> BuiltComposition {
         let composition = AVMutableComposition()
+        var trackIDs: [UUID: CMPersistentTrackID] = [:]
         var inserted = false
-        for track in tracks where track.isAudible {
-            _ = resolveAccess(for: track)
-            let asset = AVURLAsset(url: track.sourceURL)
-            guard let source = try await asset.loadTracks(withMediaType: .audio).first else { continue }
-            let inTime = CMTime(seconds: track.inPoint, preferredTimescale: 600)
-            let outTime = CMTime(seconds: track.outPoint, preferredTimescale: 600)
-            let range = CMTimeRange(start: inTime, end: outTime)
-            guard range.duration.seconds > 0 else { continue }
-            // One composition track per source so tracks play in parallel (Audacity-style).
+        for track in tracks {
+            guard !track.clips.isEmpty else { continue }
             guard let mixTrack = composition.addMutableTrack(
                 withMediaType: .audio,
                 preferredTrackID: kCMPersistentTrackID_Invalid
             ) else { continue }
-            try mixTrack.insertTimeRange(range, of: source, at: .zero)
-            inserted = true
-            _ = track.gain // gain UI reserved for mix parameters in a follow-up
+            var rowInserted = false
+            for clip in track.clips {
+                _ = resolveAccess(for: clip)
+                let asset = AVURLAsset(url: clip.sourceURL)
+                guard let source = try await asset.loadTracks(withMediaType: .audio).first else { continue }
+                let inTime = CMTime(seconds: clip.inPoint, preferredTimescale: 600)
+                let outTime = CMTime(seconds: clip.outPoint, preferredTimescale: 600)
+                let range = CMTimeRange(start: inTime, end: outTime)
+                guard range.duration.seconds > 0 else { continue }
+                let at = CMTime(seconds: clip.timelineStart, preferredTimescale: 600)
+                try mixTrack.insertTimeRange(range, of: source, at: at)
+                rowInserted = true
+                inserted = true
+            }
+            if rowInserted {
+                trackIDs[track.id] = mixTrack.trackID
+            }
         }
         guard inserted else { throw AudioExportError.empty }
-        return composition
+        let mix = await MainActor.run { self.makeAudioMix(trackIDs: trackIDs) }
+        return BuiltComposition(composition: composition, trackIDs: trackIDs, mix: mix)
     }
 
     @discardableResult
-    private func resolveAccess(for track: AudioTrack) -> Bool {
-        if track.sourceURL.startAccessingSecurityScopedResource() {
-            if !accessedURLs.contains(track.sourceURL) {
-                accessedURLs.append(track.sourceURL)
+    private func resolveAccess(for clip: AudioClip) -> Bool {
+        if clip.sourceURL.startAccessingSecurityScopedResource() {
+            if !accessedURLs.contains(clip.sourceURL) {
+                accessedURLs.append(clip.sourceURL)
             }
             return true
         }
-        if let data = track.bookmark {
+        if let data = clip.bookmark {
             var isStale = false
             if let url = try? URL(
                 resolvingBookmarkData: data,
@@ -951,8 +1219,8 @@ final class AudioEditorSession: ObservableObject {
         endObserver = nil
     }
 
-    /// Downsample absolute sample peaks for waveform drawing.
-    private static func loadPeaks(url: URL, sampleCount: Int) async -> [Float] {
+    /// Stream absolute sample peaks for waveform drawing.
+    private static func loadPeaks(url: URL, duration: TimeInterval, sampleCount: Int) async -> [Float] {
         let placeholder: [Float] = (0..<sampleCount).map { i in
             let t = Float(i) / Float(max(sampleCount - 1, 1))
             return 0.12 + 0.2 * abs(sin(t * 18))
@@ -966,6 +1234,7 @@ final class AudioEditorSession: ObservableObject {
         }
         guard let track else { return placeholder }
         let box = PeakLoadBox(asset: asset, track: track)
+        _ = duration
 
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -992,8 +1261,12 @@ final class AudioEditorSession: ObservableObject {
                     return
                 }
 
-                var collected: [Float] = []
-                collected.reserveCapacity(sampleCount * 8)
+                var peaks = [Float](repeating: 0, count: sampleCount)
+                var sampleIndex = 0
+                // Stereo float PCM is typical; bucket by running sample count and rebucket if needed.
+                var collectedMaxima: [Float] = []
+                collectedMaxima.reserveCapacity(sampleCount * 4)
+
                 while let sampleBuffer = output.copyNextSampleBuffer() {
                     guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { continue }
                     let length = CMBlockBufferGetDataLength(block)
@@ -1006,26 +1279,34 @@ final class AudioEditorSession: ObservableObject {
                     let floatCount = length / MemoryLayout<Float>.size
                     data.withUnsafeBytes { raw in
                         let buffer = raw.bindMemory(to: Float.self)
+                        var localMax: Float = 0
                         for i in 0..<floatCount {
-                            collected.append(abs(buffer[i]))
+                            localMax = max(localMax, abs(buffer[i]))
+                            sampleIndex += 1
+                            // Keep a dense envelope, then fold into the display buckets.
+                            if sampleIndex % 32 == 0 {
+                                collectedMaxima.append(localMax)
+                                localMax = 0
+                            }
+                        }
+                        if localMax > 0 {
+                            collectedMaxima.append(localMax)
                         }
                     }
-                    if collected.count > sampleCount * 400 { break }
                 }
 
-                guard !collected.isEmpty else {
+                guard !collectedMaxima.isEmpty else {
                     continuation.resume(returning: placeholder)
                     return
                 }
-                var peaks = [Float](repeating: 0, count: sampleCount)
-                let bucket = max(collected.count / sampleCount, 1)
+                let bucket = max(collectedMaxima.count / sampleCount, 1)
                 for i in 0..<sampleCount {
                     let start = i * bucket
-                    let end = min(start + bucket, collected.count)
+                    let end = min(start + bucket, collectedMaxima.count)
                     guard start < end else { continue }
                     var maxVal: Float = 0
                     for j in start..<end {
-                        maxVal = max(maxVal, collected[j])
+                        maxVal = max(maxVal, collectedMaxima[j])
                     }
                     peaks[i] = min(maxVal * 1.8, 1)
                 }

@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v277/DagoMail-v277.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v278/DagoMail-v278.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v277-digital-transport`
+3. Confirm `VERSION.txt` says `dagomail-v278-audio-split-rows`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -44,7 +44,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Video Editor:** Top **Video** tab — import clips into the Project Bin (button or **drag files from Finder**), add them to the V1 timeline, preview with play/scrub, split at the playhead, reorder or delete clips, and **Export…** an MP4. Transport play controls and the clock readout are double size; times use a seven-segment digital face. Inspired by editors like Kdenlive; built natively with AVFoundation (not Flatpak).
 
-**Audio Editor:** Top **Audio** tab — Audacity-style multi-track waveforms. Import audio (button or **drag files from Finder**), mute/solo tracks, scrub the playhead, split, and **Export…** an M4A mix. Transport play controls and the clock readout are double size; times use a seven-segment digital face. Built natively with AVFoundation.
+**Audio Editor:** Top **Audio** tab — Audacity-style multi-track waveforms. Import audio (button or **drag files from Finder**), mute/solo tracks without stopping playback, scrub the playhead, split a waveform in place (a line marks the cut), and **Export…** an M4A mix. Drag a split section and drop it on the line that appears between rows, or above / below a row, to put that section on a new channel. Mute, Solo, the speaker icon, and the track time are larger; track times use a seven-segment digital face. Transport play controls and the clock readout are double size. Built natively with AVFoundation.
 
 **Compose editor:** New Message / Reply / Forward use a rich-text editor with larger format buttons, one shared body font size, Bold/Italic/Underline/Strikethrough, Super/Subscript, lists, alignment, font family, **table** insert, and Advanced (color, highlight, link, clear formatting). Attachments show at the bottom of compose. Formatted mail sends as HTML (SMTP multipart/alternative or Microsoft Graph HTML).
 
