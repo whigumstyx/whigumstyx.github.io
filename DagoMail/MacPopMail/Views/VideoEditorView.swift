@@ -476,6 +476,8 @@ struct VideoEditorView: View {
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
                                 guard clipEdit == nil else { return }
+                                // Leave the channel name field free to take clicks.
+                                guard value.startLocation.x > labelWidth + 16 else { return }
                                 playheadDragActive = true
                                 let viewportX = value.location.x - timelineScrollX
                                 playheadDragViewportX = viewportX
@@ -655,7 +657,6 @@ struct VideoEditorView: View {
         let items = session.timeline
             .filter { $0.channelID == channelID }
             .sorted { $0.timelineStart < $1.timelineStart }
-        let name = items.first?.displayName ?? "Clip"
         let selected = session.selectedChannelID == channelID
         let dropTarget = clipChannelDrop == .existing(channelID)
         return VStack(spacing: 0) {
@@ -665,15 +666,19 @@ struct VideoEditorView: View {
                         Text(channelLabel(channelID: channelID, index: index))
                             .font(appearance.timelineCaptionFont)
                             .foregroundStyle(.secondary)
-                        Text(name)
-                            .font(appearance.timelineFont)
-                            .lineLimit(1)
+                        TextField("Channel name", text: Binding(
+                            get: { session.channelDisplayName(for: channelID) },
+                            set: { session.setChannelName($0, for: channelID) }
+                        ))
+                        .textFieldStyle(.roundedBorder)
+                        .font(appearance.timelineFont)
+                        .help("Channel name")
                     }
-                    channelVideoPreview(channelID: channelID, height: max(rowHeight - 22, 28))
+                    channelVideoPreview(channelID: channelID, height: max(rowHeight - 28, 24))
                 }
                 .frame(width: labelWidth, alignment: .leading)
+                .clipped()
                 .contentShape(Rectangle())
-                .onTapGesture { session.selectChannel(channelID) }
 
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -692,6 +697,7 @@ struct VideoEditorView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: rowHeight)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: rowHeight)
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -1074,6 +1080,7 @@ final class VideoEditorSession: ObservableObject {
     /// Separate players so each timeline row can show the same channel video live.
     @Published private(set) var channelRowPlayers: [UUID: AVPlayer] = [:]
     @Published private(set) var channelThumbnails: [UUID: NSImage] = [:]
+    @Published private(set) var channelNames: [UUID: String] = [:]
     @Published var selectedBinID: UUID?
     @Published var selectedTimelineID: UUID?
     @Published var selectedChannelID: UUID?
@@ -1321,6 +1328,7 @@ final class VideoEditorSession: ObservableObject {
             }
             channelOrder.insert(newChannel, at: min(max(insertAt, 0), channelOrder.count))
             ensureChannelLayout(for: newChannel)
+            channelNames[newChannel] = item.displayName
             item.channelID = newChannel
             item.timelineStart = max(0, item.timelineStart)
             timeline[index] = item
@@ -1420,6 +1428,9 @@ final class VideoEditorSession: ObservableObject {
             channelID = clip.id
             channelOrder.append(channelID)
             ensureChannelLayout(for: channelID)
+            if channelNames[channelID] == nil {
+                channelNames[channelID] = clip.displayName
+            }
         }
         selectedChannelID = channelID
         let start = timeline
@@ -1447,9 +1458,23 @@ final class VideoEditorSession: ObservableObject {
         let live = Set(channelOrder)
         channelLayouts = channelLayouts.filter { live.contains($0.key) }
         channelThumbnails = channelThumbnails.filter { live.contains($0.key) }
+        channelNames = channelNames.filter { live.contains($0.key) }
         if let selectedChannelID, !live.contains(selectedChannelID) {
             self.selectedChannelID = channelOrder.last
         }
+    }
+
+    func channelDisplayName(for channelID: UUID) -> String {
+        if let name = channelNames[channelID] { return name }
+        if let clipName = timeline.first(where: { $0.channelID == channelID })?.displayName, !clipName.isEmpty {
+            return clipName
+        }
+        let index = (channelOrder.firstIndex(of: channelID) ?? 0) + 1
+        return "Channel \(index)"
+    }
+
+    func setChannelName(_ name: String, for channelID: UUID) {
+        channelNames[channelID] = name
     }
 
     func layout(for channelID: UUID) -> VideoChannelLayout {

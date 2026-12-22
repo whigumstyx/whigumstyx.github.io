@@ -314,6 +314,7 @@ struct AudioEditorView: View {
             onToggleMute: { session.toggleMute(track.id) },
             onToggleSolo: { session.toggleSolo(track.id) },
             onGain: { session.setGain(track.id, gain: $0) },
+            onRename: { session.renameTrack(track.id, to: $0) },
             onSeek: { session.seek(to: $0) },
             onClipDragChanged: { clipID, locationY in
                 draggingClipID = clipID
@@ -379,6 +380,7 @@ private struct AudioTrackRow: View {
     var onToggleMute: () -> Void
     var onToggleSolo: () -> Void
     var onGain: (Float) -> Void
+    var onRename: (String) -> Void
     var onSeek: (TimeInterval) -> Void
     var onClipDragChanged: (UUID, CGFloat) -> Void
     var onClipDragEnded: () -> Void
@@ -413,10 +415,13 @@ private struct AudioTrackRow: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(track.displayName)
-                .font(appearance.uiFont)
-                .lineLimit(1)
-                .help(track.displayName)
+            TextField("Channel name", text: Binding(
+                get: { track.displayName },
+                set: { onRename($0) }
+            ))
+            .textFieldStyle(.roundedBorder)
+            .font(appearance.uiFont)
+            .help("Channel name")
 
             HStack(spacing: 8) {
                 Button(action: onToggleMute) {
@@ -832,6 +837,11 @@ final class AudioEditorSession: ObservableObject {
         tracks[index].isSolo.toggle()
         refreshAudibleFlags()
         applyMix()
+    }
+
+    func renameTrack(_ id: UUID, to name: String) {
+        guard let index = tracks.firstIndex(where: { $0.id == id }) else { return }
+        tracks[index].displayName = name
     }
 
     func setGain(_ id: UUID, gain: Float) {

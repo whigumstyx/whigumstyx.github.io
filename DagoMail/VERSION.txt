@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v295-clip-channels-video-audio
+DagoMail build stamp: 2026-12-22-dagomail-v296-channel-names
