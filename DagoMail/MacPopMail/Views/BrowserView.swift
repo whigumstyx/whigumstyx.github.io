@@ -43,10 +43,10 @@ struct BrowserView: View {
     /// Window frames used to tell a click inside the address dropdown from a click outside it.
     @State private var addressFieldWindowFrame = CGRect.zero
     @State private var addressDropdownWindowFrame = CGRect.zero
-    /// Address-bar height, used until the page-tab bar frame is known.
+    /// Address-bar height, used to place the recent-URL dropdown below the field.
     @State private var addressBarHeight: CGFloat = 32
-    /// Page-tab bar frame in the window, so the URL dropdown can open below the tabs.
-    @State private var pageTabBarWindowFrame = CGRect.zero
+    /// Create New Tab focuses the URL without opening the list over the tab row.
+    @State private var holdAddressSuggestionsClosed = false
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = BrowserDragPayload.tabPrefix
@@ -802,23 +802,7 @@ struct BrowserView: View {
         .fixedSize(horizontal: false, vertical: true)
         .layoutPriority(1)
         .background(appearance.themeTemplate.chromeBackground)
-        .background(BrowserWindowFrameReader { pageTabBarWindowFrame = $0 })
         .animation(.easeInOut(duration: 0.15), value: showGreenTabRow)
-    }
-
-    /// Drop the suggestion list below the page tabs so a new tab stays visible.
-    /// Window coordinates put the origin at the bottom-left, so the field’s top is `maxY`
-    /// and the tab bar’s bottom edge is `minY`.
-    private var addressDropdownOffsetY: CGFloat {
-        let gap: CGFloat = 6
-        guard addressFieldWindowFrame.height > 1, pageTabBarWindowFrame.height > 1 else {
-            return addressBarHeight + gap
-        }
-        let distance = addressFieldWindowFrame.maxY - pageTabBarWindowFrame.minY
-        guard distance > addressBarHeight else {
-            return addressBarHeight + gap
-        }
-        return distance + gap
     }
 
     /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
@@ -826,8 +810,10 @@ struct BrowserView: View {
         let shape = FolderTabShape()
         return Button {
             pendingAddressBarSelectAll = true
+            holdAddressSuggestionsClosed = true
+            dismissAddressSuggestions()
             session.addHomeTab()
-            addressText = BrowserSessionController.homeURL
+            setAddressText(BrowserSessionController.homeURL)
             focusAddressBarSelectingAll()
         } label: {
             HStack(spacing: 6) {
@@ -1102,6 +1088,12 @@ struct BrowserView: View {
                 .textFieldStyle(.plain)
                 .font(appearance.browserFont)
                 .focused($addressFocused)
+                .onTapGesture {
+                    // A new tab leaves the field focused with the list closed.
+                    // Clicking the field opens the list under the URL.
+                    holdAddressSuggestionsClosed = false
+                    presentAddressSuggestions()
+                }
                 .onSubmit {
                     submitAddress()
                 }
@@ -1111,7 +1103,9 @@ struct BrowserView: View {
                 .onChange(of: addressFocused) { _, focused in
                     if focused {
                         addressQueryEdited = false
-                        presentAddressSuggestions()
+                        if !holdAddressSuggestionsClosed {
+                            presentAddressSuggestions()
+                        }
                         // Select the current URL so the next keystroke replaces it.
                         DispatchQueue.main.async {
                             self.selectAllInAddressField()
@@ -1123,6 +1117,7 @@ struct BrowserView: View {
                             self.focusAddressBarSelectingAll()
                         }
                     } else {
+                        holdAddressSuggestionsClosed = false
                         scheduleAddressSuggestionDismiss()
                     }
                 }
@@ -1171,7 +1166,7 @@ struct BrowserView: View {
             if showAddressSuggestions, !addressSuggestions.isEmpty {
                 addressSuggestionDropdown
                     .background(BrowserWindowFrameReader { addressDropdownWindowFrame = $0 })
-                    .offset(y: addressDropdownOffsetY)
+                    .offset(y: addressBarHeight + 4)
                     .zIndex(40)
             }
         }
@@ -1727,6 +1722,7 @@ struct BrowserView: View {
 
     private func submitAddress() {
         pendingAddressBarSelectAll = false
+        holdAddressSuggestionsClosed = false
         if showAddressSuggestions,
            let id = highlightedSuggestionID,
            let suggestion = addressSuggestions.first(where: { $0.id == id }) {
@@ -1762,6 +1758,11 @@ struct BrowserView: View {
 
     private func handleAddressTextChange() {
         guard addressFocused, !syncingAddressText, !applyingSuggestionPreview else { return }
+        if holdAddressSuggestionsClosed {
+            // New-tab focus keeps the homepage URL selected. Typing replaces it and opens the list.
+            guard addressText != BrowserSessionController.homeURL else { return }
+            holdAddressSuggestionsClosed = false
+        }
         addressQueryEdited = true
         typedAddressQuery = addressText
         presentAddressSuggestions()
@@ -1769,6 +1770,7 @@ struct BrowserView: View {
     }
 
     private func presentAddressSuggestions() {
+        guard !holdAddressSuggestionsClosed else { return }
         showAddressSuggestions = true
         highlightedSuggestionID = defaultSuggestionID
         addressSuggestionKeys.start(
