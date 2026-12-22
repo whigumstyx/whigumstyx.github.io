@@ -50,6 +50,7 @@ enum BrowserPrivacy {
     static func clearNavigationHistory() {
         BrowserSessionController.shared.clearNavigationHistory()
         BrowserVisitHistoryStore.shared.clearAll()
+        BrowserSearchHistoryStore.shared.clearAll()
     }
 
     /// Clears cookies and stored website data for one host (and related records).
@@ -135,7 +136,7 @@ enum BrowserPrivacy {
     static func confirmClearHistoryFromMenu() -> Bool {
         let alert = NSAlert()
         alert.messageText = "Clear browsing history?"
-        alert.informativeText = "Removes Back/Forward history and address autofill visits for every Browser tab. Open tabs and favorites stay. Cookies are kept."
+        alert.informativeText = "Removes Back/Forward history, address autofill visits, and recent searches for every Browser tab. Open tabs and favorites stay. Cookies are kept."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Clear History")
         alert.addButton(withTitle: "Cancel")

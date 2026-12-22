@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v285-timeline-zoom-font
+DagoMail build stamp: 2026-12-22-dagomail-v286-browser-search-dropdown

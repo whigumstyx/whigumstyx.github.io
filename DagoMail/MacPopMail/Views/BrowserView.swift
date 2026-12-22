@@ -28,6 +28,18 @@ struct BrowserView: View {
     /// Keep re-selecting the omnibox after Create New Tab until the web view finishes stealing focus.
     @State private var pendingAddressBarSelectAll = false
     @FocusState private var addressFocused: Bool
+    @ObservedObject private var searchHistory = BrowserSearchHistoryStore.shared
+    @State private var showAddressSuggestions = false
+    @State private var addressQueryEdited = false
+    @State private var syncingAddressText = false
+    @State private var applyingSuggestionPreview = false
+    @State private var addressDropdownHovered = false
+    @State private var typedAddressQuery = ""
+    @State private var relatedSearches: [String] = []
+    @State private var relatedSearchQuery = ""
+    @State private var highlightedSuggestionID: String?
+    @State private var relatedSearchTask: Task<Void, Never>?
+    @State private var addressSuggestionKeys = BrowserAddressSuggestionKeys()
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = BrowserDragPayload.tabPrefix
@@ -68,6 +80,7 @@ struct BrowserView: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 navigationBar
+                    .zIndex(showAddressSuggestions ? 30 : 0)
                 Divider().overlay(appearance.themeTemplate.hairline)
                 favoritesBar
                 Divider().overlay(appearance.themeTemplate.hairline)
@@ -85,6 +98,10 @@ struct BrowserView: View {
             trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
             Task { await BrowserPrivacy.ensureTrackingRuleList() }
         }
+        .onDisappear {
+            addressSuggestionKeys.stop()
+            relatedSearchTask?.cancel()
+        }
         .onChange(of: session.selectedTabID) { _, _ in
             syncAddressFromActiveTab()
             activeBridge.refreshNavigationState()
@@ -95,14 +112,14 @@ struct BrowserView: View {
         .onChange(of: activeBridge.pageURL) { _, url in
             guard let url else { return }
             if Self.isBlankURL(url.absoluteString) {
-                addressText = ""
+                setAddressText("")
                 session.updateActiveTab(url: BrowserSessionController.blankURL, title: activeBridge.pageTitle)
                 if pendingAddressBarSelectAll {
                     focusAddressBarSelectingAll()
                 }
                 return
             }
-            addressText = url.absoluteString
+            setAddressText(url.absoluteString)
             session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
             visitHistory.record(urlString: url.absoluteString, title: activeBridge.pageTitle)
             // Homepage (and other loads) often steal first responder — re-select if requested.
@@ -130,7 +147,7 @@ struct BrowserView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Removes Back/Forward history and address autofill visits. Open tabs and favorites stay. Cookies are kept.")
+            Text("Removes Back/Forward history, address autofill visits, and recent searches. Open tabs and favorites stay. Cookies are kept.")
         }
         .confirmationDialog(
             "Clear browser cache?",
@@ -1073,8 +1090,13 @@ struct BrowserView: View {
                 .onSubmit {
                     submitAddress()
                 }
+                .onChange(of: addressText) { _, _ in
+                    handleAddressTextChange()
+                }
                 .onChange(of: addressFocused) { _, focused in
                     if focused {
+                        addressQueryEdited = false
+                        presentAddressSuggestions()
                         // Select the current URL so the next keystroke replaces it.
                         DispatchQueue.main.async {
                             self.selectAllInAddressField()
@@ -1085,6 +1107,8 @@ struct BrowserView: View {
                             guard self.pendingAddressBarSelectAll else { return }
                             self.focusAddressBarSelectingAll()
                         }
+                    } else {
+                        scheduleAddressSuggestionDismiss()
                     }
                 }
 
@@ -1118,6 +1142,14 @@ struct BrowserView: View {
         .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
         .help("Search or enter an address. Shield/lock open site security. Star saves the page.")
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topLeading) {
+            if showAddressSuggestions, !addressSuggestions.isEmpty {
+                addressSuggestionDropdown
+                    .offset(y: 36)
+                    .zIndex(40)
+            }
+        }
+        .zIndex(showAddressSuggestions ? 40 : 0)
     }
 
     @ViewBuilder
@@ -1305,6 +1337,7 @@ struct BrowserView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
+        .zIndex(showAddressSuggestions ? 30 : 0)
         .contextMenu {
             Button("Add to Favorites") {
                 addCurrentPageToFavorites()
@@ -1657,26 +1690,435 @@ struct BrowserView: View {
             ?? session.activeTab?.urlString
             ?? ""
         if Self.isBlankURL(raw) {
-            addressText = ""
+            setAddressText("")
         } else {
-            addressText = raw
+            setAddressText(raw)
         }
     }
 
     private func submitAddress() {
         pendingAddressBarSelectAll = false
+        if showAddressSuggestions,
+           let id = highlightedSuggestionID,
+           let suggestion = addressSuggestions.first(where: { $0.id == id }) {
+            activateAddressSuggestion(suggestion)
+            return
+        }
         navigate(to: addressText)
+        dismissAddressSuggestions()
         addressFocused = false
     }
 
     private func navigate(to raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if BrowserSearchHistoryStore.isSearchQuery(trimmed) {
+            searchHistory.record(trimmed)
+        }
         let url = BrowserSessionController.resolveURL(from: trimmed)
-        addressText = url.absoluteString
+        setAddressText(url.absoluteString)
         session.updateActiveTab(url: url.absoluteString, title: nil)
         visitHistory.record(urlString: url.absoluteString, title: nil)
         activeBridge.load(url)
+        dismissAddressSuggestions()
+    }
+
+    private func setAddressText(_ value: String) {
+        syncingAddressText = true
+        addressText = value
+        DispatchQueue.main.async {
+            self.syncingAddressText = false
+        }
+    }
+
+    private func handleAddressTextChange() {
+        guard addressFocused, !syncingAddressText, !applyingSuggestionPreview else { return }
+        addressQueryEdited = true
+        typedAddressQuery = addressText
+        presentAddressSuggestions()
+        scheduleRelatedSearches()
+    }
+
+    private func presentAddressSuggestions() {
+        showAddressSuggestions = true
+        highlightedSuggestionID = defaultSuggestionID
+        addressSuggestionKeys.start(
+            onUp: { self.moveSuggestionHighlight(-1) },
+            onDown: { self.moveSuggestionHighlight(1) },
+            onEscape: { self.dismissAddressSuggestions(); self.addressFocused = false }
+        )
+        if addressQueryEdited {
+            scheduleRelatedSearches()
+        }
+    }
+
+    private func scheduleAddressSuggestionDismiss() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            guard !self.addressFocused, !self.addressDropdownHovered else { return }
+            self.dismissAddressSuggestions()
+        }
+    }
+
+    private func dismissAddressSuggestions() {
+        showAddressSuggestions = false
+        highlightedSuggestionID = nil
+        addressSuggestionKeys.stop()
+        relatedSearchTask?.cancel()
+    }
+
+    private var suggestionQuery: String {
+        addressQueryEdited ? typedAddressQuery.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    }
+
+    private var addressSuggestions: [BrowserAddressSuggestion] {
+        let query = suggestionQuery
+        var rows: [BrowserAddressSuggestion] = []
+        var seenSearches = Set<String>()
+
+        for search in searchHistory.matching(query, limit: 6) {
+            let key = search.query.lowercased()
+            seenSearches.insert(key)
+            rows.append(.recentSearch(search.query))
+        }
+
+        if addressQueryEdited, relatedSearchQuery == query {
+            for phrase in relatedSearches where !seenSearches.contains(phrase.lowercased()) {
+                seenSearches.insert(phrase.lowercased())
+                rows.append(.relatedSearch(phrase))
+            }
+        }
+
+        var seenURLs = Set<String>()
+        if query.isEmpty {
+            for visit in visitHistory.suggestions(matching: "", limit: 5) {
+                let key = visit.urlString.lowercased()
+                guard seenURLs.insert(key).inserted else { continue }
+                rows.append(.page(title: visit.displayTitle, url: visit.urlString))
+            }
+        } else {
+            for favorite in favorites.favorites where favoriteMatches(favorite, query: query) {
+                let key = favorite.urlString.lowercased()
+                guard seenURLs.insert(key).inserted else { continue }
+                rows.append(.page(title: favorite.displayTitle, url: favorite.urlString))
+                if seenURLs.count >= 4 { break }
+            }
+            for visit in visitHistory.suggestions(matching: query, limit: 6) {
+                let key = visit.urlString.lowercased()
+                guard seenURLs.insert(key).inserted else { continue }
+                rows.append(.page(title: visit.displayTitle, url: visit.urlString))
+            }
+        }
+
+        let tabMatches = matchingOpenTabs(query: query)
+        if !tabMatches.isEmpty {
+            rows.append(.section("tabs"))
+            rows.append(contentsOf: tabMatches)
+        }
+
+        if !query.isEmpty {
+            rows.append(.search(query))
+        }
+        return rows
+    }
+
+    private var defaultSuggestionID: String? {
+        let rows = addressSuggestions
+        if let search = rows.last(where: { if case .search = $0 { return true }; return false }) {
+            return search.id
+        }
+        return rows.first(where: { !$0.isSection })?.id
+    }
+
+    private func favoriteMatches(_ favorite: BrowserFavorite, query: String) -> Bool {
+        let needle = query.lowercased()
+        return favorite.displayTitle.lowercased().contains(needle)
+            || favorite.urlString.lowercased().contains(needle)
+    }
+
+    private func matchingOpenTabs(query: String) -> [BrowserAddressSuggestion] {
+        let needle = query.lowercased()
+        return session.tabs.compactMap { tab in
+            let url = tab.urlString
+            guard !Self.isBlankURL(url) else { return nil }
+            if !needle.isEmpty {
+                let title = tab.title.lowercased()
+                guard title.contains(needle) || url.lowercased().contains(needle) else { return nil }
+            }
+            let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return .tab(
+                id: tab.id,
+                title: title.isEmpty || title == "New Tab" ? url : title,
+                url: url
+            )
+        }
+        .prefix(query.isEmpty ? 3 : 4)
+        .map { $0 }
+    }
+
+    private func scheduleRelatedSearches() {
+        let query = typedAddressQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        relatedSearchTask?.cancel()
+        guard addressQueryEdited, BrowserSearchHistoryStore.isSearchQuery(query) else {
+            relatedSearches = []
+            relatedSearchQuery = ""
+            return
+        }
+        relatedSearchTask = Task {
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled else { return }
+            let phrases = await BrowserSearchHistoryStore.relatedSearches(for: query)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard self.typedAddressQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+                self.relatedSearches = phrases
+                self.relatedSearchQuery = query
+                if self.highlightedSuggestionID == nil || self.addressSuggestions.contains(where: { $0.id == self.highlightedSuggestionID }) == false {
+                    self.highlightedSuggestionID = self.defaultSuggestionID
+                }
+            }
+        }
+    }
+
+    private func moveSuggestionHighlight(_ delta: Int) {
+        let selectable = addressSuggestions.filter { !$0.isSection }
+        guard !selectable.isEmpty else { return }
+        let current = selectable.firstIndex(where: { $0.id == highlightedSuggestionID }) ?? (delta > 0 ? -1 : 0)
+        let next = (current + delta + selectable.count) % selectable.count
+        let suggestion = selectable[next]
+        highlightedSuggestionID = suggestion.id
+        if let preview = suggestion.previewText {
+            applyingSuggestionPreview = true
+            addressText = preview
+            DispatchQueue.main.async {
+                self.applyingSuggestionPreview = false
+            }
+        }
+    }
+
+    private func activateAddressSuggestion(_ suggestion: BrowserAddressSuggestion) {
+        switch suggestion {
+        case .section:
+            return
+        case .recentSearch(let query), .relatedSearch(let query), .search(let query):
+            navigate(to: query)
+            addressFocused = false
+        case .page(_, let url):
+            navigate(to: url)
+            addressFocused = false
+        case .tab(let id, _, _):
+            session.selectTab(id)
+            syncAddressFromActiveTab()
+            dismissAddressSuggestions()
+            addressFocused = false
+        }
+    }
+
+    private var addressSuggestionDropdown: some View {
+        let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 10
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(addressSuggestions) { suggestion in
+                if suggestion.isSection {
+                    Text(suggestion.sectionTitle)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                        .padding(.bottom, 2)
+                } else {
+                    Button {
+                        activateAddressSuggestion(suggestion)
+                    } label: {
+                        addressSuggestionRow(suggestion, highlighted: suggestion.id == highlightedSuggestionID)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(minWidth: 420, maxWidth: 640, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(Color(nsColor: .windowBackgroundColor))
+                .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
+        )
+        .onHover { hovering in
+            addressDropdownHovered = hovering
+            if !hovering, !addressFocused {
+                scheduleAddressSuggestionDismiss()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func addressSuggestionRow(_ suggestion: BrowserAddressSuggestion, highlighted: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: suggestion.symbolName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 14)
+            switch suggestion {
+            case .page(let title, let url), .tab(_, let title, let url):
+                HStack(spacing: 6) {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text("·")
+                        .foregroundStyle(.secondary)
+                    Text(Self.displaySuggestionURL(url))
+                        .foregroundStyle(appearance.themeTemplate.linkColor)
+                        .lineLimit(1)
+                }
+            case .recentSearch, .relatedSearch:
+                Text(suggestion.rowTitle)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            case .search(let query):
+                Text(query)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text("Search with DuckDuckGo")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            case .section:
+                EmptyView()
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(highlighted ? Color.primary.opacity(0.12) : Color.clear)
+        .contentShape(Rectangle())
+    }
+
+    private static func displaySuggestionURL(_ raw: String) -> String {
+        var text = raw
+        if text.hasPrefix("https://") {
+            text.removeFirst(8)
+        } else if text.hasPrefix("http://") {
+            text.removeFirst(7)
+        }
+        if text.hasPrefix("www.") {
+            text.removeFirst(4)
+        }
+        if text.count > 72 {
+            return String(text.prefix(69)) + "…"
+        }
+        return text
+    }
+}
+
+private enum BrowserAddressSuggestion: Identifiable, Hashable {
+    case recentSearch(String)
+    case relatedSearch(String)
+    case page(title: String, url: String)
+    case tab(id: UUID, title: String, url: String)
+    case section(String)
+    case search(String)
+
+    var id: String {
+        switch self {
+        case .recentSearch(let query): return "recent:\(query.lowercased())"
+        case .relatedSearch(let query): return "related:\(query.lowercased())"
+        case .page(_, let url): return "page:\(url.lowercased())"
+        case .tab(let id, _, _): return "tab:\(id.uuidString)"
+        case .section(let title): return "section:\(title)"
+        case .search(let query): return "search:\(query.lowercased())"
+        }
+    }
+
+    var isSection: Bool {
+        if case .section = self { return true }
+        return false
+    }
+
+    var sectionTitle: String {
+        if case .section(let title) = self { return title }
+        return ""
+    }
+
+    var rowTitle: String {
+        switch self {
+        case .recentSearch(let query), .relatedSearch(let query), .search(let query):
+            return query
+        case .page(let title, _), .tab(_, let title, _):
+            return title
+        case .section(let title):
+            return title
+        }
+    }
+
+    var previewText: String? {
+        switch self {
+        case .recentSearch(let query), .relatedSearch(let query), .search(let query):
+            return query
+        case .page(_, let url), .tab(_, _, let url):
+            return url
+        case .section:
+            return nil
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .recentSearch: return "clock"
+        case .relatedSearch, .search: return "magnifyingglass"
+        case .page: return "globe"
+        case .tab: return "macwindow"
+        case .section: return ""
+        }
+    }
+}
+
+/// Arrow keys and Escape while the Browser address dropdown is open.
+@MainActor
+private final class BrowserAddressSuggestionKeys {
+    private var monitor: Any?
+    private var onUp: (() -> Void)?
+    private var onDown: (() -> Void)?
+    private var onEscape: (() -> Void)?
+
+    func start(onUp: @escaping () -> Void, onDown: @escaping () -> Void, onEscape: @escaping () -> Void) {
+        self.onUp = onUp
+        self.onDown = onDown
+        self.onEscape = onEscape
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if modifiers.contains(.command) || modifiers.contains(.option) || modifiers.contains(.control) {
+                return event
+            }
+            switch event.keyCode {
+            case 126:
+                self.onUp?()
+                return nil
+            case 125:
+                self.onDown?()
+                return nil
+            case 53:
+                self.onEscape?()
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
+    func stop() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        monitor = nil
+        onUp = nil
+        onDown = nil
+        onEscape = nil
     }
 }
 

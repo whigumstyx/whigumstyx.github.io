@@ -1431,7 +1431,7 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 Button("Clear History…") {
                     if BrowserPrivacy.confirmClearHistoryFromMenu() {
-                        browserPrivacyNote = "Browsing history cleared (Back/Forward + autofill)."
+                        browserPrivacyNote = "Browsing history cleared (Back/Forward, autofill, and recent searches)."
                     }
                 }
                 Button("Clear Cache…") {
