@@ -858,7 +858,7 @@ struct BrowserView: View {
         let tabURL = Self.favoriteURL(from: tab.urlString)
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
         let shape = FolderTabShape()
-        let titleMaxWidth: CGFloat = tab.isPinned ? 72 : 140
+        let titleMaxWidth: CGFloat = 140
         let reorderTargeted = tabReorderDropID == tab.id
         let iconColor: Color = {
             if tab.isLocal {
@@ -909,18 +909,27 @@ struct BrowserView: View {
                 session.selectTab(tab.id)
             } label: {
                 HStack(spacing: 6) {
+                    if tab.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(iconColor)
+                            .frame(width: 12, height: 12)
+                            .accessibilityHidden(true)
+                    }
                     BrowserTabFaviconView(
                         bridge: session.bridge(for: tab.id),
-                        isPinned: tab.isPinned,
                         fallbackColor: iconColor
                     )
-                    Text(tab.displayTitle)
-                        .font(.system(size: 11, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
-                        .lineLimit(1)
-                        .frame(maxWidth: titleMaxWidth, alignment: .leading)
+                    if !tab.isPinned {
+                        Text(tab.displayTitle)
+                            .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
+                            .lineLimit(1)
+                            .frame(maxWidth: titleMaxWidth, alignment: .leading)
+                    }
                 }
                 .contentShape(Rectangle())
+                .accessibilityLabel(tab.isPinned ? "Pinned, \(tab.displayTitle)" : tab.displayTitle)
             }
             .buttonStyle(.plain)
 
@@ -2136,10 +2145,9 @@ private struct OptionalURLDragModifier: ViewModifier {
     }
 }
 
-/// Site favicon (or pin/globe fallback) for a browser page tab.
+/// Site favicon (or globe fallback) for a browser page tab.
 private struct BrowserTabFaviconView: View {
     @ObservedObject var bridge: BrowserBridge
-    let isPinned: Bool
     let fallbackColor: Color
 
     var body: some View {
@@ -2152,7 +2160,7 @@ private struct BrowserTabFaviconView: View {
                     .frame(width: 12, height: 12)
                     .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
             } else {
-                Image(systemName: isPinned ? "pin.fill" : "globe")
+                Image(systemName: "globe")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(fallbackColor)
                     .frame(width: 12, height: 12)
@@ -2160,6 +2168,11 @@ private struct BrowserTabFaviconView: View {
         }
         .frame(width: 12, height: 12)
         .accessibilityHidden(true)
+        .onAppear {
+            if bridge.favicon == nil {
+                bridge.refreshFavicon()
+            }
+        }
     }
 }
 
