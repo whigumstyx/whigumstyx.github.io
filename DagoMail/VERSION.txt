@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v307-selection-speed
+DagoMail build stamp: 2026-12-22-dagomail-v308-dropdown-below-tabs

@@ -43,8 +43,10 @@ struct BrowserView: View {
     /// Window frames used to tell a click inside the address dropdown from a click outside it.
     @State private var addressFieldWindowFrame = CGRect.zero
     @State private var addressDropdownWindowFrame = CGRect.zero
-    /// Address-bar height, used to place the recent-URL dropdown below the field.
+    /// Address-bar height, used until the page-tab bar frame is known.
     @State private var addressBarHeight: CGFloat = 32
+    /// Page-tab bar frame in the window, so the URL dropdown can open below the tabs.
+    @State private var pageTabBarWindowFrame = CGRect.zero
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = BrowserDragPayload.tabPrefix
@@ -800,7 +802,23 @@ struct BrowserView: View {
         .fixedSize(horizontal: false, vertical: true)
         .layoutPriority(1)
         .background(appearance.themeTemplate.chromeBackground)
+        .background(BrowserWindowFrameReader { pageTabBarWindowFrame = $0 })
         .animation(.easeInOut(duration: 0.15), value: showGreenTabRow)
+    }
+
+    /// Drop the suggestion list below the page tabs so a new tab stays visible.
+    /// Window coordinates put the origin at the bottom-left, so the field’s top is `maxY`
+    /// and the tab bar’s bottom edge is `minY`.
+    private var addressDropdownOffsetY: CGFloat {
+        let gap: CGFloat = 6
+        guard addressFieldWindowFrame.height > 1, pageTabBarWindowFrame.height > 1 else {
+            return addressBarHeight + gap
+        }
+        let distance = addressFieldWindowFrame.maxY - pageTabBarWindowFrame.minY
+        guard distance > addressBarHeight else {
+            return addressBarHeight + gap
+        }
+        return distance + gap
     }
 
     /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
@@ -1153,7 +1171,7 @@ struct BrowserView: View {
             if showAddressSuggestions, !addressSuggestions.isEmpty {
                 addressSuggestionDropdown
                     .background(BrowserWindowFrameReader { addressDropdownWindowFrame = $0 })
-                    .offset(y: addressBarHeight + 4)
+                    .offset(y: addressDropdownOffsetY)
                     .zIndex(40)
             }
         }
