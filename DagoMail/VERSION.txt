@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v281-video-drop-timeline
+DagoMail build stamp: 2026-12-22-dagomail-v282-video-file-channels

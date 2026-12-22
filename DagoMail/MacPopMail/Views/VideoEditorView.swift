@@ -23,7 +23,7 @@ struct VideoEditorView: View {
                     transportBar
                     Divider().overlay(appearance.themeTemplate.hairline)
                     timelinePane
-                        .frame(minHeight: 160)
+                        .frame(minHeight: 220)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -287,20 +287,20 @@ struct VideoEditorView: View {
             Button {
                 session.moveSelectedTimelineClip(by: -1)
             } label: {
-                Image(systemName: "arrow.left")
+                Image(systemName: "arrow.up")
             }
             .buttonStyle(.borderless)
             .disabled(session.selectedTimelineID == nil)
-            .help("Move clip earlier")
+            .help("Move this file’s channel up")
 
             Button {
                 session.moveSelectedTimelineClip(by: 1)
             } label: {
-                Image(systemName: "arrow.right")
+                Image(systemName: "arrow.down")
             }
             .buttonStyle(.borderless)
             .disabled(session.selectedTimelineID == nil)
-            .help("Move clip later")
+            .help("Move this file’s channel down")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -313,7 +313,7 @@ struct VideoEditorView: View {
                 Text("Timeline")
                     .font(appearance.uiFontHeadline)
                 Spacer(minLength: 0)
-                Text("V1")
+                Text(session.channelOrder.isEmpty ? "No channels" : "\(session.channelOrder.count) channel\(session.channelOrder.count == 1 ? "" : "s")")
                     .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
             }
@@ -321,64 +321,121 @@ struct VideoEditorView: View {
             .padding(.vertical, 6)
 
             GeometryReader { geo in
-                let width = max(geo.size.width - 24, 1)
+                let labelWidth: CGFloat = 92
+                let width = max(geo.size.width - labelWidth - 24, 1)
                 let duration = max(session.timelineDuration, 0.001)
                 let pixelsPerSecond = width / duration
+                let rowHeight: CGFloat = 54
 
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
+                ScrollView {
+                    ZStack(alignment: .topLeading) {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
 
-                    // Ruler ticks (cap count for long timelines)
-                    let tickStep = max(1, Int((duration / 40).rounded(.up)))
-                    let tickSeconds = Array(stride(from: 0, through: Int(duration.rounded(.up)), by: tickStep))
-                    ForEach(tickSeconds, id: \.self) { second in
-                        let x = CGFloat(second) * pixelsPerSecond
-                        Path { path in
-                            path.move(to: CGPoint(x: x, y: 0))
-                            path.addLine(to: CGPoint(x: x, y: 10))
+                        let tickStep = max(1, Int((duration / 40).rounded(.up)))
+                        let tickSeconds = Array(stride(from: 0, through: Int(duration.rounded(.up)), by: tickStep))
+                        ForEach(tickSeconds, id: \.self) { second in
+                            let x = CGFloat(second) * pixelsPerSecond
+                            Path { path in
+                                path.move(to: CGPoint(x: x, y: 0))
+                                path.addLine(to: CGPoint(x: x, y: 10))
+                            }
+                            .stroke(appearance.themeTemplate.hairline.opacity(0.8), lineWidth: 1)
+                            .offset(x: labelWidth + 12, y: 4)
+
+                            Text("\(second)s")
+                                .font(.system(size: 9, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .offset(x: labelWidth + 14 + x, y: 12)
                         }
-                        .stroke(appearance.themeTemplate.hairline.opacity(0.8), lineWidth: 1)
-                        .offset(x: 12, y: 4)
 
-                        Text("\(second)s")
-                            .font(.system(size: 9, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .offset(x: 14 + x, y: 12)
-                    }
-
-                    // Clips
-                    HStack(spacing: 2) {
-                        ForEach(session.timeline) { item in
-                            let clipWidth = max(CGFloat(item.trimmedDuration) * pixelsPerSecond - 2, 28)
-                            timelineClipChip(item, width: clipWidth)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if session.channelOrder.isEmpty {
+                                Text("Drop a video or audio file to add a channel")
+                                    .font(appearance.uiFontCaption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, 12)
+                                    .padding(.top, 32)
+                            } else {
+                                ForEach(Array(session.channelOrder.enumerated()), id: \.element) { index, channelID in
+                                    timelineChannelRow(
+                                        channelID: channelID,
+                                        index: index,
+                                        labelWidth: labelWidth,
+                                        pixelsPerSecond: pixelsPerSecond,
+                                        rowHeight: rowHeight
+                                    )
+                                }
+                            }
                         }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 28)
-                    .padding(.bottom, 12)
+                        .padding(.top, 28)
+                        .padding(.bottom, 10)
+                        .padding(.horizontal, 8)
 
-                    // Playhead
-                    Rectangle()
-                        .fill(Color.red.opacity(0.9))
-                        .frame(width: 2)
-                        .offset(x: 12 + CGFloat(session.playhead) * pixelsPerSecond)
-                        .allowsHitTesting(false)
+                        Rectangle()
+                            .fill(Color.red.opacity(0.9))
+                            .frame(width: 2)
+                            .frame(maxHeight: .infinity)
+                            .offset(x: labelWidth + 12 + CGFloat(session.playhead) * pixelsPerSecond)
+                            .allowsHitTesting(false)
+                    }
+                    .frame(minHeight: max(geo.size.height, 28 + CGFloat(max(session.channelOrder.count, 1)) * (rowHeight + 6) + 16))
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let x = min(max(value.location.x - labelWidth - 12, 0), width)
+                                session.seek(to: TimeInterval(x / pixelsPerSecond))
+                            }
+                    )
                 }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let x = min(max(value.location.x - 12, 0), width)
-                            session.seek(to: TimeInterval(x / pixelsPerSecond))
-                        }
-                )
             }
             .padding(.bottom, 8)
             .padding(.horizontal, 4)
         }
         .background(appearance.themeTemplate.chromeBackground.opacity(0.55))
+    }
+
+    private func timelineChannelRow(
+        channelID: UUID,
+        index: Int,
+        labelWidth: CGFloat,
+        pixelsPerSecond: CGFloat,
+        rowHeight: CGFloat
+    ) -> some View {
+        let items = session.timeline
+            .filter { $0.binClipID == channelID }
+            .sorted { $0.timelineStart < $1.timelineStart }
+        let name = items.first?.displayName ?? "Clip"
+        return HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(channelLabel(channelID: channelID, index: index))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(name)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+            }
+            .frame(width: labelWidth, alignment: .leading)
+
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+                ForEach(items) { item in
+                    let clipWidth = max(CGFloat(item.trimmedDuration) * pixelsPerSecond - 2, 28)
+                    timelineClipChip(item, width: clipWidth)
+                        .offset(x: CGFloat(item.timelineStart) * pixelsPerSecond)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: rowHeight)
+        }
+        .frame(height: rowHeight)
+    }
+
+    private func channelLabel(channelID: UUID, index: Int) -> String {
+        let audioOnly = session.bin.first(where: { $0.id == channelID })?.isAudioOnly == true
+        return audioOnly ? "A\(index + 1)" : "V\(index + 1)"
     }
 
     private func timelineClipChip(_ item: VideoTimelineItem, width: CGFloat) -> some View {
@@ -455,6 +512,8 @@ struct VideoTimelineItem: Identifiable, Equatable {
     var inPoint: TimeInterval
     /// Trim end inside the source media.
     var outPoint: TimeInterval
+    /// Start of this clip on its own channel.
+    var timelineStart: TimeInterval
     let bookmark: Data?
 
     var trimmedDuration: TimeInterval { max(0, outPoint - inPoint) }
@@ -466,6 +525,7 @@ struct VideoTimelineItem: Identifiable, Equatable {
         sourceURL: URL,
         inPoint: TimeInterval,
         outPoint: TimeInterval,
+        timelineStart: TimeInterval = 0,
         bookmark: Data?
     ) {
         self.id = id
@@ -474,6 +534,7 @@ struct VideoTimelineItem: Identifiable, Equatable {
         self.sourceURL = sourceURL
         self.inPoint = inPoint
         self.outPoint = outPoint
+        self.timelineStart = timelineStart
         self.bookmark = bookmark
     }
 }
@@ -486,6 +547,8 @@ final class VideoEditorSession: ObservableObject {
 
     @Published private(set) var bin: [VideoBinClip] = []
     @Published private(set) var timeline: [VideoTimelineItem] = []
+    /// One channel per Project Bin file that has been placed on the timeline.
+    @Published private(set) var channelOrder: [UUID] = []
     @Published var selectedBinID: UUID?
     @Published var selectedTimelineID: UUID?
     @Published private(set) var playhead: TimeInterval = 0
@@ -506,7 +569,7 @@ final class VideoEditorSession: ObservableObject {
     private init() {}
 
     var timelineDuration: TimeInterval {
-        timeline.reduce(0) { $0 + $1.trimmedDuration }
+        timeline.map { $0.timelineStart + $0.trimmedDuration }.max() ?? 0
     }
 
     static func formatTime(_ seconds: TimeInterval) -> String {
@@ -595,15 +658,7 @@ final class VideoEditorSession: ObservableObject {
                 selectedBinID = clip.id
                 added += 1
                 if placeOnTimeline {
-                    let item = VideoTimelineItem(
-                        binClipID: clip.id,
-                        displayName: clip.displayName,
-                        sourceURL: clip.url,
-                        inPoint: 0,
-                        outPoint: clip.duration,
-                        bookmark: clip.bookmark
-                    )
-                    timeline.append(item)
+                    let item = placeClipOnTimeline(from: clip)
                     selectedTimelineID = item.id
                     placed += 1
                 }
@@ -626,7 +681,12 @@ final class VideoEditorSession: ObservableObject {
     func removeFromBin(_ id: UUID) {
         bin.removeAll { $0.id == id }
         timeline.removeAll { $0.binClipID == id }
+        pruneEmptyChannels()
         if selectedBinID == id { selectedBinID = nil }
+        if let selected = selectedTimelineID, !timeline.contains(where: { $0.id == selected }) {
+            selectedTimelineID = nil
+        }
+        playhead = min(playhead, timelineDuration)
         rebuildPlayerComposition()
     }
 
@@ -637,17 +697,9 @@ final class VideoEditorSession: ObservableObject {
 
     func addBinClipToTimeline(_ binID: UUID) {
         guard let clip = bin.first(where: { $0.id == binID }) else { return }
-        let item = VideoTimelineItem(
-            binClipID: clip.id,
-            displayName: clip.displayName,
-            sourceURL: clip.url,
-            inPoint: 0,
-            outPoint: clip.duration,
-            bookmark: clip.bookmark
-        )
-        timeline.append(item)
+        let item = placeClipOnTimeline(from: clip)
         selectedTimelineID = item.id
-        statusMessage = "Added “\(clip.displayName)” to timeline"
+        statusMessage = "Added “\(clip.displayName)” to its own channel"
         lastError = nil
         rebuildPlayerComposition()
     }
@@ -655,6 +707,7 @@ final class VideoEditorSession: ObservableObject {
     func deleteSelectedTimelineClip() {
         guard let id = selectedTimelineID else { return }
         timeline.removeAll { $0.id == id }
+        pruneEmptyChannels()
         selectedTimelineID = nil
         playhead = min(playhead, timelineDuration)
         rebuildPlayerComposition()
@@ -663,20 +716,21 @@ final class VideoEditorSession: ObservableObject {
 
     func moveSelectedTimelineClip(by offset: Int) {
         guard let id = selectedTimelineID,
-              let index = timeline.firstIndex(where: { $0.id == id }) else { return }
+              let item = timeline.first(where: { $0.id == id }),
+              let index = channelOrder.firstIndex(of: item.binClipID) else { return }
         let target = index + offset
-        guard timeline.indices.contains(target) else { return }
-        timeline.swapAt(index, target)
+        guard channelOrder.indices.contains(target) else { return }
+        channelOrder.swapAt(index, target)
         rebuildPlayerComposition()
     }
 
     func splitAtPlayhead() {
-        guard let index = timelineIndex(at: playhead) else {
+        guard let item = timelineClip(at: playhead),
+              let index = timeline.firstIndex(where: { $0.id == item.id }) else {
             statusMessage = "Move the playhead onto a clip to split"
             return
         }
-        let item = timeline[index]
-        let start = startTime(of: item.id) ?? 0
+        let start = item.timelineStart
         let local = playhead - start
         guard local > 0.05, local < item.trimmedDuration - 0.05 else {
             statusMessage = "Playhead is too close to a clip edge"
@@ -691,6 +745,7 @@ final class VideoEditorSession: ObservableObject {
             sourceURL: item.sourceURL,
             inPoint: splitSource,
             outPoint: item.outPoint,
+            timelineStart: item.timelineStart + local,
             bookmark: item.bookmark
         )
         timeline.remove(at: index)
@@ -701,23 +756,61 @@ final class VideoEditorSession: ObservableObject {
     }
 
     func startTime(of id: UUID) -> TimeInterval? {
-        var t: TimeInterval = 0
-        for item in timeline {
-            if item.id == id { return t }
-            t += item.trimmedDuration
-        }
-        return nil
+        timeline.first(where: { $0.id == id })?.timelineStart
     }
 
-    private func timelineIndex(at time: TimeInterval) -> Int? {
-        var t: TimeInterval = 0
-        for (index, item) in timeline.enumerated() {
-            let end = t + item.trimmedDuration
-            if time >= t && time < end { return index }
-            t = end
+    /// Each Project Bin file keeps one channel. A new file starts at time 0 on a new row;
+    /// adding the same file again appends after that file’s last clip.
+    @discardableResult
+    private func placeClipOnTimeline(from clip: VideoBinClip) -> VideoTimelineItem {
+        if !channelOrder.contains(clip.id) {
+            channelOrder.append(clip.id)
         }
-        if let last = timeline.indices.last, abs(time - timelineDuration) < 0.02 {
-            return last
+        let start = timeline
+            .filter { $0.binClipID == clip.id }
+            .map { $0.timelineStart + $0.trimmedDuration }
+            .max() ?? 0
+        let item = VideoTimelineItem(
+            binClipID: clip.id,
+            displayName: clip.displayName,
+            sourceURL: clip.url,
+            inPoint: 0,
+            outPoint: clip.duration,
+            timelineStart: start,
+            bookmark: clip.bookmark
+        )
+        timeline.append(item)
+        return item
+    }
+
+    private func pruneEmptyChannels() {
+        channelOrder.removeAll { channelID in
+            !timeline.contains { $0.binClipID == channelID }
+        }
+    }
+
+    /// Prefer the selected clip when the playhead is inside it; otherwise the topmost channel.
+    private func timelineClip(at time: TimeInterval) -> VideoTimelineItem? {
+        if let selectedID = selectedTimelineID,
+           let selected = timeline.first(where: { $0.id == selectedID }),
+           time >= selected.timelineStart,
+           time < selected.timelineStart + selected.trimmedDuration {
+            return selected
+        }
+        for channelID in channelOrder.reversed() {
+            let hits = timeline.filter { item in
+                item.binClipID == channelID
+                    && time >= item.timelineStart
+                    && time < item.timelineStart + item.trimmedDuration
+            }
+            if let hit = hits.max(by: { $0.timelineStart < $1.timelineStart }) {
+                return hit
+            }
+        }
+        if abs(time - timelineDuration) < 0.02 {
+            return timeline.max(by: {
+                ($0.timelineStart + $0.trimmedDuration) < ($1.timelineStart + $1.trimmedDuration)
+            })
         }
         return nil
     }
@@ -926,58 +1019,101 @@ final class VideoEditorSession: ObservableObject {
 
     private func buildComposition() async throws -> BuiltComposition {
         let composition = AVMutableComposition()
-        guard let videoTrack = composition.addMutableTrack(
-            withMediaType: .video,
-            preferredTrackID: kCMPersistentTrackID_Invalid
-        ),
-        let audioTrack = composition.addMutableTrack(
-            withMediaType: .audio,
-            preferredTrackID: kCMPersistentTrackID_Invalid
-        ) else {
-            throw ExportError.emptyTimeline
-        }
+        let timelineEnd = CMTime(seconds: max(timelineDuration, 0), preferredTimescale: 600)
+        guard timelineEnd.seconds > 0 else { throw ExportError.emptyTimeline }
 
-        var cursor = CMTime.zero
         var renderSize = CGSize(width: 1280, height: 720)
         var hasVideo = false
-        // One layer instruction for the composition track; setTransform at each clip start.
-        let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
-        var pendingTransforms: [(CMTime, CGAffineTransform, CGSize)] = []
+        var insertedMedia = false
+        var layerInstructions: [AVMutableVideoCompositionLayerInstruction] = []
+        var pendingTransforms: [(AVMutableVideoCompositionLayerInstruction, CMTime, CGAffineTransform, CGSize)] = []
 
-        for item in timeline {
-            let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
-            let asset = AVURLAsset(url: fileURL)
-            let inTime = CMTime(seconds: item.inPoint, preferredTimescale: 600)
-            let outTime = CMTime(seconds: item.outPoint, preferredTimescale: 600)
-            let range = CMTimeRange(start: inTime, end: outTime)
-            guard range.duration.seconds > 0 else { continue }
+        // V1 is the bottom layer; later channels composite on top while they have a clip.
+        for channelID in channelOrder {
+            let items = timeline
+                .filter { $0.binClipID == channelID }
+                .sorted { $0.timelineStart < $1.timelineStart }
+            guard !items.isEmpty else { continue }
 
-            if let sourceVideo = try await asset.loadTracks(withMediaType: .video).first {
-                try videoTrack.insertTimeRange(range, of: sourceVideo, at: cursor)
+            var videoTrack: AVMutableCompositionTrack?
+            var audioTrack: AVMutableCompositionTrack?
+            var layer: AVMutableVideoCompositionLayerInstruction?
+            var visibleRanges: [(start: TimeInterval, end: TimeInterval)] = []
 
-                // Phone clips often store pixels rotated; bake preferredTransform so preview
-                // and export are upright instead of sideways.
-                let preferred = try await sourceVideo.load(.preferredTransform)
-                let natural = try await sourceVideo.load(.naturalSize)
-                let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
-                if !hasVideo {
-                    renderSize = upright
-                } else {
-                    renderSize = CGSize(
-                        width: max(renderSize.width, upright.width),
-                        height: max(renderSize.height, upright.height)
-                    )
+            for item in items {
+                let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
+                let asset = AVURLAsset(url: fileURL)
+                let inTime = CMTime(seconds: item.inPoint, preferredTimescale: 600)
+                let outTime = CMTime(seconds: item.outPoint, preferredTimescale: 600)
+                let range = CMTimeRange(start: inTime, end: outTime)
+                guard range.duration.seconds > 0 else { continue }
+                let at = CMTime(seconds: item.timelineStart, preferredTimescale: 600)
+
+                if let sourceVideo = try await asset.loadTracks(withMediaType: .video).first {
+                    if videoTrack == nil {
+                        videoTrack = composition.addMutableTrack(
+                            withMediaType: .video,
+                            preferredTrackID: kCMPersistentTrackID_Invalid
+                        )
+                        if let videoTrack {
+                            layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
+                            layer?.setOpacity(0, at: .zero)
+                        }
+                    }
+                    guard let videoTrack, let layer else { continue }
+                    try videoTrack.insertTimeRange(range, of: sourceVideo, at: at)
+
+                    // Phone clips often store pixels rotated; bake preferredTransform so preview
+                    // and export are upright instead of sideways.
+                    let preferred = try await sourceVideo.load(.preferredTransform)
+                    let natural = try await sourceVideo.load(.naturalSize)
+                    let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
+                    if !hasVideo {
+                        renderSize = upright
+                    } else {
+                        renderSize = CGSize(
+                            width: max(renderSize.width, upright.width),
+                            height: max(renderSize.height, upright.height)
+                        )
+                    }
+                    pendingTransforms.append((layer, at, preferred, natural))
+                    hasVideo = true
+                    insertedMedia = true
+                    let clipEnd = item.timelineStart + range.duration.seconds
+                    if let last = visibleRanges.last, abs(last.end - item.timelineStart) < 0.02 {
+                        visibleRanges[visibleRanges.count - 1].end = clipEnd
+                    } else {
+                        visibleRanges.append((item.timelineStart, clipEnd))
+                    }
                 }
-                pendingTransforms.append((cursor, preferred, natural))
-                hasVideo = true
+                if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
+                    if audioTrack == nil {
+                        audioTrack = composition.addMutableTrack(
+                            withMediaType: .audio,
+                            preferredTrackID: kCMPersistentTrackID_Invalid
+                        )
+                    }
+                    if let audioTrack {
+                        try audioTrack.insertTimeRange(range, of: sourceAudio, at: at)
+                        insertedMedia = true
+                    }
+                }
             }
-            if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
-                try audioTrack.insertTimeRange(range, of: sourceAudio, at: cursor)
+
+            if let layer {
+                for span in visibleRanges {
+                    let start = CMTime(seconds: span.start, preferredTimescale: 600)
+                    let end = CMTime(seconds: span.end, preferredTimescale: 600)
+                    layer.setOpacity(1, at: start)
+                    if CMTimeCompare(end, timelineEnd) < 0 {
+                        layer.setOpacity(0, at: end)
+                    }
+                }
+                layerInstructions.append(layer)
             }
-            cursor = cursor + range.duration
         }
 
-        if cursor == .zero {
+        if !insertedMedia {
             throw ExportError.emptyTimeline
         }
 
@@ -987,18 +1123,19 @@ final class VideoEditorSession: ObservableObject {
         let safeHeight = max(renderSize.height.rounded(), 16)
         let safeRender = CGSize(width: safeWidth, height: safeHeight)
 
-        if hasVideo, safeWidth >= 2, safeHeight >= 2, !pendingTransforms.isEmpty {
-            for (at, preferred, natural) in pendingTransforms {
+        if hasVideo, safeWidth >= 2, safeHeight >= 2, !layerInstructions.isEmpty {
+            for (layer, at, preferred, natural) in pendingTransforms {
                 let fixup = Self.uprightTransform(
                     naturalSize: natural,
                     preferredTransform: preferred,
                     renderSize: safeRender
                 )
-                layerInstruction.setTransform(fixup, at: at)
+                layer.setTransform(fixup, at: at)
             }
             let instruction = AVMutableVideoCompositionInstruction()
-            instruction.timeRange = CMTimeRange(start: .zero, duration: cursor)
-            instruction.layerInstructions = [layerInstruction]
+            let composedDuration = composition.duration.seconds > 0 ? composition.duration : timelineEnd
+            instruction.timeRange = CMTimeRange(start: .zero, duration: composedDuration)
+            instruction.layerInstructions = layerInstructions
             let vc = AVMutableVideoComposition()
             vc.instructions = [instruction]
             vc.renderSize = safeRender

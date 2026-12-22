@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v281/DagoMail-v281.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v282/DagoMail-v282.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v281-video-drop-timeline`
+3. Confirm `VERSION.txt` says `dagomail-v282-video-file-channels`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -42,7 +42,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Links:** http(s) links clicked or opened from mail, Map search, Settings help, Games, Calculator, and pinned-website chrome open in the built-in **Browser** tab (mailto / tel / files still use the system).
 
-**Video Editor:** Top **Video** tab — import clips into the Project Bin (button or **drag files from Finder**). Dragging a video or audio file that can go on the timeline drops it into the Project Bin and onto the timeline at the same time. Then preview with play/scrub, split at the playhead, reorder or delete clips, and **Export…** an MP4. Transport play controls and the clock readout are double size; times use a seven-segment digital face. Inspired by editors like Kdenlive; built natively with AVFoundation (not Flatpak).
+**Video Editor:** Top **Video** tab — import clips into the Project Bin (button or **drag files from Finder**). Dragging a video or audio file that can go on the timeline drops it into the Project Bin and onto the timeline at the same time. Each Project Bin file that goes onto the timeline gets its own row/channel; those channels play together. Then preview with play/scrub, split at the playhead, move a file’s channel up or down, delete clips, and **Export…** an MP4. Transport play controls and the clock readout are double size; times use a seven-segment digital face. Inspired by editors like Kdenlive; built natively with AVFoundation (not Flatpak).
 
 **Audio Editor:** Top **Audio** tab — Audacity-style multi-track waveforms. Import audio (button or **drag files from Finder**), mute/solo tracks without stopping playback, scrub the playhead, split a waveform in place (a line marks the cut), and **Export…** an M4A mix. Drag a split section and drop it on the line that appears between rows, or above / below a row, to put that section on a new channel. Mute, Solo, the speaker icon, and the track time are larger; track times use a seven-segment digital face. Transport play controls and the clock readout are double size. Built natively with AVFoundation.
 
