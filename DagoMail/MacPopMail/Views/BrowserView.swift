@@ -260,7 +260,7 @@ struct BrowserView: View {
                 HStack(spacing: 4) {
                     if favorites.favorites.isEmpty {
                         Text("Drop a URL here — or drag favorites to rearrange")
-                            .font(.system(size: 11))
+                            .font(appearance.browserFavoriteFont)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4)
                     } else {
@@ -328,7 +328,7 @@ struct BrowserView: View {
         .contextMenu {
             favoritesContextMenu
         }
-        .frame(height: 34)
+        .frame(height: max(34, CGFloat(appearance.browserFavoriteFontSize) + 22))
         .fixedSize(horizontal: false, vertical: true)
         .help("Drop a web address to save it. Drag favorites to rearrange.")
     }
@@ -367,10 +367,10 @@ struct BrowserView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: max(9, appearance.browserFavoriteFontSize - 4), weight: .semibold))
                     .foregroundStyle(Color.accentColor.opacity(0.85))
                 Text(favorite.displayTitle)
-                    .font(appearance.browserFont(weight: .medium))
+                    .font(appearance.browserFavoriteFont)
                     .lineLimit(1)
             }
             .padding(.horizontal, 9)
@@ -732,7 +732,10 @@ struct BrowserView: View {
 
     /// Keep page tabs a fixed chrome height so horizontal ScrollViews cannot steal
     /// vertical space from the web view (which pushed the strip mid-window).
-    private static let pageTabBarHeight: CGFloat = 44
+    /// Grows with the page-tab font so larger labels stay inside the strip.
+    private var pageTabBarHeight: CGFloat {
+        max(44, CGFloat(appearance.browserTabFontSize) + 31)
+    }
 
     private var pageTabBar: some View {
         // Second (green) row is omitted entirely when no local saved-page tabs are open —
@@ -755,7 +758,7 @@ struct BrowserView: View {
                 .padding(.bottom, 0)
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
-            .frame(height: Self.pageTabBarHeight)
+            .frame(height: pageTabBarHeight)
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(appearance.themeTemplate.hairline.opacity(showGreenTabRow ? 0.55 : 0.85))
@@ -780,7 +783,7 @@ struct BrowserView: View {
                         .frame(minWidth: geo.size.width, maxHeight: .infinity, alignment: .trailing)
                     }
                 }
-                .frame(height: Self.pageTabBarHeight)
+                .frame(height: pageTabBarHeight)
                 .overlay(alignment: .bottom) {
                     Rectangle()
                         .fill(appearance.themeTemplate.hairline.opacity(0.85))
@@ -810,7 +813,7 @@ struct BrowserView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.secondary)
                 Text("Create New Tab")
-                    .font(appearance.browserFont)
+                    .font(appearance.browserTabFont)
                     .lineLimit(1)
                     .foregroundStyle(Color.primary.opacity(0.85))
             }
@@ -917,7 +920,7 @@ struct BrowserView: View {
                     )
                     if !tab.isPinned {
                         Text(tab.displayTitle)
-                            .font(appearance.browserFont(weight: selected ? .semibold : .regular))
+                            .font(appearance.browserTabFont(weight: selected ? .semibold : .regular))
                             .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
                             .lineLimit(1)
                             .frame(maxWidth: titleMaxWidth, alignment: .leading)
@@ -1142,29 +1145,62 @@ struct BrowserView: View {
     }
 
     private var browserFontPopover: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Browser font")
-                .font(appearance.browserFont(weight: .semibold))
-            Picker("Browser font", selection: $appearance.browserFontName) {
+        VStack(alignment: .leading, spacing: 14) {
+            browserFontControl(
+                title: "URL field",
+                family: $appearance.browserFontName,
+                size: $appearance.browserFontSize,
+                preview: "https://www.spacex.com",
+                previewFont: appearance.browserFont
+            )
+            browserFontControl(
+                title: "Favorites",
+                family: $appearance.browserFavoriteFontName,
+                size: $appearance.browserFavoriteFontSize,
+                preview: "tryingfaith.com",
+                previewFont: appearance.browserFavoriteFont
+            )
+            browserFontControl(
+                title: "Tabs",
+                family: $appearance.browserTabFontName,
+                size: $appearance.browserTabFontSize,
+                preview: "Create New Tab",
+                previewFont: appearance.browserTabFont
+            )
+        }
+        .padding(14)
+        .frame(width: 260, alignment: .leading)
+    }
+
+    private func browserFontControl(
+        title: String,
+        family: Binding<String>,
+        size: Binding<Double>,
+        preview: String,
+        previewFont: Font
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Picker(title + " font", selection: family) {
                 ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                     Text(name).tag(name)
                 }
             }
             .labelsHidden()
             .pickerStyle(.menu)
-            Picker("Browser font size", selection: $appearance.browserFontSize) {
+            Picker(title + " size", selection: size) {
                 ForEach(AppearanceSettings.browserSizes, id: \.self) { value in
                     Text("\(Int(value)) pt").tag(value)
                 }
             }
             .labelsHidden()
             .pickerStyle(.menu)
-            Text("Search or enter address")
-                .font(appearance.browserFont)
-                .foregroundStyle(.secondary)
+            Text(preview)
+                .font(previewFont)
+                .lineLimit(1)
         }
-        .padding(14)
-        .frame(width: 240, alignment: .leading)
     }
 
     @ViewBuilder

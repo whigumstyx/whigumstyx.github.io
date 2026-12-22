@@ -57,12 +57,28 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(timelineFontSize, forKey: Keys.timelineFontSize) }
     }
 
-    /// Built-in Browser chrome: address bar, page tabs, favorites, and the search dropdown.
+    /// Browser URL field.
     @Published var browserFontName: String {
         didSet { UserDefaults.standard.set(browserFontName, forKey: Keys.browserFontName) }
     }
     @Published var browserFontSize: Double {
         didSet { UserDefaults.standard.set(browserFontSize, forKey: Keys.browserFontSize) }
+    }
+
+    /// Browser page tabs, including Create New Tab.
+    @Published var browserTabFontName: String {
+        didSet { UserDefaults.standard.set(browserTabFontName, forKey: Keys.browserTabFontName) }
+    }
+    @Published var browserTabFontSize: Double {
+        didSet { UserDefaults.standard.set(browserTabFontSize, forKey: Keys.browserTabFontSize) }
+    }
+
+    /// Browser favorites bar. Defaults to two sizes above the URL field and tabs.
+    @Published var browserFavoriteFontName: String {
+        didSet { UserDefaults.standard.set(browserFavoriteFontName, forKey: Keys.browserFavoriteFontName) }
+    }
+    @Published var browserFavoriteFontSize: Double {
+        didSet { UserDefaults.standard.set(browserFavoriteFontSize, forKey: Keys.browserFavoriteFontSize) }
     }
 
     /// RGB packed as 0xRRGGBB for the selected-day title color.
@@ -101,7 +117,7 @@ final class AppearanceSettings: ObservableObject {
     static let workspaceTabSizes: [Double] = [13, 14, 15, 16, 17, 18, 19, 20, 22, 24]
     static let calendarSelectedDateSizes: [Double] = [14, 15, 16, 17, 18, 20, 22, 24, 26, 28]
     static let timelineSizes: [Double] = [9, 10, 11, 12, 13, 14, 16, 18, 20, 22]
-    static let browserSizes: [Double] = [11, 12, 13, 14, 15, 16, 18, 20]
+    static let browserSizes: [Double] = [11, 12, 13, 14, 15, 16, 18, 20, 22]
 
     private enum Keys {
         static let bodyFontName = "dagomail.bodyFontName"
@@ -119,6 +135,10 @@ final class AppearanceSettings: ObservableObject {
         static let timelineFontSize = "dagomail.timelineFontSize"
         static let browserFontName = "dagomail.browserFontName"
         static let browserFontSize = "dagomail.browserFontSize"
+        static let browserTabFontName = "dagomail.browserTabFontName"
+        static let browserTabFontSize = "dagomail.browserTabFontSize"
+        static let browserFavoriteFontName = "dagomail.browserFavoriteFontName"
+        static let browserFavoriteFontSize = "dagomail.browserFavoriteFontSize"
         static let themeTemplate = "dagomail.themeTemplate"
     }
 
@@ -153,6 +173,18 @@ final class AppearanceSettings: ObservableObject {
         browserFontName = defaults.string(forKey: Keys.browserFontName) ?? "System"
         let browserSize = defaults.double(forKey: Keys.browserFontSize)
         browserFontSize = browserSize > 0 ? browserSize : 13
+        browserTabFontName = defaults.string(forKey: Keys.browserTabFontName)
+            ?? defaults.string(forKey: Keys.browserFontName)
+            ?? "System"
+        let browserTabSize = defaults.double(forKey: Keys.browserTabFontSize)
+        browserTabFontSize = browserTabSize > 0 ? browserTabSize : (browserSize > 0 ? browserSize : 13)
+        browserFavoriteFontName = defaults.string(forKey: Keys.browserFavoriteFontName)
+            ?? defaults.string(forKey: Keys.browserFontName)
+            ?? "System"
+        let browserFavoriteSize = defaults.double(forKey: Keys.browserFavoriteFontSize)
+        // Two sizes above the URL field and tabs until the favorites size is chosen.
+        let favoriteFallback = (browserSize > 0 ? browserSize : 13) + 2
+        browserFavoriteFontSize = browserFavoriteSize > 0 ? browserFavoriteSize : favoriteFallback
         if defaults.object(forKey: Keys.calendarSelectedDateColorRGB) != nil {
             calendarSelectedDateColorRGB = UInt32(truncatingIfNeeded: defaults.integer(forKey: Keys.calendarSelectedDateColorRGB))
         } else {
@@ -265,6 +297,18 @@ final class AppearanceSettings: ObservableObject {
 
     func browserFont(weight: Font.Weight) -> Font {
         font(named: browserFontName, size: browserFontSize, weight: weight)
+    }
+
+    var browserTabFont: Font {
+        font(named: browserTabFontName, size: browserTabFontSize)
+    }
+
+    func browserTabFont(weight: Font.Weight) -> Font {
+        font(named: browserTabFontName, size: browserTabFontSize, weight: weight)
+    }
+
+    var browserFavoriteFont: Font {
+        font(named: browserFavoriteFontName, size: browserFavoriteFontSize, weight: .medium)
     }
 
     /// Prev/next chevrons beside the selected-day title — tracks the date font size.

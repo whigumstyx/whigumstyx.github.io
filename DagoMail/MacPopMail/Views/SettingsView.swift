@@ -1374,13 +1374,33 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             displayFontPicker(
-                title: "Browser font",
-                help: "Address bar, page tabs, favorites, and the search dropdown.",
+                title: "URL field",
+                help: "Address bar and the search dropdown.",
                 family: $appearance.browserFontName,
                 size: $appearance.browserFontSize,
                 sizes: AppearanceSettings.browserSizes,
                 preview: "Search or enter address",
                 previewFont: appearance.browserFont
+            )
+
+            displayFontPicker(
+                title: "Favorites",
+                help: "Favorites bar. Starts two sizes larger than the URL field and tabs.",
+                family: $appearance.browserFavoriteFontName,
+                size: $appearance.browserFavoriteFontSize,
+                sizes: AppearanceSettings.browserSizes,
+                preview: "tryingfaith.com",
+                previewFont: appearance.browserFavoriteFont
+            )
+
+            displayFontPicker(
+                title: "Tabs",
+                help: "Browser page tabs and Create New Tab.",
+                family: $appearance.browserTabFontName,
+                size: $appearance.browserTabFontSize,
+                sizes: AppearanceSettings.browserSizes,
+                preview: "Create New Tab",
+                previewFont: appearance.browserTabFont
             )
 
             Toggle(
