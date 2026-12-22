@@ -738,35 +738,11 @@ struct BrowserView: View {
     }
 
     private var pageTabBar: some View {
-        // Second (green) row is omitted entirely when no local saved-page tabs are open —
-        // no reserved empty strip.
+        // The green row is omitted entirely when no local saved-page tabs are open —
+        // no reserved empty strip. Regular tabs stay on the lower row.
         let showGreenTabRow = !localPageTabs.isEmpty
         return VStack(spacing: 0) {
-            // Row 1: normal + pinned tabs grow from the left; Create New Tab stays with them.
-            ScrollView(.horizontal, showsIndicators: false) {
-                OverlappingTabLayout(overlap: pageTabOverlap) {
-                    ForEach(Array(regularPageTabs.enumerated()), id: \.element.id) { index, tab in
-                        pageTabChip(tab, index: index)
-                            .zIndex(tabStackZIndex(for: tab, index: index))
-                    }
-                    createNewTabChip
-                        .zIndex(0.5)
-                }
-                .padding(.leading, 8)
-                .padding(.trailing, 10)
-                .padding(.top, 8)
-                .padding(.bottom, 0)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            .frame(height: pageTabBarHeight)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(appearance.themeTemplate.hairline.opacity(showGreenTabRow ? 0.55 : 0.85))
-                    .frame(height: 1)
-                    .allowsHitTesting(false)
-            }
-
-            // Row 2: only when at least one green saved-page tab is open.
+            // Top row: green saved-page tabs, only when at least one is open.
             if showGreenTabRow {
                 GeometryReader { geo in
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -786,10 +762,34 @@ struct BrowserView: View {
                 .frame(height: pageTabBarHeight)
                 .overlay(alignment: .bottom) {
                     Rectangle()
-                        .fill(appearance.themeTemplate.hairline.opacity(0.85))
+                        .fill(appearance.themeTemplate.hairline.opacity(0.55))
                         .frame(height: 1)
                         .allowsHitTesting(false)
                 }
+            }
+
+            // Bottom row: normal + pinned tabs grow from the left; Create New Tab stays with them.
+            ScrollView(.horizontal, showsIndicators: false) {
+                OverlappingTabLayout(overlap: pageTabOverlap) {
+                    ForEach(Array(regularPageTabs.enumerated()), id: \.element.id) { index, tab in
+                        pageTabChip(tab, index: index)
+                            .zIndex(tabStackZIndex(for: tab, index: index))
+                    }
+                    createNewTabChip
+                        .zIndex(0.5)
+                }
+                .padding(.leading, 8)
+                .padding(.trailing, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 0)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .frame(height: pageTabBarHeight)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(appearance.themeTemplate.hairline.opacity(0.85))
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
             }
         }
         // Height follows content: one row when no green tabs, two when any are open.
