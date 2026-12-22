@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-21-dagomail-v276-editor-drop-build
+DagoMail build stamp: 2026-12-21-dagomail-v277-digital-transport

@@ -100,11 +100,13 @@ struct AudioEditorView: View {
     }
 
     private var transportBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 16) {
             Button {
                 session.seekToStart()
             } label: {
                 Image(systemName: "backward.end.fill")
+                    .font(.system(size: 26, weight: .semibold))
+                    .frame(width: 36, height: 36)
             }
             .buttonStyle(.borderless)
             .help("Go to start")
@@ -113,6 +115,8 @@ struct AudioEditorView: View {
                 session.stop()
             } label: {
                 Image(systemName: "stop.fill")
+                    .font(.system(size: 26, weight: .semibold))
+                    .frame(width: 36, height: 36)
             }
             .buttonStyle(.borderless)
             .disabled(session.tracks.isEmpty)
@@ -122,8 +126,8 @@ struct AudioEditorView: View {
                 session.togglePlay()
             } label: {
                 Image(systemName: session.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 28, height: 28)
+                    .font(.system(size: 32, weight: .semibold))
+                    .frame(width: 56, height: 56)
             }
             .buttonStyle(.borderless)
             .disabled(session.tracks.isEmpty)
@@ -133,21 +137,20 @@ struct AudioEditorView: View {
                 session.seekToEnd()
             } label: {
                 Image(systemName: "forward.end.fill")
+                    .font(.system(size: 26, weight: .semibold))
+                    .frame(width: 36, height: 36)
             }
             .buttonStyle(.borderless)
             .help("Go to end")
 
-            Text(AudioEditorSession.formatTime(session.playhead))
-                .font(.system(.body, design: .monospaced))
-                .frame(minWidth: 72, alignment: .trailing)
+            EditorDigitalTimeText(text: AudioEditorSession.formatTime(session.playhead))
 
-            Text("/")
-                .foregroundStyle(.secondary)
+            EditorDigitalTimeText(text: "/", color: .secondary)
 
-            Text(AudioEditorSession.formatTime(session.projectDuration))
-                .font(.system(.body, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 72, alignment: .leading)
+            EditorDigitalTimeText(
+                text: AudioEditorSession.formatTime(session.projectDuration),
+                color: .secondary
+            )
 
             Spacer(minLength: 0)
 
@@ -170,7 +173,7 @@ struct AudioEditorView: View {
             .help("Remove the selected track")
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .background(appearance.themeTemplate.chromeBackground)
     }
 

@@ -69,6 +69,7 @@
 		2C2A683A04E04111AF31E6C5 /* WebsiteWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */; };
 		2C2A683A04E04111AF31E6C6 /* VideoEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */; };
 		2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */; };
+		2C2A683A04E04111AF31E6C9 /* EditorDigitalTimeText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */; };
 		2C2A683A04E04111AF31E6C7 /* DagoMailLinkOpening.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3F /* DagoMailLinkOpening.swift */; };
 		2C2A683A04E04111AF31E693 /* CalendarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */; };
 		2C2A683A04E04111AF31E694 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */; };
@@ -177,6 +178,7 @@
 		A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteWorkspaceView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEditorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorDigitalTimeText.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC3F /* DagoMailLinkOpening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DagoMailLinkOpening.swift; sourceTree = "<group>"; };
 		AADA54B42C3C44CAA33B2A6E /* MacPopMail.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPopMail.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -313,6 +315,7 @@
 				A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */,
 				A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */,
 				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
+				A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */,
 				A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */,
 				A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */,
 				A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */,
@@ -479,6 +482,7 @@
 				2C2A683A04E04111AF31E6C5 /* WebsiteWorkspaceView.swift in Sources */,
 				2C2A683A04E04111AF31E6C6 /* VideoEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,
+				2C2A683A04E04111AF31E6C9 /* EditorDigitalTimeText.swift in Sources */,
 				2C2A683A04E04111AF31E6C7 /* DagoMailLinkOpening.swift in Sources */,
 				2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */,
 				2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */,
