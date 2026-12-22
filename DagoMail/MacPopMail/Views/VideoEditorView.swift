@@ -233,9 +233,10 @@ struct VideoEditorView: View {
                     previewPlaceholder("Building preview…")
                 } else {
                     // First channel is the base layer; later channels stack on top.
+                    // An inactive channel stays visible at 50% opacity instead of hiding.
                     ForEach(session.channelOrder, id: \.self) { channelID in
-                        if session.channelShowsVideo(channelID, at: session.playhead),
-                           let player = session.channelPlayers[channelID] {
+                        if let player = session.channelPlayers[channelID] {
+                            let active = session.selectedChannelID == nil || session.selectedChannelID == channelID
                             PreviewChannelLayer(
                                 channelID: channelID,
                                 player: player,
@@ -246,6 +247,7 @@ struct VideoEditorView: View {
                                 onSelect: { session.selectChannel(channelID) },
                                 onChange: { session.updateLayout($0) }
                             )
+                            .opacity(active ? 1 : 0.5)
                         }
                     }
                 }
@@ -744,6 +746,7 @@ struct VideoEditorView: View {
         .frame(maxWidth: .infinity)
         .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .opacity(session.selectedChannelID == nil || session.selectedChannelID == channelID ? 1 : 0.5)
     }
 
     private func channelResizeHandle(channelID: UUID, rowHeight: CGFloat) -> some View {
