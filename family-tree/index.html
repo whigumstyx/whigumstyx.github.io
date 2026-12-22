@@ -58,23 +58,15 @@ input[type=search]{font:inherit;padding:8px 10px;border:1.5px solid #c4a574;bord
 button:focus-visible,input:focus-visible{outline:2px solid #2f8f9a;outline-offset:2px}
 .results{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .treewrap{position:relative;margin-top:6px}
-.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:#000;box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;perspective:780px}
+.viewport{height:min(70vh,760px);min-height:320px;overflow:hidden;position:relative;border:3px solid #c45c3e;border-radius:16px;background:#000;box-shadow:0 0 0 4px #e4c48a, 0 0 0 7px #5d8f3a;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .stars{display:none}
-.viewport svg{display:block;width:100%;height:100%;position:relative;z-index:1;transform-style:preserve-3d;transition:transform .55s ease;font-family:var(--tree-font),Georgia,serif}
+.viewport svg{display:block;width:100%;height:100%;position:relative;z-index:1;font-family:var(--tree-font),Georgia,serif}
 .flow{pointer-events:none}
 .flow-dot{pointer-events:none}
-.viewport.dragging svg,.viewport.dragging .screen{transition:none}
-#scene .screen{transform-box:fill-box;transform-origin:center;transform-style:preserve-3d;transition:transform .45s ease}
-#scene .slab,#scene .face,#scene .rock{transform-box:fill-box;transform-origin:center;transform-style:preserve-3d}
 #scene .face{filter:drop-shadow(10px 18px 6px rgba(0,0,0,.55))}
 #scene .gloss{opacity:0;transition:opacity .28s ease;pointer-events:none}
 #scene .screen:hover .gloss{opacity:.38}
-#scene .screen:hover .rock{animation:tile-rock 1.15s ease-in-out infinite}
 #scene .screen:hover .face{filter:drop-shadow(10px 18px 6px rgba(0,0,0,.55)) drop-shadow(0 0 8px rgba(255,248,220,.18))}
-@keyframes tile-rock{
-  0%,100%{transform:rotateY(-4.5deg) rotateX(2.2deg)}
-  50%{transform:rotateY(4.5deg) rotateX(-2.2deg)}
-}
 .flight{margin:10px 0 2px}
 .flight-title{margin:0 0 6px;font-family:var(--tree-font),Georgia,serif;font-size:1.2em;color:#8a3b28;font-weight:700}
 .flight-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
@@ -88,8 +80,7 @@ button.on,button.on:hover{background-color:#7a3424;background-image:linear-gradi
 #stage.is-full:not(:fullscreen):not(:-webkit-full-screen){position:fixed;inset:0;z-index:30}
 html:has(#stage.is-full:not(:fullscreen):not(:-webkit-full-screen)){overflow:hidden}
 @media (prefers-reduced-motion:reduce){
-  .viewport svg,#scene .screen{transition:none}
-  #scene .screen:hover .rock{animation:none}
+  #scene .gloss{transition:none}
 }
 .viewport.dragging{cursor:grabbing}
 .popup{position:fixed;inset:0;background:rgba(60,36,24,.4);display:flex;align-items:center;justify-content:center;z-index:50}
@@ -170,7 +161,7 @@ img.portrait{display:block;width:132px;max-height:168px;object-fit:cover;border-
 <div class="treewrap">
 <div id="viewport" class="viewport">
 <canvas id="stars" class="stars" aria-hidden="true"></canvas>
-<svg id="svg" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="card-gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.38" stop-color="#ffffff" stop-opacity=".34"/><stop offset="0.5" stop-color="#ffffff" stop-opacity=".06"/><stop offset="0.62" stop-color="#fff6d2" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient><pattern id="card-paper" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="parchment.jpg" width="1" height="1" preserveAspectRatio="xMidYMid slice"/></pattern><filter id="flow-glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g id="scene"></g></svg>
+<svg id="svg" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="card-gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.38" stop-color="#ffffff" stop-opacity=".34"/><stop offset="0.5" stop-color="#ffffff" stop-opacity=".06"/><stop offset="0.62" stop-color="#fff6d2" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient><pattern id="card-paper" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="parchment.jpg" width="1" height="1" preserveAspectRatio="xMidYMid slice"/></pattern><filter id="flow-glow" x="-120%" y="-120%" width="340%" height="340%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g id="scene"></g></svg>
 </div>
 </div>
 <p class="legend">Stripe colour marks the generation, in the colours of these pictures: terracotta roofs, warm tile, farmland green, sea, sky, then cathedral stone. Below Domenico that runs from his own generation to the sixth. Above him it marks the ancestor generation in the seven-generation report. The number at the right of a box is the person's paragraph number in Document 1; only people with children have one. A box marked "step" is a stepchild of the Genova parent in that family: Sienna, Autumn and Mary Christie are stepchildren of Michael R. Genova, confirmed by Michael.</p>
@@ -627,27 +618,6 @@ function applyView() {
   scene.setAttribute("transform", "translate(" + state.view.x + "," + state.view.y + ") scale(" + state.view.k + ")");
   const stars = $("stars");
   if (stars) stars.style.transform = "translate(" + (state.view.x * 0.15) + "px," + (state.view.y * 0.15) + "px)";
-  if (!reduceMotion) {
-    svg.style.transform = "rotateX(" + (state.gliding ? 16 : 6) + "deg) rotateY(" + (state.yaw || 0) + "deg)";
-    tiltScreens();
-  }
-}
-function tiltScreens() {
-  const r = vpSize();
-  const camX = (r.width / 2 - state.view.x) / state.view.k;
-  const camY = (r.height / 2 - state.view.y) / state.view.k;
-  const faces = scene.querySelectorAll(".screen");
-  for (let i = 0; i < faces.length; i++) {
-    const face = faces[i];
-    const cx = +face.getAttribute("data-cx");
-    const cy = +face.getAttribute("data-cy");
-    const dx = camX - cx, dy = cy - camY;
-    const rotY = Math.max(-28, Math.min(28, dx / 14));
-    const rotX = Math.max(-18, Math.min(18, dy / 20));
-    const dist = Math.hypot(dx, dy);
-    const z = Math.max(-28, 46 - dist / 11);
-    face.style.transform = "translateZ(" + z.toFixed(1) + "px) rotateX(" + rotX.toFixed(2) + "deg) rotateY(" + rotY.toFixed(2) + "deg)";
-  }
 }
 function vpSize() { const r = vp.getBoundingClientRect(); return { width: r.width, height: r.height }; }
 function setViewTo(mode) {
@@ -943,7 +913,7 @@ function drawFlow(seg) {
     const ang = Math.atan2(dy, dx) * 180 / Math.PI;
     const arrow = el("g", { class: "flow-arrow", transform: "translate(" + ax + "," + ay + ") rotate(" + ang + ")" });
     arrow.setAttribute("data-home", arrow.getAttribute("transform"));
-    arrow.appendChild(el("path", { d: "M-4.2,-2.5 L3.2,0 L-4.2,2.5 Z", fill: "#8ee7ff" }));
+    arrow.appendChild(el("path", { d: "M-4.2,-2.5 L3.2,0 L-4.2,2.5 Z", fill: "#e23b2f" }));
     g.appendChild(arrow);
   }
   return g;
@@ -961,8 +931,8 @@ function addFlowDot(g, x1, y1, x2, y2) {
   if (len < 10) return;
   const dur = Math.max(1.6, len / 78);
   const path = "M" + x1 + "," + y1 + " L" + x2 + "," + y2;
-  const tail = 7;
-  const span = Math.min(0.28, 36 / len);
+  const tail = 14;
+  const span = Math.min(0.52, 78 / len);
   for (let i = tail; i >= 0; i--) {
     const t = i / tail;
     const dot = el("g", { class: "flow-dot", filter: "url(#flow-glow)" });
@@ -973,24 +943,24 @@ function addFlowDot(g, x1, y1, x2, y2) {
     motion.setAttribute("begin", (i * span / tail * dur).toFixed(3) + "s");
     dot.appendChild(motion);
     if (i === 0) {
-      const halo = el("circle", { r: 4.2, fill: "#3ad4ff", opacity: "0.45" });
+      const halo = el("circle", { r: 5.4, fill: "#3dff6a", opacity: "0.55" });
       const grow = document.createElementNS("http://www.w3.org/2000/svg", "animate");
       grow.setAttribute("attributeName", "r");
-      grow.setAttribute("values", "2.6;6.2;2.6");
+      grow.setAttribute("values", "3.2;7.6;3.2");
       grow.setAttribute("dur", "1.5s");
       grow.setAttribute("repeatCount", "indefinite");
       halo.appendChild(grow);
       const fade = document.createElementNS("http://www.w3.org/2000/svg", "animate");
       fade.setAttribute("attributeName", "opacity");
-      fade.setAttribute("values", "0.22;0.72;0.22");
+      fade.setAttribute("values", "0.28;0.82;0.28");
       fade.setAttribute("dur", "1.5s");
       fade.setAttribute("repeatCount", "indefinite");
       halo.appendChild(fade);
       dot.appendChild(halo);
-      dot.appendChild(el("circle", { r: 1.8, fill: "#f7fdff" }));
+      dot.appendChild(el("circle", { r: 2.1, fill: "#f3fff6" }));
     } else {
       const fade = (1 - t) * (1 - t);
-      dot.appendChild(el("circle", { r: (1.55 * (1 - t) + 0.28).toFixed(2), fill: "#8eebff", opacity: (0.62 * fade).toFixed(2) }));
+      dot.appendChild(el("circle", { r: (2.05 * (1 - t) + 0.32).toFixed(2), fill: "#6dff8f", opacity: (0.7 * fade).toFixed(2) }));
     }
     g.appendChild(dot);
   }
@@ -1262,19 +1232,15 @@ function renderNode(n, hitset) {
 }
 function wrapScreen(g, n) {
   const face = el("g", { class: "screen" });
-  face.setAttribute("data-cx", String(n.x + n.w / 2));
-  face.setAttribute("data-cy", String(n.y + n.h / 2));
   const slab = el("g", { class: "slab" });
   slab.appendChild(el("rect", { x: 0, y: 0, width: n.w, height: n.h, rx: 8, fill: "#140e0a", "pointer-events": "none" }));
   slab.appendChild(el("rect", { x: 0, y: 0, width: n.w, height: n.h, rx: 8, fill: "#6b5038", "pointer-events": "none" }));
-  slab.style.transform = "translateZ(-22px) translate(7px, 9px)";
+  slab.setAttribute("transform", "translate(7, 9)");
   const front = el("g", { class: "face" });
   while (g.firstChild) front.appendChild(g.firstChild);
   front.appendChild(el("rect", { class: "gloss", x: 1, y: 1, width: Math.max(0, n.w - 2), height: Math.max(0, n.h - 2), rx: 8, fill: "url(#card-gloss)", "pointer-events": "none" }));
-  const rock = el("g", { class: "rock" });
-  rock.appendChild(slab);
-  rock.appendChild(front);
-  face.appendChild(rock);
+  face.appendChild(slab);
+  face.appendChild(front);
   g.appendChild(face);
   return g;
 }
@@ -2192,9 +2158,6 @@ function viewFor(node) {
 function stopMotion() {
   if (flyFrame) cancelAnimationFrame(flyFrame);
   flyFrame = 0;
-  state.gliding = false;
-  state.yaw = 0;
-  vp.classList.remove("gliding");
 }
 function stopTour() {
   if (tourTimer) clearTimeout(tourTimer);
@@ -2209,24 +2172,20 @@ function animateView(to, ms, done) {
   stopZoom();
   stopPan();
   if (reduceMotion) {
-    state.view = to; state.yaw = 0; state.gliding = false; applyView();
+    state.view = to; applyView();
     if (done) done();
     return;
   }
   const from = { k: state.view.k, x: state.view.x, y: state.view.y };
-  const yaw = Math.max(-12, Math.min(12, (to.x - from.x) / 80));
-  state.gliding = true;
-  vp.classList.add("gliding");
   const t0 = performance.now();
   if (flyFrame) cancelAnimationFrame(flyFrame);
   const step = now => {
     const t = Math.min(1, (now - t0) / ms);
     const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     state.view = { k: from.k + (to.k - from.k) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
-    state.yaw = (1 - e) * yaw;
     applyView();
     if (t < 1) flyFrame = requestAnimationFrame(step);
-    else { flyFrame = 0; state.gliding = false; state.yaw = 0; vp.classList.remove("gliding"); applyView(); if (done) done(); }
+    else { flyFrame = 0; applyView(); if (done) done(); }
   };
   flyFrame = requestAnimationFrame(step);
 }
