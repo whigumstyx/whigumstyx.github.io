@@ -314,6 +314,7 @@ struct AudioEditorView: View {
             onToggleMute: { session.toggleMute(track.id) },
             onToggleSolo: { session.toggleSolo(track.id) },
             onGain: { session.setGain(track.id, gain: $0) },
+            onToggleSpeaker: { session.toggleSpeaker(track.id) },
             onRename: { session.renameTrack(track.id, to: $0) },
             onSeek: { session.seek(to: $0) },
             onClipDragChanged: { clipID, locationY in
@@ -380,6 +381,7 @@ private struct AudioTrackRow: View {
     var onToggleMute: () -> Void
     var onToggleSolo: () -> Void
     var onGain: (Float) -> Void
+    var onToggleSpeaker: () -> Void
     var onRename: (String) -> Void
     var onSeek: (TimeInterval) -> Void
     var onClipDragChanged: (UUID, CGFloat) -> Void
@@ -456,10 +458,14 @@ private struct AudioTrackRow: View {
             }
 
             HStack(spacing: 8) {
-                Image(systemName: "speaker.wave.2.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22)
+                Button(action: onToggleSpeaker) {
+                    Image(systemName: track.isSpeakerMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(track.isSpeakerMuted ? Color.orange : Color.secondary)
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help(track.isSpeakerMuted ? "Restore channel volume" : "Turn channel sound off")
                 Slider(
                     value: Binding(
                         get: { Double(track.gain) },
@@ -639,8 +645,12 @@ struct AudioTrack: Identifiable, Hashable {
     var displayName: String
     var clips: [AudioClip]
     var gain: Float
+    /// Volume saved when the speaker icon turns the channel off. Nil while the speaker is on.
+    var speakerMutedGain: Float?
     var isMuted: Bool
     var isSolo: Bool
+
+    var isSpeakerMuted: Bool { speakerMutedGain != nil }
     /// When true for the current mix, the track contributes to playback.
     var isAudible: Bool
 
@@ -653,6 +663,7 @@ struct AudioTrack: Identifiable, Hashable {
         displayName: String,
         clips: [AudioClip],
         gain: Float = 1,
+        speakerMutedGain: Float? = nil,
         isMuted: Bool = false,
         isSolo: Bool = false,
         isAudible: Bool = true
@@ -661,6 +672,7 @@ struct AudioTrack: Identifiable, Hashable {
         self.displayName = displayName
         self.clips = clips
         self.gain = gain
+        self.speakerMutedGain = speakerMutedGain
         self.isMuted = isMuted
         self.isSolo = isSolo
         self.isAudible = isAudible
@@ -846,7 +858,27 @@ final class AudioEditorSession: ObservableObject {
 
     func setGain(_ id: UUID, gain: Float) {
         guard let index = tracks.firstIndex(where: { $0.id == id }) else { return }
-        tracks[index].gain = min(max(gain, 0), 1.5)
+        let next = min(max(gain, 0), 1.5)
+        // A slider refresh can echo the silenced value. Keep the saved volume until the slider moves.
+        if tracks[index].speakerMutedGain != nil, next == 0, tracks[index].gain == 0 {
+            return
+        }
+        tracks[index].gain = next
+        // Moving the slider chooses a new level, so the speaker restore point is no longer used.
+        tracks[index].speakerMutedGain = nil
+        applyMix()
+    }
+
+    /// Speaker icon: silence the channel, then restore the volume it had before.
+    func toggleSpeaker(_ id: UUID) {
+        guard let index = tracks.firstIndex(where: { $0.id == id }) else { return }
+        if let saved = tracks[index].speakerMutedGain {
+            tracks[index].gain = saved
+            tracks[index].speakerMutedGain = nil
+        } else {
+            tracks[index].speakerMutedGain = tracks[index].gain
+            tracks[index].gain = 0
+        }
         applyMix()
     }
 
@@ -920,6 +952,7 @@ final class AudioEditorSession: ObservableObject {
             displayName: source.displayName,
             clips: [clip],
             gain: source.gain,
+            speakerMutedGain: source.speakerMutedGain,
             isMuted: source.isMuted,
             isSolo: source.isSolo
         )

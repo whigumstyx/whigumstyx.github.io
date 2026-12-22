@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v297-audio-export-to-video
+DagoMail build stamp: 2026-12-22-dagomail-v298-speaker-volume-toggle
