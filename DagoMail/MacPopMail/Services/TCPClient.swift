@@ -33,6 +33,17 @@ actor TCPClient {
         }
     }
 
+    /// InputStream and OutputStream are not Sendable. The stream queue owns each use.
+    private final class StreamBox: @unchecked Sendable {
+        let input: InputStream?
+        let output: OutputStream?
+
+        init(input: InputStream?, output: OutputStream?) {
+            self.input = input
+            self.output = output
+        }
+    }
+
     /// Thread-safe one-shot flag for NWConnection callbacks.
     private final class ResumeOnce: @unchecked Sendable {
         private let lock = NSLock()
@@ -84,9 +95,14 @@ actor TCPClient {
         }
         let host = connectedHost
         let allowInsecure = allowInsecureTLS
+        let streams = StreamBox(input: input, output: output)
         buffer.removeAll(keepingCapacity: true)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             streamQueue.async {
+                guard let input = streams.input, let output = streams.output else {
+                    continuation.resume(throwing: TCPError.notConnected)
+                    return
+                }
                 Self.applyStreamTLS(
                     input: input,
                     output: output,
@@ -250,8 +266,13 @@ actor TCPClient {
         }
 
         let allowInsecure = Self.isLoopback(host)
+        let streams = StreamBox(input: input, output: output)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             streamQueue.async {
+                guard let input = streams.input, let output = streams.output else {
+                    continuation.resume(throwing: TCPError.notConnected)
+                    return
+                }
                 if useTLS {
                     Self.applyStreamTLS(
                         input: input,
@@ -296,8 +317,13 @@ actor TCPClient {
 
     private func sendStreams(_ data: Data) async throws {
         guard let output = outputStream else { throw TCPError.notConnected }
+        let streams = StreamBox(input: nil, output: output)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             streamQueue.async {
+                guard let output = streams.output else {
+                    continuation.resume(throwing: TCPError.notConnected)
+                    return
+                }
                 var offset = 0
                 let bytes = [UInt8](data)
                 while offset < bytes.count {
@@ -358,8 +384,13 @@ actor TCPClient {
 
     private func receiveMoreStreams(timeout: TimeInterval) async throws {
         guard let input = inputStream else { throw TCPError.notConnected }
+        let streams = StreamBox(input: input, output: nil)
         let chunk: Data = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             streamQueue.async {
+                guard let input = streams.input else {
+                    continuation.resume(throwing: TCPError.notConnected)
+                    return
+                }
                 let deadline = Date().addingTimeInterval(timeout)
                 var scratch = [UInt8](repeating: 0, count: 64 * 1024)
                 while true {
@@ -428,9 +459,6 @@ actor TCPClient {
             // Proton Mail Bridge uses a local self-signed certificate.
             settings[kCFStreamSSLValidatesCertificateChain as String] = kCFBooleanFalse!
             settings[kCFStreamSSLPeerName as String] = kCFNull!
-            settings[kCFStreamSSLAllowsAnyRoot as String] = kCFBooleanTrue!
-            settings[kCFStreamSSLAllowsExpiredCertificates as String] = kCFBooleanTrue!
-            settings[kCFStreamSSLAllowsExpiredRoots as String] = kCFBooleanTrue!
         }
         if !settings.isEmpty {
             input.setProperty(settings, forKey: kCFStreamPropertySSLSettings as Stream.PropertyKey)

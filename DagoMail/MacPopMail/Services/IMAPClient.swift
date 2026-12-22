@@ -95,7 +95,7 @@ enum IMAPClient {
                 }
             }
         }
-        if let lastError, Self.shouldTryAnotherBridgePort(lastError) {
+        if let previousError = lastError, Self.shouldTryAnotherBridgePort(previousError) {
             for candidate in (1...5).map({ port + $0 }) {
                 for mode in modes {
                     do {
