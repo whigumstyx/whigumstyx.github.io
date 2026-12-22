@@ -611,7 +611,7 @@ struct ContentView: View {
             return Color.primary.opacity(0.1)
         }()
         let borderColor: Color = {
-            if workspaceTabReorderDropID == tab.id || active {
+            if workspaceTabReorderDropID == tab.id {
                 return appearance.mailboxIconColor
             }
             return appearance.themeTemplate.hairline.opacity(0.8)
@@ -639,7 +639,7 @@ struct ContentView: View {
                     shape.fill(fillColor)
                     shape.stroke(
                         borderColor,
-                        lineWidth: (active || workspaceTabReorderDropID == tab.id) ? 1.75 : 1
+                        lineWidth: workspaceTabReorderDropID == tab.id ? 1.75 : 1
                     )
                 }
             }

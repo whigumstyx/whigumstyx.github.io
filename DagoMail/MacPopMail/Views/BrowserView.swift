@@ -838,7 +838,7 @@ struct BrowserView: View {
         return Double(session.tabs.count - index)
     }
 
-    /// Green accent for locally saved page tabs (outline always; fill when selected).
+    /// Green accent for locally saved page tabs (icon and selected fill).
     private var localTabGreen: Color {
         Color(red: 0.22, green: 0.62, blue: 0.32)
     }
@@ -889,20 +889,12 @@ struct BrowserView: View {
             return Color.primary.opacity(0.1)
         }()
         let borderColor: Color = {
-            if tab.isLocal {
-                return localTabGreen
-            }
-            if reorderTargeted || selected {
-                return appearance.mailboxIconColor
+            if reorderTargeted {
+                return tab.isLocal ? localTabGreen : appearance.mailboxIconColor
             }
             return appearance.themeTemplate.hairline.opacity(0.8)
         }()
-        let borderWidth: CGFloat = {
-            if tab.isLocal {
-                return (selected || reorderTargeted) ? 1.75 : 1.35
-            }
-            return (selected || reorderTargeted) ? 1.75 : 1
-        }()
+        let borderWidth: CGFloat = reorderTargeted ? 1.75 : 1
 
         return HStack(spacing: 6) {
             Button {
@@ -1749,7 +1741,7 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var title: String
     /// Pinned tabs stay on the left of the tab bar.
     var isPinned: Bool
-    /// Opened from a locally saved website folder — green outline chrome.
+    /// Opened from a locally saved website folder — green icon and selected fill.
     var isLocal: Bool
 
     init(
