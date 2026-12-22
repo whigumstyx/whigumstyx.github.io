@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v298-speaker-volume-toggle
+DagoMail build stamp: 2026-12-22-dagomail-v299-browser-dropdown-dismiss

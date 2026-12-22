@@ -40,6 +40,9 @@ struct BrowserView: View {
     @State private var highlightedSuggestionID: String?
     @State private var relatedSearchTask: Task<Void, Never>?
     @State private var addressSuggestionKeys = BrowserAddressSuggestionKeys()
+    /// Window frames used to tell a click inside the address dropdown from a click outside it.
+    @State private var addressFieldWindowFrame = CGRect.zero
+    @State private var addressDropdownWindowFrame = CGRect.zero
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = BrowserDragPayload.tabPrefix
@@ -1134,10 +1137,12 @@ struct BrowserView: View {
         .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
         .help("Search or enter an address. Shield/lock open site security. Star saves the page.")
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .topLeading) {
+        .background(BrowserWindowFrameReader { addressFieldWindowFrame = $0 })
+        .overlay(alignment: .bottomLeading) {
             if showAddressSuggestions, !addressSuggestions.isEmpty {
                 addressSuggestionDropdown
-                    .offset(y: 36)
+                    .background(BrowserWindowFrameReader { addressDropdownWindowFrame = $0 })
+                    .alignmentGuide(.bottom) { dimensions in dimensions[.top] }
                     .zIndex(40)
             }
         }
@@ -1740,7 +1745,10 @@ struct BrowserView: View {
         addressSuggestionKeys.start(
             onUp: { self.moveSuggestionHighlight(-1) },
             onDown: { self.moveSuggestionHighlight(1) },
-            onEscape: { self.dismissAddressSuggestions(); self.addressFocused = false }
+            onEscape: { self.dismissAddressSuggestions(); self.addressFocused = false },
+            onMouseDown: { windowPoint in
+                self.dismissAddressSuggestionsIfClickIsOutside(windowPoint)
+            }
         )
         if addressQueryEdited {
             scheduleRelatedSearches()
@@ -1757,8 +1765,28 @@ struct BrowserView: View {
     private func dismissAddressSuggestions() {
         showAddressSuggestions = false
         highlightedSuggestionID = nil
+        addressDropdownHovered = false
+        addressDropdownWindowFrame = .zero
         addressSuggestionKeys.stop()
         relatedSearchTask?.cancel()
+    }
+
+    /// A click outside the address field and its dropdown closes the dropdown.
+    /// The click itself still reaches the page, tab, or button under the pointer.
+    private func dismissAddressSuggestionsIfClickIsOutside(_ windowPoint: CGPoint) {
+        guard showAddressSuggestions else { return }
+        let padding: CGFloat = 2
+        if addressFieldWindowFrame.insetBy(dx: -padding, dy: -padding).contains(windowPoint) {
+            return
+        }
+        // Wait until the dropdown has a real frame so the first click on a row still selects it.
+        guard addressDropdownWindowFrame.width > 1 else { return }
+        if addressDropdownWindowFrame.insetBy(dx: -padding, dy: -padding).contains(windowPoint) {
+            return
+        }
+        pendingAddressBarSelectAll = false
+        dismissAddressSuggestions()
+        addressFocused = false
     }
 
     private var suggestionQuery: String {
@@ -2075,14 +2103,28 @@ private enum BrowserAddressSuggestion: Identifiable, Hashable {
 @MainActor
 private final class BrowserAddressSuggestionKeys {
     private var monitor: Any?
+    private var mouseMonitor: Any?
     private var onUp: (() -> Void)?
     private var onDown: (() -> Void)?
     private var onEscape: (() -> Void)?
+    private var onMouseDown: ((CGPoint) -> Void)?
 
-    func start(onUp: @escaping () -> Void, onDown: @escaping () -> Void, onEscape: @escaping () -> Void) {
+    func start(
+        onUp: @escaping () -> Void,
+        onDown: @escaping () -> Void,
+        onEscape: @escaping () -> Void,
+        onMouseDown: @escaping (CGPoint) -> Void
+    ) {
         self.onUp = onUp
         self.onDown = onDown
         self.onEscape = onEscape
+        self.onMouseDown = onMouseDown
+        if mouseMonitor == nil {
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                self?.onMouseDown?(event.locationInWindow)
+                return event
+            }
+        }
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -2110,10 +2152,57 @@ private final class BrowserAddressSuggestionKeys {
         if let monitor {
             NSEvent.removeMonitor(monitor)
         }
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+        }
         monitor = nil
+        mouseMonitor = nil
         onUp = nil
         onDown = nil
         onEscape = nil
+        onMouseDown = nil
+    }
+}
+
+/// Reports a view’s frame in window coordinates, matching `NSEvent.locationInWindow`.
+private struct BrowserWindowFrameReader: NSViewRepresentable {
+    var onChange: (CGRect) -> Void
+
+    func makeNSView(context: Context) -> BrowserWindowFrameView {
+        let view = BrowserWindowFrameView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ nsView: BrowserWindowFrameView, context: Context) {
+        nsView.onChange = onChange
+        nsView.reportFrame()
+    }
+}
+
+private final class BrowserWindowFrameView: NSView {
+    var onChange: ((CGRect) -> Void)?
+
+    override func layout() {
+        super.layout()
+        reportFrame()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        reportFrame()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    func reportFrame() {
+        guard window != nil else { return }
+        let frame = convert(bounds, to: nil)
+        DispatchQueue.main.async { [weak self] in
+            self?.onChange?(frame)
+        }
     }
 }
 
