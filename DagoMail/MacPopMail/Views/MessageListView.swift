@@ -21,6 +21,9 @@ struct MessageListView: View {
     var onForward: (MailMessage) -> Void
 
     @State private var openSwipeID: UUID?
+    /// Finger-follow offset for the one row currently being swiped.
+    @State private var liveSwipeID: UUID?
+    @State private var liveSwipeOffset: CGFloat = 0
     /// Cached so we don’t re-run conversation grouping on every body access.
     @State private var visibleConversations: [MailConversation] = []
     @State private var threadMembersByLatestID: [UUID: [UUID]] = [:]
@@ -80,7 +83,7 @@ struct MessageListView: View {
         .scrollContentBackground(.hidden)
         .onAppear { rebuildConversations() }
         .onChange(of: folder) { _, _ in
-            openSwipeID = nil
+            closeAllSwipes()
             expandedConversationIDs = []
             rebuildConversations()
         }
@@ -93,6 +96,10 @@ struct MessageListView: View {
             // every selection write made a just-opened swipe snap shut / refuse to reopen.
             if let open = openSwipeID, !newValue.contains(open) {
                 openSwipeID = nil
+                if liveSwipeID == open {
+                    liveSwipeID = nil
+                    liveSwipeOffset = 0
+                }
             }
         }
         .onDeleteCommand {
@@ -123,6 +130,7 @@ struct MessageListView: View {
             showComposeActions: folder != .drafts,
             isSelected: selectedIDs.contains(message.id),
             isOpen: openSwipeID == message.id,
+            liveOffset: liveSwipeID == message.id ? liveSwipeOffset : nil,
             dragPayload: dragPayload(for: message),
             dragPreview: { dragPreview(for: message) },
             onToggleThread: isThreadChild || conversation.count <= 1
@@ -136,8 +144,11 @@ struct MessageListView: View {
                         }
                     }
                 },
+            onLiveSwipe: { offset in
+                beginLiveSwipe(for: message.id, offset: offset)
+            },
             onOpenChange: { open in
-                openSwipeID = open ? message.id : (openSwipeID == message.id ? nil : openSwipeID)
+                settleSwipe(for: message.id, open: open)
             },
             onSelectRow: {
                 selectedIDs = [message.id]
@@ -149,19 +160,19 @@ struct MessageListView: View {
                 } else {
                     onMoveToTrash(ids)
                 }
-                openSwipeID = nil
+                closeAllSwipes()
             },
             onReply: {
                 onReply(message)
-                openSwipeID = nil
+                closeAllSwipes()
             },
             onReplyAll: {
                 onReplyAll(message)
-                openSwipeID = nil
+                closeAllSwipes()
             },
             onForward: {
                 onForward(message)
-                openSwipeID = nil
+                closeAllSwipes()
             }
         )
         .id(message.id)
@@ -184,6 +195,32 @@ struct MessageListView: View {
         .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
         .contextMenu {
             messageContextMenu(for: message)
+        }
+    }
+
+    private func closeAllSwipes() {
+        openSwipeID = nil
+        liveSwipeID = nil
+        liveSwipeOffset = 0
+    }
+
+    private func beginLiveSwipe(for id: UUID, offset: CGFloat) {
+        if let open = openSwipeID, open != id {
+            openSwipeID = nil
+        }
+        liveSwipeID = id
+        liveSwipeOffset = offset
+    }
+
+    private func settleSwipe(for id: UUID, open: Bool) {
+        if liveSwipeID == id {
+            liveSwipeID = nil
+            liveSwipeOffset = 0
+        }
+        if open {
+            openSwipeID = id
+        } else if openSwipeID == id {
+            openSwipeID = nil
         }
     }
 
@@ -411,9 +448,12 @@ private struct SwipeableMessageRow<Preview: View>: View {
     let showComposeActions: Bool
     let isSelected: Bool
     let isOpen: Bool
+    /// Non-nil while this row is the exclusive live swipe (finger-follow).
+    let liveOffset: CGFloat?
     let dragPayload: MailDragPayload
     @ViewBuilder var dragPreview: () -> Preview
     var onToggleThread: (() -> Void)? = nil
+    var onLiveSwipe: (CGFloat) -> Void
     var onOpenChange: (Bool) -> Void
     var onSelectRow: () -> Void
     var onDelete: () -> Void
@@ -422,8 +462,6 @@ private struct SwipeableMessageRow<Preview: View>: View {
     var onForward: () -> Void
 
     @EnvironmentObject private var appearance: AppearanceSettings
-    @State private var offset: CGFloat = 0
-    @State private var isDragging = false
     /// After a swipe settles, keep `.draggable` off briefly so DnD can’t steal the next left-swipe.
     @State private var dragCooldownUntil: Date = .distantPast
 
@@ -435,14 +473,16 @@ private struct SwipeableMessageRow<Preview: View>: View {
         return 52 + 16
     }
 
+    private var isDragging: Bool { liveOffset != nil }
+
     /// Actions exist in the tree only while this row is revealing/open.
     private var showsActions: Bool {
-        isOpen || isDragging || offset < -1
+        isOpen || isDragging || clampedOffset < -1
     }
 
     /// When open, the slid message must not eat clicks meant for Reply/Delete.
     private var messageBlocksActions: Bool {
-        isOpen || offset < -(revealWidth * 0.4)
+        isOpen || clampedOffset < -(revealWidth * 0.4)
     }
 
     var body: some View {
@@ -458,6 +498,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { rowChrome }
                 .offset(x: clampedOffset)
+                .animation(isDragging ? nil : swipeRowSettleAnimation, value: clampedOffset)
                 .allowsHitTesting(!messageBlocksActions)
         }
         .padding(.horizontal, 6)
@@ -479,13 +520,11 @@ private struct SwipeableMessageRow<Preview: View>: View {
                         var transaction = Transaction()
                         transaction.disablesAnimations = true
                         withTransaction(transaction) {
-                            isDragging = true
                             dragCooldownUntil = .distantFuture
-                            offset = min(0, max(-revealWidth, translation))
+                            onLiveSwipe(min(0, max(-revealWidth, translation)))
                         }
                     },
                     onEnded: { translation, predicted in
-                        isDragging = false
                         finishSwipe(translation: translation, predicted: predicted)
                         armDragCooldown()
                     },
@@ -494,24 +533,19 @@ private struct SwipeableMessageRow<Preview: View>: View {
                     },
                     onDismiss: {
                         close()
+                    },
+                    onCancelled: {
+                        close()
                     }
                 )
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .allowsHitTesting(false)
             }
         }
-        .onAppear {
-            syncOffsetToOpenState(animated: false)
-        }
         .onChange(of: isOpen) { _, open in
             if !open {
-                isDragging = false
                 armDragCooldown()
             }
-            syncOffsetToOpenState(animated: true)
-        }
-        .onChange(of: revealWidth) { _, _ in
-            syncOffsetToOpenState(animated: false)
         }
         .onChange(of: isSelected) { _, selected in
             if !selected && isOpen {
@@ -521,11 +555,14 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 
     private var clampedOffset: CGFloat {
-        min(0, max(-revealWidth, offset))
+        if let liveOffset {
+            return min(0, max(-revealWidth, liveOffset))
+        }
+        return isOpen ? -revealWidth : 0
     }
 
     private var canDragMessage: Bool {
-        !isOpen && !isDragging && offset > -1 && Date() >= dragCooldownUntil
+        !isOpen && !isDragging && clampedOffset > -1 && Date() >= dragCooldownUntil
     }
 
     private func armDragCooldown() {
@@ -571,31 +608,11 @@ private struct SwipeableMessageRow<Preview: View>: View {
             )
     }
 
-    private func syncOffsetToOpenState(animated: Bool) {
-        let target: CGFloat = isOpen ? -revealWidth : 0
-        guard abs(offset - target) > 0.5 else { return }
-        if animated {
-            withAnimation(swipeRowSettleAnimation) {
-                offset = target
-            }
-        } else {
-            offset = target
-        }
-    }
-
     private func finishSwipe(translation: CGFloat, predicted: CGFloat) {
         let current = min(0, max(-revealWidth, translation))
         let projected = min(0, max(-revealWidth, predicted))
-        let shouldOpen = projected < -(revealWidth * 0.45) || current < -(revealWidth * 0.45)
-        // Explicit ease-in/out settle after the finger lifts.
-        withAnimation(swipeRowSettleAnimation) {
-            if shouldOpen {
-                offset = -revealWidth
-            } else {
-                offset = 0
-            }
-        }
-        // Keep openSwipeID in sync outside the animation block so neighbors dismiss cleanly.
+        let shouldOpen = projected < -(revealWidth * 0.32) || current < -(revealWidth * 0.32)
+        // Parent owns the offset, so only one row can stay revealed.
         onOpenChange(shouldOpen)
     }
 
@@ -666,11 +683,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 
     private func close() {
-        withAnimation(swipeRowSettleAnimation) {
-            offset = 0
-            onOpenChange(false)
-        }
-        isDragging = false
+        onOpenChange(false)
         armDragCooldown()
     }
 }
