@@ -39,8 +39,10 @@ struct AudioEditorView: View {
                     .allowsHitTesting(false)
             }
         }
-        .dropDestination(for: URL.self, isTargeted: $isFileDropTargeted) { urls, _ in
+        .dropDestination(for: URL.self) { urls, _ in
             session.importDroppedURLs(urls)
+        } isTargeted: { targeted in
+            isFileDropTargeted = targeted
         }
         .onDisappear {
             session.pause()
@@ -805,16 +807,17 @@ final class AudioEditorSession: ObservableObject {
     }
 
     private static func runExport(_ export: AVAssetExportSession) async throws {
+        let box = ExportSessionBox(export)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            export.exportAsynchronously {
-                switch export.status {
+            box.session.exportAsynchronously {
+                switch box.session.status {
                 case .completed:
                     continuation.resume()
                 case .cancelled:
                     continuation.resume(throwing: AudioExportError.cancelled)
                 default:
                     continuation.resume(
-                        throwing: export.error
+                        throwing: box.session.error
                             ?? NSError(
                                 domain: "DagoMail.AudioEditor",
                                 code: 1,
@@ -951,11 +954,19 @@ final class AudioEditorSession: ObservableObject {
             let t = Float(i) / Float(max(sampleCount - 1, 1))
             return 0.12 + 0.2 * abs(sin(t * 18))
         }
+        let asset = AVURLAsset(url: url)
+        let track: AVAssetTrack?
+        do {
+            track = try await asset.loadTracks(withMediaType: .audio).first
+        } catch {
+            return placeholder
+        }
+        guard let track else { return placeholder }
+        let box = PeakLoadBox(asset: asset, track: track)
+
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                let asset = AVURLAsset(url: url)
-                guard let track = asset.tracks(withMediaType: .audio).first,
-                      let reader = try? AVAssetReader(asset: asset) else {
+                guard let reader = try? AVAssetReader(asset: box.asset) else {
                     continuation.resume(returning: placeholder)
                     return
                 }
@@ -966,7 +977,7 @@ final class AudioEditorSession: ObservableObject {
                     AVLinearPCMBitDepthKey: 32,
                     AVLinearPCMIsNonInterleaved: false,
                 ]
-                let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+                let output = AVAssetReaderTrackOutput(track: box.track, outputSettings: settings)
                 output.alwaysCopiesSampleData = false
                 guard reader.canAdd(output) else {
                     continuation.resume(returning: placeholder)
@@ -1018,5 +1029,22 @@ final class AudioEditorSession: ObservableObject {
                 continuation.resume(returning: peaks)
             }
         }
+    }
+}
+
+/// AVAssetExportSession is not Sendable; the export callback runs on AVFoundation’s queue.
+private final class ExportSessionBox: @unchecked Sendable {
+    let session: AVAssetExportSession
+    init(_ session: AVAssetExportSession) {
+        self.session = session
+    }
+}
+
+private final class PeakLoadBox: @unchecked Sendable {
+    let asset: AVURLAsset
+    let track: AVAssetTrack
+    init(asset: AVURLAsset, track: AVAssetTrack) {
+        self.asset = asset
+        self.track = track
     }
 }

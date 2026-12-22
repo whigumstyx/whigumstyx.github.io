@@ -48,8 +48,10 @@ struct VideoEditorView: View {
                     .allowsHitTesting(false)
             }
         }
-        .dropDestination(for: URL.self, isTargeted: $isFileDropTargeted) { urls, _ in
+        .dropDestination(for: URL.self) { urls, _ in
             session.importDroppedURLs(urls)
+        } isTargeted: { targeted in
+            isFileDropTargeted = targeted
         }
         .onDisappear {
             session.pause()
@@ -823,16 +825,17 @@ final class VideoEditorSession: ObservableObject {
 
     /// macOS 14–compatible wrapper around `exportAsynchronously`.
     private static func runExport(_ export: AVAssetExportSession) async throws {
+        let box = ExportSessionBox(export)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            export.exportAsynchronously {
-                switch export.status {
+            box.session.exportAsynchronously {
+                switch box.session.status {
                 case .completed:
                     continuation.resume()
                 case .cancelled:
                     continuation.resume(throwing: ExportError.cancelled)
                 default:
                     continuation.resume(
-                        throwing: export.error
+                        throwing: box.session.error
                             ?? NSError(
                                 domain: "DagoMail.VideoEditor",
                                 code: 1,
@@ -1120,5 +1123,13 @@ private struct VideoEditorPlayerView: NSViewRepresentable {
     static func dismantleNSView(_ nsView: AVPlayerView, coordinator: ()) {
         nsView.player?.pause()
         nsView.player = nil
+    }
+}
+
+/// AVAssetExportSession is not Sendable; the export callback runs on AVFoundation’s queue.
+private final class ExportSessionBox: @unchecked Sendable {
+    let session: AVAssetExportSession
+    init(_ session: AVAssetExportSession) {
+        self.session = session
     }
 }
