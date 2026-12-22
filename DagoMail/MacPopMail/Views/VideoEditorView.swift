@@ -12,6 +12,13 @@ struct VideoEditorView: View {
     @State private var channelResizeBases: [UUID: CGFloat] = [:]
     @State private var clipEdit: TimelineClipEdit?
     @State private var frozenTimelineDuration: TimeInterval?
+    /// 1 fits the whole timeline in the window. Larger values expand it past the window.
+    @State private var timelineZoom: CGFloat = 1
+    @State private var timelineScrollX: CGFloat = 0
+    @State private var timelineViewportWidth: CGFloat = 1
+    @State private var playheadDragActive = false
+    @State private var playheadDragViewportX: CGFloat = 0
+    @State private var playheadEdgeDirection: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -335,10 +342,47 @@ struct VideoEditorView: View {
 
     private var timelinePane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("Timeline")
                     .font(appearance.uiFontHeadline)
+                Picker("Font", selection: $appearance.timelineFontName) {
+                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 148)
+                .help("Timeline font")
+
+                Picker("Size", selection: $appearance.timelineFontSize) {
+                    ForEach(AppearanceSettings.timelineSizes, id: \.self) { size in
+                        Text("\(Int(size))").tag(size)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 64)
+                .help("Timeline font size")
+
                 Spacer(minLength: 0)
+
+                Button {
+                    contractTimeline()
+                } label: {
+                    Image(systemName: "minus.magnifyingglass")
+                }
+                .buttonStyle(.borderless)
+                .disabled(timelineZoom <= 1.001)
+                .help("Contract the timeline")
+
+                Button {
+                    expandTimeline()
+                } label: {
+                    Image(systemName: "plus.magnifyingglass")
+                }
+                .buttonStyle(.borderless)
+                .disabled(timelineZoom >= 32)
+                .help("Expand the timeline")
+
                 Text(session.channelOrder.isEmpty ? "No channels" : "\(session.channelOrder.count) channel\(session.channelOrder.count == 1 ? "" : "s")")
                     .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
@@ -347,21 +391,25 @@ struct VideoEditorView: View {
             .padding(.vertical, 6)
 
             GeometryReader { geo in
-                let labelWidth: CGFloat = 168
-                let width = max(geo.size.width - labelWidth - 24, 1)
+                let labelWidth = max(168, CGFloat(appearance.timelineFontSize) * 12)
+                let viewportTrackWidth = max(geo.size.width - labelWidth - 24, 1)
                 let duration = max(frozenTimelineDuration ?? session.timelineDuration, 0.001)
-                let pixelsPerSecond = width / duration
+                let trackWidth = viewportTrackWidth * timelineZoom
+                let pixelsPerSecond = trackWidth / duration
+                let contentWidth = labelWidth + 24 + trackWidth
+                let maxScroll = max(0, contentWidth - geo.size.width)
                 let rowsHeight = session.channelOrder.reduce(CGFloat(0)) { partial, channelID in
                     partial + session.rowHeight(for: channelID) + 10
                 }
+                let visibleSeconds = duration / max(Double(timelineZoom), 1)
+                let tickStep = max(1, Int((visibleSeconds / 12).rounded(.up)))
+                let tickSeconds = Array(stride(from: 0, through: Int(duration.rounded(.up)), by: tickStep))
 
-                ScrollView {
+                ScrollView(.vertical) {
                     ZStack(alignment: .topLeading) {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(Color.primary.opacity(0.06))
 
-                        let tickStep = max(1, Int((duration / 40).rounded(.up)))
-                        let tickSeconds = Array(stride(from: 0, through: Int(duration.rounded(.up)), by: tickStep))
                         ForEach(tickSeconds, id: \.self) { second in
                             let x = CGFloat(second) * pixelsPerSecond
                             Path { path in
@@ -372,7 +420,7 @@ struct VideoEditorView: View {
                             .offset(x: labelWidth + 12, y: 4)
 
                             Text("\(second)s")
-                                .font(.system(size: 9, weight: .medium).monospacedDigit())
+                                .font(appearance.timelineCaptionFont.monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .offset(x: labelWidth + 14 + x, y: 12)
                         }
@@ -380,7 +428,7 @@ struct VideoEditorView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             if session.channelOrder.isEmpty {
                                 Text("Drop a video or audio file to add a channel")
-                                    .font(appearance.uiFontCaption)
+                                    .font(appearance.timelineCaptionFont)
                                     .foregroundStyle(.secondary)
                                     .padding(.leading, 12)
                                     .padding(.top, 32)
@@ -407,15 +455,59 @@ struct VideoEditorView: View {
                             .offset(x: labelWidth + 12 + CGFloat(session.playhead) * pixelsPerSecond)
                             .allowsHitTesting(false)
                     }
+                    .frame(width: contentWidth, alignment: .leading)
                     .frame(minHeight: max(geo.size.height, 28 + max(rowsHeight, 64) + 16))
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
                                 guard clipEdit == nil else { return }
-                                let x = min(max(value.location.x - labelWidth - 12, 0), width)
+                                playheadDragActive = true
+                                let viewportX = value.location.x - timelineScrollX
+                                playheadDragViewportX = viewportX
+                                updatePlayheadEdgeDirection(
+                                    viewportX: viewportX,
+                                    viewportWidth: geo.size.width,
+                                    maxScroll: maxScroll
+                                )
+                                let x = min(max(value.location.x - labelWidth - 12, 0), trackWidth)
                                 session.seek(to: TimeInterval(x / pixelsPerSecond))
                             }
+                            .onEnded { _ in
+                                playheadDragActive = false
+                                playheadEdgeDirection = 0
+                            }
+                    )
+                    .offset(x: -min(timelineScrollX, maxScroll))
+                    .frame(width: geo.size.width, alignment: .leading)
+                    .clipped()
+                }
+                .background(
+                    TimelineHorizontalScrollCatcher { delta in
+                        guard timelineZoom > 1.001 else { return }
+                        timelineScrollX = min(max(timelineScrollX + delta, 0), maxScroll)
+                    }
+                )
+                .onAppear {
+                    timelineViewportWidth = geo.size.width
+                    timelineScrollX = min(timelineScrollX, maxScroll)
+                }
+                .onChange(of: geo.size.width) { _, newWidth in
+                    timelineViewportWidth = newWidth
+                    let nextTrack = max(newWidth - labelWidth - 24, 1) * timelineZoom
+                    let nextMax = max(0, labelWidth + 24 + nextTrack - newWidth)
+                    timelineScrollX = min(timelineScrollX, nextMax)
+                }
+                .onChange(of: timelineZoom) { _, _ in
+                    timelineScrollX = min(timelineScrollX, maxScroll)
+                }
+                .onReceive(Timer.publish(every: 0.03, on: .main, in: .common).autoconnect()) { _ in
+                    scrollTimelineForPlayheadEdge(
+                        labelWidth: labelWidth,
+                        trackWidth: trackWidth,
+                        pixelsPerSecond: pixelsPerSecond,
+                        viewportWidth: geo.size.width,
+                        maxScroll: maxScroll
                     )
                 }
             }
@@ -423,6 +515,57 @@ struct VideoEditorView: View {
             .padding(.horizontal, 4)
         }
         .background(appearance.themeTemplate.chromeBackground.opacity(0.55))
+    }
+
+    private func expandTimeline() {
+        timelineZoom = min(32, timelineZoom * 1.5)
+    }
+
+    private func contractTimeline() {
+        timelineZoom = max(1, timelineZoom / 1.5)
+        if timelineZoom <= 1.001 {
+            timelineZoom = 1
+            timelineScrollX = 0
+        }
+    }
+
+    private func updatePlayheadEdgeDirection(viewportX: CGFloat, viewportWidth: CGFloat, maxScroll: CGFloat) {
+        let edge: CGFloat = 36
+        guard timelineZoom > 1.001, maxScroll > 0 else {
+            playheadEdgeDirection = 0
+            return
+        }
+        if viewportX >= viewportWidth - edge, timelineScrollX < maxScroll - 0.5 {
+            playheadEdgeDirection = 1
+        } else if viewportX <= edge, timelineScrollX > 0.5 {
+            playheadEdgeDirection = -1
+        } else {
+            playheadEdgeDirection = 0
+        }
+    }
+
+    private func scrollTimelineForPlayheadEdge(
+        labelWidth: CGFloat,
+        trackWidth: CGFloat,
+        pixelsPerSecond: CGFloat,
+        viewportWidth: CGFloat,
+        maxScroll: CGFloat
+    ) {
+        guard playheadDragActive, playheadEdgeDirection != 0, clipEdit == nil else { return }
+        let next = min(max(timelineScrollX + playheadEdgeDirection * 16, 0), maxScroll)
+        guard abs(next - timelineScrollX) > 0.1 else {
+            playheadEdgeDirection = 0
+            return
+        }
+        timelineScrollX = next
+        // Pointer stays at the window edge, so the time under it moves opposite the drag.
+        let contentX = playheadDragViewportX + timelineScrollX
+        let trackX = min(max(contentX - labelWidth - 12, 0), trackWidth)
+        session.seek(to: TimeInterval(trackX / max(pixelsPerSecond, 0.001)))
+        if timelineScrollX <= 0.5 || timelineScrollX >= maxScroll - 0.5 {
+            playheadEdgeDirection = 0
+        }
+        _ = viewportWidth
     }
 
     private func timelineChannelRow(
@@ -442,10 +585,10 @@ struct VideoEditorView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
                         Text(channelLabel(channelID: channelID, index: index))
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(appearance.timelineCaptionFont)
                             .foregroundStyle(.secondary)
                         Text(name)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(appearance.timelineFont)
                             .lineLimit(1)
                     }
                     channelVideoPreview(channelID: channelID, height: max(rowHeight - 22, 28))
@@ -555,10 +698,10 @@ struct VideoEditorView: View {
         return ZStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayName)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(appearance.timelineFont)
                     .lineLimit(1)
                 Text(VideoEditorSession.formatTime(item.trimmedDuration))
-                    .font(.system(size: 9).monospacedDigit())
+                    .font(appearance.timelineCaptionFont.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)
@@ -1895,6 +2038,64 @@ private struct VideoEditorPlayerView: NSViewRepresentable {
     static func dismantleNSView(_ nsView: AVPlayerView, coordinator: ()) {
         nsView.player?.pause()
         nsView.player = nil
+    }
+}
+
+/// Horizontal trackpad swipes pan a timeline that extends past its window.
+private struct TimelineHorizontalScrollCatcher: NSViewRepresentable {
+    var onScroll: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.onScroll = onScroll
+        return view
+    }
+
+    func updateNSView(_ nsView: CatcherView, context: Context) {
+        nsView.onScroll = onScroll
+    }
+
+    static func dismantleNSView(_ nsView: CatcherView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class CatcherView: NSView {
+        var onScroll: ((CGFloat) -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                removeMonitor()
+            } else {
+                installMonitor()
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func installMonitor() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, self.window != nil else { return event }
+                let point = self.convert(event.locationInWindow, from: nil)
+                guard self.bounds.contains(point) else { return event }
+                let dx = event.scrollingDeltaX
+                let dy = event.scrollingDeltaY
+                guard abs(dx) > abs(dy), abs(dx) > 0.1 else { return event }
+                self.onScroll?(-dx)
+                return nil
+            }
+        }
+
+        deinit {
+            removeMonitor()
+        }
     }
 }
 
