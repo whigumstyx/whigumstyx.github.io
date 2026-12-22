@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v286-browser-search-dropdown
+DagoMail build stamp: 2026-12-22-dagomail-v287-green-tab-fill

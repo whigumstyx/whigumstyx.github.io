@@ -852,19 +852,9 @@ struct BrowserView: View {
         Double(session.tabs.count - index)
     }
 
-    /// Green accent for locally saved page tabs (icon and selected fill).
+    /// Green accent for locally saved page tabs.
     private var localTabGreen: Color {
         Color(red: 0.22, green: 0.62, blue: 0.32)
-    }
-
-    private var localTabSelectedFill: Color {
-        Color(red: 0.78, green: 0.93, blue: 0.80).opacity(
-            appearance.preferredColorScheme == .dark
-                || appearance.themeTemplate == .italian
-                || appearance.themeTemplate == .tron
-                ? 0.35
-                : 0.92
-        )
     }
 
     private func pageTabChip(_ tab: BrowserTabItem, index: Int) -> some View {
@@ -887,9 +877,6 @@ struct BrowserView: View {
                     : appearance.mailboxIconColor.opacity(0.22)
             }
             if selected {
-                if tab.isLocal {
-                    return localTabSelectedFill
-                }
                 // Lifted plate so the active tab reads as the front folder card.
                 return Color(nsColor: .controlBackgroundColor).opacity(
                     appearance.preferredColorScheme == .dark
@@ -2180,7 +2167,7 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var title: String
     /// Pinned tabs stay on the left of the tab bar.
     var isPinned: Bool
-    /// Opened from a locally saved website folder — green icon and selected fill.
+    /// Opened from a locally saved website folder — green icon.
     var isLocal: Bool
 
     init(
