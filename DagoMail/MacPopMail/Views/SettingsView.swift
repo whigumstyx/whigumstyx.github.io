@@ -2123,13 +2123,19 @@ struct SettingsView: View {
             saveError = "SMTP host is required."
             return
         }
-        var secret = password
+        var secret = password.trimmingCharacters(in: .whitespacesAndNewlines)
         if secret.isEmpty {
             secret = (try? KeychainStore.loadPassword(accountID: editingAccountID)) ?? ""
         }
         guard !secret.isEmpty else {
             saveError = "Enter the password. For Proton Mail, paste the Bridge mailbox password, not your Proton login password."
             return
+        }
+        let proton = AccountSettings.looksLikeProtonEmail(email)
+            || imapHost.trimmingCharacters(in: .whitespacesAndNewlines) == "127.0.0.1"
+            || imapHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "localhost"
+        if proton, !user.contains("@") {
+            user = email
         }
 
         let settings = AccountSettings(

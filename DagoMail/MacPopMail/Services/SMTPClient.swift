@@ -91,6 +91,66 @@ enum SMTPClient {
         displayName: String,
         attachments: [MailAttachment] = []
     ) async throws {
+        let resolvedHost = Self.bridgeHost(host)
+        if Self.isLoopback(resolvedHost), accessToken == nil {
+            let modes: [MailSocketSecurity] = security == .tls ? [.tls, .startTLS] : [security, .tls]
+            var lastError: Error?
+            for mode in modes {
+                do {
+                    try await sendOnce(
+                        host: resolvedHost,
+                        port: port,
+                        security: mode,
+                        username: username,
+                        password: password,
+                        accessToken: nil,
+                        from: from,
+                        to: to,
+                        subject: subject,
+                        body: body,
+                        htmlBody: htmlBody,
+                        displayName: displayName,
+                        attachments: attachments
+                    )
+                    return
+                } catch {
+                    lastError = error
+                }
+            }
+            throw lastError ?? SMTPError.unexpected("Could not reach Proton Mail Bridge to send.")
+        }
+        try await sendOnce(
+            host: resolvedHost,
+            port: port,
+            security: security,
+            username: username,
+            password: password,
+            accessToken: accessToken,
+            from: from,
+            to: to,
+            subject: subject,
+            body: body,
+            htmlBody: htmlBody,
+            displayName: displayName,
+            attachments: attachments
+        )
+    }
+
+    private static func sendOnce(
+        host: String,
+        port: Int,
+        security: MailSocketSecurity,
+        username: String,
+        password: String?,
+        accessToken: String?,
+        from: String,
+        to: String,
+        subject: String,
+        body: String,
+        htmlBody: String?,
+        displayName: String,
+        attachments: [MailAttachment]
+    ) async throws {
         let client = TCPClient()
         do {
             let connectSecurity: MailSocketSecurity = (security == .tls) ? .tls : .plain
@@ -159,6 +219,18 @@ enum SMTPClient {
             await client.close()
             throw error
         }
+    }
+
+    private static func bridgeHost(_ host: String) -> String {
+        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        if lower == "localhost" || lower == "::1" { return "127.0.0.1" }
+        return trimmed
+    }
+
+    private static func isLoopback(_ host: String) -> Bool {
+        let lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower == "127.0.0.1" || lower == "localhost" || lower == "::1"
     }
 
     private static func buildMessage(

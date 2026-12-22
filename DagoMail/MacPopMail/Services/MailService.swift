@@ -153,9 +153,20 @@ final class MailService: ObservableObject {
     }
 
     private func checkMailPassword(_ account: AccountSettings) async throws -> CheckResult {
-        guard let password = try KeychainStore.loadPassword(accountID: account.id), !password.isEmpty else {
+        guard let storedPassword = try KeychainStore.loadPassword(accountID: account.id) else {
             throw MailServiceError.missingPassword
         }
+        let password = storedPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !password.isEmpty else {
+            throw MailServiceError.missingPassword
+        }
+        let username = {
+            let saved = account.username.trimmingCharacters(in: .whitespacesAndNewlines)
+            if account.looksLikeProtonBridge, !saved.contains("@") {
+                return account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return saved.isEmpty ? account.emailAddress : saved
+        }()
 
         let known = store.knownRemoteUIDs(for: account.id)
         let fetched: [POP3FetchedMessage]
@@ -166,7 +177,7 @@ final class MailService: ObservableObject {
                     host: account.popHost,
                     port: account.popPort,
                     useTLS: account.popSecurity == .tls,
-                    username: account.username,
+                    username: username,
                     password: password,
                     knownUIDLs: known
                 )
@@ -175,7 +186,7 @@ final class MailService: ObservableObject {
                     host: account.imapHost,
                     port: account.imapPort,
                     security: account.imapSecurity,
-                    username: account.username,
+                    username: username,
                     password: password,
                     knownUIDs: known
                 )

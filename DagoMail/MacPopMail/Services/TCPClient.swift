@@ -428,6 +428,9 @@ actor TCPClient {
             // Proton Mail Bridge uses a local self-signed certificate.
             settings[kCFStreamSSLValidatesCertificateChain as String] = kCFBooleanFalse!
             settings[kCFStreamSSLPeerName as String] = kCFNull!
+            settings[kCFStreamSSLAllowsAnyRoot as String] = kCFBooleanTrue!
+            settings[kCFStreamSSLAllowsExpiredCertificates as String] = kCFBooleanTrue!
+            settings[kCFStreamSSLAllowsExpiredRoots as String] = kCFBooleanTrue!
         }
         if !settings.isEmpty {
             input.setProperty(settings, forKey: kCFStreamPropertySSLSettings as Stream.PropertyKey)
