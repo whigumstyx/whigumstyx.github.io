@@ -9,6 +9,8 @@ struct VideoEditorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject private var session = VideoEditorSession.shared
     @State private var isFileDropTargeted = false
+    @State private var isBinClipDropTargeted = false
+    private static let binClipDragPrefix = "dagomail-video-bin:"
     @State private var channelResizeBases: [UUID: CGFloat] = [:]
     @State private var clipEdit: TimelineClipEdit?
     @State private var frozenTimelineDuration: TimeInterval?
@@ -138,7 +140,7 @@ struct VideoEditorView: View {
                     Image(systemName: "film.stack")
                         .font(.system(size: 28, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text("Import or drop video/audio files to start editing.")
+                    Text("Import or drop video/audio files, then drag a bin file onto the timeline.")
                         .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -163,6 +165,11 @@ struct VideoEditorView: View {
                             Spacer(minLength: 0)
                         }
                         .tag(clip.id)
+                        .contentShape(Rectangle())
+                        .help("Drag onto the timeline, or double-click to add")
+                        .onDrag {
+                            makeBinClipDragProvider(clip)
+                        }
                         .contextMenu {
                             Button("Add to Timeline") {
                                 session.addBinClipToTimeline(clip.id)
@@ -427,7 +434,7 @@ struct VideoEditorView: View {
 
                         VStack(alignment: .leading, spacing: 6) {
                             if session.channelOrder.isEmpty {
-                                Text("Drop a video or audio file to add a channel")
+                                Text("Drag a Project Bin file here, or drop a video or audio file, to add a channel")
                                     .font(appearance.timelineCaptionFont)
                                     .foregroundStyle(.secondary)
                                     .padding(.leading, 12)
@@ -515,6 +522,69 @@ struct VideoEditorView: View {
             .padding(.horizontal, 4)
         }
         .background(appearance.themeTemplate.chromeBackground.opacity(0.55))
+        .overlay {
+            if isBinClipDropTargeted {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                    .padding(4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(
+            of: [.plainText, .text, .utf8PlainText],
+            isTargeted: $isBinClipDropTargeted
+        ) { providers in
+            handleBinClipTimelineDrop(providers)
+        }
+    }
+
+    private func makeBinClipDragProvider(_ clip: VideoBinClip) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let payload = Self.binClipDragPrefix + clip.id.uuidString
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.plainText.identifier,
+            visibility: .all
+        ) { completion in
+            completion(payload.data(using: .utf8), nil)
+            return nil
+        }
+        provider.suggestedName = clip.displayName
+        return provider
+    }
+
+    private func handleBinClipTimelineDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.utf8PlainText.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.text.identifier)
+        }) else {
+            return false
+        }
+        let type = [
+            UTType.plainText.identifier,
+            UTType.utf8PlainText.identifier,
+            UTType.text.identifier,
+        ].first { provider.hasItemConformingToTypeIdentifier($0) } ?? UTType.plainText.identifier
+        provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
+            let raw: String?
+            if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let text = item as? String {
+                raw = text
+            } else if let text = item as? NSString {
+                raw = text as String
+            } else {
+                raw = nil
+            }
+            guard let raw,
+                  raw.hasPrefix(Self.binClipDragPrefix),
+                  let id = UUID(uuidString: String(raw.dropFirst(Self.binClipDragPrefix.count)))
+            else { return }
+            Task { @MainActor in
+                session.addBinClipToTimeline(id)
+            }
+        }
+        return true
     }
 
     private func expandTimeline() {
