@@ -250,7 +250,7 @@ const DESC = JSON.parse(document.getElementById("desc-links").textContent);
 const PPL = DATA.people, FAM = DATA.fams, DISC = DATA.disc, STEPNOTE = DATA.step;
 const STEP_PARENT = "P79";
 const GENC = ["#9C3B2E", "#C46A3A", "#5E8F32", "#2A8F86", "#2F6FA8", "#8A6A3E"];
-const BASE_W = 196, BASE_GX = 16, BASE_INDENT = 18, BASE_SGAP = 8, BASE_LH = [8, 18, 16, 15];
+const BASE_W = 196, BASE_GX = 16, BASE_INDENT = 54, BASE_SGAP = 8, BASE_LH = [8, 18, 16, 15];
 const BASE_PHOTO_W = 46, BASE_PHOTO_H = 54, BASE_EDIT_W = 40;
 let fontScale = 1;
 let W = BASE_W, GX = BASE_GX, INDENT = BASE_INDENT, SGAP = BASE_SGAP, LH = BASE_LH.slice();
@@ -432,7 +432,7 @@ function compose(box, items) {
     for (const e of g.edges) edges.push(e);
     return { w: total, h: box.h + 8 + g.h, cx: px, nodes, edges };
   }
-  const slots = []; let x = 0; const chipY = box.h + 24;
+  const slots = []; let x = 0; const chipY = box.h + 54;
   for (const it of items) {
     const chip = it.chip; const g = it.grp;
     const gw = g ? g.w : 0; const sw = Math.max(W, gw);
@@ -481,7 +481,7 @@ function layoutChildren(ids, collapsed) {
     if (leafLike(ids[i], collapsed)) {
       let j = i; const run = [];
       while (j < ids.length && leafLike(ids[j], collapsed)) { run.push(ids[j]); j++; }
-      const nodes = []; const edges = []; let y = 28; let last = 28;
+      const nodes = []; const edges = []; let y = 58; let last = 58;
       for (const id of run) {
         const nd = boxFor(PIDX[id], true, y, INDENT, false);
         nd.toggle = hasKids(id) ? "+" + descCount(id) : "";
@@ -494,9 +494,9 @@ function layoutChildren(ids, collapsed) {
       i = j;
     } else {
       const b = layoutPerson(ids[i], collapsed);
-      shift(b.nodes, b.edges, 0, 28);
-      const edges = b.edges; edges.push({ x1: b.cx, y1: 12, x2: b.cx, y2: 28 });
-      segs.push({ w: b.w, h: 28 + b.h, a: b.cx, nodes: b.nodes, edges });
+      shift(b.nodes, b.edges, 0, 58);
+      const edges = b.edges; edges.push({ x1: b.cx, y1: 12, x2: b.cx, y2: 58 });
+      segs.push({ w: b.w, h: 58 + b.h, a: b.cx, nodes: b.nodes, edges });
       i++;
     }
   }
@@ -756,7 +756,7 @@ function layoutAncTree(pid, stack, depthLeft) {
   }
   shift(above.nodes, above.edges, 0, 0);
   box.x = above.ax - W / 2;
-  box.y = above.h + 18;
+  box.y = above.h + 48;
   const nodes = above.nodes.concat([box]);
   const edges = above.edges.concat([{ x1: above.ax, y1: above.h, x2: box.x + W / 2, y2: box.y }]);
   let minX = box.x, maxX = box.x + W;
@@ -845,7 +845,7 @@ function combineTree(desc, ped) {
   const nodes = ped ? ped.nodes.concat(desc.nodes) : desc.nodes.slice();
   const edges = ped ? ped.edges.concat(desc.edges) : desc.edges.slice();
   if (ped) {
-    const gap = 36;
+    const gap = 64;
     shift(ped.nodes, ped.edges, desc.cx - ped.ax, 0);
     shift(desc.nodes, desc.edges, 0, ped.h + gap);
     edges.push({ x1: desc.cx, y1: ped.h, x2: desc.cx, y2: ped.h + gap });
@@ -1068,6 +1068,14 @@ function showFlowForCard(card) {
           if (Math.abs(d.y1 - b.y1) > 6 || d.x1 < lo - 4 || d.x1 > hi + 4) continue;
           if (Math.hypot(d.x1 - s.x2, d.y1 - s.y2) < 5) continue;
           push(drop, d.x1, d.y1, d.x2, d.y2);
+          for (let sidx = 0; sidx < flows.length; sidx++) {
+            const side = flows[sidx];
+            const q = flowSeg(side);
+            if (Math.abs(q.y1 - q.y2) > 4) continue;
+            if (q.y1 < Math.min(d.y1, d.y2) - 4 || q.y1 > Math.max(d.y1, d.y2) + 4) continue;
+            if (Math.abs(q.x1 - d.x2) < 6) push(side, q.x1, q.y1, q.x2, q.y2);
+            else if (Math.abs(q.x2 - d.x2) < 6) push(side, q.x2, q.y2, q.x1, q.y1);
+          }
           if (depth > 0) continue;
           const hit = cardAtPoint(d.x2, d.y2, boxes, card);
           if (hit && hit.kind === "chip") extendDown(hit.x, hit.y, hit.w, hit.h, depth + 1);
@@ -1117,6 +1125,32 @@ function showFlowForCard(card) {
     if (!(pointNearCard(s.x2, s.y2, x, y, w, h) && s.y1 <= y + 8)) continue;
     push(g, s.x2, s.y2, s.x1, s.y1);
     extendUp(s.x1, s.y1);
+  }
+  const climbSide = (px, py) => {
+    for (let i = 0; i < flows.length; i++) {
+      const g = flows[i];
+      const s = flowSeg(g);
+      if (Math.abs(s.x1 - s.x2) > 4) continue;
+      if (Math.abs(s.x1 - px) > 6) continue;
+      const top = Math.min(s.y1, s.y2), bot = Math.max(s.y1, s.y2);
+      if (py < top - 6 || py > bot + 6) continue;
+      push(g, s.x1, bot, s.x1, top);
+      extendUp(s.x1, top);
+    }
+  };
+  for (let i = 0; i < flows.length; i++) {
+    const g = flows[i];
+    const s = flowSeg(g);
+    if (Math.abs(s.y1 - s.y2) > 4) continue;
+    const midY = (s.y1 + s.y2) / 2;
+    if (midY <= y + 8 || midY >= y + h - 8) continue;
+    if (pointNearCard(s.x2, s.y2, x, y, w, h)) {
+      push(g, s.x1, s.y1, s.x2, s.y2);
+      climbSide(s.x1, s.y1);
+    } else if (pointNearCard(s.x1, s.y1, x, y, w, h)) {
+      push(g, s.x2, s.y2, s.x1, s.y1);
+      climbSide(s.x2, s.y2);
+    }
   }
   for (let i = 0; i < paths.length; i++) {
     addFlowDot(paths[i].g, paths[i].x1, paths[i].y1, paths[i].x2, paths[i].y2);
