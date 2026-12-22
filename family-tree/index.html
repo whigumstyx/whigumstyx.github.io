@@ -959,8 +959,11 @@ function addFlowDot(g, x1, y1, x2, y2) {
       dot.appendChild(halo);
       dot.appendChild(el("circle", { r: 2.1, fill: "#f3fff6" }));
     } else {
+      const headR = 4.2;
+      const tipR = 0.35;
+      const r = headR * (1 - t) + tipR * t;
       const fade = (1 - t) * (1 - t);
-      dot.appendChild(el("circle", { r: (2.05 * (1 - t) + 0.32).toFixed(2), fill: "#6dff8f", opacity: (0.7 * fade).toFixed(2) }));
+      dot.appendChild(el("circle", { r: r.toFixed(2), fill: "#6dff8f", opacity: (0.82 * fade + 0.06).toFixed(2) }));
     }
     g.appendChild(dot);
   }
