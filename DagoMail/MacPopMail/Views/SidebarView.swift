@@ -28,6 +28,9 @@ struct SidebarView: View {
                     ForEach(MailFolder.systemCases) { folder in
                         folderRow(folder, depth: 1)
                     }
+                    ForEach(store.accounts.filter(\.isConfigured)) { account in
+                        folderRow(.account(account.id), depth: 1)
+                    }
                 }
 
                 outlineHeader("Folders", isExpanded: $foldersExpanded)
@@ -261,7 +264,7 @@ struct SidebarView: View {
         .listRowBackground(folderDropBackground(for: folder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
             let ids = payloads.flatMap(\.messageIDs)
-            guard !ids.isEmpty else { return false }
+            guard !ids.isEmpty, !folder.isAccountMailbox else { return false }
             return onDropMessage(ids, folder)
         } isTargeted: { targeted in
             dropTargetedFolder = targeted ? folder : (

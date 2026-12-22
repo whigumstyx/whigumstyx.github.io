@@ -840,7 +840,7 @@ final class SavedAddressStore: ObservableObject {
             case .sent, .drafts:
                 ingest(header: message.to, into: &next, fromReceivedEmail: false)
                 ingest(header: message.cc, into: &next, fromReceivedEmail: false)
-            case .inbox, .spam, .trash, .custom:
+            case .inbox, .spam, .trash, .custom, .account:
                 ingest(header: message.from, into: &next, fromReceivedEmail: true)
                 ingest(header: message.replyTo, into: &next, fromReceivedEmail: true)
             }
@@ -876,7 +876,7 @@ final class SavedAddressStore: ObservableObject {
             switch message.folder {
             case .sent, .drafts:
                 continue
-            case .inbox, .spam, .trash, .custom:
+            case .inbox, .spam, .trash, .custom, .account:
                 for part in MailAddressParsing.split(message.from)
                     + MailAddressParsing.split(message.replyTo) {
                     let email = Self.normalize(MailAddressParsing.extract(part))

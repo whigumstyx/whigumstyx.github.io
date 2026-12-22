@@ -380,6 +380,7 @@ struct MessageListView: View {
         case .spam: return "No spam messages."
         case .trash: return "Trash is empty."
         case .custom: return "Drop messages here or move them from another folder."
+        case .account: return "Check mail to download this account’s messages."
         }
     }
 }
@@ -840,7 +841,7 @@ private struct MessageRowContent<Preview: View>: View {
 
     private var showsSenderAsHeadline: Bool {
         switch message.folder {
-        case .inbox, .spam, .trash, .custom: return true
+        case .inbox, .spam, .trash, .custom, .account: return true
         case .sent, .drafts: return false
         }
     }

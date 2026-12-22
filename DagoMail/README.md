@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v302/DagoMail-v302.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v303/DagoMail-v303.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v302-clip-drop-access`
+3. Confirm `VERSION.txt` says `dagomail-v303-proton-mailbox`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Conversations:** Threads with more than one message show a count + chevron; click it to expand or collapse the sub-messages in the list.
@@ -147,7 +147,7 @@ Proton does not offer public IMAP. Use [Proton Mail Bridge](https://proton.me/ma
 2. Settings → Sign-in method → **Password** → **Use Proton Mail Bridge defaults**
 3. Identity: your Proton address + the **Bridge mailbox password** (not your Proton login password)
 4. Confirm IMAP/SMTP ports match Bridge (defaults `127.0.0.1:1143` / `1025`, STARTTLS)
-5. Save, then Get Mail / Compose while Bridge stays open
+5. Save. DagoMail checks the account and lists it under Mailboxes. Leave Bridge open while you read or send mail.
 
 ## What works
 

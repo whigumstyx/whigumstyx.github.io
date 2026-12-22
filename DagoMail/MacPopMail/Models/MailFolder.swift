@@ -8,6 +8,8 @@ enum MailFolder: Hashable, Identifiable {
     case spam
     case trash
     case custom(UUID)
+    /// Inbox view for one saved account. Messages stay in the shared Inbox.
+    case account(UUID)
 
     var id: String {
         switch self {
@@ -17,12 +19,18 @@ enum MailFolder: Hashable, Identifiable {
         case .spam: return "Spam"
         case .trash: return "Trash"
         case .custom(let uuid): return "custom:\(uuid.uuidString)"
+        case .account(let uuid): return "account:\(uuid.uuidString)"
         }
     }
 
     var isSystem: Bool {
         if case .custom = self { return false }
         return true
+    }
+
+    var isAccountMailbox: Bool {
+        if case .account = self { return true }
+        return false
     }
 
     var isCustom: Bool { !isSystem }
@@ -38,6 +46,8 @@ enum MailFolder: Hashable, Identifiable {
         case .trash: return "Trash"
         case .custom(let uuid):
             return customFolders.first(where: { $0.id == uuid })?.name ?? "Folder"
+        case .account:
+            return "Account"
         }
     }
 
@@ -49,6 +59,7 @@ enum MailFolder: Hashable, Identifiable {
         case .spam: return "xmark.bin"
         case .trash: return "trash"
         case .custom: return "folder"
+        case .account: return "envelope"
         }
     }
 }
@@ -67,6 +78,9 @@ extension MailFolder: Codable {
             if raw.hasPrefix("custom:"),
                let uuid = UUID(uuidString: String(raw.dropFirst("custom:".count))) {
                 self = .custom(uuid)
+            } else if raw.hasPrefix("account:"),
+                      let uuid = UUID(uuidString: String(raw.dropFirst("account:".count))) {
+                self = .account(uuid)
             } else if let uuid = UUID(uuidString: raw) {
                 // Older experimental encodings.
                 self = .custom(uuid)

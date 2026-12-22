@@ -262,7 +262,8 @@ struct ContentView: View {
 
     /// Sidebar badges show unread only (hidden when zero).
     private var folderCounts: [MailFolder: Int] {
-        Dictionary(uniqueKeysWithValues: store.allFolders.map { folder in
+        let folders = store.allFolders + store.accounts.filter(\.isConfigured).map { MailFolder.account($0.id) }
+        return Dictionary(uniqueKeysWithValues: folders.map { folder in
             (folder, store.messages(in: folder).filter { !$0.isRead }.count)
         })
     }
@@ -376,6 +377,10 @@ struct ContentView: View {
                             try KeychainStore.deletePassword(accountID: settings.id)
                         } else {
                             try KeychainStore.savePassword(password, accountID: settings.id)
+                        }
+                        if settings.isConfigured {
+                            store.selectedFolder = .account(settings.id)
+                            Task { await mailService.checkMail() }
                         }
                     },
                     onAddAccount: {
@@ -1281,7 +1286,7 @@ struct ContentView: View {
     @discardableResult
     private func moveMessages(_ ids: [UUID], to destination: MailFolder) -> Bool {
         let unique = Array(Set(ids))
-        guard !unique.isEmpty else { return false }
+        guard !unique.isEmpty, !destination.isAccountMailbox else { return false }
         let prior = store.messages(in: folder).map(\.id)
         var moved = Set<UUID>()
         do {

@@ -1600,7 +1600,7 @@ struct SettingsView: View {
             username = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         selectedSettingsTab = .identity
-        statusNote = "Proton Bridge defaults applied. Paste the Bridge mailbox password on Identity, confirm ports match Bridge, then Save. Leave Bridge running while using DagoMail."
+        statusNote = "Proton Bridge defaults applied. Paste the Bridge mailbox password on Identity, confirm ports match Bridge, then Save. DagoMail checks that account and shows it under Mailboxes. Leave Bridge running."
         saveError = nil
     }
 
@@ -2102,11 +2102,41 @@ struct SettingsView: View {
             return
         }
 
+        let email = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        var user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if user.isEmpty { user = email }
+        guard !email.isEmpty else {
+            saveError = "Email address is required."
+            return
+        }
+        if receiveProtocol == .imap,
+           imapHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            saveError = "IMAP host is required."
+            return
+        }
+        if receiveProtocol == .pop3,
+           popHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            saveError = "POP3 host is required."
+            return
+        }
+        guard !smtpHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            saveError = "SMTP host is required."
+            return
+        }
+        var secret = password
+        if secret.isEmpty {
+            secret = (try? KeychainStore.loadPassword(accountID: editingAccountID)) ?? ""
+        }
+        guard !secret.isEmpty else {
+            saveError = "Enter the password. For Proton Mail, paste the Bridge mailbox password, not your Proton login password."
+            return
+        }
+
         let settings = AccountSettings(
             id: editingAccountID,
             displayName: displayName,
-            emailAddress: emailAddress.trimmingCharacters(in: .whitespacesAndNewlines),
-            username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+            emailAddress: email,
+            username: user,
             authMethod: .password,
             microsoftClientId: microsoftClientId,
             microsoftTenant: microsoftTenant.isEmpty ? "common" : microsoftTenant,
@@ -2124,7 +2154,7 @@ struct SettingsView: View {
         )
 
         do {
-            try onSave(settings, password)
+            try onSave(settings, secret)
             if let index = accountList.firstIndex(where: { $0.id == settings.id }) {
                 accountList[index] = settings
             } else {

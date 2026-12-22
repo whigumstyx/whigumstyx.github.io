@@ -128,6 +128,9 @@ final class MailStore: ObservableObject {
         if defaultAccountID == id {
             defaultAccountID = accounts.first?.id
         }
+        if case .account(let selectedID) = selectedFolder, selectedID == id {
+            selectedFolder = .inbox
+        }
         if accounts.isEmpty {
             let placeholder = AccountSettings.makeEmpty()
             accounts = [placeholder]
@@ -143,7 +146,14 @@ final class MailStore: ObservableObject {
     }
 
     func messages(in folder: MailFolder) -> [MailMessage] {
-        messages.filter { $0.folder == folder }.sorted { $0.date > $1.date }
+        if case .account(let accountID) = folder {
+            let includeUntagged = defaultAccountID == accountID
+            return messages.filter { message in
+                message.folder == .inbox
+                    && (message.accountID == accountID || (message.accountID == nil && includeUntagged))
+            }.sorted { $0.date > $1.date }
+        }
+        return messages.filter { $0.folder == folder }.sorted { $0.date > $1.date }
     }
 
     /// Unread messages currently in Inbox — used for the Email tab and Dock badge.
@@ -154,7 +164,10 @@ final class MailStore: ObservableObject {
     }
 
     func displayName(for folder: MailFolder) -> String {
-        folder.displayName(customFolders: customFolders)
+        if case .account(let accountID) = folder {
+            return account(for: accountID)?.listLabel ?? "Account"
+        }
+        return folder.displayName(customFolders: customFolders)
     }
 
     func childFolders(of parentID: UUID?) -> [CustomMailFolder] {
@@ -365,6 +378,7 @@ final class MailStore: ObservableObject {
     }
 
     func move(_ id: UUID, to folder: MailFolder) throws {
+        guard !folder.isAccountMailbox else { return }
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
         messages[index].folder = folder
         try persistMessages()
