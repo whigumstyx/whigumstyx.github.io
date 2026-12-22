@@ -1387,13 +1387,13 @@ struct BrowserView: View {
                 BrowserWebView(
                     bridge: bridge,
                     initialURL: tab.urlString,
+                    isActive: tab.id == session.selectedTabID,
                     onOpenInNewTab: { url in
                         session.addTab(urlString: url.absoluteString, select: true, isLocal: false)
                         addressText = url.absoluteString
                     }
                 )
                 .id("\(tab.id.uuidString)-\(session.webViewEpoch)")
-                .opacity(tab.id == session.selectedTabID ? 1 : 0)
                 .allowsHitTesting(tab.id == session.selectedTabID)
                 .zIndex(tab.id == session.selectedTabID ? 1 : 0)
             }
@@ -2439,8 +2439,10 @@ final class BrowserSessionController: ObservableObject {
 
     func selectTab(_ id: UUID) {
         guard tabs.contains(where: { $0.id == id }) else { return }
+        guard selectedTabID != id else { return }
         selectedTabID = id
-        persist()
+        // Selection only needs the id. Rewriting every tab on each click stalled the tab bar.
+        UserDefaults.standard.set(id.uuidString, forKey: Keys.selected)
     }
 
     /// Opens a new tab on the homepage (DuckDuckGo) after the current right-most tab.
@@ -3005,6 +3007,8 @@ final class BrowserFaviconCache {
 private struct BrowserWebView: NSViewRepresentable {
     @ObservedObject var bridge: BrowserBridge
     let initialURL: String
+    /// Hidden with AppKit `isHidden`. SwiftUI opacity on WKWebView composites every open tab.
+    var isActive: Bool = true
     var onOpenInNewTab: ((URL) -> Void)?
 
     func makeCoordinator() -> Coordinator {
@@ -3016,6 +3020,7 @@ private struct BrowserWebView: NSViewRepresentable {
             // Re-attach after leaving/returning to the Browser workspace — do not reload.
             existing.navigationDelegate = context.coordinator
             existing.uiDelegate = context.coordinator
+            existing.isHidden = !isActive
             context.coordinator.observe(existing)
             bridge.refreshNavigationState()
             if bridge.favicon == nil {
@@ -3032,6 +3037,7 @@ private struct BrowserWebView: NSViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
+        webView.isHidden = !isActive
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.setValue(true, forKey: "drawsBackground")
@@ -3064,6 +3070,9 @@ private struct BrowserWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         if bridge.webView !== webView {
             bridge.attachWebView(webView)
+        }
+        if webView.isHidden == isActive {
+            webView.isHidden = !isActive
         }
         context.coordinator.bridge = bridge
         context.coordinator.onOpenInNewTab = onOpenInNewTab

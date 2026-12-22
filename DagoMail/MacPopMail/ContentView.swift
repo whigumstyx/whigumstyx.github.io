@@ -262,10 +262,7 @@ struct ContentView: View {
 
     /// Sidebar badges show unread only (hidden when zero).
     private var folderCounts: [MailFolder: Int] {
-        let folders = store.allFolders + store.accounts.filter(\.isConfigured).map { MailFolder.account($0.id) }
-        return Dictionary(uniqueKeysWithValues: folders.map { folder in
-            (folder, store.messages(in: folder).filter { !$0.isRead }.count)
-        })
+        store.unreadCounts()
     }
 
     private var toolbarModel: MailToolbarModel {
@@ -480,7 +477,12 @@ struct ContentView: View {
             }
             .onChange(of: store.focusedMessageID) { _, newValue in
                 guard let newValue else { return }
-                try? store.markRead(newValue, isRead: true)
+                // Let the row highlight and reading pane paint before the mailbox update.
+                Task { @MainActor in
+                    await Task.yield()
+                    guard store.focusedMessageID == newValue else { return }
+                    try? store.markRead(newValue, isRead: true)
+                }
                 Task { await mailService.ensureAttachments(for: newValue) }
             }
             .onChange(of: searchText) { _, newValue in

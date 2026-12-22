@@ -45,6 +45,15 @@ final class MailStore: ObservableObject {
         d.dateDecodingStrategy = .iso8601
         return d
     }()
+    /// Compact mailbox writes. Pretty-printing every message (including HTML and attachments)
+    /// made each click wait on a full disk rewrite.
+    private let messageEncoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private var messagePersistEpoch = 0
+    private var messagePersistTask: Task<Void, Never>?
 
     private var rootURL: URL {
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -161,6 +170,23 @@ final class MailStore: ObservableObject {
         messages.reduce(0) { partial, message in
             partial + ((message.folder == .inbox && !message.isRead) ? 1 : 0)
         }
+    }
+
+    /// Unread counts for sidebar badges. One pass — selecting a message used to
+    /// filter and sort the whole mailbox once per folder.
+    func unreadCounts() -> [MailFolder: Int] {
+        var counts: [MailFolder: Int] = [:]
+        let untaggedAccount = defaultAccountID
+        for message in messages where !message.isRead {
+            counts[message.folder, default: 0] += 1
+            guard message.folder == .inbox else { continue }
+            if let accountID = message.accountID {
+                counts[.account(accountID), default: 0] += 1
+            } else if let untaggedAccount {
+                counts[.account(untaggedAccount), default: 0] += 1
+            }
+        }
+        return counts
     }
 
     func displayName(for folder: MailFolder) -> String {
@@ -301,15 +327,21 @@ final class MailStore: ObservableObject {
 
     func markRead(_ id: UUID, isRead: Bool = true) throws {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        messages[index].isRead = isRead
+        if isRead {
+            // Already-read mail is the common click. Skip the mailbox publish and disk write.
+            guard !messages[index].isRead else { return }
+            messages[index].isRead = true
+            publishUnreadInboxCount()
+            schedulePersistMessages()
+            return
+        }
+        messages[index].isRead = false
         // Mark as Unread from any mailbox → restore to the message’s original folder.
-        if !isRead {
-            let home = messages[index].originFolder
-            let moved = messages[index].folder != home
-            messages[index].folder = home
-            if moved, selectedMessageIDs.contains(id) || focusedMessageID == id {
-                selectedFolder = home
-            }
+        let home = messages[index].originFolder
+        let moved = messages[index].folder != home
+        messages[index].folder = home
+        if moved, selectedMessageIDs.contains(id) || focusedMessageID == id {
+            selectedFolder = home
         }
         try persistMessages()
     }
@@ -441,10 +473,40 @@ final class MailStore: ObservableObject {
     }
 
     private func persistMessages() throws {
+        messagePersistTask?.cancel()
+        messagePersistTask = nil
+        messagePersistEpoch += 1
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
-        let data = try encoder.encode(messages)
+        let data = try messageEncoder.encode(messages)
         try data.write(to: messagesURL, options: Data.WritingOptions.atomic)
         publishUnreadInboxCount()
+    }
+
+    /// Mark-as-read updates the list immediately and writes the mailbox after the click paints.
+    private func schedulePersistMessages() {
+        messagePersistEpoch += 1
+        let epoch = messagePersistEpoch
+        let snapshot = messages
+        let root = rootURL
+        let url = messagesURL
+        messagePersistTask?.cancel()
+        messagePersistTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled, epoch == self.messagePersistEpoch else { return }
+            let data: Data
+            do {
+                data = try await Task.detached(priority: .utility) {
+                    let encoder = JSONEncoder()
+                    encoder.dateEncodingStrategy = .iso8601
+                    return try encoder.encode(snapshot)
+                }.value
+            } catch {
+                return
+            }
+            guard epoch == self.messagePersistEpoch else { return }
+            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     private func publishUnreadInboxCount() {

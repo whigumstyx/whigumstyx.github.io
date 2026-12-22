@@ -24,14 +24,18 @@ struct HTMLMailView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: MailHTMLWebView, context: Context) {
-        let signature = "\(fontFamilyCSS)|\(fontSize)|\(html)"
         // Prefer page zoom for size so inline HTML font-size styles still scale.
         let zoom = max(0.7, min(2.0, fontSize / 15.0))
         if abs(webView.pageZoom - zoom) > 0.01 {
             webView.pageZoom = zoom
         }
-        guard context.coordinator.lastSignature != signature else { return }
-        context.coordinator.lastSignature = signature
+        // Compare the body directly so a redraw does not copy the whole HTML into a signature.
+        guard context.coordinator.lastHTML != html
+            || context.coordinator.lastFontFamilyCSS != fontFamilyCSS
+            || context.coordinator.lastFontSize != fontSize else { return }
+        context.coordinator.lastHTML = html
+        context.coordinator.lastFontFamilyCSS = fontFamilyCSS
+        context.coordinator.lastFontSize = fontSize
         webView.loadHTMLString(
             Self.wrappedDocument(html, fontFamilyCSS: fontFamilyCSS, fontSize: fontSize),
             baseURL: URL(string: "about:blank")
@@ -71,7 +75,9 @@ struct HTMLMailView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        var lastSignature: String?
+        var lastHTML: String?
+        var lastFontFamilyCSS: String?
+        var lastFontSize: Double?
 
         func webView(
             _ webView: WKWebView,
