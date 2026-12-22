@@ -3,7 +3,7 @@ If Xcode says: Invalid redeclaration of 'body'
 You are opening an OLD unzip. Use the latest DagoMail zip:
 
 Preferred (DagoMail folder only):
-https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v279/DagoMail-v279.zip
+https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v280/DagoMail-v280.zip
 
 Fallback (full repo tag archive):
 https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
@@ -12,5 +12,5 @@ Then open:
 
   .../DagoMail/DagoMail.xcodeproj
 
-Confirm VERSION.txt says dagomail-v279-tab-no-accent-line.
+Confirm VERSION.txt says dagomail-v280-tab-flare-overlap.
 Clean Build Folder, then Run.

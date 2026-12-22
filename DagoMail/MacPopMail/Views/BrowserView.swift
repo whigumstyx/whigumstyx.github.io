@@ -701,8 +701,8 @@ struct BrowserView: View {
 
     // MARK: - Page tabs
 
-    /// Negative spacing so each tab’s right flare tucks under the next tab’s left flare.
-    private var pageTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 4 }
+    /// Negative spacing so each tab’s right side overlaps the next tab.
+    private var pageTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 2 }
 
     private var regularPageTabs: [BrowserTabItem] {
         session.tabs.filter { !$0.isLocal }
@@ -831,11 +831,8 @@ struct BrowserView: View {
     }
 
     private func tabStackZIndex(for tab: BrowserTabItem, index: Int) -> Double {
-        if tab.id == session.selectedTabID {
-            return 1_000
-        }
-        // Left tabs overlap tabs to their right (folder-stack order).
-        return Double(session.tabs.count - index)
+        // Each tab draws above the tab on its right, including the selected tab.
+        Double(session.tabs.count - index)
     }
 
     /// Green accent for locally saved page tabs (icon and selected fill).
@@ -1688,7 +1685,7 @@ struct BrowserView: View {
 /// Overlapping file-folder browser tab: rounded top + flared concave bottoms on both sides
 /// so neighboring tabs shingle (Safari / classic index-card style).
 struct FolderTabShape: Shape {
-    static let defaultFlare: CGFloat = 14
+    static let defaultFlare: CGFloat = 6
     static let defaultCornerRadius: CGFloat = 9
 
     var cornerRadius: CGFloat = FolderTabShape.defaultCornerRadius
@@ -1696,7 +1693,7 @@ struct FolderTabShape: Shape {
     var flare: CGFloat = FolderTabShape.defaultFlare
 
     func path(in rect: CGRect) -> Path {
-        let f = min(max(flare, 8), rect.width * 0.32)
+        let f = min(max(flare, 4), rect.width * 0.32)
         let bodyWidth = max(0, rect.width - 2 * f)
         let r = min(cornerRadius, rect.height / 2.4, bodyWidth / 2)
         let left = rect.minX + f

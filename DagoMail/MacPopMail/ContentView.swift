@@ -548,8 +548,8 @@ struct ContentView: View {
         store.unreadInboxCount
     }
 
-    /// Negative spacing so each workspace tab’s right flare tucks under the next (same as Browser page tabs).
-    private var workspaceTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 4 }
+    /// Negative spacing so each workspace tab’s right side overlaps the next (same as Browser page tabs).
+    private var workspaceTabOverlap: CGFloat { -FolderTabShape.defaultFlare - 2 }
 
     /// Email / Calendar / Browser / Calculator / Map / pinned websites — folder-card tabs.
     private var workspaceTabs: some View {
@@ -585,10 +585,8 @@ struct ContentView: View {
     }
 
     private func chromeTabStackZIndex(for tab: ChromeTabItem, index: Int) -> Double {
-        if selectedChromeTab == tab {
-            return 1_000
-        }
-        return Double(orderedChromeTabs.count - index)
+        // Each tab draws above the tab on its right, including the selected tab.
+        Double(orderedChromeTabs.count - index)
     }
 
     private func chromeTabChip(_ tab: ChromeTabItem) -> some View {

@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-21-dagomail-v279-tab-no-accent-line
+DagoMail build stamp: 2026-12-21-dagomail-v280-tab-flare-overlap
