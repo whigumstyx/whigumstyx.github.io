@@ -600,12 +600,12 @@ struct ContentView: View {
                 return appearance.mailboxIconColor.opacity(0.22)
             }
             if active {
-                return Color(nsColor: .controlBackgroundColor).opacity(
+                return appearance.mailboxIconColor.opacity(
                     appearance.preferredColorScheme == .dark
                         || appearance.themeTemplate == .italian
                         || appearance.themeTemplate == .tron
-                        ? 0.55
-                        : 0.95
+                        ? 0.62
+                        : 0.78
                 )
             }
             return Color.primary.opacity(0.1)
@@ -621,7 +621,7 @@ struct ContentView: View {
             selectChromeTab(tab)
         } label: {
             HStack(spacing: 6) {
-                chromeTabLeadingIcon(for: tab)
+                chromeTabLeadingIcon(for: tab, active: active)
                 Text(title)
                     .font(appearance.workspaceTabFont)
                     .foregroundStyle(
@@ -980,13 +980,14 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func chromeTabLeadingIcon(for tab: ChromeTabItem) -> some View {
+    private func chromeTabLeadingIcon(for tab: ChromeTabItem, active: Bool) -> some View {
         let iconSize = appearance.workspaceTabIconPointSize
+        let iconColor = active ? Color.white : appearance.mailboxIconColor
         switch tab {
         case .builtin(let workspace):
             let icon = Image(systemName: workspace.systemImage)
                 .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(appearance.mailboxIconColor)
+                .foregroundStyle(iconColor)
                 .frame(width: iconSize, height: iconSize)
 
             if workspace == .email {
@@ -1010,7 +1011,7 @@ struct ContentView: View {
         case .website:
             Image(systemName: "globe")
                 .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(appearance.mailboxIconColor)
+                .foregroundStyle(iconColor)
                 .frame(width: iconSize, height: iconSize)
         }
     }

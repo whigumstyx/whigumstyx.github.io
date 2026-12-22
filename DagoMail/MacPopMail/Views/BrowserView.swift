@@ -24,6 +24,7 @@ struct BrowserView: View {
     @State private var confirmClearSiteData = false
     @State private var privacyStatus: String?
     @State private var showSiteSecurityPopover = false
+    @State private var showBrowserFontPopover = false
     @State private var trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
     /// Keep re-selecting the omnibox after Create New Tab until the web view finishes stealing focus.
     @State private var pendingAddressBarSelectAll = false
@@ -369,7 +370,7 @@ struct BrowserView: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Color.accentColor.opacity(0.85))
                 Text(favorite.displayTitle)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(appearance.browserFont(weight: .medium))
                     .lineLimit(1)
             }
             .padding(.horizontal, 9)
@@ -809,7 +810,7 @@ struct BrowserView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.secondary)
                 Text("Create New Tab")
-                    .font(.system(size: 11, weight: .regular))
+                    .font(appearance.browserFont)
                     .lineLimit(1)
                     .foregroundStyle(Color.primary.opacity(0.85))
             }
@@ -915,7 +916,7 @@ struct BrowserView: View {
                     )
                     if !tab.isPinned {
                         Text(tab.displayTitle)
-                            .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                            .font(appearance.browserFont(weight: selected ? .semibold : .regular))
                             .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
                             .lineLimit(1)
                             .frame(maxWidth: titleMaxWidth, alignment: .leading)
@@ -1073,6 +1074,7 @@ struct BrowserView: View {
 
             TextField("Search or enter address", text: $addressText)
                 .textFieldStyle(.plain)
+                .font(appearance.browserFont)
                 .focused($addressFocused)
                 .onSubmit {
                     submitAddress()
@@ -1137,6 +1139,32 @@ struct BrowserView: View {
             }
         }
         .zIndex(showAddressSuggestions ? 40 : 0)
+    }
+
+    private var browserFontPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Browser font")
+                .font(appearance.browserFont(weight: .semibold))
+            Picker("Browser font", selection: $appearance.browserFontName) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            Picker("Browser font size", selection: $appearance.browserFontSize) {
+                ForEach(AppearanceSettings.browserSizes, id: \.self) { value in
+                    Text("\(Int(value)) pt").tag(value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            Text("Search or enter address")
+                .font(appearance.browserFont)
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .frame(width: 240, alignment: .leading)
     }
 
     @ViewBuilder
@@ -1298,7 +1326,19 @@ struct BrowserView: View {
             addressField(bridge: bridge)
 
             Button("Go") { submitAddress() }
+                .font(appearance.browserFont)
                 .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            Button {
+                showBrowserFontPopover = true
+            } label: {
+                Image(systemName: "textformat")
+                    .frame(width: 28, height: 28)
+            }
+            .help("Browser font and size")
+            .popover(isPresented: $showBrowserFontPopover, arrowEdge: .bottom) {
+                browserFontPopover
+            }
 
             Menu {
                 Button("Clear History…") {
@@ -1976,7 +2016,7 @@ struct BrowserView: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.system(size: 12))
+        .font(appearance.browserFont)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)

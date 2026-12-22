@@ -1368,10 +1368,20 @@ struct SettingsView: View {
     @ViewBuilder
     private var browserFavoritesSection: some View {
         fieldGroup("Browser") {
-            Text("Favorites bar shortcuts and privacy for the built-in Browser.")
+            Text("Favorites bar shortcuts, fonts, and privacy for the built-in Browser.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            displayFontPicker(
+                title: "Browser font",
+                help: "Address bar, page tabs, favorites, and the search dropdown.",
+                family: $appearance.browserFontName,
+                size: $appearance.browserFontSize,
+                sizes: AppearanceSettings.browserSizes,
+                preview: "Search or enter address",
+                previewFont: appearance.browserFont
+            )
 
             Toggle(
                 "Enhanced Tracking Protection",

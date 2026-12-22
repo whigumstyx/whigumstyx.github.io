@@ -57,6 +57,14 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(timelineFontSize, forKey: Keys.timelineFontSize) }
     }
 
+    /// Built-in Browser chrome: address bar, page tabs, favorites, and the search dropdown.
+    @Published var browserFontName: String {
+        didSet { UserDefaults.standard.set(browserFontName, forKey: Keys.browserFontName) }
+    }
+    @Published var browserFontSize: Double {
+        didSet { UserDefaults.standard.set(browserFontSize, forKey: Keys.browserFontSize) }
+    }
+
     /// RGB packed as 0xRRGGBB for the selected-day title color.
     @Published var calendarSelectedDateColorRGB: UInt32 {
         didSet { UserDefaults.standard.set(Int(calendarSelectedDateColorRGB), forKey: Keys.calendarSelectedDateColorRGB) }
@@ -93,6 +101,7 @@ final class AppearanceSettings: ObservableObject {
     static let workspaceTabSizes: [Double] = [13, 14, 15, 16, 17, 18, 19, 20, 22, 24]
     static let calendarSelectedDateSizes: [Double] = [14, 15, 16, 17, 18, 20, 22, 24, 26, 28]
     static let timelineSizes: [Double] = [9, 10, 11, 12, 13, 14, 16, 18, 20, 22]
+    static let browserSizes: [Double] = [11, 12, 13, 14, 15, 16, 18, 20]
 
     private enum Keys {
         static let bodyFontName = "dagomail.bodyFontName"
@@ -108,6 +117,8 @@ final class AppearanceSettings: ObservableObject {
         static let calendarSelectedDateColorRGB = "dagomail.calendarSelectedDateColorRGB"
         static let timelineFontName = "dagomail.timelineFontName"
         static let timelineFontSize = "dagomail.timelineFontSize"
+        static let browserFontName = "dagomail.browserFontName"
+        static let browserFontSize = "dagomail.browserFontSize"
         static let themeTemplate = "dagomail.themeTemplate"
     }
 
@@ -139,6 +150,9 @@ final class AppearanceSettings: ObservableObject {
         timelineFontName = defaults.string(forKey: Keys.timelineFontName) ?? "System"
         let timelineSize = defaults.double(forKey: Keys.timelineFontSize)
         timelineFontSize = timelineSize > 0 ? timelineSize : 11
+        browserFontName = defaults.string(forKey: Keys.browserFontName) ?? "System"
+        let browserSize = defaults.double(forKey: Keys.browserFontSize)
+        browserFontSize = browserSize > 0 ? browserSize : 13
         if defaults.object(forKey: Keys.calendarSelectedDateColorRGB) != nil {
             calendarSelectedDateColorRGB = UInt32(truncatingIfNeeded: defaults.integer(forKey: Keys.calendarSelectedDateColorRGB))
         } else {
@@ -243,6 +257,14 @@ final class AppearanceSettings: ObservableObject {
 
     var timelineCaptionFont: Font {
         font(named: timelineFontName, size: max(8, timelineFontSize - 2))
+    }
+
+    var browserFont: Font {
+        font(named: browserFontName, size: browserFontSize)
+    }
+
+    func browserFont(weight: Font.Weight) -> Font {
+        font(named: browserFontName, size: browserFontSize, weight: weight)
     }
 
     /// Prev/next chevrons beside the selected-day title — tracks the date font size.

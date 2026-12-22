@@ -3,7 +3,7 @@ If Xcode says: Invalid redeclaration of 'body'
 You are opening an OLD unzip. Use the latest DagoMail zip:
 
 Preferred (DagoMail folder only):
-https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v287/DagoMail-v287.zip
+https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v288/DagoMail-v288.zip
 
 Fallback (full repo tag archive):
 https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
@@ -12,5 +12,5 @@ Then open:
 
   .../DagoMail/DagoMail.xcodeproj
 
-Confirm VERSION.txt says dagomail-v287-green-tab-fill.
+Confirm VERSION.txt says dagomail-v288-active-tab-browser-font.
 Clean Build Folder, then Run.

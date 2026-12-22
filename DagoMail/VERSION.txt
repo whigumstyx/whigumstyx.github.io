@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v287-green-tab-fill
+DagoMail build stamp: 2026-12-22-dagomail-v288-active-tab-browser-font
