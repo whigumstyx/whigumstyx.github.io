@@ -121,14 +121,7 @@ struct MacPopMailApp: App {
                 }
             }
             DagoMailViewCommands(appearance: AppearanceSettings.shared)
-            CommandMenu("Browser") {
-                Button("Clear History…") {
-                    BrowserPrivacy.confirmClearHistoryFromMenu()
-                }
-                Button("Clear Cache…") {
-                    BrowserPrivacy.confirmClearCacheFromMenu()
-                }
-            }
+            DagoMailBrowserCommands(appearance: AppearanceSettings.shared)
             CommandMenu("Flag") {
                 let hasSelection = store.selectedMessageID != nil
                 FlagMenuContent(
@@ -198,6 +191,24 @@ struct MacPopMailApp: App {
             .environmentObject(WebsiteWorkspaceStore.shared)
             // Must match SettingsView’s preferred size — a narrower fixed frame clips the split.
             .frame(width: SettingsView.preferredWidth, height: SettingsView.preferredHeight)
+        }
+    }
+}
+
+/// Browser menu with live font dropdowns for the URL, Favorites, and Tabs fields.
+private struct DagoMailBrowserCommands: Commands {
+    @ObservedObject var appearance: AppearanceSettings
+
+    var body: some Commands {
+        CommandMenu("Browser") {
+            BrowserFontMenuContent(appearance: appearance)
+            Divider()
+            Button("Clear History…") {
+                BrowserPrivacy.confirmClearHistoryFromMenu()
+            }
+            Button("Clear Cache…") {
+                BrowserPrivacy.confirmClearCacheFromMenu()
+            }
         }
     }
 }

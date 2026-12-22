@@ -24,7 +24,6 @@ struct BrowserView: View {
     @State private var confirmClearSiteData = false
     @State private var privacyStatus: String?
     @State private var showSiteSecurityPopover = false
-    @State private var showBrowserFontPopover = false
     @State private var trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
     /// Keep re-selecting the omnibox after Create New Tab until the web view finishes stealing focus.
     @State private var pendingAddressBarSelectAll = false
@@ -1145,65 +1144,6 @@ struct BrowserView: View {
         .zIndex(showAddressSuggestions ? 40 : 0)
     }
 
-    private var browserFontPopover: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            browserFontControl(
-                title: "URL field",
-                family: $appearance.browserFontName,
-                size: $appearance.browserFontSize,
-                preview: "https://www.spacex.com",
-                previewFont: appearance.browserFont
-            )
-            browserFontControl(
-                title: "Favorites",
-                family: $appearance.browserFavoriteFontName,
-                size: $appearance.browserFavoriteFontSize,
-                preview: "tryingfaith.com",
-                previewFont: appearance.browserFavoriteFont
-            )
-            browserFontControl(
-                title: "Tabs",
-                family: $appearance.browserTabFontName,
-                size: $appearance.browserTabFontSize,
-                preview: "Create New Tab",
-                previewFont: appearance.browserTabFont
-            )
-        }
-        .padding(14)
-        .frame(width: 260, alignment: .leading)
-    }
-
-    private func browserFontControl(
-        title: String,
-        family: Binding<String>,
-        size: Binding<Double>,
-        preview: String,
-        previewFont: Font
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Picker(title + " font", selection: family) {
-                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                    Text(name).tag(name)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            Picker(title + " size", selection: size) {
-                ForEach(AppearanceSettings.browserSizes, id: \.self) { value in
-                    Text("\(Int(value)) pt").tag(value)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            Text(preview)
-                .font(previewFont)
-                .lineLimit(1)
-        }
-    }
-
     @ViewBuilder
     private func siteSecurityPopover(secure: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1366,18 +1306,9 @@ struct BrowserView: View {
                 .font(appearance.browserFont)
                 .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-            Button {
-                showBrowserFontPopover = true
-            } label: {
-                Image(systemName: "textformat")
-                    .frame(width: 28, height: 28)
-            }
-            .help("Browser font and size")
-            .popover(isPresented: $showBrowserFontPopover, arrowEdge: .bottom) {
-                browserFontPopover
-            }
-
             Menu {
+                BrowserFontMenuContent(appearance: appearance)
+                Divider()
                 Button("Clear History…") {
                     confirmClearHistory = true
                 }
@@ -1388,7 +1319,7 @@ struct BrowserView: View {
                 Image(systemName: "ellipsis.circle")
                     .frame(width: 28, height: 28)
             }
-            .help("Browser privacy")
+            .help("Browser menu")
             .menuIndicator(.hidden)
 
             if bridge.isLoading {
@@ -3114,6 +3045,44 @@ private struct BrowserWebView: NSViewRepresentable {
                 }
             }
             return nil
+        }
+    }
+}
+
+/// Font and size dropdowns for the Browser URL, Favorites, and Tabs fields.
+struct BrowserFontMenuContent: View {
+    @ObservedObject var appearance: AppearanceSettings
+
+    var body: some View {
+        fontMenu(
+            title: "URL",
+            family: $appearance.browserFontName,
+            size: $appearance.browserFontSize
+        )
+        fontMenu(
+            title: "Favorites",
+            family: $appearance.browserFavoriteFontName,
+            size: $appearance.browserFavoriteFontSize
+        )
+        fontMenu(
+            title: "Tabs",
+            family: $appearance.browserTabFontName,
+            size: $appearance.browserTabFontSize
+        )
+    }
+
+    private func fontMenu(title: String, family: Binding<String>, size: Binding<Double>) -> some View {
+        Menu(title) {
+            Picker("Font", selection: family) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            Picker("Size", selection: size) {
+                ForEach(AppearanceSettings.browserSizes, id: \.self) { value in
+                    Text("\(Int(value)) pt").tag(value)
+                }
+            }
         }
     }
 }

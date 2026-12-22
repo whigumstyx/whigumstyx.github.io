@@ -1374,7 +1374,7 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             displayFontPicker(
-                title: "URL field",
+                title: "URL",
                 help: "Address bar and the search dropdown.",
                 family: $appearance.browserFontName,
                 size: $appearance.browserFontSize,
