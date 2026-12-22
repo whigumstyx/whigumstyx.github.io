@@ -135,7 +135,7 @@ struct AudioEditorView: View {
             }
             .buttonStyle(.borderless)
             .disabled(session.tracks.isEmpty)
-            .help(session.isPlaying ? "Pause" : "Play")
+            .help(session.isPlaying ? "Pause (Space)" : "Play (Space)")
 
             Button {
                 session.seekToEnd()

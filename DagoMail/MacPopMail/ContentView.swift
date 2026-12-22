@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import WebKit
 
 private enum AppWorkspace: String, CaseIterable, Identifiable {
     case email = "Email"
@@ -461,6 +462,7 @@ struct ContentView: View {
                 } else {
                     searchText = searchTextByWorkspace[workspaceRaw] ?? ""
                 }
+                EditorSpacebarMonitor.install()
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
                 startSend()
@@ -1378,5 +1380,44 @@ struct ContentView: View {
             .padding(.vertical, 8)
             .background(.bar)
         }
+    }
+}
+
+/// Space starts or pauses the visible Video or Audio player. Typing and web pages keep the key.
+private enum EditorSpacebarMonitor {
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 49, !event.isARepeat else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                .subtracting([.capsLock, .numericPad, .function])
+            guard flags.isEmpty else { return event }
+            guard NSApp.modalWindow == nil else { return event }
+            if textInputHasFocus() { return event }
+
+            let workspace = UserDefaults.standard.string(forKey: "dagomail.workspace")
+            if workspace == AppWorkspace.video.rawValue {
+                VideoEditorSession.shared.togglePlay()
+                return nil
+            }
+            if workspace == AppWorkspace.audio.rawValue {
+                AudioEditorSession.shared.togglePlay()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private static func textInputHasFocus() -> Bool {
+        var responder: NSResponder? = NSApp.keyWindow?.firstResponder
+        while let current = responder {
+            if current is NSTextView || current is NSTextField || current is WKWebView {
+                return true
+            }
+            responder = current.nextResponder
+        }
+        return false
     }
 }
