@@ -22,6 +22,8 @@ struct VideoEditorView: View {
     @State private var playheadDragActive = false
     @State private var playheadDragViewportX: CGFloat = 0
     @State private var playheadEdgeDirection: CGFloat = 0
+    @State private var fadeHandleDrag: FadeHandleDrag?
+    @State private var overlapDrag: OverlapDrag?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,6 +95,9 @@ struct VideoEditorView: View {
             }
 
             Spacer(minLength: 0)
+
+            fadeEffectChip(title: "Fade In", payload: FadeDrag.fadeIn)
+            fadeEffectChip(title: "Fade Out", payload: FadeDrag.fadeOut)
 
             Button {
                 session.importMedia()
@@ -693,6 +698,9 @@ struct VideoEditorView: View {
                         )
                         .offset(x: CGFloat(item.timelineStart) * pixelsPerSecond)
                     }
+                    ForEach(overlapPairs(in: items)) { pair in
+                        overlapWidthHandle(pair, pixelsPerSecond: pixelsPerSecond, rowHeight: rowHeight)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: rowHeight)
@@ -841,7 +849,12 @@ struct VideoEditorView: View {
             session.selectChannel(item.channelID)
             session.seek(to: session.startTime(of: item.id) ?? session.playhead)
         }
-        .help("Drag sideways to move this clip. Drag onto another channel to place it there, or onto the line between channels to make a new channel. Drag either edge to shorten or lengthen it.")
+        .overlay { fadeMarks(item, width: width, height: height, pixelsPerSecond: pixelsPerSecond) }
+        .dropDestination(for: String.self) { payloads, _ in
+            guard let payload = payloads.first else { return false }
+            return session.applyFadePayload(payload, to: item.id)
+        }
+        .help("Drag sideways to move this clip. Drag onto another channel to place it there, or onto the line between channels to make a new channel. Drag either edge to shorten or lengthen it. Drop Fade In or Fade Out onto the clip.")
         .contextMenu {
             Button("Split at Playhead") { session.splitAtPlayhead() }
             Button("Delete", role: .destructive) {
@@ -849,6 +862,143 @@ struct VideoEditorView: View {
                 session.deleteSelectedTimelineClip()
             }
         }
+    }
+
+    private func fadeEffectChip(title: String, payload: String) -> some View {
+        Text(title)
+            .font(appearance.uiFontCaption)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(appearance.mailboxIconColor.opacity(0.16))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor.opacity(0.7), lineWidth: 1)
+            )
+            .onDrag { NSItemProvider(object: payload as NSString) }
+            .help("Drag onto a clip")
+    }
+
+    private func fadeMarks(
+        _ item: VideoTimelineItem,
+        width: CGFloat,
+        height: CGFloat,
+        pixelsPerSecond: CGFloat
+    ) -> some View {
+        let fades = session.displayedFades(for: item)
+        let fadeInWidth = min(width, CGFloat(fades.fadeIn) * pixelsPerSecond)
+        let fadeOutWidth = min(width, CGFloat(fades.fadeOut) * pixelsPerSecond)
+        return ZStack(alignment: .leading) {
+            if fadeInWidth > 2 {
+                FadeWedge(leading: true)
+                    .fill(Color.white.opacity(0.22))
+                    .frame(width: fadeInWidth, height: height)
+                fadeHandle(item, fadeIn: true, x: fadeInWidth, height: height, pixelsPerSecond: pixelsPerSecond)
+            }
+            if fadeOutWidth > 2 {
+                FadeWedge(leading: false)
+                    .fill(Color.white.opacity(0.22))
+                    .frame(width: fadeOutWidth, height: height)
+                    .offset(x: width - fadeOutWidth)
+                fadeHandle(item, fadeIn: false, x: width - fadeOutWidth, height: height, pixelsPerSecond: pixelsPerSecond)
+            }
+        }
+        .frame(width: width, height: height, alignment: .leading)
+        .allowsHitTesting(fadeInWidth > 2 || fadeOutWidth > 2)
+    }
+
+    private func fadeHandle(
+        _ item: VideoTimelineItem,
+        fadeIn: Bool,
+        x: CGFloat,
+        height: CGFloat,
+        pixelsPerSecond: CGFloat
+    ) -> some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.9))
+            .frame(width: 3, height: max(height - 8, 12))
+            .offset(x: x - 1.5)
+            .contentShape(Rectangle().inset(by: -4))
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        if fadeHandleDrag?.id != item.id || fadeHandleDrag?.fadeIn != fadeIn {
+                            fadeHandleDrag = FadeHandleDrag(
+                                id: item.id,
+                                fadeIn: fadeIn,
+                                original: fadeIn ? item.fadeIn : item.fadeOut
+                            )
+                        }
+                        guard let drag = fadeHandleDrag else { return }
+                        let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
+                        let next = fadeIn ? drag.original + delta : drag.original - delta
+                        session.previewFade(item.id, fadeIn: fadeIn, duration: next)
+                    }
+                    .onEnded { _ in
+                        if fadeHandleDrag != nil {
+                            session.commitClipEdit()
+                        }
+                        fadeHandleDrag = nil
+                    }
+            )
+            .help(fadeIn ? "Drag to change the fade-in length" : "Drag to change the fade-out length")
+    }
+
+    private func overlapPairs(in items: [VideoTimelineItem]) -> [ClipOverlap] {
+        var pairs: [ClipOverlap] = []
+        for index in items.indices {
+            for other in items.suffix(from: index + 1) {
+                let left = items[index]
+                let right = other
+                let earlier = left.timelineStart <= right.timelineStart ? left : right
+                let later = earlier.id == left.id ? right : left
+                let overlapStart = later.timelineStart
+                let overlapEnd = min(
+                    earlier.timelineStart + earlier.trimmedDuration,
+                    later.timelineStart + later.trimmedDuration
+                )
+                if overlapEnd - overlapStart > 0.02 {
+                    pairs.append(ClipOverlap(earlierID: earlier.id, laterID: later.id, start: overlapStart, end: overlapEnd))
+                }
+            }
+        }
+        return pairs
+    }
+
+    private func overlapWidthHandle(_ pair: ClipOverlap, pixelsPerSecond: CGFloat, rowHeight: CGFloat) -> some View {
+        let width = max(CGFloat(pair.end - pair.start) * pixelsPerSecond, 8)
+        return ZStack(alignment: .leading) {
+            Rectangle()
+                .fill(Color.orange.opacity(0.28))
+                .frame(width: width, height: max(rowHeight - 8, 20))
+            Rectangle()
+                .fill(Color.orange)
+                .frame(width: 4, height: max(rowHeight - 6, 22))
+        }
+        .offset(x: CGFloat(pair.start) * pixelsPerSecond)
+        .gesture(
+            DragGesture(minimumDistance: 1)
+                .onChanged { value in
+                    if overlapDrag?.laterID != pair.laterID {
+                        overlapDrag = OverlapDrag(
+                            laterID: pair.laterID,
+                            originalStart: session.startTime(of: pair.laterID) ?? pair.start
+                        )
+                    }
+                    guard let drag = overlapDrag else { return }
+                    let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
+                    session.previewOverlapStart(drag.laterID, start: drag.originalStart + delta)
+                }
+                .onEnded { _ in
+                    if overlapDrag != nil {
+                        session.commitClipEdit()
+                    }
+                    overlapDrag = nil
+                }
+        )
+        .help("Drag to change how much these clips overlap")
     }
 
     private func clipEdgeHandle(
@@ -991,6 +1141,8 @@ struct VideoTimelineItem: Identifiable, Equatable {
     /// Start of this clip on its channel.
     var timelineStart: TimeInterval
     let bookmark: Data?
+    var fadeIn: TimeInterval = 0
+    var fadeOut: TimeInterval = 0
 
     var trimmedDuration: TimeInterval { max(0, outPoint - inPoint) }
 
@@ -1014,6 +1166,50 @@ struct VideoTimelineItem: Identifiable, Equatable {
         self.outPoint = outPoint
         self.timelineStart = timelineStart
         self.bookmark = bookmark
+    }
+}
+
+enum FadeDrag {
+    static let fadeIn = "dagomail-fade:in"
+    static let fadeOut = "dagomail-fade:out"
+}
+
+struct FadeHandleDrag: Equatable {
+    var id: UUID
+    var fadeIn: Bool
+    var original: TimeInterval
+}
+
+struct OverlapDrag: Equatable {
+    var laterID: UUID
+    var originalStart: TimeInterval
+}
+
+struct ClipOverlap: Identifiable, Equatable {
+    var earlierID: UUID
+    var laterID: UUID
+    var start: TimeInterval
+    var end: TimeInterval
+    var id: String { "\(earlierID.uuidString)-\(laterID.uuidString)" }
+}
+
+/// Fade shading drawn on a clip. Leading wedge is the fade in.
+struct FadeWedge: Shape {
+    var leading: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        if leading {
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        } else {
+            path.move(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        }
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -1264,27 +1460,14 @@ final class VideoEditorSession: ObservableObject {
         let original = edit.original
         let sourceDuration = sourceDuration(for: original)
         let minDuration: TimeInterval = 0.1
-        let neighbors = timeline.filter { $0.channelID == original.channelID && $0.id != original.id }
-        let previousEnd = neighbors
-            .filter { $0.timelineStart + $0.trimmedDuration <= original.timelineStart + 0.001 }
-            .map { $0.timelineStart + $0.trimmedDuration }
-            .max() ?? 0
-        let nextStart = neighbors
-            .filter { $0.timelineStart >= original.timelineStart + original.trimmedDuration - 0.001 }
-            .map(\.timelineStart)
-            .min()
-
         var item = original
         switch edit.mode {
         case .move:
-            var start = original.timelineStart + deltaSeconds
-            let latest = (nextStart ?? .greatestFiniteMagnitude) - original.trimmedDuration
-            start = min(max(start, previousEnd), max(previousEnd, latest))
-            start = max(0, start)
-            item.timelineStart = start
+            // Clips on the same channel may overlap. The overlap handle sets that width.
+            item.timelineStart = max(0, original.timelineStart + deltaSeconds)
         case .trimStart:
             // Right edge stays put. Dragging left reveals earlier source; dragging right hides the head.
-            let earliestStart = max(previousEnd, original.timelineStart - original.inPoint)
+            let earliestStart = max(0, original.timelineStart - original.inPoint)
             let latestStart = original.timelineStart + original.trimmedDuration - minDuration
             let start = min(max(original.timelineStart + deltaSeconds, earliestStart), latestStart)
             let shift = start - original.timelineStart
@@ -1292,12 +1475,10 @@ final class VideoEditorSession: ObservableObject {
             item.inPoint = original.inPoint + shift
         case .trimEnd:
             // Left edge stays put. Length is limited by the source file, not by speeding the clip up.
-            let maxOutBySource = sourceDuration
-            let maxOutByNeighbor = original.inPoint + ((nextStart ?? .greatestFiniteMagnitude) - original.timelineStart)
-            let maxOut = min(maxOutBySource, maxOutByNeighbor)
             let minOut = original.inPoint + minDuration
-            item.outPoint = min(max(original.outPoint + deltaSeconds, minOut), max(minOut, maxOut))
+            item.outPoint = min(max(original.outPoint + deltaSeconds, minOut), max(minOut, sourceDuration))
         }
+        clampFades(&item)
         timeline[index] = item
         playhead = min(playhead, max(timelineDuration, 0))
     }
@@ -1306,6 +1487,109 @@ final class VideoEditorSession: ObservableObject {
         playhead = min(playhead, timelineDuration)
         rebuildPlayerComposition()
         statusMessage = "Updated clip on its channel"
+    }
+
+    @discardableResult
+    func applyFadePayload(_ payload: String, to id: UUID) -> Bool {
+        guard let index = timeline.firstIndex(where: { $0.id == id }) else { return false }
+        let duration = timeline[index].trimmedDuration
+        let fade = min(max(duration * 0.25, 0.2), max(duration - 0.05, 0))
+        guard fade > 0.05 else { return false }
+        if payload == FadeDrag.fadeIn {
+            timeline[index].fadeIn = min(fade, max(0, duration - timeline[index].fadeOut))
+            statusMessage = "Added fade in"
+        } else if payload == FadeDrag.fadeOut {
+            timeline[index].fadeOut = min(fade, max(0, duration - timeline[index].fadeIn))
+            statusMessage = "Added fade out"
+        } else {
+            return false
+        }
+        selectedTimelineID = id
+        rebuildPlayerComposition()
+        return true
+    }
+
+    func previewFade(_ id: UUID, fadeIn: Bool, duration: TimeInterval) {
+        guard let index = timeline.firstIndex(where: { $0.id == id }) else { return }
+        if fadeIn {
+            timeline[index].fadeIn = duration
+        } else {
+            timeline[index].fadeOut = duration
+        }
+        clampFades(&timeline[index])
+    }
+
+    func previewOverlapStart(_ id: UUID, start: TimeInterval) {
+        guard let index = timeline.firstIndex(where: { $0.id == id }) else { return }
+        timeline[index].timelineStart = max(0, start)
+    }
+
+    /// Explicit fades, lengthened to cover an overlap with another clip on the same channel.
+    func displayedFades(for item: VideoTimelineItem) -> (fadeIn: TimeInterval, fadeOut: TimeInterval) {
+        let peers = timeline.filter { $0.channelID == item.channelID }
+        return Self.fadeDurations(
+            start: item.timelineStart,
+            duration: item.trimmedDuration,
+            fadeIn: item.fadeIn,
+            fadeOut: item.fadeOut,
+            peers: peers.map { ($0.id, $0.timelineStart, $0.trimmedDuration) },
+            id: item.id
+        )
+    }
+
+    private func clampFades(_ item: inout VideoTimelineItem) {
+        let duration = item.trimmedDuration
+        item.fadeIn = min(max(item.fadeIn, 0), duration)
+        item.fadeOut = min(max(item.fadeOut, 0), max(0, duration - item.fadeIn))
+    }
+
+    static func fadeDurations(
+        start: TimeInterval,
+        duration: TimeInterval,
+        fadeIn: TimeInterval,
+        fadeOut: TimeInterval,
+        peers: [(UUID, TimeInterval, TimeInterval)],
+        id: UUID
+    ) -> (fadeIn: TimeInterval, fadeOut: TimeInterval) {
+        let end = start + duration
+        var incoming = max(0, fadeIn)
+        var outgoing = max(0, fadeOut)
+        for peer in peers where peer.0 != id {
+            let overlap = min(end, peer.1 + peer.2) - max(start, peer.1)
+            guard overlap > 0.02 else { continue }
+            if peer.1 <= start + 0.001 { incoming = max(incoming, overlap) }
+            if peer.1 + peer.2 >= end - 0.001 { outgoing = max(outgoing, overlap) }
+        }
+        if incoming + outgoing > duration, incoming + outgoing > 0 {
+            let scale = duration / (incoming + outgoing)
+            incoming *= scale
+            outgoing *= scale
+        }
+        return (incoming, outgoing)
+    }
+
+    static func compositionLanes<Item>(
+        _ items: [Item],
+        start: (Item) -> TimeInterval,
+        duration: (Item) -> TimeInterval
+    ) -> [[Item]] {
+        var lanes: [[Item]] = []
+        for item in items.sorted(by: { start($0) < start($1) }) {
+            let itemStart = start(item)
+            let itemEnd = itemStart + duration(item)
+            if let index = lanes.firstIndex(where: { lane in
+                !lane.contains { other in
+                    let otherStart = start(other)
+                    let otherEnd = otherStart + duration(other)
+                    return itemStart < otherEnd - 0.001 && itemEnd > otherStart + 0.001
+                }
+            }) {
+                lanes[index].append(item)
+            } else {
+                lanes.append([item])
+            }
+        }
+        return lanes
     }
 
     /// Finish a clip drag. A sideways drag stays on the channel; a vertical drag
@@ -1323,7 +1607,7 @@ final class VideoEditorSession: ObservableObject {
             return
         case .existing(let channelID):
             item.channelID = channelID
-            item.timelineStart = freeStart(for: item, on: channelID, preferred: item.timelineStart)
+            item.timelineStart = max(0, item.timelineStart)
             timeline[index] = item
             statusMessage = "Moved “\(item.displayName)” onto another channel"
         case .insert(let rawIndex):
@@ -1401,7 +1685,9 @@ final class VideoEditorSession: ObservableObject {
         let splitSource = item.inPoint + local
         var left = item
         left.outPoint = splitSource
-        let right = VideoTimelineItem(
+        left.fadeOut = 0
+        clampFades(&left)
+        var right = VideoTimelineItem(
             binClipID: item.binClipID,
             displayName: item.displayName,
             sourceURL: item.sourceURL,
@@ -1411,6 +1697,8 @@ final class VideoEditorSession: ObservableObject {
             channelID: item.channelID,
             bookmark: item.bookmark
         )
+        right.fadeOut = item.fadeOut
+        clampFades(&right)
         timeline.remove(at: index)
         timeline.insert(contentsOf: [left, right], at: index)
         selectedTimelineID = right.id
@@ -1671,6 +1959,7 @@ final class VideoEditorSession: ObservableObject {
                 export.outputURL = url
                 export.outputFileType = .mp4
                 export.videoComposition = built.videoComposition
+                export.audioMix = built.audioMix
                 if FileManager.default.fileExists(atPath: url.path) {
                     try FileManager.default.removeItem(at: url)
                 }
@@ -1757,6 +2046,7 @@ final class VideoEditorSession: ObservableObject {
                videoComposition.renderSize.height >= 2 {
                 item.videoComposition = videoComposition
             }
+            item.audioMix = built.audioMix
             let newPlayer = AVPlayer(playerItem: item)
             guard generation == rebuildGeneration else { return false }
 
@@ -1831,34 +2121,44 @@ final class VideoEditorSession: ObservableObject {
             .filter { $0.channelID == channelID }
             .sorted { $0.timelineStart < $1.timelineStart }
         let composition = AVMutableComposition()
-        guard let videoTrack = composition.addMutableTrack(
-            withMediaType: .video,
-            preferredTrackID: kCMPersistentTrackID_Invalid
-        ) else { return nil }
-
-        var pending: [(CMTime, CGAffineTransform, CGSize)] = []
+        let lanes = Self.compositionLanes(items, start: { $0.timelineStart }, duration: { $0.trimmedDuration })
+        var layers: [AVMutableVideoCompositionLayerInstruction] = []
         var renderSize = CGSize(width: 1280, height: 720)
         var inserted = false
+        var pending: [(AVMutableVideoCompositionLayerInstruction, CMTime, CGAffineTransform, CGSize)] = []
 
-        for item in items {
-            let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
-            let asset = AVURLAsset(url: fileURL)
-            guard let sourceVideo = try await asset.loadTracks(withMediaType: .video).first else { continue }
-            let range = CMTimeRange(
-                start: CMTime(seconds: item.inPoint, preferredTimescale: 600),
-                end: CMTime(seconds: item.outPoint, preferredTimescale: 600)
-            )
-            guard range.duration.seconds > 0 else { continue }
-            let at = CMTime(seconds: item.timelineStart, preferredTimescale: 600)
-            try videoTrack.insertTimeRange(range, of: sourceVideo, at: at)
-            let preferred = try await sourceVideo.load(.preferredTransform)
-            let natural = try await sourceVideo.load(.naturalSize)
-            let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
-            if !inserted {
-                renderSize = upright
+        for lane in lanes {
+            guard let videoTrack = composition.addMutableTrack(
+                withMediaType: .video,
+                preferredTrackID: kCMPersistentTrackID_Invalid
+            ) else { continue }
+            let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
+            var laneInserted = false
+            for item in lane {
+                let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
+                let asset = AVURLAsset(url: fileURL)
+                guard let sourceVideo = try await asset.loadTracks(withMediaType: .video).first else { continue }
+                let range = CMTimeRange(
+                    start: CMTime(seconds: item.inPoint, preferredTimescale: 600),
+                    end: CMTime(seconds: item.outPoint, preferredTimescale: 600)
+                )
+                guard range.duration.seconds > 0 else { continue }
+                let at = CMTime(seconds: item.timelineStart, preferredTimescale: 600)
+                try videoTrack.insertTimeRange(range, of: sourceVideo, at: at)
+                let preferred = try await sourceVideo.load(.preferredTransform)
+                let natural = try await sourceVideo.load(.naturalSize)
+                let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
+                if !inserted {
+                    renderSize = upright
+                }
+                pending.append((layer, at, preferred, natural))
+                inserted = true
+                laneInserted = true
             }
-            pending.append((at, preferred, natural))
-            inserted = true
+            if laneInserted {
+                applyOpacity(layer, items: lane, peers: items)
+                layers.append(layer)
+            }
         }
         guard inserted else { return nil }
 
@@ -1866,8 +2166,7 @@ final class VideoEditorSession: ObservableObject {
             width: max(renderSize.width.rounded(), 16),
             height: max(renderSize.height.rounded(), 16)
         )
-        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
-        for (at, preferred, natural) in pending {
+        for (layer, at, preferred, natural) in pending {
             layer.setTransform(
                 Self.uprightTransform(
                     naturalSize: natural,
@@ -1880,12 +2179,103 @@ final class VideoEditorSession: ObservableObject {
         }
         let instruction = AVMutableVideoCompositionInstruction()
         instruction.timeRange = CMTimeRange(start: .zero, duration: composition.duration)
-        instruction.layerInstructions = [layer]
+        instruction.layerInstructions = layers
         let vc = AVMutableVideoComposition()
         vc.instructions = [instruction]
         vc.renderSize = safeRender
         vc.frameDuration = CMTime(value: 1, timescale: 30)
         return ChannelVideoComposition(asset: composition, videoComposition: vc)
+    }
+
+    private func applyOpacity(
+        _ layer: AVMutableVideoCompositionLayerInstruction,
+        items: [VideoTimelineItem],
+        peers: [VideoTimelineItem]
+    ) {
+        layer.setOpacity(0, at: .zero)
+        let peerTimes = peers.map { ($0.id, $0.timelineStart, $0.trimmedDuration) }
+        for item in items {
+            let fades = Self.fadeDurations(
+                start: item.timelineStart,
+                duration: item.trimmedDuration,
+                fadeIn: item.fadeIn,
+                fadeOut: item.fadeOut,
+                peers: peerTimes,
+                id: item.id
+            )
+            Self.applyOpacityFades(
+                layer,
+                start: item.timelineStart,
+                duration: item.trimmedDuration,
+                fadeIn: fades.fadeIn,
+                fadeOut: fades.fadeOut
+            )
+        }
+    }
+
+    private static func applyOpacityFades(
+        _ layer: AVMutableVideoCompositionLayerInstruction,
+        start: TimeInterval,
+        duration: TimeInterval,
+        fadeIn: TimeInterval,
+        fadeOut: TimeInterval
+    ) {
+        let end = start + duration
+        if fadeIn > 0.02 {
+            layer.setOpacityRamp(
+                fromStartOpacity: 0,
+                toEndOpacity: 1,
+                timeRange: timeRange(start, start + fadeIn)
+            )
+        } else {
+            layer.setOpacity(1, at: cmTime(start))
+        }
+        if fadeOut > 0.02 {
+            layer.setOpacityRamp(
+                fromStartOpacity: 1,
+                toEndOpacity: 0,
+                timeRange: timeRange(end - fadeOut, end)
+            )
+        } else {
+            layer.setOpacity(0, at: cmTime(end))
+        }
+    }
+
+    private static func applyVolumeFades(
+        _ params: AVMutableAudioMixInputParameters,
+        start: TimeInterval,
+        duration: TimeInterval,
+        fadeIn: TimeInterval,
+        fadeOut: TimeInterval,
+        volume: Float
+    ) {
+        let end = start + duration
+        if fadeIn > 0.02 {
+            params.setVolumeRamp(
+                fromStartVolume: 0,
+                toEndVolume: volume,
+                timeRange: timeRange(start, start + fadeIn)
+            )
+        } else {
+            params.setVolume(volume, at: cmTime(start))
+        }
+        if fadeOut > 0.02 {
+            params.setVolumeRamp(
+                fromStartVolume: volume,
+                toEndVolume: 0,
+                timeRange: timeRange(end - fadeOut, end)
+            )
+        } else {
+            params.setVolume(0, at: cmTime(end))
+        }
+    }
+
+    private static func cmTime(_ seconds: TimeInterval) -> CMTime {
+        CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+    }
+
+    private static func timeRange(_ start: TimeInterval, _ end: TimeInterval) -> CMTimeRange {
+        CMTimeRange(start: cmTime(start), end: cmTime(max(end, start + 0.02)))
     }
 
     private func refreshChannelThumbnails(force: Bool) {
@@ -1925,6 +2315,7 @@ final class VideoEditorSession: ObservableObject {
     private struct BuiltComposition {
         let composition: AVMutableComposition
         let videoComposition: AVMutableVideoComposition?
+        let audioMix: AVMutableAudioMix?
     }
 
     private func buildComposition() async throws -> BuiltComposition {
@@ -1937,89 +2328,105 @@ final class VideoEditorSession: ObservableObject {
         var insertedMedia = false
         var layerInstructions: [AVMutableVideoCompositionLayerInstruction] = []
         var pendingTransforms: [(AVMutableVideoCompositionLayerInstruction, UUID, CMTime, CGAffineTransform, CGSize)] = []
+        var audioParams: [AVMutableAudioMixInputParameters] = []
 
         // V1 is the bottom layer; later channels composite on top while they have a clip.
+        // Overlapping clips on one channel use extra tracks so both can play through the overlap.
         for channelID in channelOrder {
             let items = timeline
                 .filter { $0.channelID == channelID }
                 .sorted { $0.timelineStart < $1.timelineStart }
             guard !items.isEmpty else { continue }
+            let lanes = Self.compositionLanes(items, start: { $0.timelineStart }, duration: { $0.trimmedDuration })
 
-            var videoTrack: AVMutableCompositionTrack?
-            var audioTrack: AVMutableCompositionTrack?
-            var layer: AVMutableVideoCompositionLayerInstruction?
-            var visibleRanges: [(start: TimeInterval, end: TimeInterval)] = []
+            for lane in lanes {
+                var videoTrack: AVMutableCompositionTrack?
+                var audioTrack: AVMutableCompositionTrack?
+                var layer: AVMutableVideoCompositionLayerInstruction?
+                var laneVideo: [VideoTimelineItem] = []
+                var laneAudio: [VideoTimelineItem] = []
 
-            for item in items {
-                let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
-                let asset = AVURLAsset(url: fileURL)
-                let inTime = CMTime(seconds: item.inPoint, preferredTimescale: 600)
-                let outTime = CMTime(seconds: item.outPoint, preferredTimescale: 600)
-                let range = CMTimeRange(start: inTime, end: outTime)
-                guard range.duration.seconds > 0 else { continue }
-                let at = CMTime(seconds: item.timelineStart, preferredTimescale: 600)
+                for item in lane {
+                    let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
+                    let asset = AVURLAsset(url: fileURL)
+                    let inTime = CMTime(seconds: item.inPoint, preferredTimescale: 600)
+                    let outTime = CMTime(seconds: item.outPoint, preferredTimescale: 600)
+                    let range = CMTimeRange(start: inTime, end: outTime)
+                    guard range.duration.seconds > 0 else { continue }
+                    let at = CMTime(seconds: item.timelineStart, preferredTimescale: 600)
 
-                if let sourceVideo = try await asset.loadTracks(withMediaType: .video).first {
-                    if videoTrack == nil {
-                        videoTrack = composition.addMutableTrack(
-                            withMediaType: .video,
-                            preferredTrackID: kCMPersistentTrackID_Invalid
-                        )
-                        if let videoTrack {
-                            layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
-                            layer?.setOpacity(0, at: .zero)
+                    if let sourceVideo = try await asset.loadTracks(withMediaType: .video).first {
+                        if videoTrack == nil {
+                            videoTrack = composition.addMutableTrack(
+                                withMediaType: .video,
+                                preferredTrackID: kCMPersistentTrackID_Invalid
+                            )
+                            if let videoTrack {
+                                layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
+                            }
+                        }
+                        guard let videoTrack, let layer else { continue }
+                        try videoTrack.insertTimeRange(range, of: sourceVideo, at: at)
+
+                        let preferred = try await sourceVideo.load(.preferredTransform)
+                        let natural = try await sourceVideo.load(.naturalSize)
+                        let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
+                        if !hasVideo {
+                            renderSize = upright
+                        } else {
+                            renderSize = CGSize(
+                                width: max(renderSize.width, upright.width),
+                                height: max(renderSize.height, upright.height)
+                            )
+                        }
+                        pendingTransforms.append((layer, channelID, at, preferred, natural))
+                        hasVideo = true
+                        insertedMedia = true
+                        laneVideo.append(item)
+                    }
+                    if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
+                        if audioTrack == nil {
+                            audioTrack = composition.addMutableTrack(
+                                withMediaType: .audio,
+                                preferredTrackID: kCMPersistentTrackID_Invalid
+                            )
+                        }
+                        if let audioTrack {
+                            try audioTrack.insertTimeRange(range, of: sourceAudio, at: at)
+                            insertedMedia = true
+                            laneAudio.append(item)
                         }
                     }
-                    guard let videoTrack, let layer else { continue }
-                    try videoTrack.insertTimeRange(range, of: sourceVideo, at: at)
+                }
 
-                    // Phone clips often store pixels rotated; bake preferredTransform so preview
-                    // and export are upright instead of sideways.
-                    let preferred = try await sourceVideo.load(.preferredTransform)
-                    let natural = try await sourceVideo.load(.naturalSize)
-                    let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
-                    if !hasVideo {
-                        renderSize = upright
-                    } else {
-                        renderSize = CGSize(
-                            width: max(renderSize.width, upright.width),
-                            height: max(renderSize.height, upright.height)
+                if let layer, !laneVideo.isEmpty {
+                    applyOpacity(layer, items: laneVideo, peers: items)
+                    layerInstructions.append(layer)
+                }
+                if let audioTrack, !laneAudio.isEmpty {
+                    let params = AVMutableAudioMixInputParameters(track: audioTrack)
+                    params.setVolume(0, at: .zero)
+                    let peerTimes = items.map { ($0.id, $0.timelineStart, $0.trimmedDuration) }
+                    for item in laneAudio {
+                        let fades = Self.fadeDurations(
+                            start: item.timelineStart,
+                            duration: item.trimmedDuration,
+                            fadeIn: item.fadeIn,
+                            fadeOut: item.fadeOut,
+                            peers: peerTimes,
+                            id: item.id
+                        )
+                        Self.applyVolumeFades(
+                            params,
+                            start: item.timelineStart,
+                            duration: item.trimmedDuration,
+                            fadeIn: fades.fadeIn,
+                            fadeOut: fades.fadeOut,
+                            volume: 1
                         )
                     }
-                    pendingTransforms.append((layer, channelID, at, preferred, natural))
-                    hasVideo = true
-                    insertedMedia = true
-                    let clipEnd = item.timelineStart + range.duration.seconds
-                    if let last = visibleRanges.last, abs(last.end - item.timelineStart) < 0.02 {
-                        visibleRanges[visibleRanges.count - 1].end = clipEnd
-                    } else {
-                        visibleRanges.append((item.timelineStart, clipEnd))
-                    }
+                    audioParams.append(params)
                 }
-                if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
-                    if audioTrack == nil {
-                        audioTrack = composition.addMutableTrack(
-                            withMediaType: .audio,
-                            preferredTrackID: kCMPersistentTrackID_Invalid
-                        )
-                    }
-                    if let audioTrack {
-                        try audioTrack.insertTimeRange(range, of: sourceAudio, at: at)
-                        insertedMedia = true
-                    }
-                }
-            }
-
-            if let layer {
-                for span in visibleRanges {
-                    let start = CMTime(seconds: span.start, preferredTimescale: 600)
-                    let end = CMTime(seconds: span.end, preferredTimescale: 600)
-                    layer.setOpacity(1, at: start)
-                    if CMTimeCompare(end, timelineEnd) < 0 {
-                        layer.setOpacity(0, at: end)
-                    }
-                }
-                layerInstructions.append(layer)
             }
         }
 
@@ -2061,7 +2468,15 @@ final class VideoEditorSession: ObservableObject {
             videoComposition = vc
         }
 
-        return BuiltComposition(composition: composition, videoComposition: videoComposition)
+        let audioMix: AVMutableAudioMix?
+        if audioParams.isEmpty {
+            audioMix = nil
+        } else {
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = audioParams
+            audioMix = mix
+        }
+        return BuiltComposition(composition: composition, videoComposition: videoComposition, audioMix: audioMix)
     }
 
     /// Display size after applying the track’s preferred orientation.

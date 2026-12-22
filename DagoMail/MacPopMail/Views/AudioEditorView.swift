@@ -158,6 +158,27 @@ struct AudioEditorView: View {
 
             Spacer(minLength: 0)
 
+            fadeEffectChip(title: "Fade In", payload: AudioFadeDrag.fadeIn)
+            fadeEffectChip(title: "Fade Out", payload: AudioFadeDrag.fadeOut)
+
+            HStack(spacing: 6) {
+                Image(systemName: "speaker.wave.3.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Slider(
+                    value: Binding(
+                        get: { Double(session.masterGain) },
+                        set: { session.setMasterGain(Float($0)) }
+                    ),
+                    in: 0...1.5
+                )
+                .frame(width: 110)
+                Text("Master")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+            }
+            .help("Master volume for the whole mix")
+
             Button {
                 session.splitSelectedAtPlayhead()
             } label: {
@@ -179,6 +200,19 @@ struct AudioEditorView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private func fadeEffectChip(title: String, payload: String) -> some View {
+        Text(title)
+            .font(appearance.uiFontCaption)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(appearance.mailboxIconColor.opacity(0.16))
+            )
+            .onDrag { NSItemProvider(object: payload as NSString) }
+            .help("Drag onto a clip")
     }
 
     private var emptyState: some View {
@@ -331,6 +365,16 @@ struct AudioEditorView: View {
                 draggingClipID = nil
                 dropInsertIndex = nil
                 isDraggingClip = false
+            },
+            onMoveClip: { clipID, start in
+                session.previewClipStart(clipID, start: start)
+            },
+            onCommitClipEdit: { session.commitClipEdit() },
+            onApplyFade: { clipID, payload in
+                session.applyFadePayload(payload, to: clipID)
+            },
+            onPreviewFade: { clipID, fadeIn, duration in
+                session.previewFade(clipID, fadeIn: fadeIn, duration: duration)
             }
         )
     }
@@ -386,6 +430,14 @@ private struct AudioTrackRow: View {
     var onSeek: (TimeInterval) -> Void
     var onClipDragChanged: (UUID, CGFloat) -> Void
     var onClipDragEnded: () -> Void
+    var onMoveClip: (UUID, TimeInterval) -> Void
+    var onCommitClipEdit: () -> Void
+    var onApplyFade: (UUID, String) -> Bool
+    var onPreviewFade: (UUID, Bool, TimeInterval) -> Void
+    @State private var horizontalClipDrag = false
+    @State private var clipDragOrigin: TimeInterval = 0
+    @State private var fadeDrag: (id: UUID, fadeIn: Bool, original: TimeInterval)?
+    @State private var overlapDrag: (laterID: UUID, originalStart: TimeInterval)?
 
     @EnvironmentObject private var appearance: AppearanceSettings
 
@@ -500,6 +552,10 @@ private struct AudioTrackRow: View {
                     clipView(clip, laneWidth: width, laneHeight: height)
                 }
 
+                ForEach(overlapPairs()) { pair in
+                    overlapWidthHandle(pair, laneWidth: width, laneHeight: height)
+                }
+
                 ForEach(splitLineXs(laneWidth: width), id: \.self) { x in
                     Rectangle()
                         .fill(Color.white.opacity(0.92))
@@ -551,8 +607,13 @@ private struct AudioTrackRow: View {
         .frame(width: clipWidth, height: laneHeight - 4)
         .padding(.vertical, 2)
         .opacity(draggingClipID == clip.id ? 0.45 : 1)
+        .overlay { audioFadeMarks(clip, clipWidth: clipWidth, laneHeight: laneHeight) }
         .offset(x: startX)
         .contentShape(Rectangle())
+        .dropDestination(for: String.self) { payloads, _ in
+            guard let payload = payloads.first else { return false }
+            return onApplyFade(clip.id, payload)
+        }
         .gesture(
             SpatialTapGesture()
                 .onEnded { event in
@@ -564,12 +625,148 @@ private struct AudioTrackRow: View {
         .gesture(
             DragGesture(minimumDistance: 6, coordinateSpace: .named("audioTrackList"))
                 .onChanged { value in
-                    onClipDragChanged(clip.id, value.location.y)
+                    let sideways = abs(value.translation.width) >= abs(value.translation.height)
+                    if !horizontalClipDrag, sideways, abs(value.translation.height) < 12 {
+                        horizontalClipDrag = true
+                        clipDragOrigin = clip.timelineStart
+                        onSelectClip(clip.id)
+                    }
+                    if horizontalClipDrag {
+                        let delta = TimeInterval(value.translation.width / max(laneWidth, 1)) * projectDuration
+                        onMoveClip(clip.id, max(0, clipDragOrigin + delta))
+                    } else if abs(value.translation.height) >= 10 {
+                        onClipDragChanged(clip.id, value.location.y)
+                    }
                 }
                 .onEnded { _ in
-                    onClipDragEnded()
+                    if horizontalClipDrag {
+                        onCommitClipEdit()
+                    } else {
+                        onClipDragEnded()
+                    }
+                    horizontalClipDrag = false
                 }
         )
+    }
+
+    private func audioFadeMarks(_ clip: AudioClip, clipWidth: CGFloat, laneHeight: CGFloat) -> some View {
+        let fades = displayedFades(for: clip)
+        let fadeInWidth = min(clipWidth, CGFloat(fades.fadeIn / max(clip.duration, 0.001)) * clipWidth)
+        let fadeOutWidth = min(clipWidth, CGFloat(fades.fadeOut / max(clip.duration, 0.001)) * clipWidth)
+        return ZStack(alignment: .leading) {
+            if fadeInWidth > 2 {
+                AudioFadeWedge(leading: true)
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: fadeInWidth, height: laneHeight - 8)
+                audioFadeHandle(clip, fadeIn: true, x: fadeInWidth, clipWidth: clipWidth, laneHeight: laneHeight)
+            }
+            if fadeOutWidth > 2 {
+                AudioFadeWedge(leading: false)
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: fadeOutWidth, height: laneHeight - 8)
+                    .offset(x: clipWidth - fadeOutWidth)
+                audioFadeHandle(clip, fadeIn: false, x: clipWidth - fadeOutWidth, clipWidth: clipWidth, laneHeight: laneHeight)
+            }
+        }
+        .frame(width: clipWidth, height: laneHeight, alignment: .leading)
+        .allowsHitTesting(fadeInWidth > 2 || fadeOutWidth > 2)
+    }
+
+    private func audioFadeHandle(
+        _ clip: AudioClip,
+        fadeIn: Bool,
+        x: CGFloat,
+        clipWidth: CGFloat,
+        laneHeight: CGFloat
+    ) -> some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.95))
+            .frame(width: 3, height: max(laneHeight - 16, 12))
+            .offset(x: x - 1.5)
+            .contentShape(Rectangle().inset(by: -4))
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        if fadeDrag?.id != clip.id || fadeDrag?.fadeIn != fadeIn {
+                            fadeDrag = (clip.id, fadeIn, fadeIn ? clip.fadeIn : clip.fadeOut)
+                        }
+                        guard let drag = fadeDrag else { return }
+                        let delta = TimeInterval(value.translation.width / max(clipWidth, 1)) * clip.duration
+                        let next = fadeIn ? drag.original + delta : drag.original - delta
+                        onPreviewFade(clip.id, fadeIn, next)
+                    }
+                    .onEnded { _ in
+                        if fadeDrag != nil { onCommitClipEdit() }
+                        fadeDrag = nil
+                    }
+            )
+    }
+
+    private func displayedFades(for clip: AudioClip) -> (fadeIn: TimeInterval, fadeOut: TimeInterval) {
+        AudioEditorSession.fadeDurations(
+            start: clip.timelineStart,
+            duration: clip.duration,
+            fadeIn: clip.fadeIn,
+            fadeOut: clip.fadeOut,
+            peers: track.clips.map { ($0.id, $0.timelineStart, $0.duration) },
+            id: clip.id
+        )
+    }
+
+    private func overlapPairs() -> [AudioClipOverlap] {
+        let ordered = track.clips.sorted { $0.timelineStart < $1.timelineStart }
+        var pairs: [AudioClipOverlap] = []
+        for index in ordered.indices {
+            for other in ordered.suffix(from: index + 1) {
+                let left = ordered[index]
+                let right = other
+                let earlier = left.timelineStart <= right.timelineStart ? left : right
+                let later = earlier.id == left.id ? right : left
+                let overlapEnd = min(earlier.timelineStart + earlier.duration, later.timelineStart + later.duration)
+                if overlapEnd - later.timelineStart > 0.02 {
+                    pairs.append(
+                        AudioClipOverlap(
+                            earlierID: earlier.id,
+                            laterID: later.id,
+                            start: later.timelineStart,
+                            end: overlapEnd
+                        )
+                    )
+                }
+            }
+        }
+        return pairs
+    }
+
+    private func overlapWidthHandle(_ pair: AudioClipOverlap, laneWidth: CGFloat, laneHeight: CGFloat) -> some View {
+        let width = max(CGFloat((pair.end - pair.start) / projectDuration) * laneWidth, 8)
+        let x = CGFloat(pair.start / projectDuration) * laneWidth
+        return ZStack(alignment: .leading) {
+            Rectangle()
+                .fill(Color.orange.opacity(0.28))
+                .frame(width: width, height: laneHeight - 8)
+            Rectangle()
+                .fill(Color.orange)
+                .frame(width: 4, height: laneHeight - 6)
+        }
+        .offset(x: x)
+        .gesture(
+            DragGesture(minimumDistance: 1)
+                .onChanged { value in
+                    if overlapDrag?.laterID != pair.laterID {
+                        let start = track.clips.first(where: { $0.id == pair.laterID })?.timelineStart ?? pair.start
+                        overlapDrag = (pair.laterID, start)
+                    }
+                    guard let drag = overlapDrag else { return }
+                    let delta = TimeInterval(value.translation.width / max(laneWidth, 1)) * projectDuration
+                    onMoveClip(drag.laterID, max(0, drag.originalStart + delta))
+                }
+                .onEnded { _ in
+                    if overlapDrag != nil { onCommitClipEdit() }
+                    overlapDrag = nil
+                }
+        )
+        .help("Drag to change how much these clips overlap")
     }
 }
 
@@ -598,6 +795,38 @@ private struct WaveformCanvas: View {
     }
 }
 
+enum AudioFadeDrag {
+    static let fadeIn = "dagomail-fade:in"
+    static let fadeOut = "dagomail-fade:out"
+}
+
+struct AudioClipOverlap: Identifiable {
+    var earlierID: UUID
+    var laterID: UUID
+    var start: TimeInterval
+    var end: TimeInterval
+    var id: String { "\(earlierID.uuidString)-\(laterID.uuidString)" }
+}
+
+struct AudioFadeWedge: Shape {
+    var leading: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        if leading {
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        } else {
+            path.move(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
 // MARK: - Models
 
 struct AudioClip: Identifiable, Hashable {
@@ -609,6 +838,8 @@ struct AudioClip: Identifiable, Hashable {
     var sourceDuration: TimeInterval
     var peaks: [Float]
     var bookmark: Data?
+    var fadeIn: TimeInterval = 0
+    var fadeOut: TimeInterval = 0
 
     var duration: TimeInterval { max(0, outPoint - inPoint) }
 
@@ -686,6 +917,8 @@ final class AudioEditorSession: ObservableObject {
     static let shared = AudioEditorSession()
 
     @Published private(set) var tracks: [AudioTrack] = []
+    /// Scales every track in the mix together. 1 is the unchanged mix.
+    @Published private(set) var masterGain: Float = 1
     @Published var selectedTrackID: UUID?
     @Published var selectedClipID: UUID?
     @Published private(set) var playhead: TimeInterval = 0
@@ -700,7 +933,7 @@ final class AudioEditorSession: ObservableObject {
     private var endObserver: NSObjectProtocol?
     private var accessedURLs: [URL] = []
     private var rebuildGeneration = 0
-    private var rowTrackIDs: [UUID: CMPersistentTrackID] = [:]
+    private var mixLanes: [AudioMixLane] = []
 
     private init() {}
 
@@ -870,6 +1103,95 @@ final class AudioEditorSession: ObservableObject {
     }
 
     /// Speaker icon: silence the channel, then restore the volume it had before.
+    func setMasterGain(_ gain: Float) {
+        masterGain = min(max(gain, 0), 1.5)
+        applyMix()
+    }
+
+    func previewClipStart(_ clipID: UUID, start: TimeInterval) {
+        guard let location = clipLocation(clipID) else { return }
+        tracks[location.track].clips[location.clip].timelineStart = max(0, start)
+    }
+
+    func commitClipEdit() {
+        rebuildPlayer()
+    }
+
+    @discardableResult
+    func applyFadePayload(_ payload: String, to clipID: UUID) -> Bool {
+        guard let location = clipLocation(clipID) else { return false }
+        let duration = tracks[location.track].clips[location.clip].duration
+        let fade = min(max(duration * 0.25, 0.2), max(duration - 0.05, 0))
+        guard fade > 0.05 else { return false }
+        if payload == AudioFadeDrag.fadeIn {
+            let fadeOut = tracks[location.track].clips[location.clip].fadeOut
+            tracks[location.track].clips[location.clip].fadeIn = min(fade, max(0, duration - fadeOut))
+            statusMessage = "Added fade in"
+        } else if payload == AudioFadeDrag.fadeOut {
+            let fadeIn = tracks[location.track].clips[location.clip].fadeIn
+            tracks[location.track].clips[location.clip].fadeOut = min(fade, max(0, duration - fadeIn))
+            statusMessage = "Added fade out"
+        } else {
+            return false
+        }
+        selectedClipID = clipID
+        rebuildPlayer()
+        return true
+    }
+
+    func previewFade(_ clipID: UUID, fadeIn: Bool, duration: TimeInterval) {
+        guard let location = clipLocation(clipID) else { return }
+        if fadeIn {
+            tracks[location.track].clips[location.clip].fadeIn = duration
+        } else {
+            tracks[location.track].clips[location.clip].fadeOut = duration
+        }
+        clampFades(track: location.track, clip: location.clip)
+    }
+
+    private func clipLocation(_ clipID: UUID) -> (track: Int, clip: Int)? {
+        for trackIndex in tracks.indices {
+            if let clipIndex = tracks[trackIndex].clips.firstIndex(where: { $0.id == clipID }) {
+                return (trackIndex, clipIndex)
+            }
+        }
+        return nil
+    }
+
+    private func clampFades(track: Int, clip: Int) {
+        let duration = tracks[track].clips[clip].duration
+        tracks[track].clips[clip].fadeIn = min(max(tracks[track].clips[clip].fadeIn, 0), duration)
+        tracks[track].clips[clip].fadeOut = min(
+            max(tracks[track].clips[clip].fadeOut, 0),
+            max(0, duration - tracks[track].clips[clip].fadeIn)
+        )
+    }
+
+    static func fadeDurations(
+        start: TimeInterval,
+        duration: TimeInterval,
+        fadeIn: TimeInterval,
+        fadeOut: TimeInterval,
+        peers: [(UUID, TimeInterval, TimeInterval)],
+        id: UUID
+    ) -> (fadeIn: TimeInterval, fadeOut: TimeInterval) {
+        let end = start + duration
+        var incoming = max(0, fadeIn)
+        var outgoing = max(0, fadeOut)
+        for peer in peers where peer.0 != id {
+            let overlap = min(end, peer.1 + peer.2) - max(start, peer.1)
+            guard overlap > 0.02 else { continue }
+            if peer.1 <= start + 0.001 { incoming = max(incoming, overlap) }
+            if peer.1 + peer.2 >= end - 0.001 { outgoing = max(outgoing, overlap) }
+        }
+        if incoming + outgoing > duration, incoming + outgoing > 0 {
+            let scale = duration / (incoming + outgoing)
+            incoming *= scale
+            outgoing *= scale
+        }
+        return (incoming, outgoing)
+    }
+
     func toggleSpeaker(_ id: UUID) {
         guard let index = tracks.firstIndex(where: { $0.id == id }) else { return }
         if let saved = tracks[index].speakerMutedGain {
@@ -904,7 +1226,7 @@ final class AudioEditorSession: ObservableObject {
         let clip = clips[clipIndex]
         let local = playhead - clip.timelineStart
         let splitSource = min(max(clip.inPoint + local, clip.inPoint + 0.05), clip.outPoint - 0.05)
-        let left = AudioClip(
+        var left = AudioClip(
             sourceURL: clip.sourceURL,
             inPoint: clip.inPoint,
             outPoint: splitSource,
@@ -913,7 +1235,8 @@ final class AudioEditorSession: ObservableObject {
             peaks: clip.peaks,
             bookmark: clip.bookmark
         )
-        let right = AudioClip(
+        left.fadeIn = min(clip.fadeIn, left.duration)
+        var right = AudioClip(
             sourceURL: clip.sourceURL,
             inPoint: splitSource,
             outPoint: clip.outPoint,
@@ -922,6 +1245,7 @@ final class AudioEditorSession: ObservableObject {
             peaks: clip.peaks,
             bookmark: clip.bookmark
         )
+        right.fadeOut = min(clip.fadeOut, right.duration)
         tracks[trackIndex].clips.remove(at: clipIndex)
         tracks[trackIndex].clips.insert(contentsOf: [left, right], at: clipIndex)
         selectedClipID = right.id
@@ -1172,7 +1496,7 @@ final class AudioEditorSession: ObservableObject {
         removeTimeObserver()
         player?.replaceCurrentItem(with: nil)
         player = nil
-        rowTrackIDs = [:]
+        mixLanes = []
         guard tracks.contains(where: { !$0.clips.isEmpty }) else { return }
         Task {
             do {
@@ -1183,7 +1507,7 @@ final class AudioEditorSession: ObservableObject {
                 let newPlayer = AVPlayer(playerItem: item)
                 await MainActor.run {
                     guard generation == self.rebuildGeneration else { return }
-                    self.rowTrackIDs = built.trackIDs
+                    self.mixLanes = built.lanes
                     self.player = newPlayer
                     self.installTimeObserver(on: newPlayer)
                     self.seek(to: min(self.playhead, self.projectDuration))
@@ -1205,17 +1529,17 @@ final class AudioEditorSession: ObservableObject {
 
     private func applyMix() {
         guard let item = player?.currentItem else { return }
-        item.audioMix = makeAudioMix(trackIDs: rowTrackIDs)
+        item.audioMix = makeAudioMix(lanes: mixLanes)
     }
 
-    private func makeAudioMix(trackIDs: [UUID: CMPersistentTrackID]) -> AVMutableAudioMix {
+    private func makeAudioMix(lanes: [AudioMixLane]) -> AVMutableAudioMix {
         let mix = AVMutableAudioMix()
         let anySolo = tracks.contains(where: \.isSolo)
         var inputs: [AVAudioMixInputParameters] = []
-        for track in tracks {
-            guard let trackID = trackIDs[track.id] else { continue }
+        for lane in lanes {
+            guard let track = tracks.first(where: { $0.id == lane.trackID }) else { continue }
             let params = AVMutableAudioMixInputParameters()
-            params.trackID = trackID
+            params.trackID = lane.compositionTrackID
             let audible: Bool
             if track.isMuted {
                 audible = false
@@ -1224,50 +1548,135 @@ final class AudioEditorSession: ObservableObject {
             } else {
                 audible = true
             }
-            params.setVolume(audible ? track.gain : 0, at: .zero)
+            let volume = audible ? track.gain * masterGain : 0
+            params.setVolume(0, at: .zero)
+            let peers = track.clips.map { ($0.id, $0.timelineStart, $0.duration) }
+            for clipID in lane.clipIDs {
+                guard let clip = track.clips.first(where: { $0.id == clipID }) else { continue }
+                let fades = Self.fadeDurations(
+                    start: clip.timelineStart,
+                    duration: clip.duration,
+                    fadeIn: clip.fadeIn,
+                    fadeOut: clip.fadeOut,
+                    peers: peers,
+                    id: clip.id
+                )
+                applyVolumeFades(
+                    params,
+                    start: clip.timelineStart,
+                    duration: clip.duration,
+                    fadeIn: fades.fadeIn,
+                    fadeOut: fades.fadeOut,
+                    volume: volume
+                )
+            }
             inputs.append(params)
         }
         mix.inputParameters = inputs
         return mix
     }
 
+    private func applyVolumeFades(
+        _ params: AVMutableAudioMixInputParameters,
+        start: TimeInterval,
+        duration: TimeInterval,
+        fadeIn: TimeInterval,
+        fadeOut: TimeInterval,
+        volume: Float
+    ) {
+        let end = start + duration
+        if fadeIn > 0.02 {
+            params.setVolumeRamp(
+                fromStartVolume: 0,
+                toEndVolume: volume,
+                timeRange: CMTimeRange(
+                    start: CMTime(seconds: start, preferredTimescale: 600),
+                    end: CMTime(seconds: start + fadeIn, preferredTimescale: 600)
+                )
+            )
+        } else {
+            params.setVolume(volume, at: CMTime(seconds: start, preferredTimescale: 600))
+        }
+        if fadeOut > 0.02 {
+            params.setVolumeRamp(
+                fromStartVolume: volume,
+                toEndVolume: 0,
+                timeRange: CMTimeRange(
+                    start: CMTime(seconds: max(0, end - fadeOut), preferredTimescale: 600),
+                    end: CMTime(seconds: end, preferredTimescale: 600)
+                )
+            )
+        } else {
+            params.setVolume(0, at: CMTime(seconds: end, preferredTimescale: 600))
+        }
+    }
+
+    private struct AudioMixLane {
+        let trackID: UUID
+        let compositionTrackID: CMPersistentTrackID
+        let clipIDs: [UUID]
+    }
+
     private struct BuiltComposition {
         let composition: AVMutableComposition
-        let trackIDs: [UUID: CMPersistentTrackID]
+        let lanes: [AudioMixLane]
         let mix: AVMutableAudioMix
     }
 
     private func buildComposition() async throws -> BuiltComposition {
         let composition = AVMutableComposition()
-        var trackIDs: [UUID: CMPersistentTrackID] = [:]
+        var lanes: [AudioMixLane] = []
         var inserted = false
         for track in tracks {
             guard !track.clips.isEmpty else { continue }
-            guard let mixTrack = composition.addMutableTrack(
-                withMediaType: .audio,
-                preferredTrackID: kCMPersistentTrackID_Invalid
-            ) else { continue }
-            var rowInserted = false
-            for clip in track.clips {
-                _ = resolveAccess(for: clip)
-                let asset = AVURLAsset(url: clip.sourceURL)
-                guard let source = try await asset.loadTracks(withMediaType: .audio).first else { continue }
-                let inTime = CMTime(seconds: clip.inPoint, preferredTimescale: 600)
-                let outTime = CMTime(seconds: clip.outPoint, preferredTimescale: 600)
-                let range = CMTimeRange(start: inTime, end: outTime)
-                guard range.duration.seconds > 0 else { continue }
-                let at = CMTime(seconds: clip.timelineStart, preferredTimescale: 600)
-                try mixTrack.insertTimeRange(range, of: source, at: at)
-                rowInserted = true
-                inserted = true
-            }
-            if rowInserted {
-                trackIDs[track.id] = mixTrack.trackID
+            let groups = Self.compositionLanes(track.clips)
+            for group in groups {
+                guard let mixTrack = composition.addMutableTrack(
+                    withMediaType: .audio,
+                    preferredTrackID: kCMPersistentTrackID_Invalid
+                ) else { continue }
+                var clipIDs: [UUID] = []
+                for clip in group {
+                    _ = resolveAccess(for: clip)
+                    let asset = AVURLAsset(url: clip.sourceURL)
+                    guard let source = try await asset.loadTracks(withMediaType: .audio).first else { continue }
+                    let inTime = CMTime(seconds: clip.inPoint, preferredTimescale: 600)
+                    let outTime = CMTime(seconds: clip.outPoint, preferredTimescale: 600)
+                    let range = CMTimeRange(start: inTime, end: outTime)
+                    guard range.duration.seconds > 0 else { continue }
+                    let at = CMTime(seconds: clip.timelineStart, preferredTimescale: 600)
+                    try mixTrack.insertTimeRange(range, of: source, at: at)
+                    clipIDs.append(clip.id)
+                    inserted = true
+                }
+                if !clipIDs.isEmpty {
+                    lanes.append(
+                        AudioMixLane(trackID: track.id, compositionTrackID: mixTrack.trackID, clipIDs: clipIDs)
+                    )
+                }
             }
         }
         guard inserted else { throw AudioExportError.empty }
-        let mix = await MainActor.run { self.makeAudioMix(trackIDs: trackIDs) }
-        return BuiltComposition(composition: composition, trackIDs: trackIDs, mix: mix)
+        let mix = await MainActor.run { self.makeAudioMix(lanes: lanes) }
+        return BuiltComposition(composition: composition, lanes: lanes, mix: mix)
+    }
+
+    private static func compositionLanes(_ clips: [AudioClip]) -> [[AudioClip]] {
+        var lanes: [[AudioClip]] = []
+        for clip in clips.sorted(by: { $0.timelineStart < $1.timelineStart }) {
+            let clipEnd = clip.timelineStart + clip.duration
+            if let index = lanes.firstIndex(where: { lane in
+                !lane.contains { other in
+                    let otherEnd = other.timelineStart + other.duration
+                    return clip.timelineStart < otherEnd - 0.001 && clipEnd > other.timelineStart + 0.001
+                }
+            }) {
+                lanes[index].append(clip)
+            } else {
+                lanes.append([clip])
+            }
+        }
+        return lanes
     }
 
     @discardableResult

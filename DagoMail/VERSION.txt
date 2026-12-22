@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v299-browser-dropdown-dismiss
+DagoMail build stamp: 2026-12-22-dagomail-v300-fades-overlap-master
