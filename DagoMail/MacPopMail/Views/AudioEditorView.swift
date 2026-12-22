@@ -35,7 +35,7 @@ struct AudioEditorView: View {
                     )
                     .padding(10)
                     .overlay {
-                        Label("Drop audio files to import", systemImage: "square.and.arrow.down")
+                        Label("Drop audio or video files to import", systemImage: "square.and.arrow.down")
                             .font(appearance.uiFontHeadline)
                             .padding(12)
                             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -82,7 +82,7 @@ struct AudioEditorView: View {
                 Label("Import…", systemImage: "plus")
             }
             .buttonStyle(.bordered)
-            .help("Add audio files as tracks")
+            .help("Add audio files, or the audio track from a video, as tracks")
 
             Button {
                 session.exportAudio()
@@ -188,11 +188,11 @@ struct AudioEditorView: View {
                 .foregroundStyle(.secondary)
             Text("Audio Editor")
                 .font(appearance.uiFontHeadline)
-            Text("Import or drop audio files to create waveform tracks — edit, split, and export a mix.")
+            Text("Import or drop audio files, or a video, to create waveform tracks. A video uses its audio track only.")
                 .font(appearance.uiFontCaption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Import Audio…") { session.importAudio() }
+            Button("Import…") { session.importAudio() }
                 .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -708,8 +708,11 @@ final class AudioEditorSession: ObservableObject {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.audio, .mp3, .wav, .aiff, .mpeg4Audio]
-        panel.message = "Choose audio files for the Audio Editor"
+        panel.allowedContentTypes = [
+            .audio, .mp3, .wav, .aiff, .mpeg4Audio,
+            .movie, .mpeg4Movie, .quickTimeMovie, .audiovisualContent,
+        ]
+        panel.message = "Choose audio files, or video files to use their audio track"
         panel.prompt = "Import"
         guard panel.runModal() == .OK else { return }
         Task { await importURLs(panel.urls) }
@@ -720,7 +723,7 @@ final class AudioEditorSession: ObservableObject {
     func importDroppedURLs(_ urls: [URL]) -> Bool {
         let media = urls.filter(Self.isImportableAudioURL)
         guard !media.isEmpty else {
-            statusMessage = "Drop audio files (mp3, wav, m4a…)"
+            statusMessage = "Drop audio files, or a video with an audio track"
             return false
         }
         Task { await importURLs(media) }
@@ -729,6 +732,7 @@ final class AudioEditorSession: ObservableObject {
 
     private static let importableExtensions: Set<String> = [
         "mp3", "wav", "aiff", "aif", "m4a", "aac", "caf", "flac", "ogg", "wma",
+        "mp4", "mov", "m4v", "avi", "mkv", "mpeg", "mpg",
     ]
 
     private static func isImportableAudioURL(_ url: URL) -> Bool {
@@ -736,6 +740,8 @@ final class AudioEditorSession: ObservableObject {
         if importableExtensions.contains(ext) { return true }
         if let type = UTType(filenameExtension: ext) {
             return type.conforms(to: .audio)
+                || type.conforms(to: .movie)
+                || type.conforms(to: .audiovisualContent)
         }
         return false
     }
@@ -743,6 +749,7 @@ final class AudioEditorSession: ObservableObject {
     private func importURLs(_ urls: [URL]) async {
         lastError = nil
         var added = 0
+        var strippedVideo = 0
         for url in urls {
             if url.startAccessingSecurityScopedResource() {
                 accessedURLs.append(url)
@@ -752,9 +759,16 @@ final class AudioEditorSession: ObservableObject {
                 let duration = try await asset.load(.duration).seconds
                 guard duration.isFinite, duration > 0 else { continue }
                 let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+                let videoTracks = try await asset.loadTracks(withMediaType: .video)
                 guard !audioTracks.isEmpty else {
-                    statusMessage = "No audio in \(url.lastPathComponent)"
+                    statusMessage = videoTracks.isEmpty
+                        ? "No audio in \(url.lastPathComponent)"
+                        : "No audio track in \(url.lastPathComponent)"
                     continue
+                }
+                // Video files contribute only their audio track.
+                if !videoTracks.isEmpty {
+                    strippedVideo += 1
                 }
                 let bookmark = try? url.bookmarkData(
                     options: .withSecurityScope,
@@ -785,7 +799,11 @@ final class AudioEditorSession: ObservableObject {
             }
         }
         if added > 0 {
-            statusMessage = "Imported \(added) track\(added == 1 ? "" : "s")"
+            if strippedVideo > 0 {
+                statusMessage = "Imported \(added) track\(added == 1 ? "" : "s") — used the audio track from \(strippedVideo) video\(strippedVideo == 1 ? "" : "s")"
+            } else {
+                statusMessage = "Imported \(added) track\(added == 1 ? "" : "s")"
+            }
             lastError = nil
             rebuildPlayer()
         }

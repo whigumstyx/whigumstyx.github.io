@@ -13,6 +13,7 @@ struct VideoEditorView: View {
     private static let binClipDragPrefix = "dagomail-video-bin:"
     @State private var channelResizeBases: [UUID: CGFloat] = [:]
     @State private var clipEdit: TimelineClipEdit?
+    @State private var clipChannelDrop: ClipChannelDrop?
     @State private var frozenTimelineDuration: TimeInterval?
     /// 1 fits the whole timeline in the window. Larger values expand it past the window.
     @State private var timelineZoom: CGFloat = 1
@@ -331,7 +332,7 @@ struct VideoEditorView: View {
             }
             .buttonStyle(.borderless)
             .disabled(session.selectedTimelineID == nil)
-            .help("Move this file’s channel up")
+            .help("Move this channel up")
 
             Button {
                 session.moveSelectedTimelineClip(by: 1)
@@ -340,7 +341,7 @@ struct VideoEditorView: View {
             }
             .buttonStyle(.borderless)
             .disabled(session.selectedTimelineID == nil)
-            .help("Move this file’s channel down")
+            .help("Move this channel down")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -441,6 +442,9 @@ struct VideoEditorView: View {
                                     .padding(.top, 32)
                             } else {
                                 ForEach(Array(session.channelOrder.enumerated()), id: \.element) { index, channelID in
+                                    if clipChannelDrop == .insert(index) {
+                                        channelInsertLine
+                                    }
                                     timelineChannelRow(
                                         channelID: channelID,
                                         index: index,
@@ -448,6 +452,9 @@ struct VideoEditorView: View {
                                         pixelsPerSecond: pixelsPerSecond,
                                         rowHeight: session.rowHeight(for: channelID)
                                     )
+                                }
+                                if clipChannelDrop == .insert(session.channelOrder.count) {
+                                    channelInsertLine
                                 }
                             }
                         }
@@ -646,10 +653,11 @@ struct VideoEditorView: View {
         rowHeight: CGFloat
     ) -> some View {
         let items = session.timeline
-            .filter { $0.binClipID == channelID }
+            .filter { $0.channelID == channelID }
             .sorted { $0.timelineStart < $1.timelineStart }
         let name = items.first?.displayName ?? "Clip"
         let selected = session.selectedChannelID == channelID
+        let dropTarget = clipChannelDrop == .existing(channelID)
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -687,7 +695,12 @@ struct VideoEditorView: View {
             .frame(height: rowHeight)
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(selected ? appearance.mailboxIconColor.opacity(0.8) : Color.clear, lineWidth: 1)
+                    .strokeBorder(
+                        dropTarget
+                            ? appearance.mailboxIconColor
+                            : (selected ? appearance.mailboxIconColor.opacity(0.8) : Color.clear),
+                        lineWidth: dropTarget ? 2 : 1
+                    )
             )
 
             channelResizeHandle(channelID: channelID, rowHeight: rowHeight)
@@ -706,7 +719,7 @@ struct VideoEditorView: View {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-            } else if session.bin.first(where: { $0.id == channelID })?.isAudioOnly == true {
+            } else if channelIsAudioOnly(channelID) {
                 Image(systemName: "waveform")
                     .foregroundStyle(.secondary)
             } else {
@@ -752,9 +765,23 @@ struct VideoEditorView: View {
             }
     }
 
+    private var channelInsertLine: some View {
+        Rectangle()
+            .fill(appearance.mailboxIconColor)
+            .frame(height: 3)
+            .padding(.horizontal, 4)
+    }
+
+    private func channelIsAudioOnly(_ channelID: UUID) -> Bool {
+        let items = session.timeline.filter { $0.channelID == channelID }
+        guard !items.isEmpty else { return false }
+        return items.allSatisfy { item in
+            session.bin.first(where: { $0.id == item.binClipID })?.isAudioOnly == true
+        }
+    }
+
     private func channelLabel(channelID: UUID, index: Int) -> String {
-        let audioOnly = session.bin.first(where: { $0.id == channelID })?.isAudioOnly == true
-        return audioOnly ? "A\(index + 1)" : "V\(index + 1)"
+        channelIsAudioOnly(channelID) ? "A\(index + 1)" : "V\(index + 1)"
     }
 
     private func timelineClipChip(
@@ -805,10 +832,10 @@ struct VideoEditorView: View {
         .frame(width: width, height: height)
         .onTapGesture {
             session.selectedTimelineID = item.id
-            session.selectChannel(item.binClipID)
+            session.selectChannel(item.channelID)
             session.seek(to: session.startTime(of: item.id) ?? session.playhead)
         }
-        .help("Drag to move this clip on its channel. Drag either edge to shorten or lengthen it.")
+        .help("Drag sideways to move this clip. Drag onto another channel to place it there, or onto the line between channels to make a new channel. Drag either edge to shorten or lengthen it.")
         .contextMenu {
             Button("Split at Playhead") { session.splitAtPlayhead() }
             Button("Delete", role: .destructive) {
@@ -852,27 +879,75 @@ struct VideoEditorView: View {
                     clipEdit = TimelineClipEdit(id: item.id, mode: mode, original: item)
                     frozenTimelineDuration = max(session.timelineDuration, 0.001)
                     session.selectedTimelineID = item.id
-                    session.selectChannel(item.binClipID)
+                    session.selectChannel(item.channelID)
                 }
                 guard let edit = clipEdit else { return }
                 let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
                 session.previewClipEdit(edit, deltaSeconds: delta)
+                if mode == .move {
+                    clipChannelDrop = channelDrop(for: item, translationY: value.translation.height)
+                }
             }
             .onEnded { value in
-                let moved = abs(value.translation.width) >= 2
+                let moved = abs(value.translation.width) >= 2 || (mode == .move && abs(value.translation.height) >= 8)
                 if moved, let edit = clipEdit {
                     let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
                     session.previewClipEdit(edit, deltaSeconds: delta)
-                    session.commitClipEdit()
+                    if mode == .move {
+                        let drop = channelDrop(for: item, translationY: value.translation.height)
+                        session.finishClipMove(edit, drop: drop)
+                    } else {
+                        session.commitClipEdit()
+                    }
                 } else {
                     session.selectedTimelineID = item.id
-                    session.selectChannel(item.binClipID)
+                    session.selectChannel(item.channelID)
                     session.seek(to: session.startTime(of: item.id) ?? session.playhead)
                 }
                 clipEdit = nil
+                clipChannelDrop = nil
                 frozenTimelineDuration = nil
             }
     }
+
+    private func channelDrop(for item: VideoTimelineItem, translationY: CGFloat) -> ClipChannelDrop {
+        let order = session.channelOrder
+        guard let source = order.firstIndex(of: item.channelID), !order.isEmpty else {
+            return .existing(item.channelID)
+        }
+        var tops: [CGFloat] = []
+        var y: CGFloat = 0
+        for channelID in order {
+            tops.append(y)
+            y += session.rowHeight(for: channelID) + 12
+        }
+        let sourceMid = tops[source] + session.rowHeight(for: order[source]) / 2
+        let pointer = sourceMid + translationY
+        let edge: CGFloat = 10
+        if pointer <= tops[0] + edge {
+            return .insert(0)
+        }
+        for index in order.indices {
+            let top = tops[index]
+            let bottom = top + session.rowHeight(for: order[index])
+            if index > 0, pointer >= top - edge, pointer <= top + edge {
+                return .insert(index)
+            }
+            if pointer >= bottom - edge, pointer <= bottom + edge {
+                return .insert(index + 1)
+            }
+            if pointer > top + edge, pointer < bottom - edge {
+                return .existing(order[index])
+            }
+        }
+        return .insert(order.count)
+    }
+}
+
+/// Where a dragged timeline clip will land.
+private enum ClipChannelDrop: Equatable {
+    case existing(UUID)
+    case insert(Int)
 }
 
 // MARK: - Models
@@ -899,13 +974,15 @@ struct VideoBinClip: Identifiable, Equatable {
 struct VideoTimelineItem: Identifiable, Equatable {
     let id: UUID
     let binClipID: UUID
+    /// Channel row that holds this clip. Starts as the bin file, then follows drags.
+    var channelID: UUID
     let displayName: String
     let sourceURL: URL
     /// Trim start inside the source media.
     var inPoint: TimeInterval
     /// Trim end inside the source media.
     var outPoint: TimeInterval
-    /// Start of this clip on its own channel.
+    /// Start of this clip on its channel.
     var timelineStart: TimeInterval
     let bookmark: Data?
 
@@ -919,10 +996,12 @@ struct VideoTimelineItem: Identifiable, Equatable {
         inPoint: TimeInterval,
         outPoint: TimeInterval,
         timelineStart: TimeInterval = 0,
+        channelID: UUID? = nil,
         bookmark: Data?
     ) {
         self.id = id
         self.binClipID = binClipID
+        self.channelID = channelID ?? binClipID
         self.displayName = displayName
         self.sourceURL = sourceURL
         self.inPoint = inPoint
@@ -988,7 +1067,7 @@ final class VideoEditorSession: ObservableObject {
 
     @Published private(set) var bin: [VideoBinClip] = []
     @Published private(set) var timeline: [VideoTimelineItem] = []
-    /// One channel per Project Bin file that has been placed on the timeline.
+    /// Timeline channel rows. A clip can move to another row or onto a new one.
     @Published private(set) var channelOrder: [UUID] = []
     @Published private(set) var channelLayouts: [UUID: VideoChannelLayout] = [:]
     @Published private(set) var channelPlayers: [UUID: AVPlayer] = [:]
@@ -1170,7 +1249,7 @@ final class VideoEditorSession: ObservableObject {
         let original = edit.original
         let sourceDuration = sourceDuration(for: original)
         let minDuration: TimeInterval = 0.1
-        let neighbors = timeline.filter { $0.binClipID == original.binClipID && $0.id != original.id }
+        let neighbors = timeline.filter { $0.channelID == original.channelID && $0.id != original.id }
         let previousEnd = neighbors
             .filter { $0.timelineStart + $0.trimmedDuration <= original.timelineStart + 0.001 }
             .map { $0.timelineStart + $0.trimmedDuration }
@@ -1214,6 +1293,66 @@ final class VideoEditorSession: ObservableObject {
         statusMessage = "Updated clip on its channel"
     }
 
+    /// Finish a clip drag. A sideways drag stays on the channel; a vertical drag
+    /// places the clip on another channel or inserts a new channel for it.
+    func finishClipMove(_ edit: TimelineClipEdit, drop: ClipChannelDrop) {
+        guard let index = timeline.firstIndex(where: { $0.id == edit.id }) else {
+            commitClipEdit()
+            return
+        }
+        var item = timeline[index]
+        let sourceChannel = edit.original.channelID
+        switch drop {
+        case .existing(let channelID) where channelID == sourceChannel:
+            commitClipEdit()
+            return
+        case .existing(let channelID):
+            item.channelID = channelID
+            item.timelineStart = freeStart(for: item, on: channelID, preferred: item.timelineStart)
+            timeline[index] = item
+            statusMessage = "Moved “\(item.displayName)” onto another channel"
+        case .insert(let rawIndex):
+            let newChannel = UUID()
+            var insertAt = min(max(rawIndex, 0), channelOrder.count)
+            if let sourceIndex = channelOrder.firstIndex(of: sourceChannel),
+               timeline.filter({ $0.channelID == sourceChannel && $0.id != item.id }).isEmpty,
+               sourceIndex < insertAt {
+                insertAt -= 1
+            }
+            channelOrder.insert(newChannel, at: min(max(insertAt, 0), channelOrder.count))
+            ensureChannelLayout(for: newChannel)
+            item.channelID = newChannel
+            item.timelineStart = max(0, item.timelineStart)
+            timeline[index] = item
+            statusMessage = "Moved “\(item.displayName)” to a new channel"
+        }
+        pruneEmptyChannels()
+        selectedTimelineID = item.id
+        selectedChannelID = item.channelID
+        playhead = min(playhead, timelineDuration)
+        lastError = nil
+        rebuildPlayerComposition()
+    }
+
+    /// Keep a moved clip from covering another clip already on that channel.
+    private func freeStart(for item: VideoTimelineItem, on channelID: UUID, preferred: TimeInterval) -> TimeInterval {
+        let duration = item.trimmedDuration
+        var start = max(0, preferred)
+        let others = timeline
+            .filter { $0.channelID == channelID && $0.id != item.id }
+            .sorted { $0.timelineStart < $1.timelineStart }
+        var steps = 0
+        while steps < 40 {
+            steps += 1
+            guard let hit = others.first(where: {
+                start < $0.timelineStart + $0.trimmedDuration - 0.001
+                    && start + duration > $0.timelineStart + 0.001
+            }) else { break }
+            start = hit.timelineStart + hit.trimmedDuration
+        }
+        return start
+    }
+
     private func sourceDuration(for item: VideoTimelineItem) -> TimeInterval {
         if let clip = bin.first(where: { $0.id == item.binClipID }) {
             return max(clip.duration, item.outPoint)
@@ -1224,7 +1363,7 @@ final class VideoEditorSession: ObservableObject {
     func moveSelectedTimelineClip(by offset: Int) {
         guard let id = selectedTimelineID,
               let item = timeline.first(where: { $0.id == id }),
-              let index = channelOrder.firstIndex(of: item.binClipID) else { return }
+              let index = channelOrder.firstIndex(of: item.channelID) else { return }
         let target = index + offset
         guard channelOrder.indices.contains(target) else { return }
         channelOrder.swapAt(index, target)
@@ -1253,6 +1392,7 @@ final class VideoEditorSession: ObservableObject {
             inPoint: splitSource,
             outPoint: item.outPoint,
             timelineStart: item.timelineStart + local,
+            channelID: item.channelID,
             bookmark: item.bookmark
         )
         timeline.remove(at: index)
@@ -1266,17 +1406,24 @@ final class VideoEditorSession: ObservableObject {
         timeline.first(where: { $0.id == id })?.timelineStart
     }
 
-    /// Each Project Bin file keeps one channel. A new file starts at time 0 on a new row;
-    /// adding the same file again appends after that file’s last clip.
+    /// A new bin file starts at time 0 on a new channel. Adding the same file again
+    /// appends after the last clip on the channel that still holds that file.
     @discardableResult
     private func placeClipOnTimeline(from clip: VideoBinClip) -> VideoTimelineItem {
-        if !channelOrder.contains(clip.id) {
-            channelOrder.append(clip.id)
-            ensureChannelLayout(for: clip.id)
-            selectedChannelID = clip.id
+        let channelID: UUID
+        if channelOrder.contains(clip.id) {
+            channelID = clip.id
+        } else if let existing = timeline.first(where: { $0.binClipID == clip.id })?.channelID,
+                  channelOrder.contains(existing) {
+            channelID = existing
+        } else {
+            channelID = clip.id
+            channelOrder.append(channelID)
+            ensureChannelLayout(for: channelID)
         }
+        selectedChannelID = channelID
         let start = timeline
-            .filter { $0.binClipID == clip.id }
+            .filter { $0.channelID == channelID }
             .map { $0.timelineStart + $0.trimmedDuration }
             .max() ?? 0
         let item = VideoTimelineItem(
@@ -1286,6 +1433,7 @@ final class VideoEditorSession: ObservableObject {
             inPoint: 0,
             outPoint: clip.duration,
             timelineStart: start,
+            channelID: channelID,
             bookmark: clip.bookmark
         )
         timeline.append(item)
@@ -1294,7 +1442,7 @@ final class VideoEditorSession: ObservableObject {
 
     private func pruneEmptyChannels() {
         channelOrder.removeAll { channelID in
-            !timeline.contains { $0.binClipID == channelID }
+            !timeline.contains { $0.channelID == channelID }
         }
         let live = Set(channelOrder)
         channelLayouts = channelLayouts.filter { live.contains($0.key) }
@@ -1327,18 +1475,18 @@ final class VideoEditorSession: ObservableObject {
 
     func selectChannel(_ channelID: UUID) {
         selectedChannelID = channelID
-        if selectedTimelineID == nil || timeline.first(where: { $0.id == selectedTimelineID })?.binClipID != channelID {
-            selectedTimelineID = timeline.first(where: { $0.binClipID == channelID })?.id
+        if selectedTimelineID == nil || timeline.first(where: { $0.id == selectedTimelineID })?.channelID != channelID {
+            selectedTimelineID = timeline.first(where: { $0.channelID == channelID })?.id
         }
     }
 
     func channelShowsVideo(_ channelID: UUID, at time: TimeInterval) -> Bool {
         guard channelPlayers[channelID] != nil else { return false }
         return timeline.contains { item in
-            item.binClipID == channelID
+            item.channelID == channelID
                 && time >= item.timelineStart
                 && time < item.timelineStart + item.trimmedDuration
-        } || (abs(time - timelineDuration) < 0.02 && timeline.contains { $0.binClipID == channelID && abs(($0.timelineStart + $0.trimmedDuration) - timelineDuration) < 0.05 })
+        } || (abs(time - timelineDuration) < 0.02 && timeline.contains { $0.channelID == channelID && abs(($0.timelineStart + $0.trimmedDuration) - timelineDuration) < 0.05 })
     }
 
     private func ensureChannelLayout(for channelID: UUID) {
@@ -1361,7 +1509,7 @@ final class VideoEditorSession: ObservableObject {
         }
         for channelID in channelOrder.reversed() {
             let hits = timeline.filter { item in
-                item.binClipID == channelID
+                item.channelID == channelID
                     && time >= item.timelineStart
                     && time < item.timelineStart + item.trimmedDuration
             }
@@ -1647,7 +1795,7 @@ final class VideoEditorSession: ObservableObject {
 
     private func buildChannelVideoComposition(channelID: UUID) async throws -> ChannelVideoComposition? {
         let items = timeline
-            .filter { $0.binClipID == channelID }
+            .filter { $0.channelID == channelID }
             .sorted { $0.timelineStart < $1.timelineStart }
         let composition = AVMutableComposition()
         guard let videoTrack = composition.addMutableTrack(
@@ -1719,10 +1867,10 @@ final class VideoEditorSession: ObservableObject {
             var images: [UUID: NSImage] = [:]
             for channelID in order {
                 guard let item = snapshot.first(where: {
-                    $0.binClipID == channelID
+                    $0.channelID == channelID
                         && now >= $0.timelineStart
                         && now < $0.timelineStart + $0.trimmedDuration
-                }) ?? snapshot.last(where: { $0.binClipID == channelID && abs(now - timelineDuration) < 0.05 }) else {
+                }) ?? snapshot.last(where: { $0.channelID == channelID && abs(now - timelineDuration) < 0.05 }) else {
                     continue
                 }
                 let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
@@ -1760,7 +1908,7 @@ final class VideoEditorSession: ObservableObject {
         // V1 is the bottom layer; later channels composite on top while they have a clip.
         for channelID in channelOrder {
             let items = timeline
-                .filter { $0.binClipID == channelID }
+                .filter { $0.channelID == channelID }
                 .sorted { $0.timelineStart < $1.timelineStart }
             guard !items.isEmpty else { continue }
 
