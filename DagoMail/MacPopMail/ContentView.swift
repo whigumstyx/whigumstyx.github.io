@@ -116,9 +116,13 @@ struct ContentView: View {
     /// Persisted top-tab order (builtins by rawValue, websites as `site:<uuid>`).
     @AppStorage("dagomail.workspaceTabOrder") private var workspaceTabOrderRaw =
         AppWorkspace.storedOrder(from: AppWorkspace.defaultOrder)
+    /// Custom labels for built-in top tabs, JSON `{ "Email": "Mail", ... }`.
+    @AppStorage("dagomail.workspaceTabTitles") private var workspaceTabTitlesRaw = "{}"
     /// Drop target while rearranging / pinning onto top workspace tabs.
     @State private var workspaceTabReorderDropID: String?
     @State private var workspaceTabDropAtEnd = false
+    @State private var renameChromeTab: ChromeTabItem?
+    @State private var renameChromeTabText = ""
     /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
     @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
     /// Mailbox / inbox / Weather-Games column widths (restored after relaunch).
@@ -431,6 +435,9 @@ struct ContentView: View {
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
             }
+            .sheet(item: $renameChromeTab) { tab in
+                chromeTabRenameSheet(for: tab)
+            }
             .task(id: mailCheckIntervalMinutes) {
                 await runAutoMailCheckLoop()
             }
@@ -641,7 +648,16 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .help(chromeTabHelp(for: tab))
         .contextMenu {
+            Button("Rename…") {
+                beginRenameChromeTab(tab)
+            }
+            if chromeTabHasCustomTitle(tab) {
+                Button("Reset Name") {
+                    resetChromeTabTitle(tab)
+                }
+            }
             if case .website(let id) = tab {
+                Divider()
                 Button("Remove from Top Tabs", role: .destructive) {
                     removeWebsiteChromeTab(id)
                 }
@@ -671,6 +687,9 @@ struct ContentView: View {
     private func chromeTabTitle(_ tab: ChromeTabItem) -> String {
         switch tab {
         case .builtin(let workspace):
+            if let custom = customBuiltinTabTitle(for: workspace) {
+                return custom
+            }
             return workspace.rawValue
         case .website(let id):
             return websiteWorkspaces.site(id: id)?.displayTitle ?? "Website"
@@ -682,14 +701,111 @@ struct ContentView: View {
         case .builtin(let workspace):
             let base: String
             if workspace == .email && totalUnreadEmailCount > 0 {
-                base = "Email — \(totalUnreadEmailCount) unread"
+                base = "\(chromeTabTitle(tab)) — \(totalUnreadEmailCount) unread"
             } else {
-                base = workspace.rawValue
+                base = chromeTabTitle(tab)
             }
-            return "\(base). Drag to rearrange. Drop a favorite or page tab here to pin a website."
+            return "\(base). Drag to rearrange. Right-click to rename. Drop a favorite or page tab here to pin a website."
         case .website(let id):
             let title = websiteWorkspaces.site(id: id)?.displayTitle ?? "Website"
-            return "\(title). Drag to rearrange. Right-click to remove."
+            return "\(title). Drag to rearrange. Right-click to rename or remove."
+        }
+    }
+
+    private var storedBuiltinTabTitles: [String: String] {
+        get {
+            guard let data = workspaceTabTitlesRaw.data(using: .utf8),
+                  let decoded = try? JSONDecoder().decode([String: String].self, from: data)
+            else { return [:] }
+            return decoded
+        }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue),
+               let raw = String(data: data, encoding: .utf8) {
+                workspaceTabTitlesRaw = raw
+            }
+        }
+    }
+
+    private func customBuiltinTabTitle(for workspace: AppWorkspace) -> String? {
+        let trimmed = storedBuiltinTabTitles[workspace.rawValue]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func chromeTabHasCustomTitle(_ tab: ChromeTabItem) -> Bool {
+        switch tab {
+        case .builtin(let workspace):
+            return customBuiltinTabTitle(for: workspace) != nil
+        case .website(let id):
+            guard let site = websiteWorkspaces.site(id: id) else { return false }
+            let host = URL(string: site.urlString)?.host ?? ""
+            let title = site.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !title.isEmpty && title != host && title != "Website"
+        }
+    }
+
+    private func beginRenameChromeTab(_ tab: ChromeTabItem) {
+        renameChromeTabText = chromeTabTitle(tab)
+        renameChromeTab = tab
+    }
+
+    private func applyChromeTabRename() {
+        guard let tab = renameChromeTab else { return }
+        let trimmed = renameChromeTabText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        switch tab {
+        case .builtin(let workspace):
+            var titles = storedBuiltinTabTitles
+            if trimmed == workspace.rawValue {
+                titles.removeValue(forKey: workspace.rawValue)
+            } else {
+                titles[workspace.rawValue] = trimmed
+            }
+            storedBuiltinTabTitles = titles
+        case .website(let id):
+            websiteWorkspaces.update(id: id, title: trimmed)
+        }
+        renameChromeTab = nil
+    }
+
+    private func resetChromeTabTitle(_ tab: ChromeTabItem) {
+        switch tab {
+        case .builtin(let workspace):
+            var titles = storedBuiltinTabTitles
+            titles.removeValue(forKey: workspace.rawValue)
+            storedBuiltinTabTitles = titles
+        case .website(let id):
+            guard let site = websiteWorkspaces.site(id: id) else { return }
+            let fallback = WebsiteWorkspaceStore.preferredTitle("", urlString: site.urlString)
+            websiteWorkspaces.update(id: id, title: fallback)
+        }
+    }
+
+    private func chromeTabRenameSheet(for tab: ChromeTabItem) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Rename Tab")
+                .font(.headline)
+            TextField("Tab name", text: $renameChromeTabText)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(applyChromeTabRename)
+            HStack {
+                Spacer()
+                Button("Cancel") { renameChromeTab = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save", action: applyChromeTabRename)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(appearance.accentColor)
+                    .disabled(renameChromeTabText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
+        .onAppear {
+            if renameChromeTabText.isEmpty {
+                renameChromeTabText = chromeTabTitle(tab)
+            }
         }
     }
 
@@ -885,8 +1001,8 @@ struct ContentView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
                     totalUnreadEmailCount > 0
-                        ? "Email, \(totalUnreadEmailCount) unread"
-                        : "Email"
+                        ? "\(chromeTabTitle(.builtin(.email))), \(totalUnreadEmailCount) unread"
+                        : chromeTabTitle(.builtin(.email))
                 )
             } else {
                 icon

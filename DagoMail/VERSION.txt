@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-21-dagomail-v273-inbox-swipe
+DagoMail build stamp: 2026-12-21-dagomail-v274-rename-top-tabs
