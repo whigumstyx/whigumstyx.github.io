@@ -43,6 +43,8 @@ struct BrowserView: View {
     /// Window frames used to tell a click inside the address dropdown from a click outside it.
     @State private var addressFieldWindowFrame = CGRect.zero
     @State private var addressDropdownWindowFrame = CGRect.zero
+    /// Address-bar height, used to place the recent-URL dropdown below the field.
+    @State private var addressBarHeight: CGFloat = 32
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = BrowserDragPayload.tabPrefix
@@ -1138,11 +1140,20 @@ struct BrowserView: View {
         .help("Search or enter an address. Shield/lock open site security. Star saves the page.")
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BrowserWindowFrameReader { addressFieldWindowFrame = $0 })
-        .overlay(alignment: .bottomLeading) {
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { addressBarHeight = geo.size.height }
+                    .onChange(of: geo.size.height) { _, height in
+                        addressBarHeight = height
+                    }
+            }
+        }
+        .overlay(alignment: .topLeading) {
             if showAddressSuggestions, !addressSuggestions.isEmpty {
                 addressSuggestionDropdown
                     .background(BrowserWindowFrameReader { addressDropdownWindowFrame = $0 })
-                    .alignmentGuide(.bottom) { dimensions in dimensions[.top] }
+                    .offset(y: addressBarHeight + 4)
                     .zIndex(40)
             }
         }
