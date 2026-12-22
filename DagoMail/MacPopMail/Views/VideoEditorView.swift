@@ -1104,7 +1104,7 @@ struct VideoEditorView: View {
 }
 
 /// Where a dragged timeline clip will land.
-private enum ClipChannelDrop: Equatable {
+enum ClipChannelDrop: Equatable {
     case existing(UUID)
     case insert(Int)
 }

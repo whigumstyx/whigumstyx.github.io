@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v301-inactive-channel-opacity
+DagoMail build stamp: 2026-12-22-dagomail-v302-clip-drop-access
