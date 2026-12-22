@@ -423,6 +423,9 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenCalendar)) { _ in
                 workspace = .calendar
             }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenVideoEditor)) { _ in
+                workspace = .video
+            }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportCalendar)) { _ in
                 workspace = .calendar
                 importCalendarFilesFromPanel()

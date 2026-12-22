@@ -91,7 +91,7 @@ struct AudioEditorView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(session.tracks.isEmpty || session.isExporting)
-            .help("Export the mix to an audio file")
+            .help("Export the mix to an audio file, with an option to send a copy to the Video Editor")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -1000,7 +1000,19 @@ final class AudioEditorSession: ObservableObject {
         panel.nameFieldStringValue = "DagoMail-Audio.m4a"
         panel.canCreateDirectories = true
         panel.message = "Export the audible tracks as an M4A mix"
+        let sendToVideo = NSButton(
+            checkboxWithTitle: "Send a copy to the Video Editor",
+            target: nil,
+            action: nil
+        )
+        sendToVideo.state = .off
+        sendToVideo.toolTip = "Add the exported audio to the Video Editor as its own channel"
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
+        sendToVideo.frame = NSRect(x: 4, y: 4, width: 312, height: 20)
+        accessory.addSubview(sendToVideo)
+        panel.accessoryView = accessory
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        let alsoSendToVideo = sendToVideo.state == .on
 
         isExporting = true
         statusMessage = "Exporting…"
@@ -1023,11 +1035,33 @@ final class AudioEditorSession: ObservableObject {
                     try FileManager.default.removeItem(at: url)
                 }
                 try await Self.runExport(export)
+                var videoCopyError: String?
+                if alsoSendToVideo {
+                    do {
+                        let copy = try Self.copyExportedAudioForVideo(url)
+                        let added = await VideoEditorSession.shared.placeAudioFileOnTimeline(copy)
+                        if !added {
+                            videoCopyError = "the Video Editor could not read the copy"
+                        }
+                    } catch {
+                        videoCopyError = error.localizedDescription
+                    }
+                }
                 await MainActor.run {
                     self.isExporting = false
-                    self.statusMessage = "Exported \(url.lastPathComponent)"
-                    self.lastError = nil
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                    if let videoCopyError {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                        self.lastError = videoCopyError
+                        self.statusMessage = "Exported \(url.lastPathComponent), but the Video Editor copy failed: \(videoCopyError)"
+                    } else if alsoSendToVideo {
+                        self.lastError = nil
+                        self.statusMessage = "Exported \(url.lastPathComponent) and added a copy to a Video channel"
+                        NotificationCenter.default.post(name: .dagoMailOpenVideoEditor, object: nil)
+                    } else {
+                        self.lastError = nil
+                        self.statusMessage = "Exported \(url.lastPathComponent)"
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
                 }
             } catch {
                 await MainActor.run {
@@ -1037,6 +1071,26 @@ final class AudioEditorSession: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Keep a separate file for the Video Editor so moving the export does not break the channel.
+    private static func copyExportedAudioForVideo(_ source: URL) throws -> URL {
+        let folder = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        .appendingPathComponent("DagoMail", isDirectory: true)
+        .appendingPathComponent("VideoAudio", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stem = source.deletingPathExtension().lastPathComponent
+        var destination = folder.appendingPathComponent(source.lastPathComponent)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            destination = folder.appendingPathComponent("\(stem)-\(UUID().uuidString.prefix(8)).m4a")
+        }
+        try FileManager.default.copyItem(at: source, to: destination)
+        return destination
     }
 
     private enum AudioExportError: LocalizedError {

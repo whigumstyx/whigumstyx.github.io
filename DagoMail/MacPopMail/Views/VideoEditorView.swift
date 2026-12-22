@@ -1120,6 +1120,14 @@ final class VideoEditorSession: ObservableObject {
         return String(format: "%d:%02d.%d", m, s, frac)
     }
 
+    /// Place an audio file from the Audio Editor onto its own timeline channel.
+    @discardableResult
+    func placeAudioFileOnTimeline(_ url: URL) async -> Bool {
+        let before = bin.count
+        await importURLs([url], placeOnTimeline: true)
+        return bin.count > before
+    }
+
     func importMedia() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
