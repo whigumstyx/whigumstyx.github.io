@@ -29,8 +29,8 @@ struct SidebarView: View {
                     ForEach(store.accounts.filter(\.isConfigured)) { account in
                         accountHeader(account)
                         if expandedAccountIDs.contains(account.id) {
-                            ForEach(MailFolder.systemCases) { box in
-                                folderRow(.accountMailbox(account.id, box), depth: 2)
+                            ForEach(MailFolder.systemCases.map { MailFolder.accountMailbox(account.id, $0) }) { mailbox in
+                                folderRow(mailbox, depth: 2)
                             }
                         }
                     }

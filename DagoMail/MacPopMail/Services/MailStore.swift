@@ -109,12 +109,15 @@ final class MailStore: ObservableObject {
             messages = decoded.sorted { $0.date > $1.date }
         }
         loadAccounts()
+        assignUntaggedMessagesToDefaultAccount()
         if let data = try? Data(contentsOf: customFoldersURL),
            let decoded = try? decoder.decode([CustomMailFolder].self, from: data) {
             customFolders = decoded.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
         pruneOrphanCustomFolderSelection()
-        if selectedFolder == .inbox || selectedFolder == .account(defaultAccountID ?? UUID()) {
+        if selectedFolder.scopedAccountID == nil, MailFolder.systemCases.contains(selectedFolder) {
+            selectedFolder = accountMailbox(for: selectedFolder)
+        } else if selectedFolder == .account(defaultAccountID ?? UUID()) {
             selectedFolder = defaultInboxFolder
         }
         publishUnreadInboxCount()
@@ -172,15 +175,48 @@ final class MailStore: ObservableObject {
     }
 
     func messages(in folder: MailFolder) -> [MailMessage] {
-        let box = folder.storageFolder
-        if let accountID = folder.scopedAccountID {
-            let includeUntagged = defaultAccountID == accountID
+        let resolved = accountScopedFolder(folder)
+        let box = resolved.storageFolder
+        if let accountID = resolved.scopedAccountID {
             return messages.filter { message in
-                message.folder == box
-                    && (message.accountID == accountID || (message.accountID == nil && includeUntagged))
+                message.folder == box && ownerAccountID(for: message) == accountID
             }.sorted { $0.date > $1.date }
         }
         return messages.filter { $0.folder == box }.sorted { $0.date > $1.date }
+    }
+
+    /// A system mailbox with no account belongs to the default account once accounts exist.
+    private func accountScopedFolder(_ folder: MailFolder) -> MailFolder {
+        if folder.scopedAccountID != nil { return folder }
+        guard MailFolder.systemCases.contains(folder) else { return folder }
+        return accountMailbox(for: folder)
+    }
+
+    private func accountMailbox(for box: MailFolder) -> MailFolder {
+        if let id = defaultAccountID, accounts.contains(where: { $0.id == id && $0.isConfigured }) {
+            return .accountMailbox(id, box)
+        }
+        if let account = accounts.first(where: \.isConfigured) {
+            return .accountMailbox(account.id, box)
+        }
+        return box.storageFolder
+    }
+
+    /// Messages saved before accounts were tagged belong to the default account only.
+    private func ownerAccountID(for message: MailMessage) -> UUID? {
+        message.accountID ?? defaultAccountID
+    }
+
+    private func assignUntaggedMessagesToDefaultAccount() {
+        guard let defaultAccountID else { return }
+        var changed = false
+        for index in messages.indices where messages[index].accountID == nil {
+            messages[index].accountID = defaultAccountID
+            changed = true
+        }
+        if changed {
+            try? persistMessages()
+        }
     }
 
     /// Unread messages currently in Inbox — used for the Email tab and Dock badge.
@@ -197,7 +233,7 @@ final class MailStore: ObservableObject {
         let untaggedAccount = defaultAccountID
         for message in messages where !message.isRead {
             counts[message.folder, default: 0] += 1
-            let owner = message.accountID ?? untaggedAccount
+            let owner = ownerAccountID(for: message) ?? untaggedAccount
             guard let owner, MailFolder.systemCases.contains(message.folder) else { continue }
             counts[MailFolder.accountMailbox(owner, message.folder), default: 0] += 1
             if message.folder == .inbox {
@@ -278,7 +314,7 @@ final class MailStore: ObservableObject {
         try persistMessages()
 
         if case .custom(let selectedID) = selectedFolder, doomed.contains(selectedID) {
-            selectedFolder = .inbox
+            selectedFolder = defaultInboxFolder
         }
     }
 
@@ -364,7 +400,11 @@ final class MailStore: ObservableObject {
         let moved = messages[index].folder != home
         messages[index].folder = home
         if moved, selectedMessageIDs.contains(id) || focusedMessageID == id {
-            selectedFolder = home
+            if let accountID = messages[index].accountID, MailFolder.systemCases.contains(home) {
+                selectedFolder = .accountMailbox(accountID, home)
+            } else {
+                selectedFolder = home
+            }
         }
         try persistMessages()
     }

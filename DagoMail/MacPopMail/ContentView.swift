@@ -1144,6 +1144,7 @@ struct ContentView: View {
                         presentCompose(.forward(message))
                     }
                 )
+                .id(folder.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(width: messageListColumnWidth)
