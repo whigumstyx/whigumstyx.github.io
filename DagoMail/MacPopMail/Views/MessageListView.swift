@@ -835,17 +835,21 @@ private struct MessageRowContent<Preview: View>: View {
                     .frame(width: 14, height: 14)
                     .background(
                         Circle()
-                            .strokeBorder(Color.blue.opacity(0.7), lineWidth: 1)
+                            .strokeBorder(Color.white, lineWidth: 1)
                     )
             }
             .foregroundStyle(Color.blue)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(
-                Capsule(style: .continuous)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(Color.primary.opacity(0.12))
             )
-            .contentShape(Capsule())
+            .overlay(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(Color.white, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(isThreadExpanded ? "Collapse conversation" : "Expand conversation")

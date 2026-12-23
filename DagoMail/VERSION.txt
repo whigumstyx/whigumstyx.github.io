@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-23-dagomail-v322-blue-thread-count
+DagoMail build stamp: 2026-12-23-dagomail-v323-thread-count-rectangle
