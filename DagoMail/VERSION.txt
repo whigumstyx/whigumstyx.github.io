@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-23-dagomail-v317-embedded-sidebar-names
+DagoMail build stamp: 2026-12-23-dagomail-v318-messages-editor-sidebar-ease

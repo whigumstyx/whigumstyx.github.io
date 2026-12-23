@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import Foundation
 import SQLite3
+import UniformTypeIdentifiers
 
 struct MessageChat: Identifiable, Hashable {
     var id: Int64
@@ -21,6 +22,12 @@ struct MessageBubble: Identifiable, Hashable {
     var sender: String
 }
 
+struct MessagesAttachment: Identifiable, Hashable {
+    var id: UUID
+    var url: URL
+    var name: String
+}
+
 /// Reads the Mac Messages history and sends replies through Messages.app.
 @MainActor
 final class MessagesStore: ObservableObject {
@@ -33,6 +40,7 @@ final class MessagesStore: ObservableObject {
     @Published private(set) var needsPrivacyAccess = false
     @Published private(set) var needsMessagesFolderAccess = false
     @Published var draft = ""
+    @Published private(set) var attachments: [MessagesAttachment] = []
     @Published private(set) var isSending = false
 
     private var refreshTask: Task<Void, Never>?
@@ -66,23 +74,112 @@ final class MessagesStore: ObservableObject {
     func selectChat(_ id: Int64?) {
         selectedChatID = id
         draft = ""
+        attachments = []
         refresh()
+    }
+
+    var canSend: Bool {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return selectedChat != nil && !isSending && (!text.isEmpty || !attachments.isEmpty)
+    }
+
+    func attach(urls: [URL]) {
+        for url in urls {
+            let file = url.standardizedFileURL
+            guard file.isFileURL else { continue }
+            if attachments.contains(where: { $0.url == file }) { continue }
+            attachments.append(
+                MessagesAttachment(id: UUID(), url: file, name: file.lastPathComponent)
+            )
+        }
+    }
+
+    func removeAttachment(_ id: UUID) {
+        attachments.removeAll { $0.id == id }
+    }
+
+    func chooseFiles(imagesOnly: Bool) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.message = imagesOnly
+            ? "Choose photos to send with Messages."
+            : "Choose files to send with Messages."
+        panel.prompt = "Attach"
+        if imagesOnly {
+            panel.allowedContentTypes = [.image]
+        }
+        guard panel.runModal() == .OK else { return }
+        attach(urls: panel.urls)
+    }
+
+    /// Downloads a Giphy link and attaches the GIF so Messages can send the file.
+    func attachGiphyLink(_ raw: String) async {
+        guard let media = GiphyService.mediaURL(fromLink: raw) else {
+            status = "Paste a Giphy link, such as a giphy.com GIF page or a direct GIF address."
+            return
+        }
+        do {
+            let data = try await GiphyService.downloadData(from: media)
+            let file = try MessagesLibrary.saveOutgoingFile(data: data, name: "giphy.gif")
+            attach(urls: [file])
+            status = "GIF attached. Send to place it in the conversation."
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
+    func attachGiphyGIF(_ gif: GiphyService.GIF) async {
+        do {
+            let data = try await GiphyService.downloadData(from: gif.insertURL)
+            let safe = gif.title
+                .replacingOccurrences(of: "/", with: "-")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (safe.isEmpty ? "giphy" : String(safe.prefix(40))) + ".gif"
+            let file = try MessagesLibrary.saveOutgoingFile(data: data, name: name)
+            attach(urls: [file])
+            status = "GIF attached. Send to place it in the conversation."
+        } catch {
+            status = error.localizedDescription
+        }
     }
 
     func sendDraft() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let chat = selectedChat, !isSending else { return }
+        guard canSend, let chat = selectedChat else { return }
         isSending = true
         status = nil
         // AppleScript to Messages has to run on the main thread.
-        let error = MessagesLibrary.send(text, chat: chat)
+        var error: String?
+        if !text.isEmpty {
+            error = MessagesLibrary.send(text, chat: chat)
+        }
+        if error == nil {
+            for attachment in attachments {
+                let accessed = attachment.url.startAccessingSecurityScopedResource()
+                let fileError = MessagesLibrary.sendFile(attachment.url, chat: chat)
+                if accessed {
+                    attachment.url.stopAccessingSecurityScopedResource()
+                }
+                if let fileError {
+                    error = fileError
+                    break
+                }
+            }
+        }
         isSending = false
         if let error {
             status = error
         } else {
             draft = ""
+            attachments = []
             refresh()
         }
+    }
+
+    func noteStatus(_ message: String) {
+        status = message
     }
 
     func openPrivacySettings() {
@@ -192,6 +289,47 @@ private enum MessagesLibrary {
             return error
         }
         return nil
+    }
+
+    static func sendFile(_ url: URL, chat: MessageChat) -> String? {
+        let escapedPath = appleScriptString(url.path)
+        let escapedGUID = appleScriptString(chat.guid)
+        let chatScript = """
+        tell application "Messages"
+            send (POSIX file "\(escapedPath)") to chat id "\(escapedGUID)"
+        end tell
+        """
+        if runAppleScript(chatScript) == nil {
+            return nil
+        }
+        let handle = chat.handle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !handle.isEmpty else {
+            return "Messages could not send \(url.lastPathComponent). Allow DagoMail to control Messages in System Settings → Privacy & Security → Automation."
+        }
+        let escapedHandle = appleScriptString(handle)
+        let service = chat.service.uppercased().contains("SMS") ? "SMS" : "iMessage"
+        let buddyScript = """
+        tell application "Messages"
+            set targetService to 1st service whose service type = \(service)
+            set targetBuddy to buddy "\(escapedHandle)" of targetService
+            send (POSIX file "\(escapedPath)") to targetBuddy
+        end tell
+        """
+        if let error = runAppleScript(buddyScript) {
+            return "Messages could not send \(url.lastPathComponent). \(error)"
+        }
+        return nil
+    }
+
+    /// Copies a downloaded GIF into Downloads so Messages, which reads the file itself, can open it.
+    static func saveOutgoingFile(data: Data, name: String) throws -> URL {
+        let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let directory = folder.appendingPathComponent("DagoMail Messages", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("\(UUID().uuidString)-\(name)")
+        try data.write(to: file, options: .atomic)
+        return file
     }
 
     private struct OpenedDatabase {

@@ -59,6 +59,31 @@ enum GiphyService {
         ])
     }
 
+    /// Turns a pasted Giphy page or media link into a GIF file URL.
+    static func mediaURL(fromLink raw: String) -> URL? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.contains("://") {
+            trimmed = "https://\(trimmed)"
+        }
+        guard let url = URL(string: trimmed), let host = url.host?.lowercased() else { return nil }
+        if url.path.lowercased().hasSuffix(".gif") {
+            return url
+        }
+        guard host == "giphy.com" || host == "www.giphy.com" || host.hasSuffix(".giphy.com") else {
+            return nil
+        }
+        let parts = url.path.split(separator: "/").map(String.init)
+        if let mediaIndex = parts.firstIndex(of: "media"), parts.indices.contains(mediaIndex + 1) {
+            let id = parts[mediaIndex + 1]
+            guard id.count >= 4 else { return nil }
+            return URL(string: "https://media.giphy.com/media/\(id)/giphy.gif")
+        }
+        let slug = parts.last ?? ""
+        let id = slug.split(separator: "-").last.map(String.init) ?? slug
+        guard id.count >= 4, id.allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
+        return URL(string: "https://media.giphy.com/media/\(id)/giphy.gif")
+    }
+
     static func downloadData(from url: URL) async throws -> Data {
         let (data, response) = try await URLSession.shared.data(from: url)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {

@@ -5,6 +5,41 @@ enum RightSidebarOverlap {
     static let amount: CGFloat = 8
 }
 
+/// Open and close motion for the right sidebar columns.
+enum RightSidebarMotion {
+    static let animation = Animation.easeInOut(duration: 0.34)
+}
+
+/// Keeps the narrow bar and the open column in place and slides the width
+/// between them, so the column eases open and closed.
+struct RightSidebarSlide<Expanded: View, Collapsed: View>: View {
+    var isExpanded: Bool
+    var collapsedWidth: CGFloat
+    var expandedWidth: CGFloat
+    @ViewBuilder var expanded: () -> Expanded
+    @ViewBuilder var collapsed: () -> Collapsed
+
+    var body: some View {
+        let width = isExpanded ? expandedWidth : collapsedWidth
+        ZStack(alignment: .trailing) {
+            expanded()
+                .frame(width: expandedWidth, alignment: .trailing)
+                .opacity(isExpanded ? 1 : 0)
+                .allowsHitTesting(isExpanded)
+                .accessibilityHidden(!isExpanded)
+            collapsed()
+                .frame(width: collapsedWidth)
+                .opacity(isExpanded ? 0 : 1)
+                .allowsHitTesting(!isExpanded)
+                .accessibilityHidden(isExpanded)
+        }
+        .frame(width: width, alignment: .trailing)
+        .frame(maxHeight: .infinity, alignment: .trailing)
+        .clipped()
+        .animation(RightSidebarMotion.animation, value: isExpanded)
+    }
+}
+
 /// Leading edge of a right sidebar: rounded where it overlaps the view on its left.
 struct OverlappingSidebarShape: Shape {
     var radius: CGFloat = RightSidebarOverlap.amount

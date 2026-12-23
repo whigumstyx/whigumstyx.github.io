@@ -1463,9 +1463,22 @@ struct BrowserView: View {
     }
 
     /// Trailing pop-out listing websites copied into the local save folder.
-    @ViewBuilder
     private var savedWebsitesPopOutColumn: some View {
-        if savedWebsitesColumnExpanded {
+        let collapsedWidth = max(36, appearance.rightSidebarFontSize + 22)
+        // Resize handle is 1pt plus 2pt of padding on each side.
+        let expandedWidth = savedWebsitesColumnWidth + 5
+        return RightSidebarSlide(
+            isExpanded: savedWebsitesColumnExpanded,
+            collapsedWidth: collapsedWidth,
+            expandedWidth: expandedWidth
+        ) {
+            savedWebsitesExpandedColumn
+        } collapsed: {
+            savedWebsitesCollapsedStrip
+        }
+    }
+
+    private var savedWebsitesExpandedColumn: some View {
             HStack(spacing: 0) {
                 ColumnResizeHandle(
                     width: Binding(
@@ -1489,7 +1502,7 @@ struct BrowserView: View {
                         )
                         Spacer(minLength: 0)
                         Button {
-                            withAnimation(.easeInOut(duration: 0.18)) {
+                            withAnimation(RightSidebarMotion.animation) {
                                 savedWebsitesColumnExpanded = false
                             }
                         } label: {
@@ -1569,9 +1582,11 @@ struct BrowserView: View {
                 }
             }
             .background(appearance.themeTemplate.chromeBackground)
-        } else {
+    }
+
+    private var savedWebsitesCollapsedStrip: some View {
             Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
+                withAnimation(RightSidebarMotion.animation) {
                     savedWebsitesColumnExpanded = true
                 }
             } label: {
@@ -1603,7 +1618,6 @@ struct BrowserView: View {
             .contextMenu {
                 savedBarMenu
             }
-        }
     }
 
     @ViewBuilder
@@ -2398,7 +2412,7 @@ struct FolderTabShape: Shape {
 }
 
 /// Open folder-tab outline used by the blue and green Browser tabs.
-private struct FolderTabOutline: Shape {
+struct FolderTabOutline: Shape {
     func path(in rect: CGRect) -> Path {
         FolderTabShape().openOutline(in: rect)
     }

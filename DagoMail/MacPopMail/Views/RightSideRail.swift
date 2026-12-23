@@ -49,15 +49,25 @@ struct RightSideRail: View {
         isTron ? ForecastPalette.line : Color(nsColor: .separatorColor)
     }
 
+    private var collapsedStripWidth: CGFloat {
+        max(collapsedWidth, appearance.rightSidebarFontSize + 22)
+    }
+
+    /// Resize handle is 1pt plus 2pt of padding on each side.
+    private var expandedColumnWidth: CGFloat {
+        expandedWidth + 5
+    }
+
     var body: some View {
-        Group {
-            if isExpanded {
-                expandedColumn
-            } else {
-                collapsedStrip
-            }
+        RightSidebarSlide(
+            isExpanded: isExpanded,
+            collapsedWidth: collapsedStripWidth,
+            expandedWidth: expandedColumnWidth
+        ) {
+            expandedColumn
+        } collapsed: {
+            collapsedStrip
         }
-        .animation(.easeInOut(duration: 0.18), value: isExpanded)
         .animation(.easeInOut(duration: 0.15), value: tabRaw)
         .overlay {
             SidebarBorderLights()
@@ -81,7 +91,7 @@ struct RightSideRail: View {
     private var collapsedStrip: some View {
         HStack(spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
+                withAnimation(RightSidebarMotion.animation) {
                     isExpanded = true
                 }
             } label: {
@@ -137,7 +147,7 @@ struct RightSideRail: View {
                         }
                     }
                     Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(RightSidebarMotion.animation) {
                             isExpanded = false
                         }
                     } label: {

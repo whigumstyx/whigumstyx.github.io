@@ -346,11 +346,13 @@ struct ContentView: View {
 
                 if showsRightSideRail {
                     linksRail
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(RightSidebarMotion.animation, value: showsRightSideRail)
             .tint(appearance.accentColor)
             .background(appearance.windowBackground)
             .preferredColorScheme(appearance.preferredColorScheme)

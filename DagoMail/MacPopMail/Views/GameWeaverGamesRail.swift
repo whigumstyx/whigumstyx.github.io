@@ -23,18 +23,23 @@ struct GameWeaverGamesRail: View {
         Group {
             if embedded {
                 gamesScroll
-            } else if isExpanded {
-                expandedColumn
             } else {
-                collapsedStrip
+                RightSidebarSlide(
+                    isExpanded: isExpanded,
+                    collapsedWidth: collapsedWidth,
+                    expandedWidth: expandedWidth
+                ) {
+                    expandedColumn
+                } collapsed: {
+                    collapsedStrip
+                }
             }
         }
-        .animation(.easeInOut(duration: 0.18), value: isExpanded)
     }
 
     private var collapsedStrip: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
+            withAnimation(RightSidebarMotion.animation) {
                 isExpanded = true
             }
         } label: {
@@ -71,7 +76,7 @@ struct GameWeaverGamesRail: View {
                     .foregroundStyle(isTron ? ForecastPalette.ink : .primary)
                 Spacer(minLength: 0)
                 Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
+                    withAnimation(RightSidebarMotion.animation) {
                         isExpanded = false
                     }
                 } label: {

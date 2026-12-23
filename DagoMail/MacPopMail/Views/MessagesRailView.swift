@@ -13,7 +13,7 @@ struct MessagesRailView: View {
                 Divider()
                 threadList
                 Divider()
-                replyBar
+                MessagesEditorView(store: store)
             } else {
                 conversationList
             }
@@ -163,26 +163,6 @@ struct MessagesRailView: View {
         }
         guard sender.isEmpty, let handle = store.selectedChat?.handle else { return nil }
         return savedAddresses.contact(forHandle: handle)
-    }
-
-    private var replyBar: some View {
-        HStack(spacing: 6) {
-            TextField("Reply", text: $store.draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(appearance.rightSidebarFont())
-                .lineLimit(1...4)
-                .onSubmit { store.sendDraft() }
-            Button {
-                store.sendDraft()
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 18))
-            }
-            .buttonStyle(.plain)
-            .disabled(store.isSending || store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help("Send with Messages")
-        }
-        .padding(8)
     }
 
     private func statusBar(_ status: String) -> some View {
