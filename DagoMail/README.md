@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v323/DagoMail-v323.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v324/DagoMail-v324.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v323-thread-count-rectangle`
+3. Confirm `VERSION.txt` says `dagomail-v324-contact-message-link`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking an email or a Browser page tab selects it right away. Already-read mail stays selected without rewriting the mailbox, and inactive Browser tabs stay loaded without fading every page.
@@ -60,7 +60,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Import mail:** **Mailbox → Import Messages…** (⇧⌘I) opens files or folders from other mail apps. Supports Apple Mail **`.eml`**, **`.emlx`**, and **`.mbox`** exports (including Export Mailbox packages), plus generic `.eml` / `.mbox` from Thunderbird and similar. Messages go into the currently selected mailbox; duplicates (same Message-ID) are skipped.
 
-**Address book & blocking:** The main **Address Book** workspace tab shows an Apple Contacts–style three-column view (lists, alphabetical roster, detail card). The lists include **Not From Email**, which shows every contact except those added from email, and **Not Companies**, which shows every contact except those with a company. Roster A–Z index letters are 2.5× the contact-name size with no section divider lines; selection uses the blue highlight only (no wash/tint behind the detail pane). Compose **To** autofills from the address book (learned when you send). Settings → **Address book** also edits contacts. Inbox rows show contact photos to the left of each message. Drag an image onto a contact avatar to replace it, then pan/resize into the rounded square before saving. Settings → **Blocked senders** blocks individual addresses or whole domains; matching mail is moved to **Trash** on download.
+**Address book & blocking:** The main **Address Book** workspace tab shows an Apple Contacts–style three-column view (lists, alphabetical roster, detail card). The lists include **Not From Email**, which shows every contact except those added from email, and **Not Companies**, which shows every contact except those with a company. A contact who already has a Messages conversation shows a **Message** link on the right of the row. That link opens a dialog with the Messages editor so you can send a message. Roster A–Z index letters are 2.5× the contact-name size with no section divider lines; selection uses the blue highlight only (no wash/tint behind the detail pane). Compose **To** autofills from the address book (learned when you send). Settings → **Address book** also edits contacts. Inbox rows show contact photos to the left of each message. Drag an image onto a contact avatar to replace it, then pan/resize into the rounded square before saving. Settings → **Blocked senders** blocks individual addresses or whole domains; matching mail is moved to **Trash** on download.
 
 **Fonts:** Settings → **DagoMail display** has Top tabs / Mailbox / Header / Reading / Calendar selected-date family + size (and theme). The mailbox sidebar also has a collapsible **Fonts** panel for the same values. Calendar → Fonts includes **Selected date font** color; prev/next chevrons scale with that size.
 

@@ -7,6 +7,7 @@ struct AddressBookView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var messagesStore = MessagesStore.shared
 
     var searchText: String = ""
 
@@ -37,6 +38,8 @@ struct AddressBookView: View {
     @State private var isEditing = false
     @State private var showAddSheet = false
     @State private var photoEditSession: ContactPhotoEditSession?
+    @State private var messageDialog: ContactMessageDialog?
+    @State private var messagesChatBeforeDialog: Int64?
 
     @AppStorage(ColumnLayoutStorage.addressListsWidthKey) private var listsColumnWidthStorage = ColumnLayoutStorage.addressListsDefault
     @AppStorage(ColumnLayoutStorage.addressRosterWidthKey) private var rosterColumnWidthStorage = ColumnLayoutStorage.addressRosterDefault
@@ -148,6 +151,10 @@ struct AddressBookView: View {
         }
         .onAppear {
             ensureSelection()
+            messagesStore.refresh()
+        }
+        .onReceive(Timer.publish(every: 8, on: .main, in: .common).autoconnect()) { _ in
+            messagesStore.refresh()
         }
         .onChange(of: filteredContacts.map(\.id)) { _, ids in
             if let selectedContactID, !ids.contains(selectedContactID) {
@@ -174,6 +181,12 @@ struct AddressBookView: View {
                 },
                 onCancel: { photoEditSession = nil }
             )
+        }
+        .sheet(item: $messageDialog, onDismiss: restoreMessagesChatAfterDialog) { dialog in
+            ContactMessageDialogView(contactName: dialog.contactName, store: messagesStore) {
+                messageDialog = nil
+            }
+            .environmentObject(appearance)
         }
     }
 
@@ -388,12 +401,44 @@ struct AddressBookView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let chat = messagesChat(for: contact) {
+                Button("Message") {
+                    openMessageDialog(for: contact, chat: chat)
+                }
+                .buttonStyle(.plain)
+                .font(appearance.uiFontCaption.weight(.semibold))
+                .foregroundStyle(active ? Color.white : Color.blue)
+                .underline()
+                .help("Open the Messages editor for this conversation")
+                .accessibilityLabel("Message \(contact.sortName)")
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture {
             selectedContactID = contact.id
+        }
+    }
+
+    /// Most recent Messages conversation whose handle matches this contact.
+    private func messagesChat(for contact: SavedContact) -> MessageChat? {
+        messagesStore.chats.first { chat in
+            savedAddresses.contact(forHandle: chat.handle)?.id == contact.id
+        }
+    }
+
+    private func openMessageDialog(for contact: SavedContact, chat: MessageChat) {
+        messagesChatBeforeDialog = messagesStore.selectedChatID
+        messagesStore.selectChat(chat.id)
+        messageDialog = ContactMessageDialog(chatID: chat.id, contactName: contact.sortName)
+    }
+
+    private func restoreMessagesChatAfterDialog() {
+        let previous = messagesChatBeforeDialog
+        messagesChatBeforeDialog = nil
+        if messagesStore.selectedChatID != previous {
+            messagesStore.selectChat(previous)
         }
     }
 
@@ -729,5 +774,56 @@ private extension SavedContact {
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty { return name }
         return email
+    }
+}
+
+private struct ContactMessageDialog: Identifiable {
+    var chatID: Int64
+    var contactName: String
+    var id: Int64 { chatID }
+}
+
+/// Dialog with the Messages editor for a contact who already has a conversation.
+private struct ContactMessageDialogView: View {
+    @EnvironmentObject private var appearance: AppearanceSettings
+    var contactName: String
+    @ObservedObject var store: MessagesStore
+    var onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(contactName)
+                    .font(appearance.headerFont.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button("Close", action: onClose)
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            if store.selectedChat == nil {
+                Text("That Messages conversation is not available right now.")
+                    .font(appearance.uiFont)
+                    .foregroundStyle(.secondary)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                MessagesEditorView(store: store)
+            }
+
+            if let status = store.status, !status.isEmpty {
+                Text(status)
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            }
+        }
+        .frame(minWidth: 460, minHeight: 280)
+        .background(appearance.themeTemplate.listBackground)
     }
 }
