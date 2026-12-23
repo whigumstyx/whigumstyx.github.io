@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v314-account-settings
+DagoMail build stamp: 2026-12-23-dagomail-v315-sidebar-lights-open-tabs
