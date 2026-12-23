@@ -461,6 +461,22 @@ struct BrowserView: View {
         }
     }
 
+    /// Current page URL, falling back to the address field.
+    private var urlToCopy: String {
+        let page = activePageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !page.isEmpty, !Self.isBlankURL(page) { return page }
+        let typed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty, !Self.isBlankURL(typed) { return typed }
+        return ""
+    }
+
+    private func copyCurrentURL() {
+        let url = urlToCopy
+        guard !url.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url, forType: .string)
+    }
+
     private func toggleCurrentFavorite() {
         if isCurrentPageFavorited {
             if let existing = favorites.favorite(matchingURL: activePageURL) {
@@ -1147,6 +1163,19 @@ struct BrowserView: View {
                 }
 
             Button {
+                copyCurrentURL()
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Copy URL")
+            .disabled(urlToCopy.isEmpty)
+
+            Button {
                 toggleCurrentFavorite()
             } label: {
                 Image(systemName: isCurrentPageFavorited ? "star.fill" : "star")
@@ -1174,7 +1203,7 @@ struct BrowserView: View {
             siteSecurityPopover(secure: secure)
         }
         .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
-        .help("Search or enter an address. Shield/lock open site security. Star saves the page.")
+        .help("Search or enter an address. Shield/lock open site security. Copy copies the URL. Star saves the page.")
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BrowserWindowFrameReader { addressFieldWindowFrame = $0 })
         .background {
