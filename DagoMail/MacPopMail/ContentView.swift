@@ -342,6 +342,7 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .zIndex(0)
 
                 if showsRightSideRail {
                     linksRail

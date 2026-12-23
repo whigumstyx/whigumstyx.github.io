@@ -1,5 +1,48 @@
 import SwiftUI
 
+/// How far a right sidebar reaches over the column, or the page, on its left.
+enum RightSidebarOverlap {
+    static let amount: CGFloat = 8
+}
+
+/// Leading edge of a right sidebar: rounded where it overlaps the view on its left.
+struct OverlappingSidebarShape: Shape {
+    var radius: CGFloat = RightSidebarOverlap.amount
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(radius, rect.width / 2, rect.height / 2)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - r),
+            control: CGPoint(x: rect.minX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + r, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+extension View {
+    /// Draws this right sidebar over the column or page on its left.
+    /// Higher `stackOrder` sits above the sidebar to the left.
+    func overlappingRightSidebar(stackOrder: Double) -> some View {
+        let overlap = RightSidebarOverlap.amount
+        return self
+            .clipShape(OverlappingSidebarShape())
+            .shadow(color: Color.black.opacity(0.32), radius: 3.5, x: -1.5, y: 0)
+            .padding(.leading, -overlap)
+            .zIndex(stackOrder)
+    }
+}
+
 /// Stored names for the right-hand sidebar bars.
 enum RightSidebarTitles {
     static let savedKey = "dagomail.savedWebsitesBarTitle"

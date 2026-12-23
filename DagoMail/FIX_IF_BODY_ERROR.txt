@@ -3,7 +3,7 @@ If Xcode says: Invalid redeclaration of 'body'
 You are opening an OLD unzip. Use the latest DagoMail zip:
 
 Preferred (DagoMail folder only):
-https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v315/DagoMail-v315.zip
+https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v316/DagoMail-v316.zip
 
 Fallback (full repo tag archive):
 https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
@@ -12,5 +12,5 @@ Then open:
 
   .../DagoMail/DagoMail.xcodeproj
 
-Confirm VERSION.txt says dagomail-v315-sidebar-lights-open-tabs.
+Confirm VERSION.txt says dagomail-v316-overlapping-sidebars.
 Clean Build Folder, then Run.

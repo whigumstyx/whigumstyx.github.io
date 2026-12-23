@@ -62,6 +62,7 @@ struct RightSideRail: View {
         .overlay {
             SidebarBorderLights()
         }
+        .overlappingRightSidebar(stackOrder: 2)
         .sheet(item: $renameTab) { tab in
             RightSidebarRenameSheet(
                 title: "Rename Bar",
@@ -79,7 +80,6 @@ struct RightSideRail: View {
 
     private var collapsedStrip: some View {
         HStack(spacing: 0) {
-            leadingRule
             Button {
                 withAnimation(.easeInOut(duration: 0.18)) {
                     isExpanded = true

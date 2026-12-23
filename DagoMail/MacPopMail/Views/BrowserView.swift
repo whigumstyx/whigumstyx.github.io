@@ -99,8 +99,10 @@ struct BrowserView: View {
                 webStack
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .zIndex(0)
 
             savedWebsitesPopOutColumn
+                .overlappingRightSidebar(stackOrder: 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $showSavedBarRename) {
@@ -1565,6 +1567,7 @@ struct BrowserView: View {
                     savedBarMenu
                 }
             }
+            .background(appearance.themeTemplate.chromeBackground)
         } else {
             Button {
                 withAnimation(.easeInOut(duration: 0.18)) {
@@ -1590,11 +1593,6 @@ struct BrowserView: View {
                 .frame(width: max(36, appearance.rightSidebarFontSize + 22))
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(appearance.themeTemplate.hairline)
-                        .frame(width: 1)
-                }
                 .overlay {
                     SidebarBorderLights()
                 }
