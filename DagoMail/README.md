@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v319/DagoMail-v319.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v320/DagoMail-v320.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v319-right-column-tabs`
+3. Confirm `VERSION.txt` says `dagomail-v320-top-tab-padding`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking an email or a Browser page tab selects it right away. Already-read mail stays selected without rewriting the mailbox, and inactive Browser tabs stay loaded without fading every page.
@@ -36,7 +36,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Settings:** Uses a left tab list — **DagoMail display** (theme, fonts, sizes), Email signatures, Address book, Blocked senders, Calendars, Browser, **Saved websites**, **Accounts** (add/edit/remove; Get Mail checks all), Sign-in method, plus Microsoft or Identity / Receive / SMTP for the account you’re editing.
 
-**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs use the same overlapping folder-card shape as Browser page tabs. Each tab overlaps the tab on its right, including when the tab on the right is active. The active top tab has a tinted background in the Inbox icon color and a white icon; drag a tab to rearrange (order is remembered); font and size are under Settings → **DagoMail display** (and the mailbox sidebar **Fonts** panel). Right-click a top tab for **Rename…** (and **Reset Name** after a custom label). Drag a Browser **favorite** or **page tab** onto the top tab bar to pin that site as its own top tab (like Map); right-click a pinned website tab to rename or remove it.
+**Themes:** Settings or **View** menu (alphabetical): **Italian** (app default; black; ~4px green / white / red accents; green mailbox icons; inbox sender green + preview red), **MacMail** (stock macOS; selected row `#3d6db2`), or **TRON** (weather-page look: near-black panels, cyan hairlines, cyan toolbar icons, cyan / soft-cyan / orange column edges; cyan mailbox icons; inbox sender cyan + preview white). Top workspace tabs use the same overlapping folder-card shape as Browser page tabs. Each tab has padding around its icon and label, and the leftmost tab sits a little in from the left edge of the window. Each tab overlaps the tab on its right, including when the tab on the right is active. The active top tab has a tinted background in the Inbox icon color and a white icon; drag a tab to rearrange (order is remembered); font and size are under Settings → **DagoMail display** (and the mailbox sidebar **Fonts** panel). Right-click a top tab for **Rename…** (and **Reset Name** after a custom label). Drag a Browser **favorite** or **page tab** onto the top tab bar to pin that site as its own top tab (like Map); right-click a pinned website tab to rename or remove it.
 
 **Map:** Opens on **Reno, NV** (metro zoom). Highlighting address text in an email does **not** open Map by itself — use the right-click menu. Right-click a selected **address** or **phone number** for **Search for Company Website** (DuckDuckGo) and **Show on Map** / **Find Address on Map**. Right-click a **website** for **Open Website**, **Save Website…**, and **Find on Map**. Contact postal addresses and Apple/Google Maps links still open Map directly.
 

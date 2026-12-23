@@ -597,7 +597,7 @@ struct ContentView: View {
                     handleChromeTabBarDrop(providers: providers, before: nil)
                 }
         }
-        .padding(.leading, 2)
+        .padding(.leading, 12)
         .padding(.trailing, 10)
         .padding(.top, 4)
         .padding(.bottom, 0)
@@ -658,9 +658,9 @@ struct ContentView: View {
                     )
                     .lineLimit(1)
             }
-            .padding(.leading, FolderTabShape.defaultFlare + 6)
-            .padding(.trailing, FolderTabShape.defaultFlare + 10)
-            .padding(.vertical, 7)
+            .padding(.leading, FolderTabShape.defaultFlare + 12)
+            .padding(.trailing, FolderTabShape.defaultFlare + 16)
+            .padding(.vertical, 10)
             .background {
                 ZStack {
                     shape.fill(appearance.themeTemplate.chromeBackground)
