@@ -3,6 +3,7 @@ import SwiftUI
 /// Messages tab in the trailing pop-out: conversation list, thread, and reply.
 struct MessagesRailView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
+    @EnvironmentObject private var savedAddresses: SavedAddressStore
     @ObservedObject private var store = MessagesStore.shared
 
     var body: some View {
@@ -123,8 +124,19 @@ struct MessagesRailView: View {
     }
 
     private func bubbleRow(_ bubble: MessageBubble) -> some View {
-        HStack {
-            if bubble.isFromMe { Spacer(minLength: 24) }
+        HStack(alignment: .bottom, spacing: 6) {
+            if bubble.isFromMe {
+                Spacer(minLength: 24)
+            } else if let contact = contact(for: bubble) {
+                ContactAvatarView(
+                    contact: contact,
+                    emailFallback: contact.email,
+                    size: 22,
+                    showsContactMenu: true,
+                    allowsPhotoDrop: false
+                )
+                .environmentObject(savedAddresses)
+            }
             VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 2) {
                 Text(bubble.text.isEmpty ? " " : bubble.text)
                     .font(.system(size: 12))
@@ -141,6 +153,16 @@ struct MessagesRailView: View {
             }
             if !bubble.isFromMe { Spacer(minLength: 24) }
         }
+    }
+
+    /// Address-book match for an incoming text. Unknown senders stay without an avatar.
+    private func contact(for bubble: MessageBubble) -> SavedContact? {
+        let sender = bubble.sender.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let match = savedAddresses.contact(forHandle: sender) {
+            return match
+        }
+        guard sender.isEmpty, let handle = store.selectedChat?.handle else { return nil }
+        return savedAddresses.contact(forHandle: handle)
     }
 
     private var replyBar: some View {

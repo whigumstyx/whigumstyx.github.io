@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-22-dagomail-v311-bridge-messages
+DagoMail build stamp: 2026-12-22-dagomail-v312-message-avatars

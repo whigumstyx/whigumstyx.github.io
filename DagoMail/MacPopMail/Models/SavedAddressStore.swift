@@ -388,6 +388,35 @@ final class SavedAddressStore: ObservableObject {
         return contacts.first { $0.allEmails.contains(email) }
     }
 
+    /// Match a Messages handle: an email address, or a phone number on the contact.
+    func contact(forHandle raw: String) -> SavedContact? {
+        let handle = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !handle.isEmpty else { return nil }
+        if handle.contains("@") {
+            return contact(forEmail: handle)
+        }
+        let digits = Self.phoneDigits(handle)
+        guard digits.count >= 7 else { return nil }
+        return contacts.first { contact in
+            let numbers = contact.phones.map(\.number) + [contact.phone]
+            return numbers.contains { Self.phoneNumbersMatch($0, digits) }
+        }
+    }
+
+    private static func phoneDigits(_ raw: String) -> String {
+        raw.filter(\.isNumber)
+    }
+
+    /// Same number, including a stored number that omits or adds a country code.
+    private static func phoneNumbersMatch(_ stored: String, _ incomingDigits: String) -> Bool {
+        let storedDigits = phoneDigits(stored)
+        guard storedDigits.count >= 7 else { return false }
+        if storedDigits == incomingDigits { return true }
+        let storedTail = String(storedDigits.suffix(10))
+        let incomingTail = String(incomingDigits.suffix(10))
+        return storedTail.count >= 7 && storedTail == incomingTail
+    }
+
     func image(forEmail raw: String) -> NSImage? {
         guard let contact = contact(forEmail: raw) else { return nil }
         return loadImage(for: contact)
