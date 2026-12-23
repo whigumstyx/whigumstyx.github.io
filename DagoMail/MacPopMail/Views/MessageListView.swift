@@ -847,7 +847,7 @@ private struct MessageRowContent<Preview: View>: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .strokeBorder(Color.white, lineWidth: 1)
+                    .strokeBorder(Color.white.opacity(0.5), lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
