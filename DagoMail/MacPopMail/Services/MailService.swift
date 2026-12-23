@@ -444,7 +444,7 @@ final class MailService: ObservableObject {
     func importMail(destination: MailFolder? = nil) async {
         guard !isBusy else { return }
         let folder = destination ?? store.selectedFolder
-        guard let urls = MailImportService.presentOpenPanel(destination: folder), !urls.isEmpty else {
+        guard let urls = MailImportService.presentOpenPanel(destination: folder.storageFolder), !urls.isEmpty else {
             return
         }
 
@@ -456,16 +456,14 @@ final class MailService: ObservableObject {
         let known = store.knownRemoteUIDs()
         var (messages, result) = MailImportService.importURLs(
             urls,
-            into: folder,
+            into: folder.storageFolder,
             destinationName: store.displayName(for: folder),
             knownUIDLs: known
         )
-        let defaultID = store.account.id
+        let defaultID = folder.scopedAccountID ?? store.account.id
         messages = messages.map { message in
             var copy = message
-            if copy.accountID == nil {
-                copy.accountID = defaultID
-            }
+            copy.accountID = defaultID
             return copy
         }
         do {

@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v312/DagoMail-v312.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v313/DagoMail-v313.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v312-message-avatars`
+3. Confirm `VERSION.txt` says `dagomail-v313-account-folders`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking an email or a Browser page tab selects it right away. Already-read mail stays selected without rewriting the mailbox, and inactive Browser tabs stay loaded without fading every page.
@@ -32,7 +32,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
 
-**Folders:** Create custom folders under **Folders → New Folder…** in the sidebar (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes** and **Folders** with the chevrons; nested folders expand the same way.
+**Folders:** Each mail account in the sidebar lists its own Inbox, Sent, Drafts, Spam, and Trash under the account name, with the account name above that account’s Inbox. Create custom folders under **Folders → New Folder…** (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes**, an account, and **Folders** with the chevrons; nested folders expand the same way.
 
 **Settings:** Uses a left tab list — **DagoMail display** (theme, fonts, sizes), Email signatures, Address book, Blocked senders, Calendars, Browser, **Saved websites**, **Accounts** (add/edit/remove; Get Mail checks all), Sign-in method, plus Microsoft or Identity / Receive / SMTP for the account you’re editing.
 

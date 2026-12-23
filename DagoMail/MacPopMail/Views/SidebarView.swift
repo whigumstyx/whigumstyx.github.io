@@ -9,6 +9,7 @@ struct SidebarView: View {
 
     @State private var mailboxesExpanded = true
     @State private var foldersExpanded = true
+    @State private var expandedAccountIDs: Set<UUID> = []
     @State private var expandedCustomIDs: Set<UUID> = []
     @State private var showNewFolderSheet = false
     @State private var newFolderName = ""
@@ -25,11 +26,13 @@ struct SidebarView: View {
             List(selection: $selection) {
                 outlineHeader("Mailboxes", isExpanded: $mailboxesExpanded)
                 if mailboxesExpanded {
-                    ForEach(MailFolder.systemCases) { folder in
-                        folderRow(folder, depth: 1)
-                    }
                     ForEach(store.accounts.filter(\.isConfigured)) { account in
-                        folderRow(.account(account.id), depth: 1)
+                        accountHeader(account)
+                        if expandedAccountIDs.contains(account.id) {
+                            ForEach(MailFolder.systemCases) { box in
+                                folderRow(.accountMailbox(account.id, box), depth: 2)
+                            }
+                        }
                     }
                 }
 
@@ -62,6 +65,10 @@ struct SidebarView: View {
             FontControlsPanel(appearance: appearance)
         }
         .navigationTitle("")
+        .onAppear { expandConfiguredAccounts() }
+        .onChange(of: store.accounts) { _, _ in
+            expandConfiguredAccounts()
+        }
         .sheet(isPresented: $showNewFolderSheet) {
             folderNameSheet(
                 title: newFolderParentID == nil ? "New Folder" : "New Subfolder",
@@ -184,7 +191,7 @@ struct SidebarView: View {
             }
 
             HStack(spacing: 0) {
-                Text(store.displayName(for: folder))
+                Text(sidebarTitle(for: folder))
                     .font(appearance.uiFont)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -244,6 +251,53 @@ struct SidebarView: View {
             .frame(minWidth: 36, alignment: .leading)
     }
 
+    /// Account name sits above that account’s Inbox, Sent, Drafts, Spam, and Trash.
+    private func accountHeader(_ account: AccountSettings) -> some View {
+        let expanded = expandedAccountIDs.contains(account.id)
+        let inbox = MailFolder.accountMailbox(account.id, .inbox)
+        return HStack(spacing: 6) {
+            Button {
+                toggleAccountExpanded(account.id)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 12)
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "Collapse" : "Expand")
+
+            folderLabel(.account(account.id))
+            Spacer(minLength: 0)
+            unreadCountLabel(for: .account(account.id))
+        }
+        .padding(.leading, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            selection = inbox
+            expandedAccountIDs.insert(account.id)
+        }
+        .selectionDisabled()
+    }
+
+    private func toggleAccountExpanded(_ id: UUID) {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if expandedAccountIDs.contains(id) {
+                expandedAccountIDs.remove(id)
+            } else {
+                expandedAccountIDs.insert(id)
+            }
+        }
+    }
+
+    private func expandConfiguredAccounts() {
+        for account in store.accounts where account.isConfigured {
+            expandedAccountIDs.insert(account.id)
+        }
+    }
+
     @ViewBuilder
     private func folderRow(_ folder: MailFolder, depth: Int) -> some View {
         HStack(spacing: 0) {
@@ -299,10 +353,18 @@ struct SidebarView: View {
         }
     }
 
+    /// Sidebar rows show the short mailbox name. Move menus keep the account name.
+    private func sidebarTitle(for folder: MailFolder) -> String {
+        if case .account = folder {
+            return store.displayName(for: folder)
+        }
+        return folder.displayName(customFolders: store.customFolders)
+    }
+
     @ViewBuilder
     private func folderLabel(_ folder: MailFolder) -> some View {
         Label {
-            Text(store.displayName(for: folder))
+            Text(sidebarTitle(for: folder))
                 .font(appearance.uiFont)
                 .lineLimit(1)
         } icon: {

@@ -380,7 +380,7 @@ struct ContentView: View {
                             try KeychainStore.savePassword(password, accountID: settings.id)
                         }
                         if settings.isConfigured {
-                            store.selectedFolder = .account(settings.id)
+                            store.selectedFolder = .accountMailbox(settings.id, .inbox)
                             Task { await mailService.checkMail() }
                         }
                     },
@@ -1269,7 +1269,7 @@ struct ContentView: View {
     }
 
     private func startCompose() {
-        if folder == .drafts, let selectedMessage {
+        if folder.storageFolder == .drafts, let selectedMessage {
             presentCompose(.draft(selectedMessage))
         } else {
             presentCompose(.new)

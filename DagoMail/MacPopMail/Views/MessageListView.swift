@@ -105,7 +105,7 @@ struct MessageListView: View {
         .onDeleteCommand {
             let ids = Array(selectedIDs)
             guard !ids.isEmpty else { return }
-            if folder == .trash {
+            if folder.storageFolder == .trash {
                 onDeleteForever(ids)
             } else {
                 onMoveToTrash(ids)
@@ -126,8 +126,8 @@ struct MessageListView: View {
             threadHasUnread: isThreadChild ? !message.isRead : conversation.hasUnread,
             isThreadExpanded: isThreadExpanded,
             isThreadChild: isThreadChild,
-            showUnreadDot: folder == .inbox,
-            showComposeActions: folder != .drafts,
+            showUnreadDot: folder.storageFolder == .inbox,
+            showComposeActions: folder.storageFolder != .drafts,
             isSelected: selectedIDs.contains(message.id),
             isOpen: openSwipeID == message.id,
             liveOffset: liveSwipeID == message.id ? liveSwipeOffset : nil,
@@ -155,7 +155,7 @@ struct MessageListView: View {
             },
             onDelete: {
                 let ids = isThreadChild ? [message.id] : actionIDs(containing: message.id)
-                if folder == .trash {
+                if folder.storageFolder == .trash {
                     onDeleteForever(ids)
                 } else {
                     onMoveToTrash(ids)
@@ -294,7 +294,7 @@ struct MessageListView: View {
         let ids = actionIDs(containing: message.id)
         let multi = ids.count > 1
 
-        if folder != .drafts, !multi {
+        if folder.storageFolder != .drafts, !multi {
             Button("Reply") { onReply(message) }
             Button("Reply All") { onReplyAll(message) }
             Button("Forward") { onForward(message) }
@@ -336,25 +336,25 @@ struct MessageListView: View {
                 } label: {
                     Label(store.displayName(for: destination), systemImage: destination.systemImage)
                 }
-                .disabled(!multi && destination == message.folder)
+                .disabled(!multi && destination.storageFolder == message.folder && destination.scopedAccountID == message.accountID)
             }
         }
 
         Divider()
 
-        if folder == .spam {
+        if folder.storageFolder == .spam {
             Button(multi ? "Not Spam — Move \(ids.count) to Inbox" : "Not Spam — Move to Inbox") {
-                onMove(ids, .inbox)
+                onMove(ids, inboxDestination)
             }
             Button(multi ? "Move \(ids.count) to Trash" : "Move to Trash", role: .destructive) {
                 onMoveToTrash(ids)
             }
-        } else if folder == .trash {
+        } else if folder.storageFolder == .trash {
             Button(multi ? "Delete \(ids.count) Forever" : "Delete Forever", role: .destructive) {
                 onDeleteForever(ids)
             }
             Button(multi ? "Move \(ids.count) to Inbox" : "Move to Inbox") {
-                onMove(ids, .inbox)
+                onMove(ids, inboxDestination)
             }
         } else {
             if !multi {
@@ -372,6 +372,13 @@ struct MessageListView: View {
         }
     }
 
+    private var inboxDestination: MailFolder {
+        if let accountID = folder.scopedAccountID {
+            return .accountMailbox(accountID, .inbox)
+        }
+        return .inbox
+    }
+
     private var emptyCopy: String {
         switch folder {
         case .inbox: return "Check mail to download messages."
@@ -381,6 +388,14 @@ struct MessageListView: View {
         case .trash: return "Trash is empty."
         case .custom: return "Drop messages here or move them from another folder."
         case .account: return "Check mail to download this account’s messages."
+        case .accountBox(_, let box):
+            switch MailFolder.systemFolder(named: box) {
+            case .sent: return "Sent messages will appear here."
+            case .drafts: return "Saved drafts will appear here."
+            case .spam: return "No spam messages."
+            case .trash: return "Trash is empty."
+            default: return "Check mail to download this account’s messages."
+            }
         }
     }
 }
@@ -841,7 +856,7 @@ private struct MessageRowContent<Preview: View>: View {
 
     private var showsSenderAsHeadline: Bool {
         switch message.folder {
-        case .inbox, .spam, .trash, .custom, .account: return true
+        case .inbox, .spam, .trash, .custom, .account, .accountBox: return message.folder != .sent && message.folder != .drafts
         case .sent, .drafts: return false
         }
     }

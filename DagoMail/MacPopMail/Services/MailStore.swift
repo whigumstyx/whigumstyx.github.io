@@ -78,9 +78,23 @@ final class MailStore: ObservableObject {
         rootURL.appendingPathComponent("custom-folders.json")
     }
 
-    /// System mailboxes plus every user folder — for Move menus and counts.
+    /// Each account’s mailboxes, plus every user folder — for Move menus and counts.
     var allFolders: [MailFolder] {
-        MailFolder.systemCases + customFolders.map(\.asFolder)
+        let boxes = accounts.filter(\.isConfigured).flatMap { account in
+            MailFolder.systemCases.map { MailFolder.accountMailbox(account.id, $0) }
+        }
+        return boxes + customFolders.map(\.asFolder)
+    }
+
+    /// Inbox row for the default account, or the shared Inbox when no account is configured.
+    var defaultInboxFolder: MailFolder {
+        if let id = defaultAccountID, accounts.contains(where: { $0.id == id && $0.isConfigured }) {
+            return .accountMailbox(id, .inbox)
+        }
+        if let account = accounts.first(where: \.isConfigured) {
+            return .accountMailbox(account.id, .inbox)
+        }
+        return .inbox
     }
 
     func account(for id: UUID?) -> AccountSettings? {
@@ -100,6 +114,9 @@ final class MailStore: ObservableObject {
             customFolders = decoded.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
         pruneOrphanCustomFolderSelection()
+        if selectedFolder == .inbox || selectedFolder == .account(defaultAccountID ?? UUID()) {
+            selectedFolder = defaultInboxFolder
+        }
         publishUnreadInboxCount()
     }
 
@@ -137,8 +154,8 @@ final class MailStore: ObservableObject {
         if defaultAccountID == id {
             defaultAccountID = accounts.first?.id
         }
-        if case .account(let selectedID) = selectedFolder, selectedID == id {
-            selectedFolder = .inbox
+        if selectedFolder.scopedAccountID == id {
+            selectedFolder = defaultInboxFolder
         }
         if accounts.isEmpty {
             let placeholder = AccountSettings.makeEmpty()
@@ -155,14 +172,15 @@ final class MailStore: ObservableObject {
     }
 
     func messages(in folder: MailFolder) -> [MailMessage] {
-        if case .account(let accountID) = folder {
+        let box = folder.storageFolder
+        if let accountID = folder.scopedAccountID {
             let includeUntagged = defaultAccountID == accountID
             return messages.filter { message in
-                message.folder == .inbox
+                message.folder == box
                     && (message.accountID == accountID || (message.accountID == nil && includeUntagged))
             }.sorted { $0.date > $1.date }
         }
-        return messages.filter { $0.folder == folder }.sorted { $0.date > $1.date }
+        return messages.filter { $0.folder == box }.sorted { $0.date > $1.date }
     }
 
     /// Unread messages currently in Inbox — used for the Email tab and Dock badge.
@@ -179,11 +197,11 @@ final class MailStore: ObservableObject {
         let untaggedAccount = defaultAccountID
         for message in messages where !message.isRead {
             counts[message.folder, default: 0] += 1
-            guard message.folder == .inbox else { continue }
-            if let accountID = message.accountID {
-                counts[.account(accountID), default: 0] += 1
-            } else if let untaggedAccount {
-                counts[.account(untaggedAccount), default: 0] += 1
+            let owner = message.accountID ?? untaggedAccount
+            guard let owner, MailFolder.systemCases.contains(message.folder) else { continue }
+            counts[MailFolder.accountMailbox(owner, message.folder), default: 0] += 1
+            if message.folder == .inbox {
+                counts[.account(owner), default: 0] += 1
             }
         }
         return counts
@@ -192,6 +210,11 @@ final class MailStore: ObservableObject {
     func displayName(for folder: MailFolder) -> String {
         if case .account(let accountID) = folder {
             return account(for: accountID)?.listLabel ?? "Account"
+        }
+        if case .accountBox(let accountID, let box) = folder {
+            let accountName = account(for: accountID)?.listLabel ?? "Account"
+            let boxName = MailFolder.systemFolder(named: box).displayName(customFolders: customFolders)
+            return "\(accountName) — \(boxName)"
         }
         return folder.displayName(customFolders: customFolders)
     }
@@ -412,7 +435,10 @@ final class MailStore: ObservableObject {
     func move(_ id: UUID, to folder: MailFolder) throws {
         guard !folder.isAccountMailbox else { return }
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        messages[index].folder = folder
+        messages[index].folder = folder.storageFolder
+        if let accountID = folder.scopedAccountID {
+            messages[index].accountID = accountID
+        }
         try persistMessages()
     }
 
@@ -538,7 +564,11 @@ final class MailStore: ObservableObject {
     private func pruneOrphanCustomFolderSelection() {
         if case .custom(let id) = selectedFolder,
            !customFolders.contains(where: { $0.id == id }) {
-            selectedFolder = .inbox
+            selectedFolder = defaultInboxFolder
+        }
+        if let accountID = selectedFolder.scopedAccountID,
+           !accounts.contains(where: { $0.id == accountID }) {
+            selectedFolder = defaultInboxFolder
         }
     }
 }
