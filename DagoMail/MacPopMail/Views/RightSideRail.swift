@@ -91,12 +91,12 @@ struct RightSideRail: View {
                         .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
                         .padding(.top, 14)
 
-                    Text(displayName(for: selectedTab))
-                        .font(appearance.rightSidebarFont(weight: .semibold))
-                        .foregroundStyle(isTron ? ForecastPalette.cyan : .primary)
-                        .rotationEffect(.degrees(-90))
-                        .fixedSize()
-                        .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 72)
+                    EmbeddedSidebarName(
+                        text: displayName(for: selectedTab),
+                        font: appearance.rightSidebarFont(weight: .semibold),
+                        vertical: true
+                    )
+                    .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 72)
 
                     Spacer(minLength: 0)
                 }
@@ -194,12 +194,14 @@ struct RightSideRail: View {
             HStack(spacing: 4) {
                 Image(systemName: tab.systemImage)
                     .font(.system(size: max(10, appearance.rightSidebarFontSize - 1), weight: .semibold))
-                Text(displayName(for: tab))
-                    .font(appearance.rightSidebarFont(weight: .semibold))
+                    .foregroundStyle(tabForeground(active: active))
+                EmbeddedSidebarName(
+                    text: displayName(for: tab),
+                    font: appearance.rightSidebarFont(weight: .semibold)
+                )
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .foregroundStyle(tabForeground(active: active))
             .background(tabBackground(active: active))
             .overlay {
                 if isTron {

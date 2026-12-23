@@ -183,6 +183,41 @@ private struct BorderPath {
     }
 }
 
+/// Column name pressed into the sidebar, with a dark cut and a light lower lip.
+struct EmbeddedSidebarName: View {
+    let text: String
+    var font: Font
+    /// Collapsed bars show the name on its side.
+    var vertical: Bool = false
+
+    var body: some View {
+        let label = ZStack {
+            Text(text)
+                .foregroundStyle(Color.white.opacity(0.38))
+                .offset(x: 0.6, y: 0.8)
+            Text(text)
+                .foregroundStyle(Color.black.opacity(0.7))
+                .offset(x: -0.5, y: -0.6)
+            Text(text)
+                .foregroundStyle(Color.primary.opacity(0.48))
+        }
+        .font(font)
+        .compositingGroup()
+
+        Group {
+            if vertical {
+                label
+                    .rotationEffect(.degrees(-90))
+                    .fixedSize()
+            } else {
+                label
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityLabel(text)
+    }
+}
+
 /// Font family and size for the right sidebars.
 struct RightSidebarFontControls: View {
     @ObservedObject var appearance: AppearanceSettings

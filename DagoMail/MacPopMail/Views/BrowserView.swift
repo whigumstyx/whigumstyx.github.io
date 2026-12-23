@@ -1483,9 +1483,10 @@ struct BrowserView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "folder.fill")
                             .foregroundStyle(localTabGreen)
-                        Text(RightSidebarTitles.savedExpandedName(savedWebsitesBarTitle))
-                            .font(appearance.rightSidebarFont(weight: .semibold))
-                            .lineLimit(1)
+                        EmbeddedSidebarName(
+                            text: RightSidebarTitles.savedExpandedName(savedWebsitesBarTitle),
+                            font: appearance.rightSidebarFont(weight: .semibold)
+                        )
                         Spacer(minLength: 0)
                         Button {
                             withAnimation(.easeInOut(duration: 0.18)) {
@@ -1579,12 +1580,12 @@ struct BrowserView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.top, 14)
-                    Text(RightSidebarTitles.savedCollapsedName(savedWebsitesBarTitle))
-                        .font(appearance.rightSidebarFont(weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .rotationEffect(.degrees(-90))
-                        .fixedSize()
-                        .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 64)
+                    EmbeddedSidebarName(
+                        text: RightSidebarTitles.savedCollapsedName(savedWebsitesBarTitle),
+                        font: appearance.rightSidebarFont(weight: .semibold),
+                        vertical: true
+                    )
+                    .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 64)
                     Image(systemName: "folder.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(localTabGreen)
