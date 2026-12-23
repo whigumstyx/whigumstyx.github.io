@@ -2085,6 +2085,26 @@ struct SettingsView: View {
             return
         }
 
+        let emailPreview = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let protonPreview = AccountSettings.looksLikeProtonEmail(emailPreview)
+            || imapHost.trimmingCharacters(in: .whitespacesAndNewlines) == "127.0.0.1"
+            || imapHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "localhost"
+        if protonPreview {
+            receiveProtocol = .imap
+            let host = imapHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if host.isEmpty || host.contains("outlook") || host.contains("office365") {
+                imapHost = "127.0.0.1"
+                imapPortText = "1143"
+                imapSecurity = .startTLS
+            }
+            let outgoing = smtpHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if outgoing.isEmpty || outgoing.contains("outlook") || outgoing.contains("office365") {
+                smtpHost = "127.0.0.1"
+                smtpPortText = "1025"
+                smtpSecurity = .startTLS
+            }
+        }
+
         let popPort = Int(popPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         let imapPort = Int(imapPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         let smtpPort = Int(smtpPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
@@ -2134,7 +2154,7 @@ struct SettingsView: View {
         let proton = AccountSettings.looksLikeProtonEmail(email)
             || imapHost.trimmingCharacters(in: .whitespacesAndNewlines) == "127.0.0.1"
             || imapHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "localhost"
-        if proton, !user.contains("@") {
+        if proton {
             user = email
         }
 

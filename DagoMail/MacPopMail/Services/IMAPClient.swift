@@ -70,43 +70,32 @@ enum IMAPClient {
                 username: username,
                 password: password,
                 accessToken: accessToken,
-                knownUIDs: knownUIDs
+                knownUIDs: knownUIDs,
+                timeout: 30
             )
         }
 
-        // Bridge can be on STARTTLS or SSL, and it may have moved off the default port.
-        let modes: [MailSocketSecurity] = security == .tls ? [.tls, .startTLS] : [security, .tls]
-        var lastError: Error?
-        for mode in modes {
-            do {
-                return try await fetchOnce(
-                    host: resolvedHost,
-                    port: port,
-                    security: mode,
-                    username: username,
-                    password: password,
-                    accessToken: nil,
-                    knownUIDs: knownUIDs
-                )
-            } catch {
-                lastError = error
-                if Self.isAuthFailure(error) {
-                    throw Self.protonFailure(error)
-                }
-            }
+        // Bridge can be on STARTTLS or SSL, on 127.0.0.1 or ::1, and it may have moved off 1143.
+        let modes: [MailSocketSecurity] = security == .tls ? [.tls, .startTLS] : [.startTLS, .tls]
+        let hosts = ["127.0.0.1", "::1"]
+        var ports: [Int] = []
+        for candidate in [port, 1143, 1144, 1145, 1146, 993] where candidate > 0 && !ports.contains(candidate) {
+            ports.append(candidate)
         }
-        if let previousError = lastError, Self.shouldTryAnotherBridgePort(previousError) {
-            for candidate in (1...5).map({ port + $0 }) {
+        var lastError: Error?
+        for bridgeHost in hosts {
+            for candidate in ports {
                 for mode in modes {
                     do {
                         return try await fetchOnce(
-                            host: resolvedHost,
+                            host: bridgeHost,
                             port: candidate,
                             security: mode,
                             username: username,
                             password: password,
                             accessToken: nil,
-                            knownUIDs: knownUIDs
+                            knownUIDs: knownUIDs,
+                            timeout: 8
                         )
                     } catch {
                         lastError = error
@@ -127,26 +116,27 @@ enum IMAPClient {
         username: String,
         password: String?,
         accessToken: String?,
-        knownUIDs: Set<String>
+        knownUIDs: Set<String>,
+        timeout: TimeInterval
     ) async throws -> [POP3FetchedMessage] {
         let client = TCPClient()
         var nextTagNumber = 0
 
         do {
             let connectSecurity: MailSocketSecurity = (security == .tls) ? .tls : .plain
-            try await client.connect(host: host, port: port, security: connectSecurity)
+            try await client.connect(host: host, port: port, security: connectSecurity, timeout: timeout)
 
-            let greeting = try await client.readLine()
+            let greeting = try await client.readLine(timeout: timeout)
             guard greeting.hasPrefix("* OK") || greeting.hasPrefix("* PREAUTH") else {
                 throw IMAPError.server(greeting)
             }
 
             if security == .startTLS {
                 nextTagNumber += 1
-                try await runCommand(client, tag: tagName(nextTagNumber), command: "STARTTLS")
-                try await client.startTLS()
+                try await runCommand(client, tag: tagName(nextTagNumber), command: "STARTTLS", timeout: timeout)
+                try await client.startTLS(timeout: timeout)
                 nextTagNumber += 1
-                _ = try await runCommand(client, tag: tagName(nextTagNumber), command: "CAPABILITY")
+                _ = try await runCommand(client, tag: tagName(nextTagNumber), command: "CAPABILITY", timeout: timeout)
             }
 
             nextTagNumber += 1
@@ -160,43 +150,76 @@ enum IMAPClient {
                     port: port
                 )
             } else if let password {
-                do {
-                    try await runCommand(client, tag: tagName(nextTagNumber), command: "LOGIN \(quote(username)) \(quote(password))")
-                } catch {
-                    nextTagNumber += 1
-                    try await authenticatePlain(
-                        client,
-                        tag: tagName(nextTagNumber),
-                        username: username,
-                        password: password
-                    )
+                // Bridge accepts PLAIN and LOGIN. PLAIN avoids quoting problems in the Bridge password.
+                if Self.isLoopback(host) {
+                    do {
+                        try await authenticatePlain(
+                            client,
+                            tag: tagName(nextTagNumber),
+                            username: username,
+                            password: password
+                        )
+                    } catch {
+                        nextTagNumber += 1
+                        try await runCommand(
+                            client,
+                            tag: tagName(nextTagNumber),
+                            command: "LOGIN \(quote(username)) \(quote(password))",
+                            timeout: timeout
+                        )
+                    }
+                } else {
+                    do {
+                        try await runCommand(
+                            client,
+                            tag: tagName(nextTagNumber),
+                            command: "LOGIN \(quote(username)) \(quote(password))",
+                            timeout: timeout
+                        )
+                    } catch {
+                        nextTagNumber += 1
+                        try await authenticatePlain(
+                            client,
+                            tag: tagName(nextTagNumber),
+                            username: username,
+                            password: password
+                        )
+                    }
                 }
             } else {
                 throw IMAPError.unexpected("Missing IMAP password or OAuth token.")
             }
 
             nextTagNumber += 1
-            try await runCommand(client, tag: tagName(nextTagNumber), command: "SELECT INBOX")
+            try await runCommand(client, tag: tagName(nextTagNumber), command: "SELECT INBOX", timeout: timeout)
 
             nextTagNumber += 1
-            let searchLines = try await runCommand(client, tag: tagName(nextTagNumber), command: "UID SEARCH ALL")
+            let searchLines = try await runCommand(client, tag: tagName(nextTagNumber), command: "UID SEARCH ALL", timeout: max(timeout, 30))
             let uids = parseSearchUIDs(searchLines)
+                .sorted { (Int($0) ?? 0) > (Int($1) ?? 0) }
 
             var fetched: [POP3FetchedMessage] = []
-            for uid in uids {
+            // Newest first, and only a page at a time. One slow Bridge decrypt must not
+            // throw away every message already downloaded in this check.
+            let pending = uids.filter { uid in
                 let remoteID = "imap:\(uid)"
-                if knownUIDs.contains(remoteID) || knownUIDs.contains(uid) {
-                    continue
-                }
-
+                return !knownUIDs.contains(remoteID) && !knownUIDs.contains(uid)
+            }
+            for uid in pending.prefix(80) {
+                let remoteID = "imap:\(uid)"
                 nextTagNumber += 1
-                let chunks = try await runFetch(
-                    client,
-                    tag: tagName(nextTagNumber),
-                    command: "UID FETCH \(uid) (UID BODY.PEEK[])"
-                )
-                if let raw = extractRFC822(from: chunks) {
-                    fetched.append(POP3FetchedMessage(uidl: remoteID, raw: raw))
+                do {
+                    let chunks = try await runFetch(
+                        client,
+                        tag: tagName(nextTagNumber),
+                        command: "UID FETCH \(uid) (UID BODY.PEEK[])"
+                    )
+                    if let raw = extractRFC822(from: chunks) {
+                        fetched.append(POP3FetchedMessage(uidl: remoteID, raw: raw))
+                    }
+                } catch {
+                    if fetched.isEmpty { throw error }
+                    break
                 }
             }
 
@@ -256,11 +279,16 @@ enum IMAPClient {
     }
 
     @discardableResult
-    private static func runCommand(_ client: TCPClient, tag: String, command: String) async throws -> [String] {
+    private static func runCommand(
+        _ client: TCPClient,
+        tag: String,
+        command: String,
+        timeout: TimeInterval = 30
+    ) async throws -> [String] {
         try await client.sendLine("\(tag) \(command)")
         var untagged: [String] = []
         while true {
-            let line = try await client.readLine()
+            let line = try await client.readLine(timeout: timeout)
             if line.hasPrefix("\(tag) ") {
                 let rest = String(line.dropFirst(tag.count + 1))
                 if rest.uppercased().hasPrefix("OK") {
@@ -385,21 +413,15 @@ enum IMAPClient {
 
     private static func isAuthFailure(_ error: Error) -> Bool {
         let text = error.localizedDescription.lowercased()
-        return text.contains("login")
-            || text.contains("authenticate")
-            || text.contains("invalid credentials")
+        guard text.hasPrefix("imap:") else { return false }
+        return text.contains("invalid credentials")
             || text.contains("authentication failed")
+            || text.contains("authenticationfailed")
+            || text.contains("login failed")
+            || text.contains("invalid login")
+            || text.contains("invalid username")
             || text.contains("password")
-    }
-
-    private static func shouldTryAnotherBridgePort(_ error: Error) -> Bool {
-        let text = error.localizedDescription.lowercased()
-        return text.contains("refused")
-            || text.contains("nothing is listening")
-            || text.contains("timed out")
-            || text.contains("timeout")
-            || text.contains("connection failed")
-            || text.contains("connection closed")
+            || (text.contains("authenticate") && text.contains("fail"))
     }
 
     private static func protonFailure(_ error: Error) -> Error {

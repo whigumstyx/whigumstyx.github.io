@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import SQLite3
 
@@ -30,6 +31,7 @@ final class MessagesStore: ObservableObject {
     @Published var selectedChatID: Int64?
     @Published private(set) var status: String?
     @Published private(set) var needsPrivacyAccess = false
+    @Published private(set) var needsMessagesFolderAccess = false
     @Published var draft = ""
     @Published private(set) var isSending = false
 
@@ -53,6 +55,7 @@ final class MessagesStore: ObservableObject {
             self.bubbles = result.bubbles
             self.status = result.status
             self.needsPrivacyAccess = result.needsPrivacyAccess
+            self.needsMessagesFolderAccess = result.needsMessagesFolderAccess
             if let selected, !result.chats.contains(where: { $0.id == selected }) {
                 self.selectedChatID = nil
                 self.bubbles = []
@@ -93,6 +96,20 @@ final class MessagesStore: ObservableObject {
             }
         }
     }
+
+    /// Lets the user pick the Messages folder when the sandbox hides chat.db.
+    func chooseMessagesHistory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = MessagesLibrary.messagesDirectoryURL()
+        panel.message = "Choose the Messages folder, or chat.db inside it, so DagoMail can read your conversations."
+        panel.prompt = "Allow"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        MessagesLibrary.saveAccessBookmark(for: url)
+        refresh()
+    }
 }
 
 private enum MessagesLibrary {
@@ -101,30 +118,24 @@ private enum MessagesLibrary {
         var bubbles: [MessageBubble]
         var status: String?
         var needsPrivacyAccess: Bool
+        var needsMessagesFolderAccess: Bool
     }
 
     static func load(selectedChatID: Int64?) -> LoadResult {
-        guard let dbURL = databaseURL() else {
+        let access = openDatabase()
+        guard let db = access.db else {
             return LoadResult(
                 chats: [],
                 bubbles: [],
-                status: "Messages history was not found. Open Messages on this Mac and sign in with your Apple ID.",
-                needsPrivacyAccess: false
+                status: access.status,
+                needsPrivacyAccess: true,
+                needsMessagesFolderAccess: true
             )
         }
-        var db: OpaquePointer?
-        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
-        let opened = sqlite3_open_v2(dbURL.path, &db, flags, nil)
-        guard opened == SQLITE_OK, let db else {
-            if let db { sqlite3_close(db) }
-            return LoadResult(
-                chats: [],
-                bubbles: [],
-                status: "DagoMail cannot read Messages yet. Grant Full Disk Access to DagoMail, then click Refresh.",
-                needsPrivacyAccess: true
-            )
+        defer {
+            sqlite3_close(db)
+            access.stopAccess()
         }
-        defer { sqlite3_close(db) }
 
         do {
             let chats = try loadChats(db)
@@ -135,13 +146,20 @@ private enum MessagesLibrary {
                 bubbles = []
             }
             let status = chats.isEmpty ? "No conversations are in Messages on this Mac yet." : nil
-            return LoadResult(chats: chats, bubbles: bubbles, status: status, needsPrivacyAccess: false)
+            return LoadResult(
+                chats: chats,
+                bubbles: bubbles,
+                status: status,
+                needsPrivacyAccess: false,
+                needsMessagesFolderAccess: false
+            )
         } catch {
             return LoadResult(
                 chats: [],
                 bubbles: [],
-                status: "Messages history could not be read. Grant Full Disk Access to DagoMail, then click Refresh.",
-                needsPrivacyAccess: true
+                status: "Messages history could not be read. Choose the Messages folder, or grant Full Disk Access, then click Refresh.",
+                needsPrivacyAccess: true,
+                needsMessagesFolderAccess: true
             )
         }
     }
@@ -176,11 +194,108 @@ private enum MessagesLibrary {
         return nil
     }
 
-    private static func databaseURL() -> URL? {
-        let home = NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory()
-        let url = URL(fileURLWithPath: home, isDirectory: true)
-            .appendingPathComponent("Library/Messages/chat.db")
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    private struct OpenedDatabase {
+        var db: OpaquePointer?
+        var status: String
+        var scopedURL: URL?
+
+        func stopAccess() {
+            scopedURL?.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    private static let bookmarkKey = "dagomail.messages.historyBookmark"
+
+    /// Sandboxed apps see their container as home. Messages lives in the real user home.
+    static func realHomeDirectory() -> URL {
+        if let record = getpwuid(getuid()), let path = record.pointee.pw_dir {
+            return URL(fileURLWithPath: String(cString: path), isDirectory: true)
+        }
+        let fallback = NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory()
+        return URL(fileURLWithPath: fallback, isDirectory: true)
+    }
+
+    static func messagesDirectoryURL() -> URL {
+        realHomeDirectory().appendingPathComponent("Library/Messages", isDirectory: true)
+    }
+
+    static func saveAccessBookmark(for url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let data = try? url.bookmarkData(
+            options: .withSecurityScope,
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) else { return }
+        UserDefaults.standard.set(data, forKey: bookmarkKey)
+    }
+
+    private static func openDatabase() -> OpenedDatabase {
+        if let bookmarked = databaseURLFromBookmark() {
+            let opened = openSQLite(bookmarked.url)
+            if opened != nil {
+                return OpenedDatabase(db: opened, status: "", scopedURL: bookmarked.scopedRoot)
+            }
+            bookmarked.scopedRoot?.stopAccessingSecurityScopedResource()
+        }
+
+        let direct = messagesDirectoryURL().appendingPathComponent("chat.db")
+        if let opened = openSQLite(direct) {
+            return OpenedDatabase(db: opened, status: "", scopedURL: nil)
+        }
+
+        // A sandboxed app often cannot even see chat.db, so a missing-file check
+        // looks the same as Messages never having been set up.
+        return OpenedDatabase(
+            db: nil,
+            status: "DagoMail cannot open Messages history yet. Click Choose Messages History and select the Messages folder, or grant Full Disk Access, then click Refresh.",
+            scopedURL: nil
+        )
+    }
+
+    private static func databaseURLFromBookmark() -> (url: URL, scopedRoot: URL?)? {
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
+        var stale = false
+        guard let resolved = try? URL(
+            resolvingBookmarkData: data,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        ) else { return nil }
+        let accessed = resolved.startAccessingSecurityScopedResource()
+        let database: URL
+        if resolved.lastPathComponent == "chat.db" {
+            database = resolved
+        } else if resolved.lastPathComponent == "Messages" || resolved.hasDirectoryPath {
+            database = resolved.appendingPathComponent("chat.db")
+        } else {
+            database = resolved.deletingLastPathComponent().appendingPathComponent("chat.db")
+        }
+        if stale {
+            saveAccessBookmark(for: resolved)
+        }
+        return (database, accessed ? resolved : nil)
+    }
+
+    private static func openSQLite(_ url: URL) -> OpaquePointer? {
+        var db: OpaquePointer?
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
+        let opened = sqlite3_open_v2(url.path, &db, flags, nil)
+        guard opened == SQLITE_OK, let db else {
+            if let db { sqlite3_close(db) }
+            return nil
+        }
+        // Touch the schema so a sandbox denial fails here instead of looking like an empty inbox.
+        var statement: OpaquePointer?
+        let probe = sqlite3_prepare_v2(db, "SELECT ROWID FROM chat LIMIT 1", -1, &statement, nil)
+        if let statement { sqlite3_finalize(statement) }
+        guard probe == SQLITE_OK else {
+            sqlite3_close(db)
+            return nil
+        }
+        return db
     }
 
     private static func loadChats(_ db: OpaquePointer) throws -> [MessageChat] {

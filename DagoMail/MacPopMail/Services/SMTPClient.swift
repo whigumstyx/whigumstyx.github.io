@@ -93,28 +93,36 @@ enum SMTPClient {
     ) async throws {
         let resolvedHost = Self.bridgeHost(host)
         if Self.isLoopback(resolvedHost), accessToken == nil {
-            let modes: [MailSocketSecurity] = security == .tls ? [.tls, .startTLS] : [security, .tls]
+            let modes: [MailSocketSecurity] = security == .tls ? [.tls, .startTLS] : [.startTLS, .tls]
+            var ports: [Int] = []
+            for candidate in [port, 1025, 1026, 1027, 465] where candidate > 0 && !ports.contains(candidate) {
+                ports.append(candidate)
+            }
             var lastError: Error?
-            for mode in modes {
-                do {
-                    try await sendOnce(
-                        host: resolvedHost,
-                        port: port,
-                        security: mode,
-                        username: username,
-                        password: password,
-                        accessToken: nil,
-                        from: from,
-                        to: to,
-                        subject: subject,
-                        body: body,
-                        htmlBody: htmlBody,
-                        displayName: displayName,
-                        attachments: attachments
-                    )
-                    return
-                } catch {
-                    lastError = error
+            for bridgeHost in ["127.0.0.1", "::1"] {
+                for candidate in ports {
+                    for mode in modes {
+                        do {
+                            try await sendOnce(
+                                host: bridgeHost,
+                                port: candidate,
+                                security: mode,
+                                username: username,
+                                password: password,
+                                accessToken: nil,
+                                from: from,
+                                to: to,
+                                subject: subject,
+                                body: body,
+                                htmlBody: htmlBody,
+                                displayName: displayName,
+                                attachments: attachments
+                            )
+                            return
+                        } catch {
+                            lastError = error
+                        }
+                    }
                 }
             }
             throw lastError ?? SMTPError.unexpected("Could not reach Proton Mail Bridge to send.")
@@ -157,7 +165,8 @@ enum SMTPClient {
             try await client.connect(host: host, port: port, security: connectSecurity)
             try expect(try await client.readLine(), codes: [220])
 
-            let ehloHost = Host.current().localizedName ?? "localhost"
+            // EHLO names cannot contain spaces. The Mac’s display name often does.
+            let ehloHost = "localhost"
             try await client.sendLine("EHLO \(ehloHost)")
             try await readEhlo(client)
 

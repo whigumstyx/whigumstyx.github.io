@@ -7,6 +7,8 @@ final class MailService: ObservableObject {
     @Published var lastError: String?
 
     let store: MailStore
+    /// A save or Get Mail that arrives while a check is already running.
+    private var checkMailAgain = false
 
     init(store: MailStore) {
         self.store = store
@@ -14,7 +16,10 @@ final class MailService: ObservableObject {
 
     /// Checks every configured account and merges new mail into the shared mailbox.
     func checkMail() async {
-        guard !isBusy else { return }
+        if isBusy {
+            checkMailAgain = true
+            return
+        }
 
         let targets = store.accounts.filter { account in
             switch account.authMethod {
@@ -50,7 +55,13 @@ final class MailService: ObservableObject {
 
         isBusy = true
         lastError = nil
-        defer { isBusy = false }
+        defer {
+            isBusy = false
+            if checkMailAgain {
+                checkMailAgain = false
+                Task { await self.checkMail() }
+            }
+        }
 
         var totalImported = 0
         var totalBlocked = 0
@@ -160,19 +171,21 @@ final class MailService: ObservableObject {
         guard !password.isEmpty else {
             throw MailServiceError.missingPassword
         }
+        let proton = AccountSettings.looksLikeProtonEmail(account.emailAddress) || account.looksLikeProtonBridge
         let username = {
             let saved = account.username.trimmingCharacters(in: .whitespacesAndNewlines)
-            if account.looksLikeProtonBridge, !saved.contains("@") {
-                return account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            return saved.isEmpty ? account.emailAddress : saved
+            let email = account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            if proton, !email.isEmpty { return email }
+            return saved.isEmpty ? email : saved
         }()
 
         let known = store.knownRemoteUIDs(for: account.id)
         let fetched: [POP3FetchedMessage]
+        let bridgeHost = account.imapHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        let useBridge = proton || Self.isLoopbackHost(bridgeHost)
 
             switch account.receiveProtocol {
-            case .pop3:
+            case .pop3 where !useBridge:
                 fetched = try await POP3Client.fetchNewMessages(
                     host: account.popHost,
                     port: account.popPort,
@@ -181,11 +194,11 @@ final class MailService: ObservableObject {
                     password: password,
                     knownUIDLs: known
                 )
-            case .imap:
+            case .pop3, .imap:
                 fetched = try await IMAPClient.fetchNewMessages(
-                    host: account.imapHost,
-                    port: account.imapPort,
-                    security: account.imapSecurity,
+                    host: useBridge ? "127.0.0.1" : account.imapHost,
+                    port: useBridge ? (account.imapPort == 1143 || account.imapPort == 993 ? account.imapPort : 1143) : account.imapPort,
+                    security: useBridge ? (account.imapSecurity == .tls ? .tls : .startTLS) : account.imapSecurity,
                     username: username,
                     password: password,
                     knownUIDs: known
@@ -278,11 +291,18 @@ final class MailService: ObservableObject {
                 return false
             }
 
+            let proton = AccountSettings.looksLikeProtonEmail(account.emailAddress) || account.looksLikeProtonBridge
+            let smtpHost = proton ? "127.0.0.1" : account.smtpHost
+            let smtpPort = proton ? (account.smtpPort == 1025 || account.smtpPort == 465 ? account.smtpPort : 1025) : account.smtpPort
+            let smtpSecurity: MailSocketSecurity = proton ? (account.smtpSecurity == .tls ? .tls : .startTLS) : account.smtpSecurity
+            let smtpUser = proton
+                ? account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+                : account.username
             try await SMTPClient.send(
-                host: account.smtpHost,
-                port: account.smtpPort,
-                security: account.smtpSecurity,
-                username: account.username,
+                host: smtpHost,
+                port: smtpPort,
+                security: smtpSecurity,
+                username: smtpUser.isEmpty ? account.username : smtpUser,
                 password: password,
                 from: account.emailAddress,
                 to: draft.to,
@@ -548,15 +568,20 @@ final class MailService: ObservableObject {
     }
 
     private func looksLikeMicrosoftHost(_ account: AccountSettings) -> Bool {
-        let hosts = [account.popHost, account.imapHost, account.smtpHost]
-            .map { $0.lowercased() }
-        return hosts.contains { host in
-            host.contains("office365")
-                || host.contains("outlook.office")
-                || host.contains("outlook.com")
-                || host.contains("hotmail.com")
-                || host.contains("live.com")
+        if AccountSettings.looksLikeProtonEmail(account.emailAddress) || account.looksLikeProtonBridge {
+            return false
         }
+        let receiveHost = (account.receiveProtocol == .imap ? account.imapHost : account.popHost).lowercased()
+        return receiveHost.contains("office365")
+            || receiveHost.contains("outlook.office")
+            || receiveHost.contains("outlook.com")
+            || receiveHost.contains("hotmail.com")
+            || receiveHost.contains("live.com")
+    }
+
+    private static func isLoopbackHost(_ host: String) -> Bool {
+        let lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower == "127.0.0.1" || lower == "localhost" || lower == "::1"
     }
 }
 

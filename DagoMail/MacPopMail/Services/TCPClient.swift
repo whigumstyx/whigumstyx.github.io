@@ -109,16 +109,14 @@ actor TCPClient {
                     host: host,
                     allowInsecure: allowInsecure
                 )
-                // Handshake completes on the next I/O; probe stream status after enabling TLS.
-                if output.streamStatus == .error {
-                    let message = (output.streamError as NSError?)?.localizedDescription ?? "TLS upgrade failed."
-                    continuation.resume(throwing: TCPError.connectionFailed(message))
-                    return
+                do {
+                    try Self.waitForTLSHandshake(input: input, output: output, timeout: timeout)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
                 }
-                continuation.resume()
             }
         }
-        _ = timeout
     }
 
     func send(_ string: String) async throws {
@@ -447,16 +445,14 @@ actor TCPClient {
         host: String,
         allowInsecure: Bool
     ) {
-        let level = StreamSocketSecurityLevel.negotiatedSSL
-        input.setProperty(level, forKey: .socketSecurityLevelKey)
-        output.setProperty(level, forKey: .socketSecurityLevelKey)
-
+        // Certificate settings must be in place before TLS starts. Setting the
+        // security level first can begin the handshake with default validation,
+        // which rejects Proton Mail Bridge’s local self-signed certificate.
         var settings: [String: Any] = [:]
         if !host.isEmpty {
             settings[kCFStreamSSLPeerName as String] = host as NSString
         }
         if allowInsecure {
-            // Proton Mail Bridge uses a local self-signed certificate.
             settings[kCFStreamSSLValidatesCertificateChain as String] = kCFBooleanFalse!
             settings[kCFStreamSSLPeerName as String] = kCFNull!
         }
@@ -464,6 +460,41 @@ actor TCPClient {
             input.setProperty(settings, forKey: kCFStreamPropertySSLSettings as Stream.PropertyKey)
             output.setProperty(settings, forKey: kCFStreamPropertySSLSettings as Stream.PropertyKey)
         }
+
+        let level = StreamSocketSecurityLevel.negotiatedSSL
+        input.setProperty(level, forKey: .socketSecurityLevelKey)
+        output.setProperty(level, forKey: .socketSecurityLevelKey)
+    }
+
+    /// STARTTLS is finished only after the handshake. Returning earlier lets the
+    /// next IMAP or SMTP command go out as plaintext and Bridge drops the session.
+    private static func waitForTLSHandshake(
+        input: InputStream,
+        output: OutputStream,
+        timeout: TimeInterval
+    ) throws {
+        let started = Date()
+        let deadline = started.addingTimeInterval(timeout)
+        let trustKey = Stream.PropertyKey(kCFStreamPropertySSLPeerTrust as String)
+        while Date() < deadline {
+            if input.streamStatus == .error || output.streamStatus == .error {
+                let message = (input.streamError ?? output.streamError)?.localizedDescription
+                    ?? "TLS handshake failed."
+                throw TCPError.connectionFailed(message)
+            }
+            if input.property(forKey: trustKey) != nil || output.property(forKey: trustKey) != nil {
+                return
+            }
+            // Local Bridge finishes the handshake quickly. If the trust object is
+            // not published, continue once the streams are still open.
+            if Date().timeIntervalSince(started) > 1.2,
+               input.streamStatus == .open,
+               output.streamStatus == .open {
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        throw TCPError.connectionFailed("TLS handshake with the mail server did not finish.")
     }
 
     private static func isLoopback(_ host: String) -> Bool {

@@ -169,6 +169,12 @@ struct MessagesRailView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if store.needsMessagesFolderAccess {
+                Button("Choose Messages History…") {
+                    store.chooseMessagesHistory()
+                }
+                .font(.system(size: 11))
+            }
             if store.needsPrivacyAccess {
                 Button("Open Privacy Settings") {
                     store.openPrivacySettings()

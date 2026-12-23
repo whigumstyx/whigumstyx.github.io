@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v310/DagoMail-v310.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v311/DagoMail-v311.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v310-messages-rail`
+3. Confirm `VERSION.txt` says `dagomail-v311-bridge-messages`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking an email or a Browser page tab selects it right away. Already-read mail stays selected without rewriting the mailbox, and inactive Browser tabs stay loaded without fading every page.
@@ -42,7 +42,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Saved websites:** Settings → **Saved websites** shows the save folder location and chooses format (Web Archive or HTML). Right-click a Browser page, page tab, or favorite (or a website selection in mail) → **Save Website…** writes each page into its own subfolder named after the page. The Browser **Saved websites** pop-out column lists copies (sort by name or date) with **Open page** (opens a local tab on the **right** side of the top Browser tab row, above the regular tabs; the tab icon stays green) and Reveal / Remove. Regular Browser tabs have a blue outline. Saved-page tabs have a green outline. The active tab of either kind has a light frosty fill and a slightly thicker outline.
 
-**Right column:** Email, Address Book, Calendar, and Browser show the trailing pop-out with **Weather**, **Games**, and **Messages**. Messages lists conversations already on this Mac. Open a conversation to read it, then type a reply and send. The first time, allow Full Disk Access so DagoMail can read Messages history, and allow DagoMail to control Messages so replies can send. SMS replies also need Text Message Forwarding on the iPhone.
+**Right column:** Email, Address Book, Calendar, and Browser show the trailing pop-out with **Weather**, **Games**, and **Messages**. Messages lists conversations already on this Mac. Open a conversation to read it, then type a reply and send. If the sidebar says it cannot open Messages history, click **Choose Messages History…** and select the Messages folder, or grant Full Disk Access. Allow DagoMail to control Messages so replies can send. SMS replies also need Text Message Forwarding on the iPhone.
 
 **Workspace persistence:** After you open a top tab (Email, Address Book, Calendar, Browser, Video, Calculator, Map, or a pinned website), switching away and back keeps that workspace in place — no reload/reset. Browser page tabs also keep open pages and show each site’s favicon when available.
 
@@ -152,7 +152,7 @@ Proton does not offer public IMAP. Use [Proton Mail Bridge](https://proton.me/ma
 1. Install Bridge, sign in, leave it running
 2. Settings → Sign-in method → **Password** → **Use Proton Mail Bridge defaults**
 3. Identity: your Proton address + the **Bridge mailbox password** from Bridge Mailbox details (not your Proton login password)
-4. Confirm the IMAP/SMTP ports match Bridge. Defaults are `127.0.0.1:1143` and `1025`. DagoMail tries STARTTLS and SSL, and the next few ports if Bridge moved them.
+4. Confirm the IMAP/SMTP ports match Bridge. Defaults are `127.0.0.1:1143` and `1025`. A Proton address is enough: Save fills those Bridge hosts if the account still has the Outlook defaults. DagoMail then tries STARTTLS and SSL on `127.0.0.1` and `::1`, and the next few ports if Bridge moved them.
 5. Save. DagoMail checks the account and lists it under Mailboxes. If mail does not appear, the status bar at the bottom of the mail window shows the Bridge error. Leave Bridge open while you read or send mail.
 
 ## What works
