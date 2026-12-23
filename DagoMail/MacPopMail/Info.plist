@@ -17,6 +17,8 @@
 	</array>
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>DagoMail sends your replies through Messages.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

@@ -307,13 +307,11 @@ struct ContentView: View {
                             .frame(height: 1)
                     }
 
+                HStack(spacing: 0) {
                 ZStack {
                     workspaceLayer(.email) {
-                        HStack(spacing: 0) {
-                            mainSplit
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            linksRail
-                        }
+                        mainSplit
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     workspaceLayer(.contacts) {
                         AddressBookView(searchText: searchText)
@@ -341,6 +339,12 @@ struct ContentView: View {
                             WebsiteWorkspaceView(site: site)
                         }
                     }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if showsRightSideRail {
+                    linksRail
+                }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -1048,7 +1052,17 @@ struct ContentView: View {
             .accessibilityHidden(true)
     }
 
-    /// Trailing Weather | Games column.
+    /// Trailing Weather | Games | Messages column on Email, Address Book, Calendar, and Browser.
+    private var showsRightSideRail: Bool {
+        switch activeBuiltinWorkspace {
+        case .email, .contacts, .calendar, .browser:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Trailing Weather | Games | Messages column.
     private var linksRail: some View {
         RightSideRail()
             .frame(maxHeight: .infinity)

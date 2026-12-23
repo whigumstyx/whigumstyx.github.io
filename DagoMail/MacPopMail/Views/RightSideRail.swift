@@ -4,6 +4,7 @@ import SwiftUI
 private enum RightRailTab: String, CaseIterable, Identifiable {
     case weather = "Weather"
     case games = "Games"
+    case messages = "Messages"
 
     var id: String { rawValue }
 
@@ -11,11 +12,12 @@ private enum RightRailTab: String, CaseIterable, Identifiable {
         switch self {
         case .weather: return "cloud.sun.fill"
         case .games: return "gamecontroller.fill"
+        case .messages: return "message.fill"
         }
     }
 }
 
-/// Collapsible trailing column with **Weather** and **Games** tabs.
+/// Collapsible trailing column with **Weather**, **Games**, and **Messages** tabs.
 struct RightSideRail: View {
     @EnvironmentObject private var appearance: AppearanceSettings
 
@@ -99,15 +101,18 @@ struct RightSideRail: View {
                 maxWidth: ColumnLayoutStorage.rightRailMax,
                 growsWithPositiveTranslation: false,
                 hairline: leadingHairline,
-                helpText: "Drag to resize Weather and Games"
+                helpText: "Drag to resize Weather, Games, and Messages"
             )
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
-                    ForEach(RightRailTab.allCases) { tab in
-                        tabButton(tab)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(RightRailTab.allCases) { tab in
+                                tabButton(tab)
+                            }
+                        }
                     }
-                    Spacer(minLength: 0)
                     Button {
                         withAnimation(.easeInOut(duration: 0.18)) {
                             isExpanded = false
@@ -136,6 +141,9 @@ struct RightSideRail: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     case .games:
                         GameWeaverGamesRail(embedded: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .messages:
+                        MessagesRailView()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
