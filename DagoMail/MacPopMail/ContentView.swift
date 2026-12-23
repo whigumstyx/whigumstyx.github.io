@@ -1414,9 +1414,9 @@ struct ContentView: View {
                 }
                 Spacer()
             }
-            .font(.callout)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .font(.system(size: 14))
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
             .background(.bar)
         }
     }

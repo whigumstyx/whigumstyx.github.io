@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-23-dagomail-v324-contact-message-link
+DagoMail build stamp: 2026-12-23-dagomail-v325-status-bar-text

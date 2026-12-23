@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v324/DagoMail-v324.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v325/DagoMail-v325.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v324-contact-message-link`
+3. Confirm `VERSION.txt` says `dagomail-v325-status-bar-text`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking an email or a Browser page tab selects it right away. Already-read mail stays selected without rewriting the mailbox, and inactive Browser tabs stay loaded without fading every page.
@@ -153,7 +153,7 @@ Proton does not offer public IMAP. Use [Proton Mail Bridge](https://proton.me/ma
 2. Settings → Sign-in method → **Password** → **Use Proton Mail Bridge defaults**
 3. Identity: your Proton address + the **Bridge mailbox password** from Bridge Mailbox details (not your Proton login password)
 4. Confirm the IMAP/SMTP ports match Bridge. Defaults are `127.0.0.1:1143` and `1025`. A Proton address is enough: Save fills those Bridge hosts if the account still has the Outlook defaults. DagoMail then tries STARTTLS and SSL on `127.0.0.1` and `::1`, and the next few ports if Bridge moved them.
-5. Save. DagoMail checks the account and lists it under Mailboxes. If mail does not appear, the status bar at the bottom of the mail window shows the Bridge error. Leave Bridge open while you read or send mail.
+5. Save. DagoMail checks the account and lists it under Mailboxes. If mail does not appear, the status bar at the bottom of the mail window shows the Bridge error. The status bar text is two sizes larger, with a little more padding around it. Leave Bridge open while you read or send mail.
 
 ## What works
 
