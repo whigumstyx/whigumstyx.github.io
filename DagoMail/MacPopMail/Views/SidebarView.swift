@@ -275,11 +275,22 @@ struct SidebarView: View {
         .padding(.leading, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture {
+        .onTapGesture(count: 2) {
+            NotificationCenter.default.post(
+                name: .dagoMailOpenSettingsTab,
+                object: nil,
+                userInfo: [
+                    "tab": "accounts",
+                    "accountID": account.id.uuidString
+                ]
+            )
+        }
+        .onTapGesture(count: 1) {
             selection = inbox
             expandedAccountIDs.insert(account.id)
         }
         .selectionDisabled()
+        .help("Double-click to open this account’s settings")
     }
 
     private func toggleAccountExpanded(_ id: UUID) {

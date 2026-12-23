@@ -42,6 +42,8 @@ struct SettingsView: View {
 
     /// Optional initial sidebar tab (e.g. `"calendars"` from the calendar sidebar link).
     var initialTabRaw: String? = nil
+    /// Account to edit when Settings opens from a sidebar account double-click.
+    var initialAccountID: UUID? = nil
 
     @State private var accountList: [AccountSettings]
     @State private var defaultAccountID: UUID?
@@ -165,12 +167,15 @@ struct SettingsView: View {
         onAddAccount: @escaping () throws -> AccountSettings,
         onDeleteAccount: @escaping (UUID) throws -> Void,
         onSetDefaultAccount: @escaping (UUID) throws -> Void,
-        initialTabRaw: String? = nil
+        initialTabRaw: String? = nil,
+        initialAccountID: UUID? = nil
     ) {
         let list = accounts.isEmpty ? [AccountSettings.makeEmpty()] : accounts
         let preferredID = defaultAccountID.flatMap { id in list.contains(where: { $0.id == id }) ? id : nil }
             ?? list.first!.id
-        let selected = list.first(where: { $0.id == preferredID }) ?? list[0]
+        let editingID = initialAccountID.flatMap { id in list.contains(where: { $0.id == id }) ? id : nil }
+            ?? preferredID
+        let selected = list.first(where: { $0.id == editingID }) ?? list[0]
         _accountList = State(initialValue: list)
         _defaultAccountID = State(initialValue: preferredID)
         _editingAccountID = State(initialValue: selected.id)
@@ -196,6 +201,7 @@ struct SettingsView: View {
         self.onDeleteAccount = onDeleteAccount
         self.onSetDefaultAccount = onSetDefaultAccount
         self.initialTabRaw = initialTabRaw
+        self.initialAccountID = initialAccountID
     }
 
     /// Convenience for single-account call sites during transition.

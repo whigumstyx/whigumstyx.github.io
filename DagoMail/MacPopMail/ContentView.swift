@@ -105,6 +105,7 @@ struct ContentView: View {
 
     @State private var showSettings = false
     @State private var settingsTabHint: String?
+    @State private var settingsAccountID: UUID?
     @State private var showAttachments = false
     @State private var searchText = ""
     /// Workspaces kept alive after first visit so switching tabs doesn’t reload / reset them.
@@ -368,7 +369,10 @@ struct ContentView: View {
                     statusBar
                 }
             }
-            .sheet(isPresented: $showSettings, onDismiss: { settingsTabHint = nil }) {
+            .sheet(isPresented: $showSettings, onDismiss: {
+                settingsTabHint = nil
+                settingsAccountID = nil
+            }) {
                 SettingsView(
                     accounts: store.accounts,
                     defaultAccountID: store.defaultAccountID,
@@ -393,7 +397,8 @@ struct ContentView: View {
                     onSetDefaultAccount: { id in
                         try store.setDefaultAccount(id)
                     },
-                    initialTabRaw: settingsTabHint
+                    initialTabRaw: settingsTabHint,
+                    initialAccountID: settingsAccountID
                 )
                 .environmentObject(appearance)
                 .environmentObject(SignatureStore.shared)
@@ -408,6 +413,11 @@ struct ContentView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab)) { note in
                 settingsTabHint = note.userInfo?["tab"] as? String
+                if let raw = note.userInfo?["accountID"] as? String {
+                    settingsAccountID = UUID(uuidString: raw)
+                } else {
+                    settingsAccountID = nil
+                }
                 showSettings = true
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL)) { note in
