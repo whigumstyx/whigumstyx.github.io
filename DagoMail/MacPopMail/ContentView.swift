@@ -584,7 +584,7 @@ struct ContentView: View {
     private var workspaceTabs: some View {
         OverlappingTabLayout(overlap: workspaceTabOverlap) {
             ForEach(Array(orderedChromeTabs.enumerated()), id: \.element.id) { index, tab in
-                chromeTabChip(tab)
+                chromeTabChip(tab, isLeftmost: index == 0)
                     .zIndex(chromeTabStackZIndex(for: tab, index: index))
             }
 
@@ -618,7 +618,7 @@ struct ContentView: View {
         Double(orderedChromeTabs.count - index)
     }
 
-    private func chromeTabChip(_ tab: ChromeTabItem) -> some View {
+    private func chromeTabChip(_ tab: ChromeTabItem, isLeftmost: Bool) -> some View {
         let active = selectedChromeTab == tab
         let shape = FolderTabShape()
         let title = chromeTabTitle(tab)
@@ -665,10 +665,13 @@ struct ContentView: View {
                 ZStack {
                     shape.fill(appearance.themeTemplate.chromeBackground)
                     shape.fill(fillColor)
-                    shape.stroke(
-                        borderColor,
-                        lineWidth: workspaceTabReorderDropID == tab.id ? 1.75 : 1
-                    )
+                    // The leftmost Email tab keeps its fill. Its outline reads as a stray frame, so it is left off.
+                    if !(isLeftmost && tab == .builtin(.email)) {
+                        shape.stroke(
+                            borderColor,
+                            lineWidth: workspaceTabReorderDropID == tab.id ? 1.75 : 1
+                        )
+                    }
                 }
             }
             .contentShape(shape)

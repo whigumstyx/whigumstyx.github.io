@@ -206,7 +206,8 @@ struct RightSideRail: View {
             || appearance.themeTemplate == .tron
         let fillColor: Color = {
             if active {
-                return Color.white.opacity(darkChrome ? 0.2 : 0.62)
+                // Two-thirds more transparent than the earlier frosted fill.
+                return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
             }
             return Color.primary.opacity(0.1)
         }()
@@ -233,7 +234,7 @@ struct RightSideRail: View {
                 shape.fill(railBackground)
                 shape.fill(fillColor)
                 if active {
-                    shape.fill(Color.white.opacity(darkChrome ? 0.14 : 0.1))
+                    shape.fill(Color.white.opacity(darkChrome ? 0.14 / 3 : 0.1 / 3))
                 }
                 FolderTabOutline()
                     .stroke(

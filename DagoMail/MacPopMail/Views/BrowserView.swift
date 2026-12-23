@@ -855,7 +855,7 @@ struct BrowserView: View {
                 shape.fill(
                     tabReorderDropAtEnd
                         ? appearance.mailboxIconColor.opacity(0.2)
-                        : Color.primary.opacity(0.08)
+                        : Color.primary.opacity(0.08 / 3)
                 )
                 shape
                     .stroke(
@@ -913,10 +913,10 @@ struct BrowserView: View {
                 return outlineColor.opacity(0.28)
             }
             if selected {
-                // Frosted plate: a pale wash over the tab chrome.
-                return Color.white.opacity(darkChrome ? 0.2 : 0.62)
+                // Two-thirds more transparent than the earlier frosted fill.
+                return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
             }
-            return Color.primary.opacity(0.1)
+            return Color.primary.opacity(0.1 / 3)
         }()
         let borderColor: Color = {
             if reorderTargeted || selected {
@@ -979,7 +979,7 @@ struct BrowserView: View {
                 shape.fill(appearance.themeTemplate.chromeBackground)
                 shape.fill(fillColor)
                 if selected && !reorderTargeted {
-                    shape.fill(outlineColor.opacity(darkChrome ? 0.14 : 0.1))
+                    shape.fill(outlineColor.opacity(darkChrome ? 0.14 / 3 : 0.1 / 3))
                 }
                 // Keep the blue or green outline on the sides and top. The closed
                 // bottom edge is left off so the tabs do not draw a colored line underneath.
