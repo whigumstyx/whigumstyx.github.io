@@ -520,6 +520,16 @@ struct SettingsView: View {
                 previewFont: appearance.bodyFont
             )
 
+            displayFontPicker(
+                title: "Right sidebars",
+                help: "Weather, Games, and Messages, plus the Browser Saved websites column. The same control is at the bottom of those sidebars.",
+                family: $appearance.rightSidebarFontName,
+                size: $appearance.rightSidebarFontSize,
+                sizes: AppearanceSettings.rightSidebarSizes,
+                preview: "Messages",
+                previewFont: appearance.rightSidebarFont()
+            )
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("Calendar selected date")
                     .font(appearance.font(

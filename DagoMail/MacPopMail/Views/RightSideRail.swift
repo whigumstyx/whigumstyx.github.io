@@ -26,6 +26,10 @@ struct RightSideRail: View {
     @AppStorage("dagomail.linksColumnExpanded") private var isExpanded = true
     @AppStorage("dagomail.rightRailTab") private var tabRaw = RightRailTab.weather.rawValue
     @AppStorage(ColumnLayoutStorage.rightRailWidthKey) private var expandedWidthStorage = ColumnLayoutStorage.rightRailDefault
+    @AppStorage(RightSidebarTitles.railTabTitlesKey) private var tabTitlesRaw = "{}"
+
+    @State private var renameTab: RightRailTab?
+    @State private var renameText = ""
 
     private var expandedWidth: CGFloat {
         get { CGFloat(expandedWidthStorage) }
@@ -55,6 +59,22 @@ struct RightSideRail: View {
         }
         .animation(.easeInOut(duration: 0.18), value: isExpanded)
         .animation(.easeInOut(duration: 0.15), value: tabRaw)
+        .overlay {
+            SidebarBorderLights()
+        }
+        .sheet(item: $renameTab) { tab in
+            RightSidebarRenameSheet(
+                title: "Rename Bar",
+                text: $renameText,
+                onCancel: { renameTab = nil },
+                onSave: { saveRename(tab) }
+            )
+            .onAppear {
+                if renameText.isEmpty {
+                    renameText = displayName(for: tab)
+                }
+            }
+        }
     }
 
     private var collapsedStrip: some View {
@@ -71,21 +91,24 @@ struct RightSideRail: View {
                         .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
                         .padding(.top, 14)
 
-                    Text(selectedTab.rawValue)
-                        .font(.system(size: 11, weight: .semibold, design: isTron ? .monospaced : .default))
+                    Text(displayName(for: selectedTab))
+                        .font(appearance.rightSidebarFont(weight: .semibold))
                         .foregroundStyle(isTron ? ForecastPalette.cyan : .primary)
                         .rotationEffect(.degrees(-90))
                         .fixedSize()
-                        .frame(width: 14, height: 64)
+                        .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 72)
 
                     Spacer(minLength: 0)
                 }
-                .frame(width: collapsedWidth)
+                .frame(width: max(collapsedWidth, appearance.rightSidebarFontSize + 22))
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Open \(selectedTab.rawValue)")
+            .help("Open \(displayName(for: selectedTab))")
+            .contextMenu {
+                barMenu(for: selectedTab)
+            }
         }
         .background(railBackground)
     }
@@ -130,6 +153,9 @@ struct RightSideRail: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
+                .contextMenu {
+                    barMenu(for: selectedTab)
+                }
 
                 Divider()
                     .overlay(isTron ? ForecastPalette.line : Color(nsColor: .separatorColor))
@@ -147,6 +173,8 @@ struct RightSideRail: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
+
+                RightSidebarFontControls(appearance: appearance)
             }
             .frame(width: expandedWidth)
             .frame(maxHeight: .infinity)
@@ -165,9 +193,9 @@ struct RightSideRail: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: tab.systemImage)
-                    .font(.system(size: 10, weight: .semibold))
-                Text(tab.rawValue)
-                    .font(.system(size: 11, weight: .semibold, design: isTron ? .monospaced : .default))
+                    .font(.system(size: max(10, appearance.rightSidebarFontSize - 1), weight: .semibold))
+                Text(displayName(for: tab))
+                    .font(appearance.rightSidebarFont(weight: .semibold))
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -185,7 +213,56 @@ struct RightSideRail: View {
             .clipShape(RoundedRectangle(cornerRadius: isTron ? 2 : 6, style: .continuous))
         }
         .buttonStyle(.plain)
-        .help(tab.rawValue)
+        .help(displayName(for: tab))
+        .contextMenu {
+            barMenu(for: tab)
+        }
+    }
+
+    @ViewBuilder
+    private func barMenu(for tab: RightRailTab) -> some View {
+        Button("Rename…") {
+            beginRename(tab)
+        }
+        if hasCustomName(tab) {
+            Button("Reset Name") {
+                resetName(tab)
+            }
+        }
+    }
+
+    private func displayName(for tab: RightRailTab) -> String {
+        RightSidebarTitles.railName(for: tab.rawValue, stored: tabTitlesRaw)
+    }
+
+    private func hasCustomName(_ tab: RightRailTab) -> Bool {
+        let custom = RightSidebarTitles.railTitles(from: tabTitlesRaw)[tab.rawValue]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !custom.isEmpty
+    }
+
+    private func beginRename(_ tab: RightRailTab) {
+        renameText = displayName(for: tab)
+        renameTab = tab
+    }
+
+    private func saveRename(_ tab: RightRailTab) {
+        let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var titles = RightSidebarTitles.railTitles(from: tabTitlesRaw)
+        if trimmed == tab.rawValue {
+            titles.removeValue(forKey: tab.rawValue)
+        } else {
+            titles[tab.rawValue] = trimmed
+        }
+        tabTitlesRaw = RightSidebarTitles.encodeRailTitles(titles)
+        renameTab = nil
+    }
+
+    private func resetName(_ tab: RightRailTab) {
+        var titles = RightSidebarTitles.railTitles(from: tabTitlesRaw)
+        titles.removeValue(forKey: tab.rawValue)
+        tabTitlesRaw = RightSidebarTitles.encodeRailTitles(titles)
     }
 
     private func tabForeground(active: Bool) -> Color {

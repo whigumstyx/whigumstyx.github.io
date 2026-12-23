@@ -109,7 +109,9 @@ struct GameWeaverGamesRail: View {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if embedded {
                     Text("Atari · GameWeaver")
-                        .font(.system(size: 10, weight: .semibold, design: isTron ? .monospaced : .default))
+                        .font(embedded
+                            ? appearance.rightSidebarFont(delta: -1, weight: .semibold)
+                            : .system(size: 10, weight: .semibold, design: isTron ? .monospaced : .default))
                         .foregroundStyle(isTron ? ForecastPalette.muted : .secondary)
                         .padding(.horizontal, 2)
                 }
@@ -151,13 +153,17 @@ struct GameWeaverGamesRail: View {
                     }
 
                 Text(game.title)
-                    .font(.system(size: 12, weight: .semibold, design: isTron ? .monospaced : .default))
+                    .font(embedded
+                        ? appearance.rightSidebarFont(weight: .semibold)
+                        : .system(size: 12, weight: .semibold, design: isTron ? .monospaced : .default))
                     .foregroundStyle(isTron ? ForecastPalette.ink : .primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
 
                 Text(game.workSummary)
-                    .font(.system(size: 10, design: isTron ? .monospaced : .default))
+                    .font(embedded
+                        ? appearance.rightSidebarFont(delta: -1)
+                        : .system(size: 10, design: isTron ? .monospaced : .default))
                     .foregroundStyle(isTron ? ForecastPalette.muted : .secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

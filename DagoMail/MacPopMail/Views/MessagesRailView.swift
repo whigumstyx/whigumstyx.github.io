@@ -32,11 +32,11 @@ struct MessagesRailView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Messages")
-                    .font(appearance.uiFontCaption.weight(.semibold))
+                    .font(appearance.rightSidebarFont(weight: .semibold))
                 Spacer(minLength: 0)
                 Button("Refresh") { store.refresh() }
                     .buttonStyle(.plain)
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.rightSidebarFont())
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -44,7 +44,7 @@ struct MessagesRailView: View {
             if store.chats.isEmpty {
                 Spacer(minLength: 0)
                 Text(store.status == nil ? "Loading Messages…" : "Messages")
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.rightSidebarFont())
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(12)
@@ -59,15 +59,15 @@ struct MessagesRailView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(alignment: .firstTextBaseline) {
                                         Text(chat.title)
-                                            .font(appearance.uiFontCaption.weight(.semibold))
+                                            .font(appearance.rightSidebarFont(weight: .semibold))
                                             .lineLimit(1)
                                         Spacer(minLength: 4)
                                         Text(chat.date == .distantPast ? "" : chat.date.formatted(date: .omitted, time: .shortened))
-                                            .font(.system(size: 10))
+                                            .font(appearance.rightSidebarFont(delta: -1))
                                             .foregroundStyle(.secondary)
                                     }
                                     Text(chat.preview.isEmpty ? " " : chat.preview)
-                                        .font(.system(size: 11))
+                                        .font(appearance.rightSidebarFont(delta: -1))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(2)
                                 }
@@ -97,7 +97,7 @@ struct MessagesRailView: View {
             .help("Back to conversations")
 
             Text(chat.title)
-                .font(appearance.uiFontCaption.weight(.semibold))
+                .font(appearance.rightSidebarFont(weight: .semibold))
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
@@ -139,7 +139,7 @@ struct MessagesRailView: View {
             }
             VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 2) {
                 Text(bubble.text.isEmpty ? " " : bubble.text)
-                    .font(.system(size: 12))
+                    .font(appearance.rightSidebarFont())
                     .foregroundStyle(bubble.isFromMe ? Color.white : Color.primary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
@@ -148,7 +148,7 @@ struct MessagesRailView: View {
                             .fill(bubble.isFromMe ? Color.accentColor : Color.primary.opacity(0.08))
                     )
                 Text(bubble.date.formatted(date: .omitted, time: .shortened))
-                    .font(.system(size: 9))
+                    .font(appearance.rightSidebarFont(delta: -2))
                     .foregroundStyle(.secondary)
             }
             if !bubble.isFromMe { Spacer(minLength: 24) }
@@ -169,7 +169,7 @@ struct MessagesRailView: View {
         HStack(spacing: 6) {
             TextField("Reply", text: $store.draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .font(appearance.rightSidebarFont())
                 .lineLimit(1...4)
                 .onSubmit { store.sendDraft() }
             Button {
@@ -188,20 +188,20 @@ struct MessagesRailView: View {
     private func statusBar(_ status: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(status)
-                .font(.system(size: 11))
+                .font(appearance.rightSidebarFont())
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if store.needsMessagesFolderAccess {
                 Button("Choose Messages History…") {
                     store.chooseMessagesHistory()
                 }
-                .font(.system(size: 11))
+                .font(appearance.rightSidebarFont())
             }
             if store.needsPrivacyAccess {
                 Button("Open Privacy Settings") {
                     store.openPrivacySettings()
                 }
-                .font(.system(size: 11))
+                .font(appearance.rightSidebarFont())
             }
         }
         .padding(8)

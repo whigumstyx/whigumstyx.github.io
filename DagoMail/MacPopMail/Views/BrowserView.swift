@@ -75,6 +75,9 @@ struct BrowserView: View {
     }
 
     @AppStorage("dagomail.browser.savedWebsitesColumnExpanded") private var savedWebsitesColumnExpanded = true
+    @AppStorage(RightSidebarTitles.savedKey) private var savedWebsitesBarTitle = ""
+    @State private var showSavedBarRename = false
+    @State private var savedBarRenameText = ""
     @AppStorage(ColumnLayoutStorage.savedWebsitesWidthKey) private var savedWebsitesColumnWidthStorage =
         ColumnLayoutStorage.savedWebsitesDefault
 
@@ -100,6 +103,19 @@ struct BrowserView: View {
             savedWebsitesPopOutColumn
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: $showSavedBarRename) {
+            RightSidebarRenameSheet(
+                title: "Rename Bar",
+                text: $savedBarRenameText,
+                onCancel: { showSavedBarRename = false },
+                onSave: {
+                    let trimmed = savedBarRenameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return }
+                    savedWebsitesBarTitle = (trimmed == "Saved" || trimmed == "Saved websites") ? "" : trimmed
+                    showSavedBarRename = false
+                }
+            )
+        }
         .onAppear {
             syncAddressFromActiveTab()
             trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
@@ -963,7 +979,13 @@ struct BrowserView: View {
                 if selected && !reorderTargeted {
                     shape.fill(outlineColor.opacity(darkChrome ? 0.14 : 0.1))
                 }
-                shape.stroke(borderColor, lineWidth: borderWidth)
+                // Keep the blue or green outline on the sides and top. The closed
+                // bottom edge is left off so the tabs do not draw a colored line underneath.
+                FolderTabOutline()
+                    .stroke(
+                        borderColor,
+                        style: StrokeStyle(lineWidth: borderWidth, lineCap: .round, lineJoin: .round)
+                    )
             }
         }
         .contentShape(shape)
@@ -1459,8 +1481,8 @@ struct BrowserView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "folder.fill")
                             .foregroundStyle(localTabGreen)
-                        Text("Saved websites")
-                            .font(appearance.uiFontHeadline)
+                        Text(RightSidebarTitles.savedExpandedName(savedWebsitesBarTitle))
+                            .font(appearance.rightSidebarFont(weight: .semibold))
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         Button {
@@ -1496,13 +1518,13 @@ struct BrowserView: View {
 
                     if !savedWebsites.hasSaveFolder {
                         Text("Choose a save folder in Settings → Saved websites.")
-                            .font(.caption)
+                            .font(appearance.rightSidebarFont())
                             .foregroundStyle(.secondary)
                             .padding(12)
                         Spacer(minLength: 0)
                     } else if savedWebsites.sortedRecords.isEmpty {
                         Text("No saved websites yet.\nRight-click a page → Save Website…")
-                            .font(.caption)
+                            .font(appearance.rightSidebarFont())
                             .foregroundStyle(.secondary)
                             .padding(12)
                         Spacer(minLength: 0)
@@ -1521,11 +1543,13 @@ struct BrowserView: View {
                     if let status = savedWebsites.lastStatusMessage {
                         Divider().overlay(appearance.themeTemplate.hairline)
                         Text(status)
-                            .font(.caption2)
+                            .font(appearance.rightSidebarFont(delta: -1))
                             .foregroundStyle(.secondary)
                             .lineLimit(3)
                             .padding(10)
                     }
+
+                    RightSidebarFontControls(appearance: appearance)
                 }
                 .frame(
                     minWidth: ColumnLayoutStorage.savedWebsitesMin,
@@ -1534,6 +1558,12 @@ struct BrowserView: View {
                 )
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
+                .overlay {
+                    SidebarBorderLights()
+                }
+                .contextMenu {
+                    savedBarMenu
+                }
             }
         } else {
             Button {
@@ -1546,18 +1576,18 @@ struct BrowserView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.top, 14)
-                    Text("Saved")
-                        .font(.system(size: 11, weight: .semibold))
+                    Text(RightSidebarTitles.savedCollapsedName(savedWebsitesBarTitle))
+                        .font(appearance.rightSidebarFont(weight: .semibold))
                         .foregroundStyle(.primary)
                         .rotationEffect(.degrees(-90))
                         .fixedSize()
-                        .frame(width: 14, height: 56)
+                        .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 64)
                     Image(systemName: "folder.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(localTabGreen)
                     Spacer(minLength: 0)
                 }
-                .frame(width: 36)
+                .frame(width: max(36, appearance.rightSidebarFontSize + 22))
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
                 .overlay(alignment: .leading) {
@@ -1565,9 +1595,28 @@ struct BrowserView: View {
                         .fill(appearance.themeTemplate.hairline)
                         .frame(width: 1)
                 }
+                .overlay {
+                    SidebarBorderLights()
+                }
             }
             .buttonStyle(.plain)
-            .help("Show saved websites")
+            .help("Show \(RightSidebarTitles.savedCollapsedName(savedWebsitesBarTitle))")
+            .contextMenu {
+                savedBarMenu
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var savedBarMenu: some View {
+        Button("Rename…") {
+            savedBarRenameText = RightSidebarTitles.savedCollapsedName(savedWebsitesBarTitle)
+            showSavedBarRename = true
+        }
+        if !savedWebsitesBarTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Button("Reset Name") {
+                savedWebsitesBarTitle = ""
+            }
         }
     }
 
@@ -1579,19 +1628,19 @@ struct BrowserView: View {
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(record.displayTitle)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(appearance.rightSidebarFont(weight: .semibold))
                         .lineLimit(2)
                     Text(record.folderDisplayName)
-                        .font(.caption2)
+                        .font(appearance.rightSidebarFont(delta: -1))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .help(record.folderDisplayName)
                     Text(savedWebsites.categoryName(for: record.categoryID))
-                        .font(.caption2.weight(.medium))
+                        .font(appearance.rightSidebarFont(delta: -1, weight: .medium))
                         .foregroundStyle(localTabGreen.opacity(0.95))
                         .lineLimit(1)
                     Text(record.savedAt.formatted(date: .abbreviated, time: .shortened))
-                        .font(.caption2)
+                        .font(appearance.rightSidebarFont(delta: -1))
                         .foregroundStyle(.secondary.opacity(0.85))
                 }
                 Spacer(minLength: 0)
@@ -2314,6 +2363,45 @@ struct FolderTabShape: Shape {
         )
         path.closeSubpath()
         return path
+    }
+
+    /// Same folder outline, without the bottom edge that joins the two flares.
+    func openOutline(in rect: CGRect) -> Path {
+        let f = min(max(flare, 4), rect.width * 0.32)
+        let bodyWidth = max(0, rect.width - 2 * f)
+        let r = min(cornerRadius, rect.height / 2.4, bodyWidth / 2)
+        let left = rect.minX + f
+        let right = rect.maxX - f
+
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addCurve(
+            to: CGPoint(x: left, y: rect.minY + r),
+            control1: CGPoint(x: rect.minX + f * 0.12, y: rect.maxY),
+            control2: CGPoint(x: left, y: rect.maxY - f * 0.42)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: left + r, y: rect.minY),
+            control: CGPoint(x: left, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: right - r, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: right, y: rect.minY + r),
+            control: CGPoint(x: right, y: rect.minY)
+        )
+        path.addCurve(
+            to: CGPoint(x: rect.maxX, y: rect.maxY),
+            control1: CGPoint(x: right, y: rect.maxY - f * 0.42),
+            control2: CGPoint(x: rect.maxX - f * 0.12, y: rect.maxY)
+        )
+        return path
+    }
+}
+
+/// Open folder-tab outline used by the blue and green Browser tabs.
+private struct FolderTabOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        FolderTabShape().openOutline(in: rect)
     }
 }
 

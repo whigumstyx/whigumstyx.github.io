@@ -81,6 +81,14 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(browserFavoriteFontSize, forKey: Keys.browserFavoriteFontSize) }
     }
 
+    /// Weather / Games / Messages rail and the Browser Saved websites column.
+    @Published var rightSidebarFontName: String {
+        didSet { UserDefaults.standard.set(rightSidebarFontName, forKey: Keys.rightSidebarFontName) }
+    }
+    @Published var rightSidebarFontSize: Double {
+        didSet { UserDefaults.standard.set(rightSidebarFontSize, forKey: Keys.rightSidebarFontSize) }
+    }
+
     /// RGB packed as 0xRRGGBB for the selected-day title color.
     @Published var calendarSelectedDateColorRGB: UInt32 {
         didSet { UserDefaults.standard.set(Int(calendarSelectedDateColorRGB), forKey: Keys.calendarSelectedDateColorRGB) }
@@ -118,6 +126,7 @@ final class AppearanceSettings: ObservableObject {
     static let calendarSelectedDateSizes: [Double] = [14, 15, 16, 17, 18, 20, 22, 24, 26, 28]
     static let timelineSizes: [Double] = [9, 10, 11, 12, 13, 14, 16, 18, 20, 22]
     static let browserSizes: [Double] = [11, 12, 13, 14, 15, 16, 18, 20, 22]
+    static let rightSidebarSizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 18]
 
     private enum Keys {
         static let bodyFontName = "dagomail.bodyFontName"
@@ -139,6 +148,8 @@ final class AppearanceSettings: ObservableObject {
         static let browserTabFontSize = "dagomail.browserTabFontSize"
         static let browserFavoriteFontName = "dagomail.browserFavoriteFontName"
         static let browserFavoriteFontSize = "dagomail.browserFavoriteFontSize"
+        static let rightSidebarFontName = "dagomail.rightSidebarFontName"
+        static let rightSidebarFontSize = "dagomail.rightSidebarFontSize"
         static let themeTemplate = "dagomail.themeTemplate"
     }
 
@@ -185,6 +196,9 @@ final class AppearanceSettings: ObservableObject {
         // Two sizes above the URL field and tabs until the favorites size is chosen.
         let favoriteFallback = (browserSize > 0 ? browserSize : 13) + 2
         browserFavoriteFontSize = browserFavoriteSize > 0 ? browserFavoriteSize : favoriteFallback
+        rightSidebarFontName = defaults.string(forKey: Keys.rightSidebarFontName) ?? "System"
+        let rightSidebarSize = defaults.double(forKey: Keys.rightSidebarFontSize)
+        rightSidebarFontSize = rightSidebarSize > 0 ? rightSidebarSize : 11
         if defaults.object(forKey: Keys.calendarSelectedDateColorRGB) != nil {
             calendarSelectedDateColorRGB = UInt32(truncatingIfNeeded: defaults.integer(forKey: Keys.calendarSelectedDateColorRGB))
         } else {
@@ -236,6 +250,15 @@ final class AppearanceSettings: ObservableObject {
 
     var uiFontCaption: Font {
         font(named: uiFontName, size: max(10, uiFontSize - 2))
+    }
+
+    /// Text in the right sidebars, including collapsed bar labels.
+    func rightSidebarFont(weight: Font.Weight = .regular) -> Font {
+        font(named: rightSidebarFontName, size: rightSidebarFontSize, weight: weight)
+    }
+
+    func rightSidebarFont(delta: Double, weight: Font.Weight = .regular) -> Font {
+        font(named: rightSidebarFontName, size: max(9, rightSidebarFontSize + delta), weight: weight)
     }
 
     /// Top workspace tab labels (Email / Address Book / Calendar / Browser).
