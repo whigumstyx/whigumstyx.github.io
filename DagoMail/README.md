@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v325/DagoMail-v325.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v326/DagoMail-v326.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v325-status-bar-text`
+3. Confirm `VERSION.txt` says `dagomail-v326-full-app-icon`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking an email or a Browser page tab selects it right away. Already-read mail stays selected without rewriting the mailbox, and inactive Browser tabs stay loaded without fading every page.
@@ -64,7 +64,7 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Fonts:** Settings → **DagoMail display** has Top tabs / Mailbox / Header / Reading / Calendar selected-date family + size (and theme). The mailbox sidebar also has a collapsible **Fonts** panel for the same values. Calendar → Fonts includes **Selected date font** color; prev/next chevrons scale with that size.
 
-**App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope (`MacPopMail/Resources/AppIcon.icns`).
+**App icon:** Italian-flag silk with a soft Italy map under a frosted glass envelope. The artwork fills the icon area (`MacPopMail/Resources/AppIcon.icns`).
 
 **Toolbar:** **Email** | **Calendar** | **Browser** | **Calculator** sit on the leading edge of the main toolbar row (larger labels); the inbox column header shows the current folder name. Mail actions live on the same customizable macOS toolbar (**View → Customize Toolbar…**; Delete is red). Reading pane shows Thunderbird-style header: avatar, sender, subject, To, Reply-To (plus folder and time). Swipe left on inbox rows (mouse drag or two-finger trackpad swipe on the subject/preview, not the photo) to slide that one email and reveal circular Reply / Reply All / Forward / Delete. Only one row stays open. **Browser** has a favorites bar (drag a URL onto it, right-click Add to Favorites, star current page; Manage list/edit/reorder), page tabs (+ opens a blank tab at the right; × to close; **drag to rearrange**; right-click **Pin Tab** / Unpin, Add to Favorites, Duplicate Tab — pinned tabs stay on the left and show a pin plus the site favicon, with no title text), address bar, back/forward/reload/home (DuckDuckGo home; tabs + favorites remembered). Clear History / Clear Cache from the nav ⋯ menu, page/address context menus, **Browser** menu, or Settings → Browser. New blank tabs focus the address field for typing. Focusing the address bar opens a dropdown of recent searches, matching pages, and open tabs. Typing adds related DuckDuckGo searches, and the last row searches with DuckDuckGo. Clicking anywhere outside that dropdown closes it. The Browser menu, and the menu beside Go, has dropdowns labeled URL, Favorites, and Tabs for those fonts and sizes; the same controls are under Settings → Browser. Favorites start two sizes larger than the URL field and tabs. **Calculator** uses a photo of a TI-85 with clickable keys (2nd / ALPHA layers, Y=/WINDOW/ZOOM/TRACE/GRAPH soft keys, DEG/RAD MODE, WideMath-style scientific menus) — works offline.
 

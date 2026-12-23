@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-23-dagomail-v325-status-bar-text
+DagoMail build stamp: 2026-12-23-dagomail-v326-full-app-icon
