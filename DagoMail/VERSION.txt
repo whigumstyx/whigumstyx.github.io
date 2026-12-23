@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-23-dagomail-v318-messages-editor-sidebar-ease
+DagoMail build stamp: 2026-12-23-dagomail-v319-right-column-tabs

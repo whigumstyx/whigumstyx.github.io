@@ -140,11 +140,13 @@ struct RightSideRail: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(RightRailTab.allCases) { tab in
+                        OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
+                            ForEach(Array(RightRailTab.allCases.enumerated()), id: \.element.id) { index, tab in
                                 tabButton(tab)
+                                    .zIndex(Double(RightRailTab.allCases.count - index))
                             }
                         }
+                        .padding(.top, 6)
                     }
                     Button {
                         withAnimation(RightSidebarMotion.animation) {
@@ -161,8 +163,8 @@ struct RightSideRail: View {
                     .help("Close column")
                 }
                 .padding(.horizontal, 8)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
+                .padding(.top, 8)
+                .padding(.bottom, 0)
                 .contextMenu {
                     barMenu(for: selectedTab)
                 }
@@ -198,33 +200,48 @@ struct RightSideRail: View {
 
     private func tabButton(_ tab: RightRailTab) -> some View {
         let active = selectedTab == tab
+        let shape = FolderTabShape()
+        let darkChrome = appearance.preferredColorScheme == .dark
+            || appearance.themeTemplate == .italian
+            || appearance.themeTemplate == .tron
+        let fillColor: Color = {
+            if active {
+                return Color.white.opacity(darkChrome ? 0.2 : 0.62)
+            }
+            return Color.primary.opacity(0.1)
+        }()
         return Button {
             tabRaw = tab.rawValue
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: tab.systemImage)
                     .font(.system(size: max(10, appearance.rightSidebarFontSize - 1), weight: .semibold))
-                    .foregroundStyle(tabForeground(active: active))
-                EmbeddedSidebarName(
-                    text: displayName(for: tab),
-                    font: appearance.rightSidebarFont(weight: .semibold)
-                )
+                    .foregroundStyle(active ? Color.primary : Color.secondary)
+                Text(displayName(for: tab))
+                    .font(appearance.rightSidebarFont(weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(tabBackground(active: active))
-            .overlay {
-                if isTron {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .strokeBorder(
-                            active ? ForecastPalette.cyan : ForecastPalette.line.opacity(0.6),
-                            lineWidth: 1
-                        )
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: isTron ? 2 : 6, style: .continuous))
+            .padding(.leading, FolderTabShape.defaultFlare + 6)
+            .padding(.trailing, FolderTabShape.defaultFlare + 8)
+            .padding(.vertical, 7)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(railBackground)
+                shape.fill(fillColor)
+                if active {
+                    shape.fill(Color.white.opacity(darkChrome ? 0.14 : 0.1))
+                }
+                FolderTabOutline()
+                    .stroke(
+                        active ? Color.white : Color.white.opacity(0.82),
+                        style: StrokeStyle(lineWidth: active ? 2.25 : 1.5, lineCap: .round, lineJoin: .round)
+                    )
+            }
+        }
         .help(displayName(for: tab))
         .contextMenu {
             barMenu(for: tab)
@@ -275,20 +292,6 @@ struct RightSideRail: View {
         var titles = RightSidebarTitles.railTitles(from: tabTitlesRaw)
         titles.removeValue(forKey: tab.rawValue)
         tabTitlesRaw = RightSidebarTitles.encodeRailTitles(titles)
-    }
-
-    private func tabForeground(active: Bool) -> Color {
-        if isTron {
-            return active ? ForecastPalette.panel : ForecastPalette.cyanSoft
-        }
-        return active ? Color.primary : Color.secondary
-    }
-
-    private func tabBackground(active: Bool) -> Color {
-        if isTron {
-            return active ? ForecastPalette.cyan : ForecastPalette.cyan.opacity(0.08)
-        }
-        return active ? Color.primary.opacity(0.1) : Color.clear
     }
 
     private var railBackground: Color {
