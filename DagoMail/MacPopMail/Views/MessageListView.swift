@@ -835,10 +835,10 @@ private struct MessageRowContent<Preview: View>: View {
                     .frame(width: 14, height: 14)
                     .background(
                         Circle()
-                            .strokeBorder(Color.primary.opacity(0.35), lineWidth: 1)
+                            .strokeBorder(Color.blue.opacity(0.7), lineWidth: 1)
                     )
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.blue)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(
