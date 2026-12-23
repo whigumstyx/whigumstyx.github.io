@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-23-dagomail-v320-top-tab-padding
+DagoMail build stamp: 2026-12-23-dagomail-v321-address-book-filters

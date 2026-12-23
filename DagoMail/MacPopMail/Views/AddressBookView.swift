@@ -15,6 +15,8 @@ struct AddressBookView: View {
         case withPhotos = "With Photos"
         case withCompany = "Companies"
         case fromReceivedEmail = "From Email"
+        case notFromEmail = "Not From Email"
+        case notCompanies = "Not Companies"
 
         var id: String { rawValue }
 
@@ -24,6 +26,8 @@ struct AddressBookView: View {
             case .withPhotos: return "person.crop.square"
             case .withCompany: return "building.2"
             case .fromReceivedEmail: return "envelope.fill"
+            case .notFromEmail: return "envelope.slash"
+            case .notCompanies: return "person"
             }
         }
     }
@@ -68,6 +72,12 @@ struct AddressBookView: View {
             }
         case .fromReceivedEmail:
             list = list.filter(\.createdFromReceivedEmail)
+        case .notFromEmail:
+            list = list.filter { !$0.createdFromReceivedEmail }
+        case .notCompanies:
+            list = list.filter {
+                $0.company.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
         }
         if !needle.isEmpty {
             list = list.filter {
@@ -240,6 +250,12 @@ struct AddressBookView: View {
             }.count
         case .fromReceivedEmail:
             return savedAddresses.contacts.filter(\.createdFromReceivedEmail).count
+        case .notFromEmail:
+            return savedAddresses.contacts.filter { !$0.createdFromReceivedEmail }.count
+        case .notCompanies:
+            return savedAddresses.contacts.filter {
+                $0.company.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }.count
         }
     }
 
