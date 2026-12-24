@@ -18,17 +18,17 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v341/DagoMail-v341.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v342/DagoMail-v342.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v341-atari-file`
+3. Confirm `VERSION.txt` says `dagomail-v342-stock-hover`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking a top tab or a Browser page tab selects it on mouse-down, including while the tab can still be dragged. The selected tab paints before that workspace starts loading. The Browser loads the selected page first. Other saved page tabs stay in the tab bar and load when you select them. Already-read mail stays selected without rewriting the mailbox, and a page that has been opened stays loaded.
 
 **PDF:** The PDF top tab opens a PDF, and you can highlight, underline, or strike selected text, add text or a note, draw, fill form fields, rotate or delete a page, and save the edited file. A page sidebar shows each page. Click a thumbnail to open that page, and drag a thumbnail to move the page.
 
-**Stocks:** The Stocks top tab lets you enter tickers. Each ticker gets its own tab. Each graph has a Daily tab for that day’s performance while the market is open, and a Year tab for past performance from the current date back to a year ago. On a day the stock market is open, the charts update every hour. A sector comparison shows each stock against the average move in its sector.
+**Stocks:** The Stocks top tab lets you enter tickers. Each ticker gets its own tab. Each graph has a Daily tab for that day’s performance while the market is open, and a Year tab for past performance from the current date back to a year ago. Hovering over a graph shows a light ball on the line and the price and time at that point. The graph labels price in the stock’s currency and labels the time axis as Time or Date. On a day the stock market is open, the charts update every hour. A sector comparison shows each stock against the average move in its sector.
 
 **Address dropdown:** The Browser recent-URL list opens below the address field and leaves the URL visible. Create New Tab focuses the URL and leaves the list closed, so the tab row stays visible. Click the URL field or start typing to open the list.
 

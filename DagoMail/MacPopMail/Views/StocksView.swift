@@ -213,7 +213,8 @@ private struct StockQuoteCard: View {
                 StockPriceChart(
                     points: visiblePoints(quote),
                     previousClose: graphRange == .day ? quote.previousClose : (quote.points.first?.price ?? quote.previousClose),
-                    showsClock: graphRange == .day
+                    showsClock: graphRange == .day,
+                    currency: quote.currency
                 )
                 .frame(minHeight: 220, idealHeight: 280, maxHeight: 360)
                 if graphRange == .year {
@@ -523,11 +524,14 @@ private struct StockRangeBar: View {
     }
 }
 
-/// One-year price line in the weather-page colors.
+/// Price line in the weather-page colors. Hovering shows the price at that point with a light ball.
 private struct StockPriceChart: View {
     let points: [StockPoint]
     let previousClose: Double
     var showsClock: Bool = false
+    var currency: String = "USD"
+
+    @State private var hoverIndex: Int?
 
     var body: some View {
         GeometryReader { geo in
@@ -535,16 +539,20 @@ private struct StockPriceChart: View {
             ZStack(alignment: .topLeading) {
                 Rectangle()
                     .fill(ForecastPalette.panel.opacity(0.9))
-                chartGrid(size: geo.size)
+                chartGrid(plot: plot, size: geo.size)
+                axisUnits(plot: plot, size: geo.size)
                 if plot.line.count > 1 {
                     chartFill(plot)
                     chartLine(plot)
                 }
-                if let last = plot.line.last {
+                if let last = plot.line.last, hoverIndex == nil {
                     Circle()
                         .fill(ForecastPalette.orange)
                         .frame(width: 7, height: 7)
                         .position(last)
+                }
+                if let hoverIndex, points.indices.contains(hoverIndex), plot.line.indices.contains(hoverIndex) {
+                    hoverMarker(index: hoverIndex, plot: plot, size: geo.size)
                 }
                 if plot.line.isEmpty {
                     Text("No prices yet")
@@ -553,18 +561,17 @@ private struct StockPriceChart: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .overlay(alignment: .bottomLeading) {
-                if let first = points.first, let last = points.last {
-                    HStack {
-                        Text(labelText(first.time))
-                        Spacer(minLength: 0)
-                        Text(labelText(last.time))
-                    }
-                    .font(.system(size: 8, design: .monospaced))
-                    .foregroundStyle(ForecastPalette.muted)
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 2)
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    hoverIndex = nearestIndex(to: location.x, plot: plot)
+                case .ended:
+                    hoverIndex = nil
                 }
+            }
+            .onChange(of: points) { _, _ in
+                hoverIndex = nil
             }
         }
         .overlay(
@@ -573,15 +580,119 @@ private struct StockPriceChart: View {
         )
     }
 
-    private func chartGrid(size: CGSize) -> some View {
+    private func chartGrid(plot: ChartPlot, size: CGSize) -> some View {
         Path { path in
-            for step in 1..<4 {
-                let y = size.height * CGFloat(step) / 4
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: size.width, y: y))
+            for tick in plot.ticks {
+                path.move(to: CGPoint(x: plot.padLeft, y: tick.y))
+                path.addLine(to: CGPoint(x: size.width - plot.padRight, y: tick.y))
             }
         }
         .stroke(ForecastPalette.cyan.opacity(0.12), lineWidth: 1)
+    }
+
+    private func axisUnits(plot: ChartPlot, size: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(plot.ticks.enumerated()), id: \.offset) { _, tick in
+                Text(priceLabel(tick.price))
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.muted)
+                    .lineLimit(1)
+                    .frame(width: plot.padLeft - 6, alignment: .trailing)
+                    .position(x: (plot.padLeft - 4) / 2, y: tick.y)
+            }
+            Text(currency)
+                .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                .foregroundStyle(ForecastPalette.cyanSoft)
+                .frame(width: plot.padLeft - 6, alignment: .trailing)
+                .position(x: (plot.padLeft - 4) / 2, y: 8)
+            if let first = points.first, let last = points.last {
+                Text(labelText(first.time))
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.muted)
+                    .position(x: plot.padLeft + 28, y: size.height - 8)
+                Text(labelText(last.time))
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.muted)
+                    .position(x: size.width - plot.padRight - 28, y: size.height - 8)
+                Text(showsClock ? "Time" : "Date")
+                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.cyanSoft)
+                    .position(x: size.width / 2, y: size.height - 8)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func hoverMarker(index: Int, plot: ChartPlot, size: CGSize) -> some View {
+        let point = plot.line[index]
+        let sample = points[index]
+        let tipOnLeft = point.x > size.width * 0.62
+        return ZStack(alignment: .topLeading) {
+            Path { path in
+                path.move(to: CGPoint(x: point.x, y: plot.padTop))
+                path.addLine(to: CGPoint(x: point.x, y: size.height - plot.padBottom))
+            }
+            .stroke(ForecastPalette.cyanSoft, lineWidth: 1.2)
+            ZStack {
+                Circle()
+                    .fill(ForecastPalette.cyan.opacity(0.28))
+                    .frame(width: 18, height: 18)
+                Circle()
+                    .stroke(ForecastPalette.cyanSoft, lineWidth: 1.6)
+                    .frame(width: 10, height: 10)
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 4, height: 4)
+            }
+            .shadow(color: ForecastPalette.cyan.opacity(0.9), radius: 6)
+            .position(point)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(labelText(sample.time))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.cyanSoft)
+                Text(priceLabel(sample.price))
+                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.ink)
+                Text(currency)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.muted)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.86))
+            .overlay(
+                Rectangle()
+                    .stroke(ForecastPalette.cyan, lineWidth: 1)
+            )
+            .fixedSize()
+            .offset(
+                x: tipOnLeft ? point.x - 128 : point.x + 12,
+                y: max(4, point.y - 52)
+            )
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func nearestIndex(to x: CGFloat, plot: ChartPlot) -> Int? {
+        guard !plot.line.isEmpty else { return nil }
+        var best = 0
+        var bestDistance = CGFloat.greatestFiniteMagnitude
+        for (index, point) in plot.line.enumerated() {
+            let distance = abs(point.x - x)
+            if distance < bestDistance {
+                bestDistance = distance
+                best = index
+            }
+        }
+        return best
+    }
+
+    private func priceLabel(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
     }
 
     private func chartLine(_ plot: ChartPlot) -> some View {
@@ -611,29 +722,45 @@ private struct StockPriceChart: View {
 
     private func chartPlot(in size: CGSize) -> ChartPlot {
         let prices = points.map(\.price) + (previousClose > 0 ? [previousClose] : [])
+        let padLeft: CGFloat = 72
+        let padRight: CGFloat = 10
+        let padTop: CGFloat = 22
+        let padBottom: CGFloat = 20
         guard let minPrice = prices.min(), let maxPrice = prices.max(), points.count > 0 else {
-            return ChartPlot(line: [], baseline: size.height)
+            return ChartPlot(line: [], baseline: size.height, ticks: [], padLeft: padLeft, padRight: padRight, padTop: padTop, padBottom: padBottom)
         }
         let pad = max(0.01, (maxPrice - minPrice) * 0.08)
         let low = minPrice - pad
         let high = maxPrice + pad
         let span = max(0.0001, high - low)
-        let inset: CGFloat = 8
-        let width = max(1, size.width - inset * 2)
-        let height = max(1, size.height - inset * 2)
+        let width = max(1, size.width - padLeft - padRight)
+        let height = max(1, size.height - padTop - padBottom)
         let line = points.enumerated().map { index, point -> CGPoint in
             let x: CGFloat
             if points.count == 1 {
-                x = inset + width / 2
+                x = padLeft + width / 2
             } else {
-                x = inset + width * CGFloat(index) / CGFloat(points.count - 1)
+                x = padLeft + width * CGFloat(index) / CGFloat(points.count - 1)
             }
-            let y = inset + height * CGFloat(1 - ((point.price - low) / span))
+            let y = padTop + height * CGFloat(1 - ((point.price - low) / span))
             return CGPoint(x: x, y: y)
         }
         let baselinePrice = previousClose > 0 ? previousClose : low
-        let baseline = inset + height * CGFloat(1 - ((baselinePrice - low) / span))
-        return ChartPlot(line: line, baseline: min(size.height - 2, max(2, baseline)))
+        let baseline = padTop + height * CGFloat(1 - ((baselinePrice - low) / span))
+        let ticks = (0..<4).map { step -> ChartTick in
+            let price = high - (span * Double(step) / 3)
+            let y = padTop + height * CGFloat(step) / 3
+            return ChartTick(price: price, y: y)
+        }
+        return ChartPlot(
+            line: line,
+            baseline: min(size.height - padBottom, max(padTop, baseline)),
+            ticks: ticks,
+            padLeft: padLeft,
+            padRight: padRight,
+            padTop: padTop,
+            padBottom: padBottom
+        )
     }
 
     private func labelText(_ date: Date) -> String {
@@ -647,4 +774,14 @@ private struct StockPriceChart: View {
 private struct ChartPlot {
     var line: [CGPoint]
     var baseline: CGFloat
+    var ticks: [ChartTick]
+    var padLeft: CGFloat
+    var padRight: CGFloat
+    var padTop: CGFloat
+    var padBottom: CGFloat
+}
+
+private struct ChartTick {
+    var price: Double
+    var y: CGFloat
 }
