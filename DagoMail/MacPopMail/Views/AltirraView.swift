@@ -25,6 +25,10 @@ struct AltirraView: View {
                     .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
 
+                Text("Arrows move · Space fires · P pauses")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+
                 Spacer(minLength: 0)
 
                 if session.isLoading {
@@ -281,8 +285,10 @@ final class AltirraSession: ObservableObject {
             return
         }
         webView.evaluateJavaScript(Self.romBridgeScript) { _, _ in
-            Task { @MainActor in
-                completion()
+            webView.evaluateJavaScript(Self.playKeysScript) { _, _ in
+                Task { @MainActor in
+                    completion()
+                }
             }
         }
     }
@@ -373,6 +379,71 @@ final class AltirraSession: ObservableObject {
       Module._free(cstr);
       return 'Opened ' + safe;
     };
+    """
+
+    /// Space holds the joystick fire button. P pauses or resumes the emulator.
+    private static let playKeysScript = """
+    (function() {
+      if (window.dagoMailAltirraKeys) return;
+      window.dagoMailAltirraKeys = true;
+      var fireHeld = false;
+      function modalOpen() {
+        return !!document.querySelector('#fw-backdrop.open, #fm-backdrop.open, #help-backdrop.open, #url-backdrop.open, #wipe-backdrop.open, #move-backdrop.open');
+      }
+      function typing() {
+        var el = document.activeElement;
+        if (!el) return false;
+        var tag = (el.tagName || '').toLowerCase();
+        if (tag === 'textarea' || el.isContentEditable) return true;
+        if (tag === 'input') {
+          var type = (el.type || '').toLowerCase();
+          return ['button', 'submit', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'reset'].indexOf(type) < 0;
+        }
+        return false;
+      }
+      function setFire(down) {
+        if (fireHeld === down) return;
+        fireHeld = down;
+        if (window.Module && Module._ATWasmSetJoystick) {
+          try { Module._ATWasmSetJoystick(0, down ? 1 : 0); } catch (e) {}
+        }
+      }
+      window.addEventListener('keydown', function(e) {
+        if (e.code === 'Space' && fireHeld) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+        if (modalOpen() || typing()) return;
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (!e.repeat) setFire(true);
+          return;
+        }
+        if (e.code === 'KeyP' && !e.repeat) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (window.Module && Module._ATWasmTogglePause) {
+            try { Module._ATWasmTogglePause(); } catch (err) {}
+          }
+        }
+      }, true);
+      window.addEventListener('keyup', function(e) {
+        if (e.code === 'Space' && fireHeld) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          setFire(false);
+          return;
+        }
+        if (e.code === 'KeyP' && !modalOpen() && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      }, true);
+      window.addEventListener('blur', function() { setFire(false); });
+    })();
     """
 
     private static var bundledRoot: URL? {
@@ -614,6 +685,11 @@ private struct AltirraWebView: NSViewRepresentable {
         }
         if webView.isHidden == isActive {
             webView.isHidden = !isActive
+            if isActive {
+                DispatchQueue.main.async {
+                    webView.window?.makeFirstResponder(webView)
+                }
+            }
         }
         if webView.url == nil, let url = session.pageURL, !session.isLoading {
             session.isLoading = true
