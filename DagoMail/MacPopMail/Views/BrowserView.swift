@@ -1476,6 +1476,8 @@ struct BrowserView: View {
         ZStack {
             ForEach(session.tabs) { tab in
                 let bridge = session.bridge(for: tab.id)
+                // Only tabs that have been opened create a web view. Loading every saved tab at once stalled the Browser.
+                if session.loadedTabIDs.contains(tab.id) {
                 BrowserWebView(
                     bridge: bridge,
                     initialURL: tab.urlString,
@@ -1488,6 +1490,7 @@ struct BrowserView: View {
                 .id("\(tab.id.uuidString)-\(session.webViewEpoch)")
                 .allowsHitTesting(isWorkspaceVisible && tab.id == session.selectedTabID)
                 .zIndex(tab.id == session.selectedTabID ? 1 : 0)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2538,8 +2541,11 @@ final class BrowserSessionController: ObservableObject {
 
     @Published var tabs: [BrowserTabItem]
     @Published var selectedTabID: UUID
+    /// Tabs that have been shown. Other saved tabs stay in the tab bar and load when selected.
+    @Published private(set) var loadedTabIDs: Set<UUID> = []
     /// Bumped to recreate WKWebViews (clears back/forward lists).
     @Published private(set) var webViewEpoch: Int = 0
+    private var persistScheduled = false
 
     private var bridges: [UUID: BrowserBridge] = [:]
 
@@ -2573,6 +2579,7 @@ final class BrowserSessionController: ObservableObject {
 
         tabs = loadedTabs
         selectedTabID = selected
+        loadedTabIDs = [selected]
 
         for tab in loadedTabs {
             _ = bridge(for: tab.id)
@@ -2609,12 +2616,13 @@ final class BrowserSessionController: ObservableObject {
         }
         if tabs[index] != tab {
             tabs[index] = tab
-            persist()
+            schedulePersist()
         }
     }
 
     func selectTab(_ id: UUID) {
         guard tabs.contains(where: { $0.id == id }) else { return }
+        loadedTabIDs.insert(id)
         guard selectedTabID != id else { return }
         selectedTabID = id
         // Selection only needs the id. Rewriting every tab on each click stalled the tab bar.
@@ -2654,6 +2662,7 @@ final class BrowserSessionController: ObservableObject {
         tabs = Self.orderedTabs(tabs)
         _ = bridge(for: tab.id)
         if select {
+            loadedTabIDs.insert(tab.id)
             selectedTabID = tab.id
         }
         persist()
@@ -2686,6 +2695,7 @@ final class BrowserSessionController: ObservableObject {
         tabs = Self.orderedTabs(tabs)
         let bridge = bridge(for: tab.id)
         if select {
+            loadedTabIDs.insert(tab.id)
             selectedTabID = tab.id
         }
         persist()
@@ -2711,6 +2721,7 @@ final class BrowserSessionController: ObservableObject {
         tabs.insert(copy, at: insertAt)
         _ = bridge(for: copy.id)
         if select {
+            loadedTabIDs.insert(copy.id)
             selectedTabID = copy.id
         }
         persist()
@@ -2769,9 +2780,11 @@ final class BrowserSessionController: ObservableObject {
         tabs.remove(at: index)
         bridges[id]?.disposeWebView()
         bridges[id] = nil
+        loadedTabIDs.remove(id)
         if selectedTabID == id {
             let nextIndex = min(index, tabs.count - 1)
             selectedTabID = tabs[nextIndex].id
+            loadedTabIDs.insert(selectedTabID)
         }
         persist()
     }
@@ -2854,6 +2867,15 @@ final class BrowserSessionController: ObservableObject {
         return URL(string: homeURL) ?? URL(string: "https://duckduckgo.com/") ?? URL(fileURLWithPath: "/")
     }
 
+    private func schedulePersist() {
+        guard !persistScheduled else { return }
+        persistScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.persistScheduled = false
+            self?.persist()
+        }
+    }
+
     private func persist() {
         let defaults = UserDefaults.standard
         if let data = try? JSONEncoder().encode(tabs) {
@@ -2902,11 +2924,6 @@ private struct BrowserTabFaviconView: View {
         }
         .frame(width: 12, height: 12)
         .accessibilityHidden(true)
-        .onAppear {
-            if bridge.favicon == nil {
-                bridge.refreshFavicon()
-            }
-        }
     }
 }
 
@@ -2928,6 +2945,7 @@ final class BrowserBridge: ObservableObject {
 
     private var faviconHostKey: String?
     private var faviconGeneration = 0
+    private var navigationRefreshScheduled = false
 
     /// Queued until `attachWebView` when Open page races ahead of NSView creation.
     private var pendingLocalLoad: (fileURL: URL, readAccessURL: URL)?
@@ -3014,6 +3032,15 @@ final class BrowserBridge: ObservableObject {
     }
 
     func refreshNavigationState() {
+        guard storedWebView != nil, !navigationRefreshScheduled else { return }
+        navigationRefreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.navigationRefreshScheduled = false
+            self?.publishNavigationState()
+        }
+    }
+
+    private func publishNavigationState() {
         guard let webView = storedWebView else { return }
         let back = webView.canGoBack
         let forward = webView.canGoForward
@@ -3198,9 +3225,11 @@ private struct BrowserWebView: NSViewRepresentable {
             existing.uiDelegate = context.coordinator
             existing.isHidden = !isActive
             context.coordinator.observe(existing)
-            bridge.refreshNavigationState()
-            if bridge.favicon == nil {
-                bridge.refreshFavicon()
+            if isActive {
+                bridge.refreshNavigationState()
+                if bridge.favicon == nil {
+                    bridge.refreshFavicon()
+                }
             }
             return existing
         }

@@ -141,6 +141,8 @@ struct ContentView: View {
     /// Toolbar search text remembered per workspace tab.
     @State private var searchTextByWorkspace: [String: String] = [:]
     @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
+    /// Workspace actually on screen. Updated after the tab highlight paints, so a heavy page can load without stalling the click.
+    @State private var shownWorkspaceRaw = UserDefaults.standard.string(forKey: "dagomail.workspace") ?? AppWorkspace.email.rawValue
     /// Persisted top-tab order (builtins by rawValue, websites as `site:<uuid>`).
     @AppStorage("dagomail.workspaceTabOrder") private var workspaceTabOrderRaw =
         AppWorkspace.storedOrder(from: AppWorkspace.defaultOrder)
@@ -262,11 +264,13 @@ struct ContentView: View {
     }
 
     private func isShowingBuiltin(_ tab: AppWorkspace) -> Bool {
-        workspaceRaw == tab.rawValue
+        shownWorkspaceRaw == tab.rawValue
     }
 
     private func isShowingWebsite(_ id: UUID) -> Bool {
-        activeWebsiteID == id
+        guard let item = ChromeTabItem.from(storageToken: shownWorkspaceRaw),
+              case .website(let shownID) = item else { return false }
+        return shownID == id
     }
 
     private var folder: MailFolder {
@@ -507,6 +511,7 @@ struct ContentView: View {
                    let first = store.messages(in: folder).first?.id {
                     store.selectMessages([first], focusing: first)
                 }
+                shownWorkspaceRaw = workspaceRaw
                 if let builtin = activeBuiltinWorkspace {
                     mountedWorkspaces.insert(builtin)
                 }
@@ -542,12 +547,17 @@ struct ContentView: View {
             .onChange(of: workspaceRaw) { oldValue, newValue in
                 searchTextByWorkspace[oldValue] = searchText
                 searchText = searchTextByWorkspace[newValue] ?? ""
-                if let tab = AppWorkspace(rawValue: newValue) {
-                    mountedWorkspaces.insert(tab)
-                }
-                if let item = ChromeTabItem.from(storageToken: newValue),
-                   case .website(let id) = item {
-                    mountedWebsiteIDs.insert(id)
+                // Let the selected tab paint before the workspace starts loading.
+                DispatchQueue.main.async {
+                    guard workspaceRaw == newValue else { return }
+                    shownWorkspaceRaw = newValue
+                    if let tab = AppWorkspace(rawValue: newValue) {
+                        mountedWorkspaces.insert(tab)
+                    }
+                    if let item = ChromeTabItem.from(storageToken: newValue),
+                       case .website(let id) = item {
+                        mountedWebsiteIDs.insert(id)
+                    }
                 }
             }
         }
@@ -891,16 +901,6 @@ struct ContentView: View {
     private func selectChromeTab(_ tab: ChromeTabItem) {
         let token = tab.storageToken
         let alreadySelected = workspaceRaw == token
-        switch tab {
-        case .builtin(let workspace):
-            if !mountedWorkspaces.contains(workspace) {
-                mountedWorkspaces.insert(workspace)
-            }
-        case .website(let id):
-            if !mountedWebsiteIDs.contains(id) {
-                mountedWebsiteIDs.insert(id)
-            }
-        }
         guard !alreadySelected else { return }
         // Switch the workspace on this press. Animating the rest of the window made the tab feel late.
         var transaction = Transaction()
@@ -1130,7 +1130,7 @@ struct ContentView: View {
 
     /// Trailing Weather | Games | Messages column on Email, Address Book, Calendar, and Browser.
     private var showsRightSideRail: Bool {
-        switch activeBuiltinWorkspace {
+        switch AppWorkspace(rawValue: shownWorkspaceRaw) {
         case .email, .contacts, .calendar, .browser:
             return true
         default:
