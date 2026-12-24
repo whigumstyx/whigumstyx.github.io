@@ -82,6 +82,7 @@
 		2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */; };
 		2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */; };
 		2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC36 /* MapView.swift */; };
+		2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */; };
 		2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */; };
 		2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */; };
 		2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */; };
@@ -96,6 +97,7 @@
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
 		2C2A683A04E04111AF31E6AE /* ti85.html in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC35 /* ti85.html */; };
 		2C2A683A04E04111AF31E6C0 /* ti85.png in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC38 /* ti85.png */; };
+		2C2A683A04E04111AF31E6D5 /* Altirra in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC55 /* Altirra */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -167,6 +169,8 @@
 		A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC36 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AltirraView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC55 /* Altirra */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Altirra; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedAddressStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailBlacklistStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipientAddressField.swift; sourceTree = "<group>"; };
@@ -327,6 +331,7 @@
 				A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */,
 				A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */,
 				A2B3C4D5E6F74899AABBCC36 /* MapView.swift */,
+				A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */,
 				A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */,
 				A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */,
 				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
@@ -354,6 +359,7 @@
 			children = (
 				A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */,
 				A11111111111111111111108 /* Calculator */,
+				A2B3C4D5E6F74899AABBCC55 /* Altirra */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -420,6 +426,7 @@
 				4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */,
 				2C2A683A04E04111AF31E6AE /* ti85.html in Resources */,
 				2C2A683A04E04111AF31E6C0 /* ti85.png in Resources */,
+				2C2A683A04E04111AF31E6D5 /* Altirra in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -498,6 +505,7 @@
 				2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */,
 				2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */,
+				2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */,
 				2C2A683A04E04111AF31E6C5 /* WebsiteWorkspaceView.swift in Sources */,
 				2C2A683A04E04111AF31E6C6 /* VideoEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,

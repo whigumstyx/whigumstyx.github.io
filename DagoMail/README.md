@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v330/DagoMail-v330.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v331/DagoMail-v331.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v330-account-inboxes`
+3. Confirm `VERSION.txt` says `dagomail-v331-altirra`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking an email or a Browser page tab selects it right away. Already-read mail stays selected without rewriting the mailbox, and inactive Browser tabs stay loaded without fading every page.
@@ -44,7 +44,9 @@ Drag messages onto sidebar folders to move them. Use the **Flag** menu in the me
 
 **Right column:** Email, Address Book, Calendar, and Browser show the trailing pop-out with **Weather**, **Games**, and **Messages**. Those three use the same folder-tab shape as the Browser, with white outlines. The tab text uses the right-column font and size. The active tab has the same more transparent fill as an active Browser tab. The Browser also has a **Saved websites** column. Right-click a right sidebar bar and choose **Rename…** to change its name, or **Reset Name** to restore the original. The column name looks pressed into the bar. **Fonts** at the bottom of an open right sidebar, and Settings → **DagoMail display**, set the right-sidebar font and size. The rightmost sidebar overlaps the sidebar to its left, and the sidebar beside the page overlaps the page. Small blue and white lights, a little narrower than the family-tree lights, pulse and travel around the borders of those sidebars with a fading tail. Messages lists conversations already on this Mac. Open a conversation to read it. The reply editor has Browser-style tabs for Write, Emoji, Giphy, Files, Photo, and Link. When those tabs need a second row, that row sits behind the front row and is offset from the tabs in front. Paste a Giphy link to attach a GIF. Drop files onto the editor to send them with Messages. The right side columns ease open and closed. An incoming text from someone in the address book shows that contact’s avatar to the left of the message. If the sidebar says it cannot open Messages history, click **Choose Messages History…** and select the Messages folder, or grant Full Disk Access. Allow DagoMail to control Messages so replies can send. SMS replies also need Text Message Forwarding on the iPhone.
 
-**Workspace persistence:** After you open a top tab (Email, Address Book, Calendar, Browser, Video, Calculator, Map, or a pinned website), switching away and back keeps that workspace in place — no reload/reset. Browser page tabs also keep open pages and show each site’s favicon when available.
+**Altirra:** The **Altirra** top tab runs the AltirraSDL WebAssembly build of the Altirra Atari emulator and boots an Atari 800XL. Use the emulator’s own controls to open a disk, cartridge, or executable. AltirraSDL is GPL-2.0; the license and source notice are in `Resources/Altirra`.
+
+**Workspace persistence:** After you open a top tab (Email, Address Book, Calendar, Browser, Video, Audio, Calculator, Map, Altirra, or a pinned website), switching away and back keeps that workspace in place — no reload/reset. Browser page tabs also keep open pages and show each site’s favicon when available.
 
 **Links:** http(s) links clicked or opened from mail, Map search, Settings help, Games, Calculator, and pinned-website chrome open in the built-in **Browser** tab (mailto / tel / files still use the system).
 

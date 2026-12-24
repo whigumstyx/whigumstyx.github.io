@@ -12,6 +12,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case audio = "Audio"
     case calculator = "Calculator"
     case map = "Map"
+    case altirra = "Altirra"
 
     var id: String { rawValue }
 
@@ -25,6 +26,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .audio: return "waveform"
         case .calculator: return "plus.forwardslash.minus"
         case .map: return "map.fill"
+        case .altirra: return "desktopcomputer"
         }
     }
 
@@ -38,6 +40,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .audio: return "Audio"
         case .calculator: return "Calculator"
         case .map: return "Search address"
+        case .altirra: return "Altirra"
         }
     }
 
@@ -334,6 +337,9 @@ struct ContentView: View {
                     }
                     workspaceLayer(.map) {
                         MapWorkspaceView()
+                    }
+                    workspaceLayer(.altirra) {
+                        AltirraView()
                     }
                     ForEach(websiteWorkspaces.sites) { site in
                         websiteLayer(site.id) {
