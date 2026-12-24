@@ -5,6 +5,8 @@ import WebKit
 
 /// Atari 800XL workspace backed by the bundled AltirraSDL WebAssembly build.
 struct AltirraView: View {
+    var isWorkspaceVisible: Bool = true
+
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var session = AltirraSession()
 
@@ -54,7 +56,7 @@ struct AltirraView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(24)
             } else {
-                AltirraWebView(session: session)
+                AltirraWebView(session: session, isActive: isWorkspaceVisible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -259,6 +261,7 @@ private enum AltirraServerError: LocalizedError {
 
 private struct AltirraWebView: NSViewRepresentable {
     @ObservedObject var session: AltirraSession
+    var isActive: Bool = true
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -269,6 +272,7 @@ private struct AltirraWebView: NSViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
+        webView.isHidden = !isActive
         session.webView = webView
         context.coordinator.session = session
         if let url = session.pageURL {
@@ -281,6 +285,9 @@ private struct AltirraWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         session.webView = webView
         context.coordinator.session = session
+        if webView.isHidden == isActive {
+            webView.isHidden = !isActive
+        }
         if webView.url == nil, let url = session.pageURL, !session.isLoading {
             session.isLoading = true
             webView.load(URLRequest(url: url))

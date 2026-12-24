@@ -5,6 +5,9 @@ import WebKit
 
 /// Built-in web browser workspace with multiple page tabs.
 struct BrowserView: View {
+    /// False while another top tab is showing. Hidden pages stay loaded and stop drawing.
+    var isWorkspaceVisible: Bool = true
+
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var favorites: BrowserFavoritesStore
     @EnvironmentObject private var visitHistory: BrowserVisitHistoryStore
@@ -129,9 +132,14 @@ struct BrowserView: View {
         }
         .onChange(of: session.selectedTabID) { _, _ in
             syncAddressFromActiveTab()
-            activeBridge.refreshNavigationState()
-            if pendingAddressBarSelectAll || isActiveTabBlank {
-                focusAddressBarSelectingAll()
+            let tabID = session.selectedTabID
+            // Let the selected tab and its page paint before reading the web view.
+            DispatchQueue.main.async {
+                guard session.selectedTabID == tabID else { return }
+                activeBridge.refreshNavigationState()
+                if pendingAddressBarSelectAll || isActiveTabBlank {
+                    focusAddressBarSelectingAll()
+                }
             }
         }
         .onChange(of: activeBridge.pageURL) { _, url in
@@ -904,6 +912,14 @@ struct BrowserView: View {
         Color(red: 0.22, green: 0.62, blue: 0.32)
     }
 
+    private func selectPageTab(_ id: UUID) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            session.selectTab(id)
+        }
+    }
+
     private func pageTabChip(_ tab: BrowserTabItem, index: Int) -> some View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
@@ -944,7 +960,7 @@ struct BrowserView: View {
 
         return HStack(spacing: 6) {
             Button {
-                session.selectTab(tab.id)
+                selectPageTab(tab.id)
             } label: {
                 HStack(spacing: 6) {
                     if tab.isPinned {
@@ -1014,6 +1030,16 @@ struct BrowserView: View {
                     ? "Pinned — \(tab.displayTitle). Drag to rearrange."
                     : "\(tab.displayTitle). Drag to rearrange."
         )
+        .overlay {
+            ImmediateTabClick(
+                stackOrder: tabStackZIndex(for: tab, index: index),
+                isEnabled: isWorkspaceVisible
+            ) {
+                selectPageTab(tab.id)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+        }
         .onDrag {
             makeTabDragProvider(for: tab, url: tabURL)
         }
@@ -1453,14 +1479,14 @@ struct BrowserView: View {
                 BrowserWebView(
                     bridge: bridge,
                     initialURL: tab.urlString,
-                    isActive: tab.id == session.selectedTabID,
+                    isActive: isWorkspaceVisible && tab.id == session.selectedTabID,
                     onOpenInNewTab: { url in
                         session.addTab(urlString: url.absoluteString, select: true, isLocal: false)
                         addressText = url.absoluteString
                     }
                 )
                 .id("\(tab.id.uuidString)-\(session.webViewEpoch)")
-                .allowsHitTesting(tab.id == session.selectedTabID)
+                .allowsHitTesting(isWorkspaceVisible && tab.id == session.selectedTabID)
                 .zIndex(tab.id == session.selectedTabID ? 1 : 0)
             }
         }
@@ -1604,7 +1630,7 @@ struct BrowserView: View {
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
                 .overlay {
-                    SidebarBorderLights()
+                    SidebarBorderLights(paused: !isWorkspaceVisible || !savedWebsitesColumnExpanded)
                 }
                 .contextMenu {
                     savedBarMenu
@@ -1639,7 +1665,7 @@ struct BrowserView: View {
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
                 .overlay {
-                    SidebarBorderLights()
+                    SidebarBorderLights(paused: !isWorkspaceVisible || savedWebsitesColumnExpanded)
                 }
             }
             .buttonStyle(.plain)

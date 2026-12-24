@@ -118,12 +118,15 @@ enum RightSidebarTitles {
 /// Blue and white comets that travel the border of a right sidebar.
 /// The family-tree head radius is 2.1; these balls are a little narrower.
 struct SidebarBorderLights: View {
+    /// Pause while this sidebar is hidden so tab clicks are not waiting on the lights.
+    var paused: Bool = false
+
     private let headRadius: CGFloat = 1.55
     private let tailCount = 14
     private let pointsPerSecond: CGFloat = 92
 
     var body: some View {
-        TimelineView(.animation) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: paused)) { timeline in
             Canvas { context, size in
                 draw(in: &context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
             }

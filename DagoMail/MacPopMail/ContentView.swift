@@ -69,6 +69,26 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     }
 }
 
+/// Holds a visited workspace in place and skips updates while that workspace is hidden.
+private struct KeptAliveWorkspace<Content: View>: View, Equatable {
+    let visible: Bool
+    let content: Content
+
+    init(visible: Bool, @ViewBuilder content: () -> Content) {
+        self.visible = visible
+        self.content = content()
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        // Hidden workspaces stay as they were until the tab is selected again.
+        lhs.visible == rhs.visible && !lhs.visible
+    }
+
+    var body: some View {
+        content
+    }
+}
+
 /// Built-in workspace or a user-pinned website top tab.
 private enum ChromeTabItem: Identifiable, Hashable {
     case builtin(AppWorkspace)
@@ -324,7 +344,7 @@ struct ContentView: View {
                         CalendarView()
                     }
                     workspaceLayer(.browser) {
-                        BrowserView()
+                        BrowserView(isWorkspaceVisible: isShowingBuiltin(.browser))
                     }
                     workspaceLayer(.video) {
                         VideoEditorView()
@@ -333,17 +353,17 @@ struct ContentView: View {
                         AudioEditorView()
                     }
                     workspaceLayer(.calculator) {
-                        CalculatorView()
+                        CalculatorView(isWorkspaceVisible: isShowingBuiltin(.calculator))
                     }
                     workspaceLayer(.map) {
                         MapWorkspaceView()
                     }
                     workspaceLayer(.altirra) {
-                        AltirraView()
+                        AltirraView(isWorkspaceVisible: isShowingBuiltin(.altirra))
                     }
                     ForEach(websiteWorkspaces.sites) { site in
                         websiteLayer(site.id) {
-                            WebsiteWorkspaceView(site: site)
+                            WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
                         }
                     }
                 }
@@ -358,7 +378,6 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(RightSidebarMotion.animation, value: showsRightSideRail)
             .tint(appearance.accentColor)
             .background(appearance.windowBackground)
             .preferredColorScheme(appearance.preferredColorScheme)
@@ -526,6 +545,7 @@ struct ContentView: View {
     }
 
     /// Keep each visited workspace in the hierarchy (hidden) so pages don’t reload on tab switch.
+    /// A hidden workspace skips later updates until it is shown again.
     @ViewBuilder
     private func workspaceLayer<Content: View>(
         _ tab: AppWorkspace,
@@ -533,12 +553,15 @@ struct ContentView: View {
     ) -> some View {
         let visible = isShowingBuiltin(tab)
         if mountedWorkspaces.contains(tab) || visible {
-            content()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(visible ? 1 : 0)
-                .allowsHitTesting(visible)
-                .accessibilityHidden(!visible)
-                .zIndex(visible ? 1 : 0)
+            KeptAliveWorkspace(visible: visible) {
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(visible)
+                    .accessibilityHidden(!visible)
+                    .zIndex(visible ? 1 : 0)
+            }
+            .equatable()
         }
     }
 
@@ -549,12 +572,15 @@ struct ContentView: View {
     ) -> some View {
         let visible = isShowingWebsite(id)
         if mountedWebsiteIDs.contains(id) || visible {
-            content()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(visible ? 1 : 0)
-                .allowsHitTesting(visible)
-                .accessibilityHidden(!visible)
-                .zIndex(visible ? 1 : 0)
+            KeptAliveWorkspace(visible: visible) {
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(visible)
+                    .accessibilityHidden(!visible)
+                    .zIndex(visible ? 1 : 0)
+            }
+            .equatable()
         }
     }
 
@@ -699,6 +725,13 @@ struct ContentView: View {
                     removeWebsiteChromeTab(id)
                 }
             }
+        }
+        .overlay {
+            ImmediateTabClick(stackOrder: chromeTabStackZIndex(for: tab, index: orderedChromeTabs.firstIndex(of: tab) ?? 0)) {
+                selectChromeTab(tab)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
         }
         .onDrag {
             makeChromeTabDragProvider(for: tab)
@@ -847,12 +880,24 @@ struct ContentView: View {
     }
 
     private func selectChromeTab(_ tab: ChromeTabItem) {
-        workspaceRaw = tab.storageToken
+        let token = tab.storageToken
+        let alreadySelected = workspaceRaw == token
         switch tab {
         case .builtin(let workspace):
-            mountedWorkspaces.insert(workspace)
+            if !mountedWorkspaces.contains(workspace) {
+                mountedWorkspaces.insert(workspace)
+            }
         case .website(let id):
-            mountedWebsiteIDs.insert(id)
+            if !mountedWebsiteIDs.contains(id) {
+                mountedWebsiteIDs.insert(id)
+            }
+        }
+        guard !alreadySelected else { return }
+        // Switch the workspace on this press. Animating the rest of the window made the tab feel late.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            workspaceRaw = token
         }
     }
 

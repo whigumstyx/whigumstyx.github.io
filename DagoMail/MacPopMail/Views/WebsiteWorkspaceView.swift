@@ -5,6 +5,7 @@ import WebKit
 /// Dedicated top-tab page for a pinned website (Map-style workspace).
 struct WebsiteWorkspaceView: View {
     let site: WebsiteWorkspace
+    var isWorkspaceVisible: Bool = true
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var bridge = WebsitePageBridge()
@@ -12,7 +13,7 @@ struct WebsiteWorkspaceView: View {
     var body: some View {
         VStack(spacing: 0) {
             chromeBar
-            WebsitePageWebView(bridge: bridge, urlString: site.urlString)
+            WebsitePageWebView(bridge: bridge, urlString: site.urlString, isActive: isWorkspaceVisible)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(appearance.windowBackground)
@@ -205,6 +206,7 @@ final class WebsitePageBridge: ObservableObject {
 private struct WebsitePageWebView: NSViewRepresentable {
     @ObservedObject var bridge: WebsitePageBridge
     let urlString: String
+    var isActive: Bool = true
 
     /// Prefer a Safari-like UA so sites that gate on browser detection keep loading.
     private static let safariUserAgent =
@@ -221,6 +223,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
+        webView.isHidden = !isActive
         webView.customUserAgent = Self.safariUserAgent
         bridge.webView = webView
         context.coordinator.bridge = bridge
@@ -238,6 +241,9 @@ private struct WebsitePageWebView: NSViewRepresentable {
         context.coordinator.bridge = bridge
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
+        if webView.isHidden == isActive {
+            webView.isHidden = !isActive
+        }
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {

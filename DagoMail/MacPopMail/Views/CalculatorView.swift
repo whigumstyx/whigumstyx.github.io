@@ -4,6 +4,8 @@ import WebKit
 
 /// Dedicated workspace for the built-in TI-85–style HTML graphing calculator.
 struct CalculatorView: View {
+    var isWorkspaceVisible: Bool = true
+
     @EnvironmentObject private var appearance: AppearanceSettings
 
     @StateObject private var bridge = CalculatorWebBridge()
@@ -47,7 +49,7 @@ struct CalculatorView: View {
                     .frame(height: 1)
             }
 
-            CalculatorWebView(bridge: bridge)
+            CalculatorWebView(bridge: bridge, isActive: isWorkspaceVisible)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(appearance.windowBackground)
@@ -97,6 +99,7 @@ final class CalculatorWebBridge: ObservableObject {
 
 private struct CalculatorWebView: NSViewRepresentable {
     @ObservedObject var bridge: CalculatorWebBridge
+    var isActive: Bool = true
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -107,6 +110,7 @@ private struct CalculatorWebView: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
         webView.allowsMagnification = false
+        webView.isHidden = !isActive
         bridge.webView = webView
         context.coordinator.bridge = bridge
         bridge.isLoading = true
@@ -117,6 +121,9 @@ private struct CalculatorWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         bridge.webView = webView
         context.coordinator.bridge = bridge
+        if webView.isHidden == isActive {
+            webView.isHidden = !isActive
+        }
     }
 
     func makeCoordinator() -> Coordinator {
