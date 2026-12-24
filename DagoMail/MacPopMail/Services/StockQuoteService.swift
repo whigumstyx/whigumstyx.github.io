@@ -183,6 +183,8 @@ final class StockBoard: ObservableObject {
     static let shared = StockBoard()
 
     @Published private(set) var tickers: [String] = []
+    /// Stock tab whose year graph is showing.
+    @Published var selectedTicker: String = ""
     @Published private(set) var quotes: [String: StockQuote] = [:]
     /// Latest sector-average quotes, keyed by sector fund symbol.
     @Published private(set) var sectorAverages: [String: StockQuote] = [:]
@@ -194,6 +196,7 @@ final class StockBoard: ObservableObject {
     private let cacheKey = "dagomail.stocks.cache"
     private let sectorCacheKey = "dagomail.stocks.sectors"
     private let sectorAverageCacheKey = "dagomail.stocks.sectorAverages"
+    private let selectedKey = "dagomail.stocks.selected"
     /// Ticker to Yahoo sector name.
     private var sectorByTicker: [String: String] = [:]
     private var refreshLoop: Task<Void, Never>?
@@ -201,6 +204,8 @@ final class StockBoard: ObservableObject {
 
     private init() {
         tickers = UserDefaults.standard.stringArray(forKey: tickersKey) ?? []
+        let savedSelection = UserDefaults.standard.string(forKey: selectedKey) ?? ""
+        selectedTicker = tickers.contains(savedSelection) ? savedSelection : (tickers.first ?? "")
         if let data = UserDefaults.standard.data(forKey: cacheKey),
            let cached = try? JSONDecoder().decode([StockQuote].self, from: data) {
             quotes = Dictionary(uniqueKeysWithValues: cached.map { ($0.symbol, $0) })
@@ -244,13 +249,29 @@ final class StockBoard: ObservableObject {
             tickers.append(symbol)
             saveTickers()
         }
+        selectTicker(symbol)
         Task { await refresh(symbol) }
     }
 
+    func selectTicker(_ symbol: String) {
+        guard tickers.contains(symbol) else { return }
+        selectedTicker = symbol
+        UserDefaults.standard.set(symbol, forKey: selectedKey)
+    }
+
     func removeTicker(_ symbol: String) {
+        let removedIndex = tickers.firstIndex(of: symbol)
         tickers.removeAll { $0 == symbol }
         quotes[symbol] = nil
         sectorByTicker[symbol] = nil
+        if selectedTicker == symbol {
+            if let removedIndex, !tickers.isEmpty {
+                selectTicker(tickers[min(removedIndex, tickers.count - 1)])
+            } else {
+                selectedTicker = ""
+                UserDefaults.standard.removeObject(forKey: selectedKey)
+            }
+        }
         saveTickers()
         saveCache()
         saveSectors()
@@ -400,8 +421,8 @@ private enum StockQuoteClient {
         let encoded = symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol
         var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)")
         components?.queryItems = [
-            URLQueryItem(name: "interval", value: "60m"),
-            URLQueryItem(name: "range", value: "5d"),
+            URLQueryItem(name: "interval", value: "1d"),
+            URLQueryItem(name: "range", value: "1y"),
             URLQueryItem(name: "includePrePost", value: "false"),
         ]
         guard let url = components?.url else {
@@ -434,30 +455,49 @@ private enum StockQuoteClient {
             guard let close = closes[index] else { continue }
             points.append(StockPoint(time: Date(timeIntervalSince1970: TimeInterval(timestamps[index])), price: close))
         }
-        let sessionPoints = latestSession(points)
-        let price = meta.regularMarketPrice ?? sessionPoints.last?.price ?? 0
-        let previous = meta.previousClose ?? meta.chartPreviousClose ?? price
-        let prices = sessionPoints.map(\.price)
+        let yearPoints = pastYear(points, currentPrice: meta.regularMarketPrice)
+        let price = meta.regularMarketPrice ?? yearPoints.last?.price ?? 0
+        // A 1-year chart's chartPreviousClose is about a year ago, so the day change uses the prior daily close.
+        let previous = meta.previousClose ?? priorClose(in: yearPoints, currentPrice: price) ?? price
         return StockQuote(
             symbol: (meta.symbol ?? symbol).uppercased(),
             name: meta.shortName ?? meta.longName ?? symbol,
             currency: meta.currency ?? "USD",
             price: price,
             previousClose: previous,
-            dayHigh: meta.regularMarketDayHigh ?? prices.max() ?? price,
-            dayLow: meta.regularMarketDayLow ?? prices.min() ?? price,
-            points: sessionPoints,
+            dayHigh: meta.regularMarketDayHigh ?? price,
+            dayLow: meta.regularMarketDayLow ?? price,
+            points: yearPoints,
             updatedAt: Date(),
             error: nil
         )
     }
 
-    /// Keep the latest trading day's hourly points for the graph.
-    private static func latestSession(_ points: [StockPoint]) -> [StockPoint] {
-        guard let last = points.last else { return [] }
+    /// Daily closes from one year ago through the current date.
+    private static func pastYear(_ points: [StockPoint], currentPrice: Double?) -> [StockPoint] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = StockMarketCalendar.timeZone
-        return points.filter { calendar.isDate($0.time, inSameDayAs: last.time) }
+        let start = calendar.date(byAdding: .year, value: -1, to: Date()) ?? Date().addingTimeInterval(-365 * 24 * 60 * 60)
+        var kept = points.filter { $0.time >= start }
+        if let currentPrice, currentPrice > 0 {
+            if let last = kept.last, calendar.isDate(last.time, inSameDayAs: Date()) {
+                kept[kept.count - 1].price = currentPrice
+            } else {
+                kept.append(StockPoint(time: Date(), price: currentPrice))
+            }
+        }
+        return kept
+    }
+
+    private static func priorClose(in points: [StockPoint], currentPrice: Double) -> Double? {
+        guard points.count >= 2 else { return nil }
+        let last = points[points.count - 1]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = StockMarketCalendar.timeZone
+        if abs(last.price - currentPrice) < 0.0001 || calendar.isDate(last.time, inSameDayAs: Date()) {
+            return points[points.count - 2].price
+        }
+        return last.price
     }
 }
 

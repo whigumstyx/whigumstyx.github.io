@@ -3,7 +3,7 @@ If Xcode says: Invalid redeclaration of 'body'
 You are opening an OLD unzip. Use the latest DagoMail zip:
 
 Preferred (DagoMail folder only):
-https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v337/DagoMail-v337.zip
+https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v338/DagoMail-v338.zip
 
 Fallback (full repo tag archive):
 https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
@@ -12,5 +12,5 @@ Then open:
 
   .../DagoMail/DagoMail.xcodeproj
 
-Confirm VERSION.txt says dagomail-v337-sector.
+Confirm VERSION.txt says dagomail-v338-stock-tabs.
 Clean Build Folder, then Run.

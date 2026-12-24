@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Top-tab workspace for saved stock tickers and weather-style hourly charts.
+/// Top-tab workspace for saved stock tickers. Each stock has a tab that shows its one-year graph.
 struct StocksView: View {
     @ObservedObject private var board = StockBoard.shared
 
@@ -14,6 +14,7 @@ struct StocksView: View {
                     .foregroundStyle(ForecastPalette.orange)
             }
             sectorComparison
+            stockTabs
             content
         }
         .padding(14)
@@ -21,6 +22,9 @@ struct StocksView: View {
         .background(ForecastPalette.panel)
         .onAppear {
             board.start()
+            if !board.tickers.contains(board.selectedTicker), let first = board.tickers.first {
+                board.selectTicker(first)
+            }
         }
     }
 
@@ -115,23 +119,73 @@ struct StocksView: View {
     }
 
     @ViewBuilder
+    private var stockTabs: some View {
+        if !board.tickers.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
+                    ForEach(Array(board.tickers.enumerated()), id: \.element) { index, symbol in
+                        stockTab(symbol)
+                            .zIndex(Double(board.tickers.count - index))
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private func stockTab(_ symbol: String) -> some View {
+        let selected = board.selectedTicker == symbol
+        let shape = FolderTabShape()
+        return HStack(spacing: 6) {
+            Button {
+                board.selectTicker(symbol)
+            } label: {
+                Text(symbol)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular, design: .monospaced))
+                    .foregroundStyle(selected ? ForecastPalette.ink : ForecastPalette.muted)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            Button {
+                board.removeTicker(symbol)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(selected ? ForecastPalette.cyanSoft : ForecastPalette.muted)
+                    .frame(width: 14, height: 14)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Remove \(symbol)")
+        }
+        .padding(.leading, FolderTabShape.defaultFlare + 8)
+        .padding(.trailing, FolderTabShape.defaultFlare + 8)
+        .padding(.vertical, 7)
+        .background {
+            ZStack {
+                shape.fill(ForecastPalette.panel)
+                shape.fill(selected ? ForecastPalette.cyan.opacity(0.16) : ForecastPalette.cyan.opacity(0.05))
+                shape.stroke(selected ? ForecastPalette.cyan : ForecastPalette.line, lineWidth: selected ? 1.4 : 0.8)
+            }
+        }
+        .contentShape(shape)
+        .help("Show \(symbol)")
+    }
+
+    @ViewBuilder
     private var content: some View {
         if board.tickers.isEmpty {
             Text("Enter a ticker to add its chart.")
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(ForecastPalette.muted)
                 .padding(.top, 8)
-        } else {
+        } else if board.tickers.contains(board.selectedTicker) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(board.tickers, id: \.self) { symbol in
-                        StockQuoteCard(
-                            symbol: symbol,
-                            quote: board.quotes[symbol],
-                            onRemove: { board.removeTicker(symbol) }
-                        )
-                    }
-                }
+                StockQuoteCard(
+                    symbol: board.selectedTicker,
+                    quote: board.quotes[board.selectedTicker],
+                    onRemove: { board.removeTicker(board.selectedTicker) }
+                )
                 .padding(.vertical, 2)
             }
         }
@@ -148,8 +202,9 @@ private struct StockQuoteCard: View {
             titleRow
             if let quote, quote.price > 0 || !quote.points.isEmpty {
                 priceRow(quote)
-                StockPriceChart(points: quote.points, previousClose: quote.previousClose)
-                    .frame(height: 132)
+                StockPriceChart(points: quote.points, previousClose: quote.points.first?.price ?? quote.previousClose)
+                    .frame(minHeight: 220, idealHeight: 280, maxHeight: 360)
+                yearRow(quote)
                 rangeRow(quote)
                 sectorLine(quote)
                 footer(quote)
@@ -210,9 +265,22 @@ private struct StockQuoteCard: View {
         }
     }
 
+    @ViewBuilder
+    private func yearRow(_ quote: StockQuote) -> some View {
+        if let first = quote.points.first, first.price > 0 {
+            let change = quote.price - first.price
+            let percent = (change / first.price) * 100
+            let sign = change >= 0 ? "+" : ""
+            Text("Past year \(sign)\(String(format: "%.2f", percent))% · from \(priceText(first.price, currency: quote.currency))")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(change >= 0 ? ForecastPalette.cyanSoft : ForecastPalette.orange)
+        }
+    }
+
     private func rangeRow(_ quote: StockQuote) -> some View {
-        let low = min(quote.dayLow, quote.points.map(\.price).min() ?? quote.dayLow)
-        let high = max(quote.dayHigh, quote.points.map(\.price).max() ?? quote.dayHigh)
+        let prices = quote.points.map(\.price)
+        let low = prices.min() ?? quote.dayLow
+        let high = prices.max() ?? quote.dayHigh
         let span = max(0.0001, high - low)
         let left = ((quote.price - low) / span) * 100
         return VStack(alignment: .leading, spacing: 4) {
@@ -404,7 +472,7 @@ private struct StockRangeBar: View {
     }
 }
 
-/// Hourly price line in the weather-page colors.
+/// One-year price line in the weather-page colors.
 private struct StockPriceChart: View {
     let points: [StockPoint]
     let previousClose: Double
@@ -427,7 +495,7 @@ private struct StockPriceChart: View {
                         .position(last)
                 }
                 if plot.line.isEmpty {
-                    Text("No hourly prices yet")
+                    Text("No prices yet")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(ForecastPalette.muted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -436,9 +504,9 @@ private struct StockPriceChart: View {
             .overlay(alignment: .bottomLeading) {
                 if let first = points.first, let last = points.last {
                     HStack {
-                        Text(hourText(first.time))
+                        Text(dateText(first.time))
                         Spacer(minLength: 0)
-                        Text(hourText(last.time))
+                        Text(dateText(last.time))
                     }
                     .font(.system(size: 8, design: .monospaced))
                     .foregroundStyle(ForecastPalette.muted)
@@ -516,10 +584,10 @@ private struct StockPriceChart: View {
         return ChartPlot(line: line, baseline: min(size.height - 2, max(2, baseline)))
     }
 
-    private func hourText(_ date: Date) -> String {
+    private func dateText(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = StockMarketCalendar.timeZone
-        formatter.dateFormat = "h a"
+        formatter.dateFormat = "MMM d, yyyy"
         return formatter.string(from: date)
     }
 }
