@@ -13,6 +13,7 @@ struct StocksView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(ForecastPalette.orange)
             }
+            sectorComparison
             content
         }
         .padding(14)
@@ -85,6 +86,35 @@ struct StocksView: View {
     }
 
     @ViewBuilder
+    private var sectorComparison: some View {
+        if !board.tickers.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("SECTOR COMPARISON")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .tracking(1.4)
+                    .foregroundStyle(ForecastPalette.cyan)
+                Text("Each stock against the average move in its sector.")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.muted)
+                ForEach(board.tickers, id: \.self) { symbol in
+                    SectorComparisonRow(
+                        symbol: symbol,
+                        quote: board.quotes[symbol],
+                        sectorAverage: board.sectorAverage(for: symbol)
+                    )
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ForecastPalette.cyan.opacity(0.04))
+            .overlay(
+                Rectangle()
+                    .stroke(ForecastPalette.line, lineWidth: 0.8)
+            )
+        }
+    }
+
+    @ViewBuilder
     private var content: some View {
         if board.tickers.isEmpty {
             Text("Enter a ticker to add its chart.")
@@ -121,6 +151,7 @@ private struct StockQuoteCard: View {
                 StockPriceChart(points: quote.points, previousClose: quote.previousClose)
                     .frame(height: 132)
                 rangeRow(quote)
+                sectorLine(quote)
                 footer(quote)
                 if let error = quote.error {
                     Text(error)
@@ -196,6 +227,19 @@ private struct StockQuoteCard: View {
         }
     }
 
+    @ViewBuilder
+    private func sectorLine(_ quote: StockQuote) -> some View {
+        if let sector = quote.sector, let sectorChange = quote.sectorChangePercent, let gap = quote.sectorGap {
+            Text("\(sector) average \(signedPercent(sectorChange)) · stock \(signedPercent(quote.changePercent)) · \(gapText(gap))")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(gap >= 0 ? ForecastPalette.cyanSoft : ForecastPalette.orange)
+        } else if let sector = quote.sector {
+            Text("\(sector) · sector average loading")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(ForecastPalette.muted)
+        }
+    }
+
     private func footer(_ quote: StockQuote) -> some View {
         Text("Updated \(timeText(quote.updatedAt)) · previous close \(priceText(quote.previousClose, currency: quote.currency))")
             .font(.system(size: 9, design: .monospaced))
@@ -204,7 +248,18 @@ private struct StockQuoteCard: View {
 
     private func changeText(_ quote: StockQuote) -> String {
         let sign = quote.change >= 0 ? "+" : ""
-        return "\(sign)\(String(format: "%.2f", quote.change))  \(sign)\(String(format: "%.2f", quote.changePercent))%"
+        return "\(sign)\(String(format: "%.2f", quote.change))  \(signedPercent(quote.changePercent))"
+    }
+
+    private func signedPercent(_ value: Double) -> String {
+        let sign = value >= 0 ? "+" : ""
+        return "\(sign)\(String(format: "%.2f", value))%"
+    }
+
+    private func gapText(_ gap: Double) -> String {
+        if abs(gap) < 0.005 { return "even with the sector" }
+        let amount = String(format: "%.2f", abs(gap))
+        return gap > 0 ? "ahead by \(amount) pts" : "behind by \(amount) pts"
     }
 
     private func priceText(_ value: Double, currency: String) -> String {
@@ -220,6 +275,101 @@ private struct StockQuoteCard: View {
         formatter.timeZone = StockMarketCalendar.timeZone
         formatter.dateFormat = "h:mm a"
         return formatter.string(from: date) + " ET"
+    }
+}
+
+private struct SectorComparisonRow: View {
+    let symbol: String
+    let quote: StockQuote?
+    let sectorAverage: StockQuote?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(symbol)
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.cyan)
+                Text(quote?.sector ?? "Sector unavailable")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.muted)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text(gapLabel)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(gapColor)
+            }
+            HStack(spacing: 12) {
+                Text("Stock \(percentText(quote?.changePercent))")
+                Text("Sector average \(percentText(sectorAverage?.changePercent ?? quote?.sectorChangePercent))")
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 10, design: .monospaced))
+            .foregroundStyle(ForecastPalette.ink)
+            SectorComparisonBars(
+                stockPercent: quote?.changePercent,
+                sectorPercent: sectorAverage?.changePercent ?? quote?.sectorChangePercent
+            )
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var gapLabel: String {
+        guard let gap = quote?.sectorGap else { return "—" }
+        if abs(gap) < 0.005 { return "Even" }
+        let amount = String(format: "%.2f", abs(gap))
+        return gap > 0 ? "Ahead \(amount)" : "Behind \(amount)"
+    }
+
+    private var gapColor: Color {
+        guard let gap = quote?.sectorGap else { return ForecastPalette.muted }
+        return gap >= 0 ? ForecastPalette.cyanSoft : ForecastPalette.orange
+    }
+
+    private func percentText(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        let sign = value >= 0 ? "+" : ""
+        return "\(sign)\(String(format: "%.2f", value))%"
+    }
+}
+
+private struct SectorComparisonBars: View {
+    let stockPercent: Double?
+    let sectorPercent: Double?
+
+    var body: some View {
+        let scale = max(abs(stockPercent ?? 0), abs(sectorPercent ?? 0), 0.5)
+        VStack(alignment: .leading, spacing: 3) {
+            bar(label: "STOCK", percent: stockPercent, scale: scale, color: barColor(stockPercent))
+            bar(label: "SECTOR", percent: sectorPercent, scale: scale, color: barColor(sectorPercent))
+        }
+    }
+
+    private func bar(label: String, percent: Double?, scale: Double, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                .foregroundStyle(ForecastPalette.muted)
+                .frame(width: 42, alignment: .leading)
+            GeometryReader { geo in
+                let width = geo.size.width
+                let fraction = CGFloat(min(1, abs(percent ?? 0) / scale))
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(ForecastPalette.cyan.opacity(0.12))
+                        .frame(height: 4)
+                    Capsule()
+                        .fill(color)
+                        .frame(width: max(percent == nil ? 0 : 4, width * fraction), height: 4)
+                }
+                .frame(maxHeight: .infinity, alignment: .center)
+            }
+            .frame(height: 8)
+        }
+    }
+
+    private func barColor(_ percent: Double?) -> Color {
+        guard let percent else { return ForecastPalette.muted }
+        return percent >= 0 ? ForecastPalette.cyanSoft : ForecastPalette.orange
     }
 }
 

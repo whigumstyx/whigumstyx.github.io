@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-24-dagomail-v336-stocks
+DagoMail build stamp: 2026-12-24-dagomail-v337-sector
