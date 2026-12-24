@@ -50,6 +50,8 @@ struct PDFViewerView: View {
     @State private var pendingText = ""
     @State private var showTextSheet = false
     @State private var confirmDeletePage = false
+    @State private var pageDropTarget: Int?
+    @State private var pageDropAtEnd = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,18 +59,25 @@ struct PDFViewerView: View {
             Divider().overlay(appearance.themeTemplate.hairline)
             toolBar
             Divider().overlay(appearance.themeTemplate.hairline)
-            ZStack {
-                if session.document == nil {
-                    emptyState
-                } else {
-                    PDFKitView(session: session, isActive: isWorkspaceVisible)
+            HStack(spacing: 0) {
+                if session.document != nil {
+                    pageSidebar
+                    Divider().overlay(appearance.themeTemplate.hairline)
                 }
-                if dropTargeted {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
-                        .padding(10)
-                        .allowsHitTesting(false)
+                ZStack {
+                    if session.document == nil {
+                        emptyState
+                    } else {
+                        PDFKitView(session: session, isActive: isWorkspaceVisible)
+                    }
+                    if dropTargeted {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
+                            .padding(10)
+                            .allowsHitTesting(false)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -236,7 +245,7 @@ struct PDFViewerView: View {
                 .foregroundStyle(appearance.mailboxIconColor)
             Text("Open a PDF to read and edit it")
                 .font(appearance.uiFontHeadline)
-            Text("Drop a PDF here, or choose Open. You can highlight text, add a note or text, draw, fill form fields, rotate or delete a page, then save.")
+            Text("Drop a PDF here, or choose Open. The page sidebar shows each page. Drag a page in that sidebar to change its place, or click it to open that page. You can also highlight text, add a note or text, draw, fill form fields, rotate or delete a page, then save.")
                 .font(appearance.uiFont)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -273,6 +282,115 @@ struct PDFViewerView: View {
         .frame(width: 360)
     }
 
+    private var pageSidebar: some View {
+        VStack(spacing: 0) {
+            Text("Pages")
+                .font(appearance.uiFontCaption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(0..<session.pageCount, id: \.self) { index in
+                        pageThumbnail(index)
+                    }
+                    Color.clear
+                        .frame(height: 28)
+                        .overlay {
+                            if pageDropAtEnd {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                            }
+                        }
+                        .onDrop(of: [.plainText, .text], isTargeted: $pageDropAtEnd) { providers in
+                            handlePageDrop(providers, before: session.pageCount)
+                        }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            }
+        }
+        .frame(width: 132)
+        .frame(maxHeight: .infinity)
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private func pageThumbnail(_ index: Int) -> some View {
+        let selected = index == session.pageIndex
+        let targeted = pageDropTarget == index
+        return Button {
+            session.goToPage(index)
+        } label: {
+            VStack(spacing: 4) {
+                Group {
+                    if let image = session.thumbnail(forPageAt: index) {
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.medium)
+                            .aspectRatio(contentMode: .fit)
+                    } else {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(Color.primary.opacity(0.08))
+                    }
+                }
+                .frame(width: 96, height: 124)
+                .background(Color.white)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .strokeBorder(
+                            targeted || selected ? appearance.mailboxIconColor : Color.primary.opacity(0.25),
+                            lineWidth: targeted || selected ? 2 : 1
+                        )
+                }
+
+                Text("\(index + 1)")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Page \(index + 1). Drag to move this page.")
+        .onDrag {
+            NSItemProvider(object: Self.pageDragPayload(index) as NSString)
+        }
+        .onDrop(of: [.plainText, .text], isTargeted: Binding(
+            get: { pageDropTarget == index },
+            set: { targeted in
+                if targeted {
+                    pageDropTarget = index
+                    pageDropAtEnd = false
+                } else if pageDropTarget == index {
+                    pageDropTarget = nil
+                }
+            }
+        )) { providers in
+            handlePageDrop(providers, before: index)
+        }
+    }
+
+    private static let pageDragPrefix = "dagomail.pdf.page:"
+
+    private static func pageDragPayload(_ index: Int) -> String {
+        pageDragPrefix + String(index)
+    }
+
+    private func handlePageDrop(_ providers: [NSItemProvider], before target: Int) -> Bool {
+        guard let provider = providers.first else { return false }
+        provider.loadObject(ofClass: NSString.self) { object, _ in
+            guard let raw = object as? String, raw.hasPrefix(Self.pageDragPrefix),
+                  let from = Int(raw.dropFirst(Self.pageDragPrefix.count)) else { return }
+            DispatchQueue.main.async {
+                session.movePage(from: from, before: target)
+            }
+        }
+        return true
+    }
+
     private func toolHelp(_ tool: PDFEditTool) -> String {
         switch tool {
         case .select: return "Select text and fill in form fields"
@@ -296,6 +414,8 @@ final class PDFViewerSession: ObservableObject {
     @Published var tool: PDFEditTool = .select
     @Published var pageIndex = 0
     @Published var pageCount = 0
+    /// Bumps when pages are added, removed, rotated, or reordered so thumbnails redraw.
+    @Published var pageRevision = 0
     @Published var isDirty = false
     @Published var statusMessage: String?
     @Published var statusIsError = false
@@ -306,6 +426,8 @@ final class PDFViewerSession: ObservableObject {
     private var pendingPage: PDFPage?
     private var pendingPoint: CGPoint?
     private var accessedURL: URL?
+    private var thumbnailCache: [Int: NSImage] = [:]
+    private var thumbnailCacheRevision = -1
     private let bookmarkKey = "dagomail.pdf.bookmark"
 
     var pageLabel: String {
@@ -380,6 +502,8 @@ final class PDFViewerSession: ObservableObject {
         fileName = url.lastPathComponent
         pageCount = loaded.pageCount
         pageIndex = 0
+        pageRevision += 1
+        thumbnailCache.removeAll()
         isDirty = false
         tool = .select
         pdfView?.document = loaded
@@ -432,6 +556,46 @@ final class PDFViewerSession: ObservableObject {
         setStatus(matches.count == 1 ? "1 match" : "\(matches.count) matches", error: false)
     }
 
+    func goToPage(_ index: Int) {
+        guard let document, let page = document.page(at: index) else { return }
+        pdfView?.go(to: page)
+        refreshPageIndex()
+    }
+
+    func thumbnail(forPageAt index: Int) -> NSImage? {
+        if thumbnailCacheRevision != pageRevision {
+            thumbnailCache.removeAll()
+            thumbnailCacheRevision = pageRevision
+        }
+        if let cached = thumbnailCache[index] { return cached }
+        guard let page = document?.page(at: index) else { return nil }
+        let image = page.thumbnail(of: CGSize(width: 192, height: 248), for: .cropBox)
+        thumbnailCache[index] = image
+        return image
+    }
+
+    /// Moves a page so it lands in front of `target`. `target == pageCount` moves it to the end.
+    func movePage(from source: Int, before target: Int) {
+        guard let document else { return }
+        guard source >= 0, source < document.pageCount else { return }
+        guard target >= 0, target <= document.pageCount else { return }
+        guard source != target, source + 1 != target else { return }
+        guard let page = document.page(at: source) else { return }
+        document.removePage(at: source)
+        let destination = target > source ? target - 1 : target
+        document.insert(page, at: min(destination, document.pageCount))
+        pageCount = document.pageCount
+        pageRevision += 1
+        thumbnailCache.removeAll()
+        if let moved = document.page(at: min(destination, document.pageCount - 1)) {
+            pdfView?.go(to: moved)
+        }
+        pdfView?.layoutDocumentView()
+        refreshPageIndex()
+        markDirtyAndSave()
+        setStatus("Moved page \(source + 1).", error: false)
+    }
+
     func goToPreviousPage() {
         pdfView?.goToPreviousPage(nil)
         refreshPageIndex()
@@ -461,6 +625,8 @@ final class PDFViewerSession: ObservableObject {
     func rotateCurrentPage() {
         guard let page = currentPage else { return }
         page.rotation = (page.rotation + 90) % 360
+        pageRevision += 1
+        thumbnailCache.removeAll()
         pdfView?.layoutDocumentView()
         markDirtyAndSave()
         setStatus("Rotated page \(pageIndex + 1).", error: false)
@@ -471,6 +637,8 @@ final class PDFViewerSession: ObservableObject {
         let index = pageIndex
         document.removePage(at: index)
         pageCount = document.pageCount
+        pageRevision += 1
+        thumbnailCache.removeAll()
         let next = min(index, max(0, pageCount - 1))
         if let page = document.page(at: next) {
             pdfView?.go(to: page)

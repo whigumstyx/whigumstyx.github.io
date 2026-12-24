@@ -18,15 +18,15 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v333/DagoMail-v333.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v334/DagoMail-v334.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v333-pdf`
+3. Confirm `VERSION.txt` says `dagomail-v334-pdf-pages`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking a top tab or a Browser page tab selects it on mouse-down, including while the tab can still be dragged. Already-read mail stays selected without rewriting the mailbox, and inactive Browser tabs stay loaded without fading every page.
 
-**PDF:** The PDF top tab opens a PDF, and you can highlight, underline, or strike selected text, add text or a note, draw, fill form fields, rotate or delete a page, and save the edited file.
+**PDF:** The PDF top tab opens a PDF, and you can highlight, underline, or strike selected text, add text or a note, draw, fill form fields, rotate or delete a page, and save the edited file. A page sidebar shows each page. Click a thumbnail to open that page, and drag a thumbnail to move the page.
 
 **Address dropdown:** The Browser recent-URL list opens below the address field and leaves the URL visible. Create New Tab focuses the URL and leaves the list closed, so the tab row stays visible. Click the URL field or start typing to open the list.
 
