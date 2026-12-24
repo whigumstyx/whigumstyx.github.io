@@ -13,6 +13,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case calculator = "Calculator"
     case map = "Map"
     case altirra = "Altirra"
+    case pdf = "PDF"
 
     var id: String { rawValue }
 
@@ -27,6 +28,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .calculator: return "plus.forwardslash.minus"
         case .map: return "map.fill"
         case .altirra: return "desktopcomputer"
+        case .pdf: return "doc.richtext"
         }
     }
 
@@ -41,6 +43,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .calculator: return "Calculator"
         case .map: return "Search address"
         case .altirra: return "Altirra"
+        case .pdf: return "Find in PDF"
         }
     }
 
@@ -361,6 +364,9 @@ struct ContentView: View {
                     workspaceLayer(.altirra) {
                         AltirraView(isWorkspaceVisible: isShowingBuiltin(.altirra))
                     }
+                    workspaceLayer(.pdf) {
+                        PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
+                    }
                     ForEach(websiteWorkspaces.sites) { site in
                         websiteLayer(site.id) {
                             WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
@@ -475,10 +481,13 @@ struct ContentView: View {
                 importCalendarFilesFromPanel()
             }
             .onSubmit(of: .search) {
-                guard activeBuiltinWorkspace == .map else { return }
                 let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !query.isEmpty else { return }
-                MapSessionController.shared.openAddress(query)
+                if activeBuiltinWorkspace == .map {
+                    MapSessionController.shared.openAddress(query)
+                } else if activeBuiltinWorkspace == .pdf {
+                    PDFViewerSession.shared.find(query)
+                }
             }
             .sheet(isPresented: $showAttachments) {
                 AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
