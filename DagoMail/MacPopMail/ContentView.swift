@@ -14,6 +14,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case map = "Map"
     case altirra = "Altirra"
     case pdf = "PDF"
+    case stocks = "Stocks"
 
     var id: String { rawValue }
 
@@ -29,6 +30,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .map: return "map.fill"
         case .altirra: return "desktopcomputer"
         case .pdf: return "doc.richtext"
+        case .stocks: return "chart.line.uptrend.xyaxis"
         }
     }
 
@@ -44,6 +46,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .map: return "Search address"
         case .altirra: return "Altirra"
         case .pdf: return "Find in PDF"
+        case .stocks: return "Add ticker"
         }
     }
 
@@ -371,6 +374,9 @@ struct ContentView: View {
                     workspaceLayer(.pdf) {
                         PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
                     }
+                    workspaceLayer(.stocks) {
+                        StocksView()
+                    }
                     ForEach(websiteWorkspaces.sites) { site in
                         websiteLayer(site.id) {
                             WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
@@ -491,6 +497,9 @@ struct ContentView: View {
                     MapSessionController.shared.openAddress(query)
                 } else if activeBuiltinWorkspace == .pdf {
                     PDFViewerSession.shared.find(query)
+                } else if activeBuiltinWorkspace == .stocks {
+                    StockBoard.shared.addTicker(query)
+                    searchText = ""
                 }
             }
             .sheet(isPresented: $showAttachments) {
@@ -524,6 +533,7 @@ struct ContentView: View {
                     searchText = searchTextByWorkspace[workspaceRaw] ?? ""
                 }
                 EditorSpacebarMonitor.install()
+                StockBoard.shared.start()
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
                 startSend()

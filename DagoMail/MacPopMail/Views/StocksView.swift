@@ -1,0 +1,380 @@
+import SwiftUI
+
+/// Top-tab workspace for saved stock tickers and weather-style hourly charts.
+struct StocksView: View {
+    @ObservedObject private var board = StockBoard.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            entryRow
+            if let error = board.lastError {
+                Text(error)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.orange)
+            }
+            content
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(ForecastPalette.panel)
+        .onAppear {
+            board.start()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text("STOCKS")
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .tracking(1.4)
+                .foregroundStyle(ForecastPalette.cyan)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Text(StockMarketCalendar.statusText(context.date))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.ink)
+            }
+            Spacer(minLength: 0)
+            if board.isLoading {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Button {
+                    Task { await board.refreshAll() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(ForecastPalette.cyanSoft)
+                }
+                .buttonStyle(.plain)
+                .help("Refresh quotes")
+                .disabled(board.tickers.isEmpty)
+            }
+        }
+    }
+
+    private var entryRow: some View {
+        HStack(spacing: 8) {
+            TextField("Ticker", text: $board.draftTicker)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundStyle(ForecastPalette.ink)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(ForecastPalette.cyan.opacity(0.08))
+                .overlay(
+                    Rectangle()
+                        .stroke(ForecastPalette.line, lineWidth: 1)
+                )
+                .onSubmit {
+                    board.addDraftTicker()
+                }
+            Button("Add") {
+                board.addDraftTicker()
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .foregroundStyle(ForecastPalette.cyan)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .overlay(
+                Rectangle()
+                    .stroke(ForecastPalette.line, lineWidth: 1)
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if board.tickers.isEmpty {
+            Text("Enter a ticker to add its chart.")
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(ForecastPalette.muted)
+                .padding(.top, 8)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(board.tickers, id: \.self) { symbol in
+                        StockQuoteCard(
+                            symbol: symbol,
+                            quote: board.quotes[symbol],
+                            onRemove: { board.removeTicker(symbol) }
+                        )
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+}
+
+private struct StockQuoteCard: View {
+    let symbol: String
+    let quote: StockQuote?
+    let onRemove: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            titleRow
+            if let quote, quote.price > 0 || !quote.points.isEmpty {
+                priceRow(quote)
+                StockPriceChart(points: quote.points, previousClose: quote.previousClose)
+                    .frame(height: 132)
+                rangeRow(quote)
+                footer(quote)
+                if let error = quote.error {
+                    Text(error)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(ForecastPalette.orange)
+                }
+            } else if let error = quote?.error {
+                Text(error)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.orange)
+            } else {
+                Text("Loading chart…")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.muted)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ForecastPalette.cyan.opacity(0.04))
+        .overlay(
+            Rectangle()
+                .stroke(ForecastPalette.line, lineWidth: 0.8)
+        )
+    }
+
+    private var titleRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(symbol)
+                .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                .foregroundStyle(ForecastPalette.cyan)
+            Text(quote?.name ?? "")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(ForecastPalette.muted)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(ForecastPalette.cyanSoft)
+            }
+            .buttonStyle(.plain)
+            .help("Remove \(symbol)")
+        }
+    }
+
+    private func priceRow(_ quote: StockQuote) -> some View {
+        let up = quote.change >= 0
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(priceText(quote.price, currency: quote.currency))
+                .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                .foregroundStyle(ForecastPalette.ink)
+            Text(changeText(quote))
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundStyle(up ? ForecastPalette.cyanSoft : ForecastPalette.orange)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func rangeRow(_ quote: StockQuote) -> some View {
+        let low = min(quote.dayLow, quote.points.map(\.price).min() ?? quote.dayLow)
+        let high = max(quote.dayHigh, quote.points.map(\.price).max() ?? quote.dayHigh)
+        let span = max(0.0001, high - low)
+        let left = ((quote.price - low) / span) * 100
+        return VStack(alignment: .leading, spacing: 4) {
+            StockRangeBar(markerPercent: left)
+            HStack {
+                Text("LOW \(priceText(low, currency: quote.currency))")
+                Spacer(minLength: 0)
+                Text("HIGH \(priceText(high, currency: quote.currency))")
+            }
+            .font(.system(size: 9, design: .monospaced))
+            .foregroundStyle(ForecastPalette.muted)
+        }
+    }
+
+    private func footer(_ quote: StockQuote) -> some View {
+        Text("Updated \(timeText(quote.updatedAt)) · previous close \(priceText(quote.previousClose, currency: quote.currency))")
+            .font(.system(size: 9, design: .monospaced))
+            .foregroundStyle(ForecastPalette.muted)
+    }
+
+    private func changeText(_ quote: StockQuote) -> String {
+        let sign = quote.change >= 0 ? "+" : ""
+        return "\(sign)\(String(format: "%.2f", quote.change))  \(sign)\(String(format: "%.2f", quote.changePercent))%"
+    }
+
+    private func priceText(_ value: Double, currency: String) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
+    }
+
+    private func timeText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.timeZone = StockMarketCalendar.timeZone
+        formatter.dateFormat = "h:mm a"
+        return formatter.string(from: date) + " ET"
+    }
+}
+
+private struct StockRangeBar: View {
+    let markerPercent: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let x = width * CGFloat(min(100, max(0, markerPercent)) / 100)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(ForecastPalette.cyan.opacity(0.12))
+                    .frame(height: 3)
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [ForecastPalette.cyanSoft, ForecastPalette.orange],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: width, height: 3)
+                Circle()
+                    .fill(ForecastPalette.ink)
+                    .frame(width: 7, height: 7)
+                    .offset(x: max(0, min(width - 7, x - 3.5)))
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+        }
+        .frame(height: 8)
+    }
+}
+
+/// Hourly price line in the weather-page colors.
+private struct StockPriceChart: View {
+    let points: [StockPoint]
+    let previousClose: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let plot = chartPlot(in: geo.size)
+            ZStack(alignment: .topLeading) {
+                Rectangle()
+                    .fill(ForecastPalette.panel.opacity(0.9))
+                chartGrid(size: geo.size)
+                if plot.line.count > 1 {
+                    chartFill(plot)
+                    chartLine(plot)
+                }
+                if let last = plot.line.last {
+                    Circle()
+                        .fill(ForecastPalette.orange)
+                        .frame(width: 7, height: 7)
+                        .position(last)
+                }
+                if plot.line.isEmpty {
+                    Text("No hourly prices yet")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(ForecastPalette.muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let first = points.first, let last = points.last {
+                    HStack {
+                        Text(hourText(first.time))
+                        Spacer(minLength: 0)
+                        Text(hourText(last.time))
+                    }
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(ForecastPalette.muted)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 2)
+                }
+            }
+        }
+        .overlay(
+            Rectangle()
+                .stroke(ForecastPalette.line.opacity(0.7), lineWidth: 0.8)
+        )
+    }
+
+    private func chartGrid(size: CGSize) -> some View {
+        Path { path in
+            for step in 1..<4 {
+                let y = size.height * CGFloat(step) / 4
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: size.width, y: y))
+            }
+        }
+        .stroke(ForecastPalette.cyan.opacity(0.12), lineWidth: 1)
+    }
+
+    private func chartLine(_ plot: ChartPlot) -> some View {
+        Path { path in
+            guard let first = plot.line.first else { return }
+            path.move(to: first)
+            for point in plot.line.dropFirst() {
+                path.addLine(to: point)
+            }
+        }
+        .stroke(ForecastPalette.cyan, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+    }
+
+    private func chartFill(_ plot: ChartPlot) -> some View {
+        Path { path in
+            guard let first = plot.line.first, let last = plot.line.last else { return }
+            path.move(to: CGPoint(x: first.x, y: plot.baseline))
+            path.addLine(to: first)
+            for point in plot.line.dropFirst() {
+                path.addLine(to: point)
+            }
+            path.addLine(to: CGPoint(x: last.x, y: plot.baseline))
+            path.closeSubpath()
+        }
+        .fill(ForecastPalette.cyan.opacity(0.16))
+    }
+
+    private func chartPlot(in size: CGSize) -> ChartPlot {
+        let prices = points.map(\.price) + (previousClose > 0 ? [previousClose] : [])
+        guard let minPrice = prices.min(), let maxPrice = prices.max(), points.count > 0 else {
+            return ChartPlot(line: [], baseline: size.height)
+        }
+        let pad = max(0.01, (maxPrice - minPrice) * 0.08)
+        let low = minPrice - pad
+        let high = maxPrice + pad
+        let span = max(0.0001, high - low)
+        let inset: CGFloat = 8
+        let width = max(1, size.width - inset * 2)
+        let height = max(1, size.height - inset * 2)
+        let line = points.enumerated().map { index, point -> CGPoint in
+            let x: CGFloat
+            if points.count == 1 {
+                x = inset + width / 2
+            } else {
+                x = inset + width * CGFloat(index) / CGFloat(points.count - 1)
+            }
+            let y = inset + height * CGFloat(1 - ((point.price - low) / span))
+            return CGPoint(x: x, y: y)
+        }
+        let baselinePrice = previousClose > 0 ? previousClose : low
+        let baseline = inset + height * CGFloat(1 - ((baselinePrice - low) / span))
+        return ChartPlot(line: line, baseline: min(size.height - 2, max(2, baseline)))
+    }
+
+    private func hourText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.timeZone = StockMarketCalendar.timeZone
+        formatter.dateFormat = "h a"
+        return formatter.string(from: date)
+    }
+}
+
+private struct ChartPlot {
+    var line: [CGPoint]
+    var baseline: CGFloat
+}

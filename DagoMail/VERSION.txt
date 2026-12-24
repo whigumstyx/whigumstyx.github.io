@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-24-dagomail-v335-fast-tabs
+DagoMail build stamp: 2026-12-24-dagomail-v336-stocks

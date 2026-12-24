@@ -1,0 +1,388 @@
+import Foundation
+import SwiftUI
+
+struct StockPoint: Identifiable, Hashable, Codable {
+    var time: Date
+    var price: Double
+
+    var id: Date { time }
+}
+
+struct StockQuote: Identifiable, Hashable, Codable {
+    var symbol: String
+    var name: String
+    var currency: String
+    var price: Double
+    var previousClose: Double
+    var dayHigh: Double
+    var dayLow: Double
+    var points: [StockPoint]
+    var updatedAt: Date
+    var error: String?
+
+    var id: String { symbol }
+
+    var change: Double { price - previousClose }
+
+    var changePercent: Double {
+        guard previousClose != 0 else { return 0 }
+        return (change / previousClose) * 100
+    }
+}
+
+/// US cash-session calendar used for the hourly refresh.
+enum StockMarketCalendar {
+    static let timeZone = TimeZone(identifier: "America/New_York") ?? .gmt
+
+    private static let holidays: Set<String> = [
+        "2025-01-01", "2025-01-20", "2025-02-17", "2025-04-18", "2025-05-26",
+        "2025-06-19", "2025-07-04", "2025-09-01", "2025-11-27", "2025-12-25",
+        "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
+        "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+        "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+        "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+        "2027-12-31",
+        "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19",
+        "2028-07-04", "2028-09-04", "2028-11-23", "2028-12-25",
+        "2029-01-01", "2029-01-15", "2029-02-19", "2029-03-30", "2029-05-28",
+        "2029-06-19", "2029-07-04", "2029-09-03", "2029-11-22", "2029-12-25",
+        "2030-01-01", "2030-01-21", "2030-02-18", "2030-04-19", "2030-05-27",
+        "2030-06-19", "2030-07-04", "2030-09-02", "2030-11-28", "2030-12-25",
+    ]
+
+    /// Regular session ends at 1:00 PM Eastern.
+    private static let earlyCloses: Set<String> = [
+        "2025-07-03", "2025-11-28", "2025-12-24",
+        "2026-11-27", "2026-12-24",
+        "2027-11-26",
+        "2028-07-03", "2028-11-24",
+        "2029-07-03", "2029-11-23", "2029-12-24",
+        "2030-07-03", "2030-11-29", "2030-12-24",
+    ]
+
+    static func isOpenDay(_ date: Date = Date()) -> Bool {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let weekday = calendar.component(.weekday, from: date)
+        if weekday == 1 || weekday == 7 { return false }
+        return !holidays.contains(dayKey(date))
+    }
+
+    static func isRegularSessionOpen(_ date: Date = Date()) -> Bool {
+        guard isOpenDay(date) else { return false }
+        let minutes = minutesSinceMidnight(date)
+        return minutes >= (9 * 60 + 30) && minutes < closeMinutes(on: date)
+    }
+
+    /// Hourly while the session is open, plus one refresh just after the close.
+    static func shouldRefresh(_ date: Date = Date()) -> Bool {
+        guard isOpenDay(date) else { return false }
+        let minutes = minutesSinceMidnight(date)
+        return minutes >= (9 * 60 + 30) && minutes <= closeMinutes(on: date) + 10
+    }
+
+    static func statusText(_ date: Date = Date()) -> String {
+        if isRegularSessionOpen(date) {
+            return "Market open · updates every hour"
+        }
+        if isOpenDay(date) {
+            return "Market closed for today · showing the last session"
+        }
+        return "Market closed · showing the last session"
+    }
+
+    /// Seconds until the next hourly refresh, or until the next session opens.
+    static func secondsUntilNextRefresh(_ date: Date = Date()) -> TimeInterval {
+        if isRegularSessionOpen(date) {
+            let close = sessionClose(on: date)
+            let hourLater = date.addingTimeInterval(60 * 60)
+            let target = min(hourLater, close.addingTimeInterval(60))
+            return max(30, target.timeIntervalSince(date))
+        }
+        let nextOpen = nextSessionOpen(after: date)
+        return max(60, nextOpen.timeIntervalSince(date))
+    }
+
+    private static func sessionClose(on date: Date) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let closeHour = closeMinutes(on: date) / 60
+        return calendar.date(bySettingHour: closeHour, minute: 0, second: 0, of: date) ?? date
+    }
+
+    private static func closeMinutes(on date: Date) -> Int {
+        earlyCloses.contains(dayKey(date)) ? 13 * 60 : 16 * 60
+    }
+
+    private static func nextSessionOpen(after date: Date) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        var day = calendar.startOfDay(for: date)
+        for _ in 0..<14 {
+            if isOpenDay(day) {
+                let open = calendar.date(bySettingHour: 9, minute: 30, second: 0, of: day) ?? day
+                if open > date { return open }
+            }
+            day = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
+        }
+        return date.addingTimeInterval(60 * 60)
+    }
+
+    private static func dayKey(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    private static func minutesSinceMidnight(_ date: Date) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+}
+
+/// Saved tickers, cached charts, and the hourly market-day refresh.
+@MainActor
+final class StockBoard: ObservableObject {
+    static let shared = StockBoard()
+
+    @Published private(set) var tickers: [String] = []
+    @Published private(set) var quotes: [String: StockQuote] = [:]
+    @Published private(set) var isLoading = false
+    @Published private(set) var lastError: String?
+    @Published var draftTicker = ""
+
+    private let tickersKey = "dagomail.stocks.tickers"
+    private let cacheKey = "dagomail.stocks.cache"
+    private var refreshLoop: Task<Void, Never>?
+    private var started = false
+
+    private init() {
+        tickers = UserDefaults.standard.stringArray(forKey: tickersKey) ?? []
+        if let data = UserDefaults.standard.data(forKey: cacheKey),
+           let cached = try? JSONDecoder().decode([StockQuote].self, from: data) {
+            quotes = Dictionary(uniqueKeysWithValues: cached.map { ($0.symbol, $0) })
+        }
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        refreshLoop = Task { [weak self] in
+            await self?.refreshAll()
+            while !Task.isCancelled {
+                let wait = StockMarketCalendar.secondsUntilNextRefresh()
+                let nanos = UInt64(wait * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: nanos)
+                guard !Task.isCancelled else { return }
+                if StockMarketCalendar.shouldRefresh() {
+                    await self?.refreshAll()
+                }
+            }
+        }
+    }
+
+    func addDraftTicker() {
+        addTicker(draftTicker)
+        draftTicker = ""
+    }
+
+    func addTicker(_ raw: String) {
+        guard let symbol = Self.normalizedSymbol(raw) else {
+            lastError = "Enter a ticker such as AAPL."
+            return
+        }
+        lastError = nil
+        if !tickers.contains(symbol) {
+            tickers.append(symbol)
+            saveTickers()
+        }
+        Task { await refresh(symbol) }
+    }
+
+    func removeTicker(_ symbol: String) {
+        tickers.removeAll { $0 == symbol }
+        quotes[symbol] = nil
+        saveTickers()
+        saveCache()
+    }
+
+    func refreshAll() async {
+        guard !tickers.isEmpty else { return }
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        for symbol in tickers {
+            await refresh(symbol)
+        }
+    }
+
+    func refresh(_ symbol: String) async {
+        do {
+            let quote = try await StockQuoteClient.fetch(symbol)
+            quotes[symbol] = quote
+            lastError = nil
+            saveCache()
+        } catch {
+            var failed = quotes[symbol] ?? StockQuote(
+                symbol: symbol,
+                name: symbol,
+                currency: "USD",
+                price: 0,
+                previousClose: 0,
+                dayHigh: 0,
+                dayLow: 0,
+                points: [],
+                updatedAt: Date(),
+                error: nil
+            )
+            failed.error = error.localizedDescription
+            failed.updatedAt = Date()
+            quotes[symbol] = failed
+        }
+    }
+
+    static func normalizedSymbol(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !trimmed.isEmpty, trimmed.count <= 12 else { return nil }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".-"))
+        guard trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        return trimmed
+    }
+
+    private func saveTickers() {
+        UserDefaults.standard.set(tickers, forKey: tickersKey)
+    }
+
+    private func saveCache() {
+        let cached = tickers.compactMap { quotes[$0] }
+        if let data = try? JSONEncoder().encode(cached) {
+            UserDefaults.standard.set(data, forKey: cacheKey)
+        }
+    }
+}
+
+private enum StockQuoteClient {
+    static func fetch(_ symbol: String) async throws -> StockQuote {
+        let encoded = symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol
+        var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)")
+        components?.queryItems = [
+            URLQueryItem(name: "interval", value: "60m"),
+            URLQueryItem(name: "range", value: "5d"),
+            URLQueryItem(name: "includePrePost", value: "false"),
+        ]
+        guard let url = components?.url else {
+            throw StockQuoteError.badSymbol
+        }
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 404 {
+                throw StockQuoteError.unknownSymbol
+            }
+            if !(200..<300).contains(http.statusCode) {
+                throw StockQuoteError.badResponse
+            }
+        }
+        let decoded = try JSONDecoder().decode(YahooChartResponse.self, from: data)
+        if let message = decoded.chart.error?.description, !message.isEmpty {
+            throw StockQuoteError.message(message)
+        }
+        guard let result = decoded.chart.result?.first else {
+            throw StockQuoteError.unknownSymbol
+        }
+        let meta = result.meta
+        let timestamps = result.timestamp ?? []
+        let closes = result.indicators.quote.first?.close ?? []
+        var points: [StockPoint] = []
+        let count = min(timestamps.count, closes.count)
+        for index in 0..<count {
+            guard let close = closes[index] else { continue }
+            points.append(StockPoint(time: Date(timeIntervalSince1970: TimeInterval(timestamps[index])), price: close))
+        }
+        let sessionPoints = latestSession(points)
+        let price = meta.regularMarketPrice ?? sessionPoints.last?.price ?? 0
+        let previous = meta.previousClose ?? meta.chartPreviousClose ?? price
+        let prices = sessionPoints.map(\.price)
+        return StockQuote(
+            symbol: (meta.symbol ?? symbol).uppercased(),
+            name: meta.shortName ?? meta.longName ?? symbol,
+            currency: meta.currency ?? "USD",
+            price: price,
+            previousClose: previous,
+            dayHigh: meta.regularMarketDayHigh ?? prices.max() ?? price,
+            dayLow: meta.regularMarketDayLow ?? prices.min() ?? price,
+            points: sessionPoints,
+            updatedAt: Date(),
+            error: nil
+        )
+    }
+
+    /// Keep the latest trading day's hourly points for the graph.
+    private static func latestSession(_ points: [StockPoint]) -> [StockPoint] {
+        guard let last = points.last else { return [] }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = StockMarketCalendar.timeZone
+        return points.filter { calendar.isDate($0.time, inSameDayAs: last.time) }
+    }
+}
+
+private enum StockQuoteError: LocalizedError {
+    case badSymbol
+    case badResponse
+    case unknownSymbol
+    case message(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .badSymbol: return "That ticker could not be read."
+        case .badResponse: return "The quote service did not answer."
+        case .unknownSymbol: return "No quote was found for that ticker."
+        case .message(let text): return text
+        }
+    }
+}
+
+private struct YahooChartResponse: Decodable {
+    var chart: YahooChart
+}
+
+private struct YahooChart: Decodable {
+    var result: [YahooChartResult]?
+    var error: YahooChartError?
+}
+
+private struct YahooChartError: Decodable {
+    var description: String?
+}
+
+private struct YahooChartResult: Decodable {
+    var meta: YahooChartMeta
+    var timestamp: [Int]?
+    var indicators: YahooChartIndicators
+}
+
+private struct YahooChartMeta: Decodable {
+    var symbol: String?
+    var shortName: String?
+    var longName: String?
+    var currency: String?
+    var regularMarketPrice: Double?
+    var previousClose: Double?
+    var chartPreviousClose: Double?
+    var regularMarketDayHigh: Double?
+    var regularMarketDayLow: Double?
+}
+
+private struct YahooChartIndicators: Decodable {
+    var quote: [YahooChartQuote]
+}
+
+private struct YahooChartQuote: Decodable {
+    var close: [Double?]?
+}
