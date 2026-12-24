@@ -9,6 +9,7 @@ struct AltirraView: View {
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var session = AltirraSession()
+    @State private var uploadDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,6 +50,8 @@ struct AltirraView: View {
                     .frame(height: 1)
             }
 
+            romUploadArea
+
             if let message = session.errorMessage {
                 Text(message)
                     .font(appearance.uiFont)
@@ -58,10 +61,60 @@ struct AltirraView: View {
             } else {
                 AltirraWebView(session: session, isActive: isWorkspaceVisible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay {
+                        if session.screenDropTargeted {
+                            dropHighlight("Drop the ROM to open it")
+                        }
+                    }
             }
         }
         .background(appearance.windowBackground)
         .onAppear { session.start() }
+    }
+
+    private var romUploadArea: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.and.arrow.down")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(appearance.mailboxIconColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(session.romStatus ?? "Drop a ROM onto the screen, or upload one here.")
+                    .font(appearance.uiFont)
+                    .lineLimit(1)
+                Text("Cartridge, disk, cassette, or program files")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Button("Upload ROM…") {
+                session.chooseROM()
+            }
+            .disabled(session.pageURL == nil)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(uploadDropTargeted ? appearance.mailboxIconColor.opacity(0.16) : appearance.themeTemplate.chromeBackground)
+        .overlay {
+            RoundedRectangle(cornerRadius: 0)
+                .stroke(uploadDropTargeted ? appearance.mailboxIconColor : appearance.themeTemplate.hairline, lineWidth: uploadDropTargeted ? 2 : 1)
+        }
+        .onDrop(of: [.fileURL], isTargeted: $uploadDropTargeted) { providers in
+            session.openDroppedProviders(providers)
+        }
+        .help("Upload a ROM, or drop one onto this area")
+    }
+
+    private func dropHighlight(_ text: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.45)
+            Text(text)
+                .font(appearance.uiFontHeadline)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color.black.opacity(0.55))
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -70,9 +123,13 @@ final class AltirraSession: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published private(set) var pageURL: URL?
+    @Published private(set) var romStatus: String?
+    @Published var screenDropTargeted = false
 
     weak var webView: WKWebView?
     private let server = AltirraLocalServer()
+    private var pendingROM: (name: String, data: Data)?
+    private var pageReady = false
 
     func start() {
         guard pageURL == nil, errorMessage == nil else { return }
@@ -109,9 +166,168 @@ final class AltirraSession: ObservableObject {
 
     func reload() {
         guard let webView, let pageURL else { return }
+        pageReady = false
         isLoading = true
         webView.load(URLRequest(url: pageURL))
     }
+
+    func notePageLoading() {
+        pageReady = false
+    }
+
+    func notePageReady() {
+        pageReady = false
+        installROMBridge { [weak self] in
+            guard let self else { return }
+            self.pageReady = true
+            if let pendingROM = self.pendingROM {
+                self.pendingROM = nil
+                self.openROM(named: pendingROM.name, data: pendingROM.data)
+            }
+        }
+    }
+
+    func chooseROM() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose an Atari ROM, disk, cassette, or program"
+        panel.prompt = "Open"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openROM(at: url)
+    }
+
+    func openDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier("public.file-url") }) else {
+            romStatus = "Drop a ROM file onto the screen or the upload area."
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: "public.file-url", options: nil) { item, _ in
+            let url: URL?
+            if let data = item as? Data {
+                url = URL(dataRepresentation: data, relativeTo: nil)
+            } else if let value = item as? URL {
+                url = value
+            } else if let value = item as? NSURL {
+                url = value as URL
+            } else {
+                url = nil
+            }
+            Task { @MainActor in
+                guard let url else {
+                    self.romStatus = "That drop did not include a file."
+                    return
+                }
+                self.openROM(at: url)
+            }
+        }
+        return true
+    }
+
+    func openROM(at url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        guard Self.isROMURL(url) else {
+            romStatus = "\(url.lastPathComponent) is not an Atari ROM, disk, cassette, or program."
+            return
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            guard data.count <= 64 * 1024 * 1024 else {
+                romStatus = "\(url.lastPathComponent) is too large to open."
+                return
+            }
+            openROM(named: url.lastPathComponent, data: data)
+        } catch {
+            romStatus = "Could not read \(url.lastPathComponent)."
+        }
+    }
+
+    private func openROM(named name: String, data: Data) {
+        guard pageReady, let webView else {
+            pendingROM = (name, data)
+            romStatus = "Opening \(name) when the emulator is ready…"
+            return
+        }
+        romStatus = "Opening \(name)…"
+        let payload = data.base64EncodedString()
+        webView.callAsyncJavaScript(
+            "return await window.dagoMailOpenROM(name, base64)",
+            arguments: ["name": name, "base64": payload],
+            in: nil,
+            in: .page
+        ) { [weak self] result in
+            Task { @MainActor in
+                switch result {
+                case .success(let value):
+                    let text = (value as? String) ?? "Opened \(name)"
+                    self?.romStatus = text
+                case .failure(let error):
+                    self?.romStatus = "Could not open \(name). \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func installROMBridge(completion: @escaping () -> Void) {
+        guard let webView else {
+            completion()
+            return
+        }
+        webView.evaluateJavaScript(Self.romBridgeScript) { _, _ in
+            Task { @MainActor in
+                completion()
+            }
+        }
+    }
+
+    private static func isROMURL(_ url: URL) -> Bool {
+        let allowed: Set<String> = [
+            "xex", "com", "exe", "atr", "atx", "xfd", "pro", "dcm",
+            "cas", "wav", "car", "a52", "hyb", "rom", "bin", "zip"
+        ]
+        return allowed.contains(url.pathExtension.lowercased())
+    }
+
+    /// Writes the dropped or uploaded file into the emulator and boots it.
+    private static let romBridgeScript = """
+    window.dagoMailOpenROM = async function(name, base64) {
+      const safe = String(name || 'rom').replace(/[^A-Za-z0-9._-]+/g, '_');
+      const dot = safe.lastIndexOf('.');
+      const ext = dot >= 0 ? safe.slice(dot + 1).toLowerCase() : '';
+      const folders = {
+        xex: 'games', com: 'games', exe: 'games',
+        atr: 'disks', atx: 'disks', xfd: 'disks', pro: 'disks', dcm: 'disks',
+        cas: 'cassettes', wav: 'cassettes',
+        car: 'cartridges', a52: 'cartridges', hyb: 'cartridges',
+        rom: 'cartridges', bin: 'cartridges',
+        zip: 'archives'
+      };
+      const folder = folders[ext];
+      if (!folder) return safe + ' is not an Atari ROM.';
+      const start = Date.now();
+      while (!(window.Module && Module.FS && Module._ATWasmOnFileUploaded)) {
+        if (Date.now() - start > 20000) return 'The emulator is not ready yet.';
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const dir = '/home/web_user/' + folder;
+      try { Module.FS.mkdirTree(dir); } catch (e) {}
+      const path = dir + '/' + safe;
+      Module.FS.writeFile(path, bytes);
+      const len = Module.lengthBytesUTF8(path) + 1;
+      const cstr = Module._malloc(len);
+      Module.stringToUTF8(path, cstr, len);
+      Module._ATWasmOnFileUploaded(cstr, 1);
+      Module._free(cstr);
+      return 'Opened ' + safe;
+    };
+    """
 
     private static var bundledRoot: URL? {
         let candidates = [
@@ -251,6 +467,53 @@ final class AltirraLocalServer {
     }
 }
 
+/// WKWebView does not always deliver Finder file drops to the page, so the screen accepts the ROM itself.
+private final class AltirraDropWebView: WKWebView {
+    var onDropROMs: (([URL]) -> Void)?
+    var onDropTargeted: ((Bool) -> Void)?
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepted = !fileURLs(from: sender).isEmpty
+        onDropTargeted?(accepted)
+        return accepted ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        fileURLs(from: sender).isEmpty ? [] : .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onDropTargeted?(false)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onDropTargeted?(false)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onDropTargeted?(false)
+        let urls = fileURLs(from: sender)
+        guard !urls.isEmpty else { return false }
+        onDropROMs?(urls)
+        return true
+    }
+
+    private func fileURLs(from sender: NSDraggingInfo) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+    }
+}
+
 private enum AltirraServerError: LocalizedError {
     case missingPort
 
@@ -269,7 +532,15 @@ private struct AltirraWebView: NSViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
 
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = AltirraDropWebView(frame: .zero, configuration: config)
+        webView.onDropROMs = { [weak session] urls in
+            for url in urls {
+                session?.openROM(at: url)
+            }
+        }
+        webView.onDropTargeted = { [weak session] targeted in
+            session?.screenDropTargeted = targeted
+        }
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
         webView.isHidden = !isActive
@@ -285,6 +556,16 @@ private struct AltirraWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         session.webView = webView
         context.coordinator.session = session
+        if let dropView = webView as? AltirraDropWebView {
+            dropView.onDropROMs = { [weak session] urls in
+                for url in urls {
+                    session?.openROM(at: url)
+                }
+            }
+            dropView.onDropTargeted = { [weak session] targeted in
+                session?.screenDropTargeted = targeted
+            }
+        }
         if webView.isHidden == isActive {
             webView.isHidden = !isActive
         }
@@ -307,10 +588,12 @@ private struct AltirraWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             session.isLoading = true
+            session.notePageLoading()
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             session.isLoading = false
+            session.notePageReady()
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
