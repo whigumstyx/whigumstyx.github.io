@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-24-dagomail-v338-stock-tabs
+DagoMail build stamp: 2026-12-24-dagomail-v339-daily-tab

@@ -197,14 +197,28 @@ private struct StockQuoteCard: View {
     let quote: StockQuote?
     let onRemove: () -> Void
 
+    private enum GraphRange: String {
+        case day = "Daily"
+        case year = "Year"
+    }
+
+    @State private var graphRange: GraphRange = .day
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             titleRow
-            if let quote, quote.price > 0 || !quote.points.isEmpty {
+            if let quote, quote.price > 0 || !quote.points.isEmpty || !(quote.dayPoints ?? []).isEmpty {
                 priceRow(quote)
-                StockPriceChart(points: quote.points, previousClose: quote.points.first?.price ?? quote.previousClose)
-                    .frame(minHeight: 220, idealHeight: 280, maxHeight: 360)
-                yearRow(quote)
+                graphTabs
+                StockPriceChart(
+                    points: visiblePoints(quote),
+                    previousClose: graphRange == .day ? quote.previousClose : (quote.points.first?.price ?? quote.previousClose),
+                    showsClock: graphRange == .day
+                )
+                .frame(minHeight: 220, idealHeight: 280, maxHeight: 360)
+                if graphRange == .year {
+                    yearRow(quote)
+                }
                 rangeRow(quote)
                 sectorLine(quote)
                 footer(quote)
@@ -230,6 +244,43 @@ private struct StockQuoteCard: View {
             Rectangle()
                 .stroke(ForecastPalette.line, lineWidth: 0.8)
         )
+    }
+
+    private var graphTabs: some View {
+        HStack(spacing: 8) {
+            graphTab(.day)
+            graphTab(.year)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func graphTab(_ range: GraphRange) -> some View {
+        let selected = graphRange == range
+        let shape = FolderTabShape()
+        return Button {
+            graphRange = range
+        } label: {
+            Text(range.rawValue)
+                .font(.system(size: 11, weight: selected ? .semibold : .regular, design: .monospaced))
+                .foregroundStyle(selected ? ForecastPalette.ink : ForecastPalette.muted)
+                .padding(.leading, FolderTabShape.defaultFlare + 8)
+                .padding(.trailing, FolderTabShape.defaultFlare + 8)
+                .padding(.vertical, 6)
+                .background {
+                    ZStack {
+                        shape.fill(ForecastPalette.panel)
+                        shape.fill(selected ? ForecastPalette.cyan.opacity(0.16) : ForecastPalette.cyan.opacity(0.05))
+                        shape.stroke(selected ? ForecastPalette.cyan : ForecastPalette.line, lineWidth: selected ? 1.4 : 0.8)
+                    }
+                }
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .help(range == .day ? "Show today's performance" : "Show the past year")
+    }
+
+    private func visiblePoints(_ quote: StockQuote) -> [StockPoint] {
+        graphRange == .day ? (quote.dayPoints ?? []) : quote.points
     }
 
     private var titleRow: some View {
@@ -278,9 +329,9 @@ private struct StockQuoteCard: View {
     }
 
     private func rangeRow(_ quote: StockQuote) -> some View {
-        let prices = quote.points.map(\.price)
-        let low = prices.min() ?? quote.dayLow
-        let high = prices.max() ?? quote.dayHigh
+        let prices = visiblePoints(quote).map(\.price)
+        let low = graphRange == .day ? min(quote.dayLow, prices.min() ?? quote.dayLow) : (prices.min() ?? quote.dayLow)
+        let high = graphRange == .day ? max(quote.dayHigh, prices.max() ?? quote.dayHigh) : (prices.max() ?? quote.dayHigh)
         let span = max(0.0001, high - low)
         let left = ((quote.price - low) / span) * 100
         return VStack(alignment: .leading, spacing: 4) {
@@ -476,6 +527,7 @@ private struct StockRangeBar: View {
 private struct StockPriceChart: View {
     let points: [StockPoint]
     let previousClose: Double
+    var showsClock: Bool = false
 
     var body: some View {
         GeometryReader { geo in
@@ -504,9 +556,9 @@ private struct StockPriceChart: View {
             .overlay(alignment: .bottomLeading) {
                 if let first = points.first, let last = points.last {
                     HStack {
-                        Text(dateText(first.time))
+                        Text(labelText(first.time))
                         Spacer(minLength: 0)
-                        Text(dateText(last.time))
+                        Text(labelText(last.time))
                     }
                     .font(.system(size: 8, design: .monospaced))
                     .foregroundStyle(ForecastPalette.muted)
@@ -584,10 +636,10 @@ private struct StockPriceChart: View {
         return ChartPlot(line: line, baseline: min(size.height - 2, max(2, baseline)))
     }
 
-    private func dateText(_ date: Date) -> String {
+    private func labelText(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = StockMarketCalendar.timeZone
-        formatter.dateFormat = "MMM d, yyyy"
+        formatter.dateFormat = showsClock ? "h:mm a" : "MMM d, yyyy"
         return formatter.string(from: date)
     }
 }

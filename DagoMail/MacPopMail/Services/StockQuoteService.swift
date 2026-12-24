@@ -16,7 +16,10 @@ struct StockQuote: Identifiable, Hashable, Codable {
     var previousClose: Double
     var dayHigh: Double
     var dayLow: Double
+    /// Daily closes from one year ago through today.
     var points: [StockPoint]
+    /// Intraday prices for the current or latest market session. Missing on quotes cached before the Daily tab.
+    var dayPoints: [StockPoint]? = nil
     var updatedAt: Date
     var error: String?
     /// Yahoo sector name, such as Technology. Missing on quotes cached before sector comparison.
@@ -348,7 +351,7 @@ final class StockBoard: ObservableObject {
         guard !symbols.isEmpty else { return }
         for symbol in symbols.sorted() {
             do {
-                let quote = try await StockQuoteClient.fetch(symbol)
+                let quote = try await StockQuoteClient.fetch(symbol, includeDay: false)
                 sectorAverages[symbol] = quote
             } catch {
                 continue
@@ -417,12 +420,55 @@ private enum StockQuoteClient {
         return sector.isEmpty ? nil : sector
     }
 
-    static func fetch(_ symbol: String) async throws -> StockQuote {
+    static func fetch(_ symbol: String, includeDay: Bool = true) async throws -> StockQuote {
+        let year = try await chart(symbol, interval: "1d", range: "1y")
+        let yearPoints = pastYear(year.points, currentPrice: year.meta.regularMarketPrice)
+        let price = year.meta.regularMarketPrice ?? yearPoints.last?.price ?? 0
+        // A 1-year chart's chartPreviousClose is about a year ago, so the day change uses the prior daily close.
+        let previous = year.meta.previousClose ?? priorClose(in: yearPoints, currentPrice: price) ?? price
+        var dayPoints: [StockPoint] = []
+        if includeDay {
+            dayPoints = (try? await sessionPoints(symbol, currentPrice: price)) ?? []
+        }
+        return StockQuote(
+            symbol: (year.meta.symbol ?? symbol).uppercased(),
+            name: year.meta.shortName ?? year.meta.longName ?? symbol,
+            currency: year.meta.currency ?? "USD",
+            price: price,
+            previousClose: previous,
+            dayHigh: year.meta.regularMarketDayHigh ?? price,
+            dayLow: year.meta.regularMarketDayLow ?? price,
+            points: yearPoints,
+            dayPoints: dayPoints,
+            updatedAt: Date(),
+            error: nil
+        )
+    }
+
+    /// Today's session, or the latest session when today's prices are not in yet.
+    private static func sessionPoints(_ symbol: String, currentPrice: Double) async throws -> [StockPoint] {
+        let today = try await chart(symbol, interval: "5m", range: "1d")
+        var points = today.points
+        if points.isEmpty {
+            let recent = try await chart(symbol, interval: "5m", range: "5d")
+            points = latestSession(recent.points)
+        }
+        if currentPrice > 0 {
+            if let last = points.last {
+                points[points.count - 1] = StockPoint(time: last.time, price: currentPrice)
+            } else {
+                points = [StockPoint(time: Date(), price: currentPrice)]
+            }
+        }
+        return points
+    }
+
+    private static func chart(_ symbol: String, interval: String, range: String) async throws -> (meta: YahooChartMeta, points: [StockPoint]) {
         let encoded = symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol
         var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)")
         components?.queryItems = [
-            URLQueryItem(name: "interval", value: "1d"),
-            URLQueryItem(name: "range", value: "1y"),
+            URLQueryItem(name: "interval", value: interval),
+            URLQueryItem(name: "range", value: range),
             URLQueryItem(name: "includePrePost", value: "false"),
         ]
         guard let url = components?.url else {
@@ -446,7 +492,6 @@ private enum StockQuoteClient {
         guard let result = decoded.chart.result?.first else {
             throw StockQuoteError.unknownSymbol
         }
-        let meta = result.meta
         let timestamps = result.timestamp ?? []
         let closes = result.indicators.quote.first?.close ?? []
         var points: [StockPoint] = []
@@ -455,22 +500,15 @@ private enum StockQuoteClient {
             guard let close = closes[index] else { continue }
             points.append(StockPoint(time: Date(timeIntervalSince1970: TimeInterval(timestamps[index])), price: close))
         }
-        let yearPoints = pastYear(points, currentPrice: meta.regularMarketPrice)
-        let price = meta.regularMarketPrice ?? yearPoints.last?.price ?? 0
-        // A 1-year chart's chartPreviousClose is about a year ago, so the day change uses the prior daily close.
-        let previous = meta.previousClose ?? priorClose(in: yearPoints, currentPrice: price) ?? price
-        return StockQuote(
-            symbol: (meta.symbol ?? symbol).uppercased(),
-            name: meta.shortName ?? meta.longName ?? symbol,
-            currency: meta.currency ?? "USD",
-            price: price,
-            previousClose: previous,
-            dayHigh: meta.regularMarketDayHigh ?? price,
-            dayLow: meta.regularMarketDayLow ?? price,
-            points: yearPoints,
-            updatedAt: Date(),
-            error: nil
-        )
+        return (result.meta, points)
+    }
+
+    /// Keep the latest trading day's prices for the daily graph.
+    private static func latestSession(_ points: [StockPoint]) -> [StockPoint] {
+        guard let last = points.last else { return [] }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = StockMarketCalendar.timeZone
+        return points.filter { calendar.isDate($0.time, inSameDayAs: last.time) }
     }
 
     /// Daily closes from one year ago through the current date.
