@@ -80,7 +80,7 @@ struct AltirraView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.romStatus ?? "Drop a ROM onto the screen, or upload one here.")
                     .font(appearance.uiFont)
-                    .lineLimit(1)
+                    .lineLimit(3)
                 Text("Cartridge, disk, cassette, or program files")
                     .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
@@ -192,7 +192,7 @@ final class AltirraSession: ObservableObject {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choose an Atari ROM, disk, cassette, or program"
+        panel.message = "Choose an Atari disk, cartridge, cassette, or program"
         panel.prompt = "Open"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         openROM(at: url)
@@ -230,17 +230,20 @@ final class AltirraSession: ObservableObject {
         defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
         }
-        guard Self.isROMURL(url) else {
-            romStatus = "\(url.lastPathComponent) is not an Atari ROM, disk, cassette, or program."
-            return
-        }
         do {
             let data = try Data(contentsOf: url)
             guard data.count <= 64 * 1024 * 1024 else {
                 romStatus = "\(url.lastPathComponent) is too large to open."
                 return
             }
-            openROM(named: url.lastPathComponent, data: data)
+            switch Self.classify(url, data: data) {
+            case .trainer:
+                romStatus = "\(url.lastPathComponent) is a cheat file, not the game. Open the disk, cartridge, or program file instead, such as a .atr, .rom, .bin, .car, or .xex file."
+            case .unsupported:
+                romStatus = "\(url.lastPathComponent) is not an Atari disk, cartridge, cassette, or program."
+            case .boot(let name):
+                openROM(named: name, data: data)
+            }
         } catch {
             romStatus = "Could not read \(url.lastPathComponent)."
         }
@@ -284,12 +287,55 @@ final class AltirraSession: ObservableObject {
         }
     }
 
-    private static func isROMURL(_ url: URL) -> Bool {
-        let allowed: Set<String> = [
-            "xex", "com", "exe", "atr", "atx", "xfd", "pro", "dcm",
-            "cas", "wav", "car", "a52", "hyb", "rom", "bin", "zip"
+    private enum AtariLoad {
+        case boot(String)
+        case trainer
+        case unsupported
+    }
+
+    /// Recognizes a game from its contents, so a renamed file still opens.
+    /// A .a8t file is an Atari800Win cheat file unless the bytes are a game image.
+    private static func classify(_ url: URL, data: Data) -> AtariLoad {
+        if data.starts(with: [0x41, 0x38, 0x54, 0x01]) {
+            return .trainer
+        }
+        let stem = url.deletingPathExtension().lastPathComponent
+        if let detected = detectedExtension(data) {
+            return .boot(stem + "." + detected)
+        }
+        let ext = url.pathExtension.lowercased()
+        let known: Set<String> = [
+            "xex", "com", "exe", "obx", "atr", "atx", "xfd", "pro", "dcm",
+            "cas", "wav", "car", "cart", "a52", "hyb", "rom", "bin", "zip"
         ]
-        return allowed.contains(url.pathExtension.lowercased())
+        if known.contains(ext) {
+            return .boot(url.lastPathComponent)
+        }
+        if cartridgeSizes.contains(data.count) {
+            return .boot(stem + ".rom")
+        }
+        return .unsupported
+    }
+
+    private static let cartridgeSizes: Set<Int> = [
+        2_048, 4_096, 8_192, 16_384, 32_768, 40_960, 65_536,
+        131_072, 262_144, 524_288, 1_048_576
+    ]
+
+    private static func detectedExtension(_ data: Data) -> String? {
+        if data.starts(with: [0x96, 0x02]) { return "atr" }
+        if data.starts(with: Array("AT8X".utf8)) { return "atx" }
+        if data.starts(with: Array("CART".utf8)) { return "car" }
+        if data.starts(with: Array("FUJI".utf8)) { return "cas" }
+        if data.starts(with: [0xFF, 0xFF]) { return "xex" }
+        if data.starts(with: [0x50, 0x4B]) { return "zip" }
+        if data.count >= 12, data.starts(with: Array("RIFF".utf8)), data[8..<12].elementsEqual(Array("WAVE".utf8)) {
+            return "wav"
+        }
+        if data.count >= 16, data[2] == 0x50, data[3] == 0x32 || data[3] == 0x33 {
+            return "pro"
+        }
+        return nil
     }
 
     /// Writes the dropped or uploaded file into the emulator and boots it.
@@ -299,10 +345,10 @@ final class AltirraSession: ObservableObject {
       const dot = safe.lastIndexOf('.');
       const ext = dot >= 0 ? safe.slice(dot + 1).toLowerCase() : '';
       const folders = {
-        xex: 'games', com: 'games', exe: 'games',
+        xex: 'games', com: 'games', exe: 'games', obx: 'games',
         atr: 'disks', atx: 'disks', xfd: 'disks', pro: 'disks', dcm: 'disks',
         cas: 'cassettes', wav: 'cassettes',
-        car: 'cartridges', a52: 'cartridges', hyb: 'cartridges',
+        car: 'cartridges', cart: 'cartridges', a52: 'cartridges', hyb: 'cartridges',
         rom: 'cartridges', bin: 'cartridges',
         zip: 'archives'
       };
