@@ -1,0 +1,6 @@
+{
+  "_comment": "Generic standalone AltirraSDL WASM host config. Override with -DALTIRRA_WASM_HOST_CONFIG=/path/config.json for a deployment integration.",
+  "deploymentMode": "standalone",
+  "enableLobbyBroker": false,
+  "gamePacks": []
+}
