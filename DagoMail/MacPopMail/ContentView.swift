@@ -14,6 +14,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case map = "Map"
     case altirra = "Altirra"
     case pdf = "PDF"
+    case documents = "Documents"
     case stocks = "Stocks"
 
     var id: String { rawValue }
@@ -30,6 +31,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .map: return "map.fill"
         case .altirra: return "desktopcomputer"
         case .pdf: return "doc.richtext"
+        case .documents: return "doc.on.doc"
         case .stocks: return "chart.line.uptrend.xyaxis"
         }
     }
@@ -46,6 +48,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .map: return "Search address"
         case .altirra: return "Altirra"
         case .pdf: return "Find in PDF"
+        case .documents: return "Search files"
         case .stocks: return "Add ticker"
         }
     }
@@ -381,6 +384,12 @@ struct ContentView: View {
                     }
                     workspaceLayer(.pdf) {
                         PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
+                    }
+                    workspaceLayer(.documents) {
+                        OfficeWorkspaceView(
+                            isWorkspaceVisible: isShowingBuiltin(.documents),
+                            searchText: searchText
+                        )
                     }
                     workspaceLayer(.stocks) {
                         StocksView()

@@ -1,0 +1,607 @@
+import AppKit
+import CoreText
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Word processor and spreadsheet on one top tab, with a file-search column on the right.
+struct OfficeWorkspaceView: View {
+    var isWorkspaceVisible: Bool = true
+    var searchText: String = ""
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @StateObject private var library = OfficeFileLibrary()
+    @AppStorage("dagomail.office.selectedEditor") private var selectedRaw = OfficeEditor.word.rawValue
+    @AppStorage("dagomail.office.filesColumnExpanded") private var filesExpanded = true
+    @State private var columnWidth: CGFloat = 240
+
+    private var selected: OfficeEditor {
+        OfficeEditor(rawValue: selectedRaw) ?? .word
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                editorTabBar
+                ZStack {
+                    WordProcessorView(isWorkspaceVisible: isWorkspaceVisible && selected == .word)
+                        .opacity(selected == .word ? 1 : 0)
+                        .allowsHitTesting(selected == .word)
+                        .accessibilityHidden(selected != .word)
+                    SpreadsheetView(isWorkspaceVisible: isWorkspaceVisible && selected == .spreadsheet)
+                        .opacity(selected == .spreadsheet ? 1 : 0)
+                        .allowsHitTesting(selected == .spreadsheet)
+                        .accessibilityHidden(selected != .spreadsheet)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            filesColumn
+                .overlappingRightSidebar(stackOrder: 1)
+        }
+        .background(appearance.windowBackground)
+        .onAppear {
+            library.query = searchText
+            library.restoreFolder()
+        }
+        .onChange(of: searchText) { _, newValue in
+            library.query = newValue
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenOfficeFile)) { note in
+            guard let raw = note.userInfo?["path"] as? String else { return }
+            openFile(URL(fileURLWithPath: raw))
+        }
+    }
+
+    private var editorTabBar: some View {
+        HStack(spacing: 0) {
+            OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
+                ForEach(Array(OfficeEditor.allCases.enumerated()), id: \.element.id) { index, editor in
+                    editorTab(editor)
+                        .zIndex(Double(OfficeEditor.allCases.count - index))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 10)
+        .padding(.top, 8)
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private func editorTab(_ editor: OfficeEditor) -> some View {
+        let active = selected == editor
+        let shape = FolderTabShape()
+        let darkChrome = appearance.preferredColorScheme == .dark
+            || appearance.themeTemplate == .italian
+            || appearance.themeTemplate == .tron
+        let outline = Color(red: 0, green: 122 / 255, blue: 1)
+        let fill: Color = {
+            if active {
+                return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
+            }
+            return Color.primary.opacity(0.1 / 3)
+        }()
+
+        return Button {
+            selectedRaw = editor.rawValue
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: editor.systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(active ? appearance.mailboxIconColor : Color.secondary)
+                Text(editor.title)
+                    .font(appearance.browserTabFont(weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
+                    .lineLimit(1)
+            }
+            .padding(.leading, FolderTabShape.defaultFlare + 6)
+            .padding(.trailing, FolderTabShape.defaultFlare + 10)
+            .padding(.vertical, 8)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(fill)
+                FolderTabOutline()
+                    .stroke(
+                        active ? outline : outline.opacity(0.82),
+                        style: StrokeStyle(lineWidth: active ? 2.25 : 1.5, lineCap: .round, lineJoin: .round)
+                    )
+            }
+        }
+        .folderTabRightShadow()
+        .overlay {
+            ImmediateTabClick(stackOrder: editor == .word ? 2 : 1) {
+                selectedRaw = editor.rawValue
+            }
+        }
+        .help(editor.title)
+    }
+
+    private var filesColumn: some View {
+        let collapsed = max(36, appearance.rightSidebarFontSize + 22)
+        return RightSidebarSlide(
+            isExpanded: filesExpanded,
+            collapsedWidth: collapsed,
+            expandedWidth: columnWidth + 5
+        ) {
+            expandedFilesColumn
+        } collapsed: {
+            collapsedFilesStrip
+        }
+    }
+
+    private var expandedFilesColumn: some View {
+        HStack(spacing: 0) {
+            ColumnResizeHandle(
+                width: $columnWidth,
+                minWidth: 180,
+                maxWidth: 360,
+                growsWithPositiveTranslation: false,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize file search"
+            )
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    EmbeddedSidebarName(
+                        text: "Files",
+                        font: appearance.rightSidebarFont(weight: .semibold)
+                    )
+                    Spacer(minLength: 0)
+                    Button {
+                        withAnimation(RightSidebarMotion.animation) {
+                            filesExpanded = false
+                        }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Close file search")
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+
+                HStack(spacing: 6) {
+                    TextField("Search files", text: $library.query)
+                        .textFieldStyle(.roundedBorder)
+                        .font(appearance.rightSidebarFont())
+                    Button("Folder…") { library.chooseFolder() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 8)
+
+                Text(library.folderName)
+                    .font(appearance.rightSidebarFont(delta: -1))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+
+                Divider().padding(.top, 6)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(library.visibleFiles) { file in
+                            fileRow(file)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+
+                if let status = library.status {
+                    Text(status)
+                        .font(appearance.rightSidebarFont(delta: -1))
+                        .foregroundStyle(.secondary)
+                        .padding(8)
+                }
+            }
+            .frame(width: columnWidth)
+            .frame(maxHeight: .infinity)
+        }
+        .background(appearance.themeTemplate.chromeBackground)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            openDropped(providers)
+        }
+    }
+
+    private var collapsedFilesStrip: some View {
+        Button {
+            withAnimation(RightSidebarMotion.animation) {
+                filesExpanded = true
+            }
+        } label: {
+            VStack(spacing: 12) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .padding(.top, 10)
+                EmbeddedSidebarName(
+                    text: "Files",
+                    font: appearance.rightSidebarFont(weight: .semibold),
+                    vertical: true
+                )
+                .frame(height: 140, alignment: .top)
+                Spacer(minLength: 0)
+            }
+            .frame(width: max(36, appearance.rightSidebarFontSize + 22))
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open file search")
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private func fileRow(_ file: OfficeLibraryFile) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: file.editor.systemImage)
+                .foregroundStyle(appearance.mailboxIconColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(file.name)
+                    .font(appearance.rightSidebarFont())
+                    .lineLimit(1)
+                Text(file.detail)
+                    .font(appearance.rightSidebarFont(delta: -2))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            openFile(file.url)
+        }
+        .onDrag {
+            NSItemProvider(contentsOf: file.url) ?? NSItemProvider()
+        }
+        .help("Double-click to open, or drag the file")
+    }
+
+    private func openFile(_ url: URL) {
+        let editor = OfficeFileKind.editor(for: url)
+        selectedRaw = editor.rawValue
+        NotificationCenter.default.post(
+            name: editor == .word ? .dagoMailOpenWordFile : .dagoMailOpenSheetFile,
+            object: nil,
+            userInfo: ["path": url.path]
+        )
+    }
+
+    private func openDropped(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url: URL?
+            if let data = item as? Data {
+                url = URL(dataRepresentation: data, relativeTo: nil)
+            } else if let value = item as? URL {
+                url = value
+            } else {
+                url = nil
+            }
+            guard let url else { return }
+            DispatchQueue.main.async {
+                openFile(url)
+            }
+        }
+        return true
+    }
+}
+
+enum OfficeEditor: String, CaseIterable, Identifiable {
+    case word
+    case spreadsheet
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .word: return "Word"
+        case .spreadsheet: return "Spreadsheet"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .word: return "doc.text"
+        case .spreadsheet: return "tablecells"
+        }
+    }
+}
+
+enum OfficeFileKind {
+    static let wordExtensions: Set<String> = ["txt", "rtf", "rtfd", "html", "htm", "doc", "docx"]
+    static let sheetExtensions: Set<String> = ["csv", "tsv", "dagosheet"]
+
+    static func editor(for url: URL) -> OfficeEditor {
+        sheetExtensions.contains(url.pathExtension.lowercased()) ? .spreadsheet : .word
+    }
+
+    static func isOfficeFile(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        return wordExtensions.contains(ext) || sheetExtensions.contains(ext)
+    }
+}
+
+struct OfficeLibraryFile: Identifiable, Hashable {
+    var id: String { url.path }
+    let url: URL
+    let name: String
+    let detail: String
+    let editor: OfficeEditor
+}
+
+/// Remembers a folder and lists word-processor and spreadsheet files inside it.
+@MainActor
+final class OfficeFileLibrary: ObservableObject {
+    @Published var query = ""
+    @Published private(set) var folderURL: URL?
+    @Published private(set) var files: [OfficeLibraryFile] = []
+    @Published private(set) var status: String?
+
+    private var accessedURL: URL?
+    private let bookmarkKey = "dagomail.office.searchFolderBookmark"
+
+    var folderName: String {
+        folderURL?.lastPathComponent ?? "No folder chosen"
+    }
+
+    var visibleFiles: [OfficeLibraryFile] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return files }
+        return files.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    func restoreFolder() {
+        guard folderURL == nil else { return }
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else {
+            status = "Choose a folder to search for documents."
+            return
+        }
+        var stale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        ) else {
+            status = "Choose a folder to search for documents."
+            return
+        }
+        openFolder(url)
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder that holds your documents and spreadsheets"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: bookmarkKey)
+        }
+        openFolder(url)
+    }
+
+    private func openFolder(_ url: URL) {
+        accessedURL?.stopAccessingSecurityScopedResource()
+        if url.startAccessingSecurityScopedResource() {
+            accessedURL = url
+        }
+        folderURL = url
+        refresh()
+    }
+
+    func refresh() {
+        guard let folderURL else {
+            files = []
+            status = "Choose a folder to search for documents."
+            return
+        }
+        let root = folderURL
+        status = "Reading \(root.lastPathComponent)…"
+        Task.detached(priority: .userInitiated) {
+            let found = Self.scan(root: root)
+            await MainActor.run {
+                guard self.folderURL == root else { return }
+                self.files = found
+                self.status = found.isEmpty
+                    ? "No documents found in \(root.lastPathComponent)."
+                    : "\(found.count) file\(found.count == 1 ? "" : "s")"
+            }
+        }
+    }
+
+    nonisolated private static func scan(root: URL) -> [OfficeLibraryFile] {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: root,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+        var found: [OfficeLibraryFile] = []
+        for case let url as URL in enumerator {
+            guard OfficeFileKind.isOfficeFile(url) else { continue }
+            let relative = url.path.replacingOccurrences(of: root.path, with: "")
+            found.append(
+                OfficeLibraryFile(
+                    url: url,
+                    name: url.lastPathComponent,
+                    detail: relative,
+                    editor: OfficeFileKind.editor(for: url)
+                )
+            )
+        }
+        return found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+extension Notification.Name {
+    static let dagoMailOpenOfficeFile = Notification.Name("com.whigumstyx.MacPopMail.openOfficeFile")
+    static let dagoMailOpenWordFile = Notification.Name("com.whigumstyx.MacPopMail.openWordFile")
+    static let dagoMailOpenSheetFile = Notification.Name("com.whigumstyx.MacPopMail.openSheetFile")
+}
+
+/// Writes a PDF and opens it in the DagoMail PDF viewer.
+enum OfficePDFExport {
+    @MainActor
+    static func saveAndOpen(suggestedName: String, write: (URL) -> Bool) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = suggestedName
+        panel.message = "Save this document as a PDF"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let accessed = url.startAccessingSecurityScopedResource()
+        let wrote = write(url)
+        guard wrote else {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+            return
+        }
+        PDFViewerSession.shared.open(url: url)
+        NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
+        if accessed { url.stopAccessingSecurityScopedResource() }
+    }
+
+    static func writeWordPDF(_ text: NSAttributedString, to url: URL) -> Bool {
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let inset: CGFloat = 54
+        let textRect = page.insetBy(dx: inset, dy: inset)
+        let data = NSMutableData()
+        var media = page
+        guard let consumer = CGDataConsumer(data: data as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &media, nil) else { return false }
+        let prepared = NSMutableAttributedString(attributedString: text)
+        if prepared.length > 0 {
+            prepared.enumerateAttribute(.font, in: NSRange(location: 0, length: prepared.length)) { value, range, _ in
+                if value == nil {
+                    prepared.addAttribute(.font, value: NSFont.systemFont(ofSize: 14), range: range)
+                }
+            }
+        }
+        let framesetter = CTFramesetterCreateWithAttributedString(prepared)
+        var location = 0
+        let length = prepared.length
+        if length == 0 {
+            context.beginPDFPage(nil)
+            context.endPDFPage()
+        } else {
+            repeat {
+                context.beginPDFPage(nil)
+                context.saveGState()
+                context.textMatrix = .identity
+                context.translateBy(x: 0, y: page.height)
+                context.scaleBy(x: 1, y: -1)
+                let path = CGPath(rect: CGRect(x: textRect.minX, y: page.height - textRect.maxY, width: textRect.width, height: textRect.height), transform: nil)
+                let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: location, length: 0), path, nil)
+                CTFrameDraw(frame, context)
+                let visible = CTFrameGetVisibleStringRange(frame)
+                location += max(visible.length, 1)
+                context.restoreGState()
+                context.endPDFPage()
+            } while location < length
+        }
+        context.closePDF()
+        do {
+            try (data as Data).write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    static func writeSheetPDF(
+        rowCount: Int,
+        columnCount: Int,
+        display: (Int, Int) -> String,
+        bold: (Int, Int) -> Bool,
+        to url: URL
+    ) -> Bool {
+        let page = CGRect(x: 0, y: 0, width: 792, height: 612)
+        let margin: CGFloat = 28
+        let rowHeight: CGFloat = 18
+        let headerHeight: CGFloat = 20
+        let rowHeaderWidth: CGFloat = 28
+        let usableWidth = page.width - margin * 2 - rowHeaderWidth
+        let columnWidth = usableWidth / CGFloat(max(columnCount, 1))
+        let rowsPerPage = max(1, Int((page.height - margin * 2 - headerHeight) / rowHeight))
+        let data = NSMutableData()
+        var media = page
+        guard let consumer = CGDataConsumer(data: data as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &media, nil) else { return false }
+
+        var row = 0
+        repeat {
+            context.beginPDFPage(nil)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            let top = page.height - margin
+            drawSheetText(" ", in: CGRect(x: margin, y: top - headerHeight, width: rowHeaderWidth, height: headerHeight), bold: true)
+            for column in 0..<columnCount {
+                let rect = CGRect(
+                    x: margin + rowHeaderWidth + CGFloat(column) * columnWidth,
+                    y: top - headerHeight,
+                    width: columnWidth,
+                    height: headerHeight
+                )
+                drawSheetText(SpreadsheetSession.columnName(column), in: rect, bold: true)
+            }
+            let end = min(rowCount, row + rowsPerPage)
+            for current in row..<end {
+                let y = top - headerHeight - CGFloat(current - row + 1) * rowHeight
+                drawSheetText("\(current + 1)", in: CGRect(x: margin, y: y, width: rowHeaderWidth, height: rowHeight), bold: true)
+                for column in 0..<columnCount {
+                    let rect = CGRect(
+                        x: margin + rowHeaderWidth + CGFloat(column) * columnWidth,
+                        y: y,
+                        width: columnWidth,
+                        height: rowHeight
+                    )
+                    drawSheetText(display(current, column), in: rect, bold: bold(current, column))
+                }
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            context.endPDFPage()
+            row = end
+        } while row < rowCount
+
+        context.closePDF()
+        do {
+            try (data as Data).write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func drawSheetText(_ text: String, in rect: CGRect, bold: Bool) {
+        let path = NSBezierPath(rect: rect)
+        NSColor.black.setStroke()
+        path.lineWidth = 0.4
+        path.stroke()
+        let font = bold ? NSFont.boldSystemFont(ofSize: 8) : NSFont.systemFont(ofSize: 8)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black
+        ]
+        let drawn = (text as NSString).boundingRect(
+            with: CGSize(width: rect.width - 4, height: rect.height),
+            options: [.usesLineFragmentOrigin],
+            attributes: attributes
+        )
+        let point = CGPoint(x: rect.minX + 2, y: rect.minY + max(1, (rect.height - drawn.height) / 2))
+        (text as NSString).draw(at: point, withAttributes: attributes)
+    }
+}

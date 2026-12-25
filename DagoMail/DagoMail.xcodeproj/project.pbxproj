@@ -90,6 +90,9 @@
 		2C2A683A04E04111AF31E6D7 /* PDFViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC57 /* PDFViewerView.swift */; };
 		2C2A683A04E04111AF31E6D8 /* StockQuoteService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC58 /* StockQuoteService.swift */; };
 		2C2A683A04E04111AF31E6D9 /* StocksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */; };
+		2C2A683A04E04111AF31E6DE /* OfficeWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */; };
+		2C2A683A04E04111AF31E6DF /* WordProcessorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */; };
+		2C2A683A04E04111AF31E6E0 /* SpreadsheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC60 /* SpreadsheetView.swift */; };
 		2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */; };
 		2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */; };
 		2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */; };
@@ -185,6 +188,9 @@
 		A2B3C4D5E6F74899AABBCC57 /* PDFViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFViewerView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC58 /* StockQuoteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockQuoteService.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StocksView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeWorkspaceView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordProcessorView.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC60 /* SpreadsheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpreadsheetView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC55 /* Altirra */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Altirra; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5A /* NES */ = {isa = PBXFileReference; lastKnownFileType = folder; path = NES; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedAddressStore.swift; sourceTree = "<group>"; };
@@ -355,6 +361,9 @@
 				A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */,
 				A2B3C4D5E6F74899AABBCC57 /* PDFViewerView.swift */,
 				A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */,
+				A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */,
+				A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */,
+				A2B3C4D5E6F74899AABBCC60 /* SpreadsheetView.swift */,
 				A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */,
 				A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */,
 				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
@@ -538,6 +547,9 @@
 				2C2A683A04E04111AF31E6D7 /* PDFViewerView.swift in Sources */,
 				2C2A683A04E04111AF31E6D8 /* StockQuoteService.swift in Sources */,
 				2C2A683A04E04111AF31E6D9 /* StocksView.swift in Sources */,
+				2C2A683A04E04111AF31E6DE /* OfficeWorkspaceView.swift in Sources */,
+				2C2A683A04E04111AF31E6DF /* WordProcessorView.swift in Sources */,
+				2C2A683A04E04111AF31E6E0 /* SpreadsheetView.swift in Sources */,
 				2C2A683A04E04111AF31E6C5 /* WebsiteWorkspaceView.swift in Sources */,
 				2C2A683A04E04111AF31E6C6 /* VideoEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,
