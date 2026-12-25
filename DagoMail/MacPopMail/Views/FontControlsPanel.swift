@@ -15,6 +15,8 @@ struct FontControlsPanel: View {
     var showsTopTabsFont: Bool = true
     /// Calendar chrome selected-day title (family / size / color).
     var showsSelectedDateFont: Bool = false
+    /// Mailbox sidebar — family and size of the large DagoMail wordmark.
+    var showsBrandFont: Bool = false
 
     @AppStorage private var fontControlsExpanded: Bool
 
@@ -29,6 +31,7 @@ struct FontControlsPanel: View {
         showsReadingFont: Bool = true,
         showsTopTabsFont: Bool = true,
         showsSelectedDateFont: Bool = false,
+        showsBrandFont: Bool = false,
         defaultExpanded: Bool = true
     ) {
         self.appearance = appearance
@@ -41,6 +44,7 @@ struct FontControlsPanel: View {
         self.showsReadingFont = showsReadingFont
         self.showsTopTabsFont = showsTopTabsFont
         self.showsSelectedDateFont = showsSelectedDateFont
+        self.showsBrandFont = showsBrandFont
         _fontControlsExpanded = AppStorage(wrappedValue: defaultExpanded, storageKey)
     }
 
@@ -72,6 +76,14 @@ struct FontControlsPanel: View {
             if fontControlsExpanded {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        if showsBrandFont {
+                            fontPickerBlock(
+                                title: "DagoMail font",
+                                family: $appearance.brandFontName,
+                                size: $appearance.brandFontSize,
+                                sizes: AppearanceSettings.brandSizes
+                            )
+                        }
                         if showsTopTabsFont {
                             fontPickerBlock(
                                 title: topTabsTitle,
@@ -108,7 +120,7 @@ struct FontControlsPanel: View {
                     .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: showsSelectedDateFont ? 420 : 320)
+                .frame(maxHeight: fontControlsMaxHeight)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
@@ -120,6 +132,13 @@ struct FontControlsPanel: View {
                 .frame(height: 1)
         }
         .animation(.easeInOut(duration: 0.18), value: fontControlsExpanded)
+    }
+
+    private var fontControlsMaxHeight: CGFloat {
+        var height: CGFloat = 320
+        if showsSelectedDateFont { height = 420 }
+        if showsBrandFont { height += 100 }
+        return height
     }
 
     private func fontPickerBlock(

@@ -62,7 +62,7 @@ struct SidebarView: View {
             .background(appearance.sidebarBackground)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            FontControlsPanel(appearance: appearance)
+            FontControlsPanel(appearance: appearance, showsBrandFont: true)
         }
         .navigationTitle("")
         .onAppear { expandConfiguredAccounts() }
@@ -103,21 +103,28 @@ struct SidebarView: View {
     }
 
     /// Large flag-colored DagoMail wordmark above the mailbox folders (no small word / icons).
+    /// Live text so Settings and the Fonts panel can change the family and size.
     private var brandHeader: some View {
-        Image("DagoMailFlagWordmark")
-            .resizable()
-            .interpolation(.high)
-            .scaledToFit()
-            // ~1.2× prior 44pt height.
-            .frame(height: 53)
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("DagoMail")
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .background(appearance.sidebarBackground)
-            .overlay(alignment: .bottom) { Divider() }
+        HStack(spacing: 0) {
+            Text("Dag")
+                .foregroundStyle(AppThemeTemplate.italianGreen)
+            Text("o")
+                .foregroundStyle(.white)
+            Text("Mail")
+                .foregroundStyle(AppThemeTemplate.italianRed)
+        }
+        .font(appearance.brandFont)
+        .lineLimit(1)
+        .minimumScaleFactor(0.35)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("DagoMail")
+        .accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .background(appearance.sidebarBackground)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     /// Flattened visible custom folders — avoids recursive `some View` opaque types.

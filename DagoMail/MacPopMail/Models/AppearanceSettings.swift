@@ -88,6 +88,14 @@ final class AppearanceSettings: ObservableObject {
     @Published var rightSidebarFontSize: Double {
         didSet { UserDefaults.standard.set(rightSidebarFontSize, forKey: Keys.rightSidebarFontSize) }
     }
+    /// Family of the large DagoMail wordmark in the mailbox sidebar.
+    @Published var brandFontName: String {
+        didSet { UserDefaults.standard.set(brandFontName, forKey: Keys.brandFontName) }
+    }
+    /// Point size of the large DagoMail wordmark in the mailbox sidebar.
+    @Published var brandFontSize: Double {
+        didSet { UserDefaults.standard.set(brandFontSize, forKey: Keys.brandFontSize) }
+    }
 
     /// RGB packed as 0xRRGGBB for the selected-day title color.
     @Published var calendarSelectedDateColorRGB: UInt32 {
@@ -127,6 +135,8 @@ final class AppearanceSettings: ObservableObject {
     static let timelineSizes: [Double] = [9, 10, 11, 12, 13, 14, 16, 18, 20, 22]
     static let browserSizes: [Double] = [11, 12, 13, 14, 15, 16, 18, 20, 22]
     static let rightSidebarSizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 18]
+    /// Large flag-colored DagoMail wordmark above the mailbox folders.
+    static let brandSizes: [Double] = [24, 28, 32, 36, 40, 44, 48, 52]
 
     private enum Keys {
         static let bodyFontName = "dagomail.bodyFontName"
@@ -150,6 +160,8 @@ final class AppearanceSettings: ObservableObject {
         static let browserFavoriteFontSize = "dagomail.browserFavoriteFontSize"
         static let rightSidebarFontName = "dagomail.rightSidebarFontName"
         static let rightSidebarFontSize = "dagomail.rightSidebarFontSize"
+        static let brandFontName = "dagomail.brandFontName"
+        static let brandFontSize = "dagomail.brandFontSize"
         static let themeTemplate = "dagomail.themeTemplate"
     }
 
@@ -199,6 +211,9 @@ final class AppearanceSettings: ObservableObject {
         rightSidebarFontName = defaults.string(forKey: Keys.rightSidebarFontName) ?? "System"
         let rightSidebarSize = defaults.double(forKey: Keys.rightSidebarFontSize)
         rightSidebarFontSize = rightSidebarSize > 0 ? rightSidebarSize : 11
+        brandFontName = defaults.string(forKey: Keys.brandFontName) ?? "System"
+        let brandSize = defaults.double(forKey: Keys.brandFontSize)
+        brandFontSize = brandSize > 0 ? brandSize : 36
         if defaults.object(forKey: Keys.calendarSelectedDateColorRGB) != nil {
             calendarSelectedDateColorRGB = UInt32(truncatingIfNeeded: defaults.integer(forKey: Keys.calendarSelectedDateColorRGB))
         } else {
@@ -241,6 +256,26 @@ final class AppearanceSettings: ObservableObject {
 
     var uiFontHeadline: Font {
         font(named: uiFontName, size: uiFontSize + 1, weight: .semibold)
+    }
+
+    /// Large DagoMail wordmark. Heavy weight so the flag-colored letters stay bold.
+    var brandFont: Font {
+        brandFont(named: brandFontName, size: brandFontSize)
+    }
+
+    /// Heavy face for the wordmark. Custom families use a bold cut when macOS has one.
+    func brandFont(named name: String, size: Double) -> Font {
+        if name == "System" || name.isEmpty {
+            return .system(size: size, weight: .heavy)
+        }
+        if name == "System Rounded" {
+            return .system(size: size, weight: .heavy, design: .rounded)
+        }
+        if let face = NSFont(name: Self.boldPostScriptName(for: name), size: size)
+            ?? NSFont(name: Self.postScriptName(for: name), size: size) {
+            return Font(face)
+        }
+        return .custom(name, size: size).weight(.heavy)
     }
 
     /// Compose chrome title (Reply to… / Forward…) — two steps above mailbox UI size.
@@ -445,6 +480,25 @@ final class AppearanceSettings: ObservableObject {
         case "Courier New": return "CourierNewPSMT"
         case "Menlo": return "Menlo-Regular"
         case "SF Mono": return "Menlo-Regular"
+        default: return displayName
+        }
+    }
+
+    /// Bold cut used for the DagoMail wordmark. Falls back to the regular face when missing.
+    private static func boldPostScriptName(for displayName: String) -> String {
+        switch displayName {
+        case "Helvetica Neue": return "HelveticaNeue-Bold"
+        case "Helvetica": return "Helvetica-Bold"
+        case "Arial": return "Arial-BoldMT"
+        case "Times New Roman": return "TimesNewRomanPS-BoldMT"
+        case "Georgia": return "Georgia-Bold"
+        case "Palatino": return "Palatino-Bold"
+        case "Avenir Next": return "AvenirNext-Bold"
+        case "Futura": return "Futura-Bold"
+        case "Gill Sans": return "GillSans-Bold"
+        case "Courier New": return "CourierNewPS-BoldMT"
+        case "Menlo": return "Menlo-Bold"
+        case "SF Mono": return "Menlo-Bold"
         default: return displayName
         }
     }

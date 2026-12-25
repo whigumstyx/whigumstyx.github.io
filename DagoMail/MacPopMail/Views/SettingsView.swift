@@ -473,13 +473,23 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Look-and-feel for DagoMail: theme colors, fonts, and sizes. The mailbox sidebar Fonts panel edits the same values. Top tab icons use the Inbox icon color.")
+            Text("Look-and-feel for DagoMail: theme colors, fonts, and sizes. The mailbox sidebar Fonts panel edits the same values, including the DagoMail wordmark. Top tab icons use the Inbox icon color.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
 
         fieldGroup("Fonts") {
+            displayFontPicker(
+                title: "DagoMail text",
+                help: "The large flag-colored DagoMail wordmark above the mailbox folders. Dag is green, o is white, and Mail is red.",
+                family: $appearance.brandFontName,
+                size: $appearance.brandFontSize,
+                sizes: AppearanceSettings.brandSizes,
+                preview: "DagoMail",
+                previewFont: appearance.brandFont
+            )
+
             displayFontPicker(
                 title: "Top tabs",
                 help: "Email / Address Book / Calendar / Browser / Calculator / Map labels in the top chrome.",
