@@ -55,6 +55,8 @@ struct AttachmentsPanel: View {
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .frame(width: 22)
+                .contentShape(Rectangle())
+                .onTapGesture { open(attachment) }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(attachment.filename)
@@ -66,6 +68,8 @@ struct AttachmentsPanel: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: 200, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { open(attachment) }
 
             if calendarInvite, onRemove == nil {
                 Button("Add to Calendar") { importToCalendar(attachment) }
@@ -107,7 +111,7 @@ struct AttachmentsPanel: View {
             Label(attachment.filename, systemImage: iconName(for: attachment))
                 .padding(8)
         }
-        .help(onRemove == nil ? "Drag into a compose window to attach" : "Pending attachment")
+        .help(onRemove == nil ? "Click to open. Drag into a compose window to attach" : "Click to open")
         .contextMenu {
             if calendarInvite, onRemove == nil {
                 Button("Add to Calendar") { importToCalendar(attachment) }
@@ -128,6 +132,8 @@ struct AttachmentsPanel: View {
         if lower.hasPrefix("audio/") { return "waveform" }
         if lower.hasPrefix("video/") { return "film" }
         if lower.contains("pdf") { return "doc.richtext" }
+        if OfficeFileKind.editor(forAttachment: attachment) == .spreadsheet { return "tablecells" }
+        if OfficeFileKind.editor(forAttachment: attachment) == .word { return "doc.text" }
         if lower.contains("zip") || lower.contains("compressed") { return "doc.zipper" }
         return "doc"
     }
@@ -148,6 +154,7 @@ struct AttachmentsPanel: View {
 
     private func open(_ attachment: MailAttachment) {
         if PDFOpening.open(attachment: attachment) { return }
+        if OfficeOpening.open(attachment: attachment) { return }
         guard let url = writeTemporaryFile(attachment) else { return }
         NSWorkspace.shared.open(url)
     }

@@ -821,6 +821,7 @@ struct EventEditorView: View {
 
     private func openAttachment(_ attachment: MailAttachment) {
         if PDFOpening.open(attachment: attachment) { return }
+        if OfficeOpening.open(attachment: attachment) { return }
         guard let url = attachment.temporaryFileURL() else { return }
         NSWorkspace.shared.open(url)
     }

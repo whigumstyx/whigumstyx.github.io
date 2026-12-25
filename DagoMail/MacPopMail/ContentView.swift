@@ -504,6 +504,9 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenPDF)) { _ in
                 workspace = .pdf
             }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenDocuments)) { _ in
+                workspace = .documents
+            }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenVideoEditor)) { _ in
                 workspace = .video
             }

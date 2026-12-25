@@ -42,6 +42,10 @@ struct OfficeWorkspaceView: View {
         .onAppear {
             library.query = searchText
             library.restoreFolder()
+            openPendingFile()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenDocuments)) { _ in
+            openPendingFile()
         }
         .onChange(of: searchText) { _, newValue in
             library.query = newValue
@@ -276,6 +280,11 @@ struct OfficeWorkspaceView: View {
         )
     }
 
+    private func openPendingFile() {
+        guard let pending = OfficeOpenRequest.shared.peek() else { return }
+        selectedRaw = pending.editor.rawValue
+    }
+
     private func openDropped(_ providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
             return false
@@ -320,8 +329,16 @@ enum OfficeEditor: String, CaseIterable, Identifiable {
 }
 
 enum OfficeFileKind {
-    static let wordExtensions: Set<String> = ["txt", "rtf", "rtfd", "html", "htm", "doc", "docx"]
-    static let sheetExtensions: Set<String> = ["csv", "tsv", "dagosheet"]
+    static let wordExtensions: Set<String> = [
+        "txt", "text", "md", "markdown", "log", "json", "xml", "rtf", "rtfd",
+        "html", "htm", "xhtml", "shtml", "doc", "docx", "docm", "dot", "dotx", "dotm",
+        "odt", "ott", "fodt", "webarchive", "wordml", "pages"
+    ]
+    static let sheetExtensions: Set<String> = [
+        "csv", "tsv", "tab", "txtcsv", "dagosheet",
+        "xlsx", "xlsm", "xltx", "xltm", "xls",
+        "ods", "ots", "fods", "slk", "dif"
+    ]
 
     static func editor(for url: URL) -> OfficeEditor {
         sheetExtensions.contains(url.pathExtension.lowercased()) ? .spreadsheet : .word
@@ -330,6 +347,120 @@ enum OfficeFileKind {
     static func isOfficeFile(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
         return wordExtensions.contains(ext) || sheetExtensions.contains(ext)
+    }
+
+    static func editor(forAttachment attachment: MailAttachment) -> OfficeEditor? {
+        let ext = (attachment.filename as NSString).pathExtension.lowercased()
+        if sheetExtensions.contains(ext) { return .spreadsheet }
+        if wordExtensions.contains(ext) { return .word }
+        let mime = attachment.mimeType.lowercased()
+        if mime.contains("spreadsheet") || mime.contains("excel") || mime == "text/csv" || mime.contains("tab-separated") || mime.contains("opendocument.spreadsheet") {
+            return .spreadsheet
+        }
+        if mime.contains("word") || mime.contains("msword") || mime.contains("rtf") || mime == "text/plain" || mime.contains("html") || mime.contains("wordprocessingml") || mime.contains("opendocument.text") || mime.hasPrefix("text/") {
+            return .word
+        }
+        return nil
+    }
+
+    static func filename(for attachment: MailAttachment, editor: OfficeEditor) -> String {
+        let safe = attachment.filename.replacingOccurrences(of: "/", with: "_")
+        let ext = (safe as NSString).pathExtension.lowercased()
+        if wordExtensions.contains(ext) || sheetExtensions.contains(ext) { return safe }
+        let mime = attachment.mimeType.lowercased()
+        let fallback: String
+        if editor == .spreadsheet {
+            if mime.contains("opendocument.spreadsheet") {
+                fallback = "ods"
+            } else if mime.contains("sheet") || mime.contains("excel") || safe.lowercased().hasSuffix("xlsx") {
+                fallback = "xlsx"
+            } else if mime.contains("tab-separated") {
+                fallback = "tsv"
+            } else {
+                fallback = "csv"
+            }
+        } else if mime.contains("wordprocessingml") {
+            fallback = "docx"
+        } else if mime.contains("opendocument.text") {
+            fallback = "odt"
+        } else if mime.contains("msword") || mime.contains("ms-word") {
+            fallback = "doc"
+        } else if mime.contains("rtf") {
+            fallback = "rtf"
+        } else if mime.contains("html") {
+            fallback = "html"
+        } else {
+            fallback = "txt"
+        }
+        return safe + "." + fallback
+    }
+}
+
+/// Holds a document or spreadsheet until the Documents tab is ready to open it.
+@MainActor
+final class OfficeOpenRequest {
+    static let shared = OfficeOpenRequest()
+
+    private(set) var path: String?
+    private(set) var editor: OfficeEditor?
+
+    func peek() -> (path: String, editor: OfficeEditor)? {
+        guard let path, let editor else { return nil }
+        return (path, editor)
+    }
+
+    func take(for editor: OfficeEditor) -> URL? {
+        guard self.editor == editor, let path else { return nil }
+        self.path = nil
+        self.editor = nil
+        return URL(fileURLWithPath: path)
+    }
+
+    func request(url: URL, editor: OfficeEditor) {
+        path = url.path
+        self.editor = editor
+        UserDefaults.standard.set(editor.rawValue, forKey: "dagomail.office.selectedEditor")
+        NotificationCenter.default.post(name: .dagoMailOpenDocuments, object: nil)
+        NotificationCenter.default.post(
+            name: editor == .word ? .dagoMailOpenWordFile : .dagoMailOpenSheetFile,
+            object: nil,
+            userInfo: ["path": url.path]
+        )
+    }
+}
+
+/// Opens word-processor and spreadsheet files in the Documents tab.
+enum OfficeOpening {
+    @discardableResult
+    static func open(_ url: URL) -> Bool {
+        guard url.isFileURL, OfficeFileKind.isOfficeFile(url) else { return false }
+        let editor = OfficeFileKind.editor(for: url)
+        let work = {
+            OfficeOpenRequest.shared.request(url: url, editor: editor)
+        }
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.async(execute: work)
+        }
+        return true
+    }
+
+    @discardableResult
+    static func open(attachment: MailAttachment) -> Bool {
+        guard let editor = OfficeFileKind.editor(forAttachment: attachment),
+              let data = attachment.data else { return false }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DagoMailDocuments", isDirectory: true)
+            .appendingPathComponent(attachment.id.uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(OfficeFileKind.filename(for: attachment, editor: editor))
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            return false
+        }
+        return open(url)
     }
 }
 
@@ -603,5 +734,78 @@ enum OfficePDFExport {
         )
         let point = CGPoint(x: rect.minX + 2, y: rect.minY + max(1, (rect.height - drawn.height) / 2))
         (text as NSString).draw(at: point, withAttributes: attributes)
+    }
+}
+
+/// Saves an export and opens it in Word, Spreadsheet, or the PDF viewer.
+enum OfficeExport {
+    @MainActor
+    static func saveAndOpen(
+        suggestedName: String,
+        contentType: UTType,
+        message: String,
+        write: (URL) -> Bool
+    ) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [contentType]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = suggestedName
+        panel.message = message
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let accessed = url.startAccessingSecurityScopedResource()
+        let wrote = write(url)
+        guard wrote else {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+            return
+        }
+        if contentType == .pdf {
+            PDFViewerSession.shared.open(url: url)
+            NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
+        } else {
+            _ = OfficeOpening.open(url)
+        }
+        if accessed { url.stopAccessingSecurityScopedResource() }
+    }
+
+    static func rows(fromText text: String) -> [[String]] {
+        text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            let value = String(line)
+            if value.contains("\t") {
+                return value.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            }
+            return [value]
+        }
+    }
+
+    static func csv(from rows: [[String]]) -> String {
+        rows.map { row in
+            row.map(csvField).joined(separator: ",")
+        }.joined(separator: "\n")
+    }
+
+    static func documentText(from rows: [[String]]) -> String {
+        rows.map { $0.joined(separator: "\t") }.joined(separator: "\n")
+    }
+
+    static func trimmed(_ rows: [[String]]) -> [[String]] {
+        var lastRow = -1
+        var lastColumn = -1
+        for (rowIndex, row) in rows.enumerated() {
+            for (columnIndex, cell) in row.enumerated() where !cell.isEmpty {
+                lastRow = max(lastRow, rowIndex)
+                lastColumn = max(lastColumn, columnIndex)
+            }
+        }
+        guard lastRow >= 0, lastColumn >= 0 else { return [[""]] }
+        return rows.prefix(lastRow + 1).map { row in
+            (0...lastColumn).map { column in column < row.count ? row[column] : "" }
+        }
+    }
+
+    private static func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 }

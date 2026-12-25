@@ -139,6 +139,12 @@ struct PDFViewerView: View {
                 .buttonStyle(.borderless)
                 .disabled(session.document == nil)
 
+            Menu("Export") {
+                Button("Export to Word") { session.exportToWord() }
+                Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
+            }
+            .disabled(session.document == nil)
+
             Button {
                 session.goToPreviousPage()
             } label: {
@@ -758,6 +764,65 @@ final class PDFViewerSession: ObservableObject {
             return
         }
         write(document, to: fileURL)
+    }
+
+    /// Saves the PDF text as a Word document and opens it in Word.
+    func exportToWord() {
+        guard document != nil else { return }
+        let stem = ((fileName as NSString).deletingPathExtension)
+        let suggested = (stem.isEmpty ? "Document" : stem) + ".rtf"
+        let text = extractedText()
+        OfficeExport.saveAndOpen(
+            suggestedName: suggested,
+            contentType: .rtf,
+            message: "Export this PDF to Word"
+        ) { url in
+            let attributed = NSAttributedString(
+                string: text,
+                attributes: [.font: NSFont.systemFont(ofSize: 13)]
+            )
+            do {
+                let data = try attributed.data(
+                    from: NSRange(location: 0, length: attributed.length),
+                    documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+                )
+                try data.write(to: url, options: .atomic)
+                setStatus("Exported \(url.lastPathComponent).", error: false)
+                return true
+            } catch {
+                setStatus("Could not export \(url.lastPathComponent).", error: true)
+                return false
+            }
+        }
+    }
+
+    /// Saves the PDF text as a spreadsheet and opens it in Spreadsheet.
+    func exportToSpreadsheet() {
+        guard document != nil else { return }
+        let stem = ((fileName as NSString).deletingPathExtension)
+        let suggested = (stem.isEmpty ? "Document" : stem) + ".csv"
+        let rows = OfficeExport.rows(fromText: extractedText())
+        OfficeExport.saveAndOpen(
+            suggestedName: suggested,
+            contentType: .commaSeparatedText,
+            message: "Export this PDF to a spreadsheet"
+        ) { url in
+            do {
+                try OfficeExport.csv(from: rows).write(to: url, atomically: true, encoding: .utf8)
+                setStatus("Exported \(url.lastPathComponent).", error: false)
+                return true
+            } catch {
+                setStatus("Could not export \(url.lastPathComponent).", error: true)
+                return false
+            }
+        }
+    }
+
+    private func extractedText() -> String {
+        guard let document else { return "" }
+        return (0..<document.pageCount).compactMap { index in
+            document.page(at: index)?.string
+        }.joined(separator: "\n\n")
     }
 
     func saveAs() {

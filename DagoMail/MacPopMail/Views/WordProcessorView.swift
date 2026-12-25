@@ -29,8 +29,11 @@ struct WordProcessorView: View {
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             session.openDropped(providers)
         }
+        .onAppear { openPendingWord() }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenWordFile)) { note in
+            if openPendingWord() { return }
             guard let path = note.userInfo?["path"] as? String else { return }
+            if session.fileURL?.path == path { return }
             session.open(url: URL(fileURLWithPath: path))
         }
     }
@@ -54,6 +57,10 @@ struct WordProcessorView: View {
                 .disabled(!session.isDirty && session.fileURL != nil)
             Button("Save As…") { session.saveAs() }
             Button("Save as PDF") { session.saveAsPDF() }
+            Menu("Export") {
+                Button("Export to PDF") { session.saveAsPDF() }
+                Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
+            }
             if let status = session.status {
                 Text(status)
                     .font(appearance.uiFontCaption)
@@ -118,6 +125,13 @@ struct WordProcessorView: View {
         .background(appearance.themeTemplate.chromeBackground)
     }
 
+    @discardableResult
+    private func openPendingWord() -> Bool {
+        guard let url = OfficeOpenRequest.shared.take(for: .word) else { return false }
+        session.open(url: url)
+        return true
+    }
+
     private func toolButton(_ image: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: image)
@@ -144,10 +158,16 @@ final class WordProcessorSession: ObservableObject {
     weak var textView: NSTextView?
     private var accessedURL: URL?
     private var applying = false
+    private var pendingText: NSAttributedString?
 
     func attach(_ textView: NSTextView) {
         self.textView = textView
-        if textView.string.isEmpty {
+        if let pendingText {
+            applying = true
+            textView.textStorage?.setAttributedString(pendingText)
+            applying = false
+            self.pendingText = nil
+        } else if textView.string.isEmpty {
             textView.font = NSFont.systemFont(ofSize: 14)
         }
     }
@@ -161,6 +181,7 @@ final class WordProcessorSession: ObservableObject {
         if isDirty { save() }
         stopAccessing()
         applying = true
+        pendingText = nil
         textView?.string = ""
         textView?.font = NSFont.systemFont(ofSize: 14)
         applying = false
@@ -202,13 +223,14 @@ final class WordProcessorSession: ObservableObject {
         stopAccessing()
         let accessed = url.startAccessingSecurityScopedResource()
         do {
-            let attributed = try NSAttributedString(
-                url: url,
-                options: [.documentType: Self.documentType(for: url)],
-                documentAttributes: nil
-            )
+            let attributed = try Self.readDocument(url)
             applying = true
-            textView?.textStorage?.setAttributedString(attributed)
+            if let textView {
+                textView.textStorage?.setAttributedString(attributed)
+                pendingText = nil
+            } else {
+                pendingText = attributed
+            }
             applying = false
             if accessed { accessedURL = url }
             fileURL = url
@@ -254,6 +276,28 @@ final class WordProcessorSession: ObservableObject {
             let wrote = OfficePDFExport.writeWordPDF(text, to: url)
             setStatus(wrote ? "Saved \(url.lastPathComponent)." : "Could not save \(url.lastPathComponent).", error: !wrote)
             return wrote
+        }
+    }
+
+    /// Saves the document as a spreadsheet and opens it in Spreadsheet.
+    func exportToSpreadsheet() {
+        let stem = (fileName as NSString).deletingPathExtension
+        let suggested = (stem.isEmpty ? "Document" : stem) + ".csv"
+        let text = textView?.string ?? pendingText?.string ?? ""
+        OfficeExport.saveAndOpen(
+            suggestedName: suggested,
+            contentType: .commaSeparatedText,
+            message: "Export this document to a spreadsheet"
+        ) { url in
+            let csv = OfficeExport.csv(from: OfficeExport.rows(fromText: text))
+            do {
+                try csv.write(to: url, atomically: true, encoding: .utf8)
+                setStatus("Exported \(url.lastPathComponent).", error: false)
+                return true
+            } catch {
+                setStatus("Could not export \(url.lastPathComponent).", error: true)
+                return false
+            }
         }
     }
 
@@ -399,10 +443,56 @@ final class WordProcessorSession: ObservableObject {
         switch url.pathExtension.lowercased() {
         case "rtf": return .rtf
         case "rtfd": return .rtfd
-        case "html", "htm": return .html
-        case "doc", "docx": return .officeOpenXML
+        case "html", "htm", "xhtml", "shtml": return .html
+        case "doc", "dot": return .docFormat
+        case "docx", "docm", "dotx", "dotm": return .officeOpenXML
+        case "odt", "ott": return .openDocument
+        case "webarchive": return .webArchive
+        case "wordml": return .wordML
         default: return .plain
         }
+    }
+
+    /// Tries the matching document type, then the other word-processor types, then plain text.
+    private static func readDocument(_ url: URL) throws -> NSAttributedString {
+        let preferred = documentType(for: url)
+        var types: [NSAttributedString.DocumentType] = [preferred]
+        for type: NSAttributedString.DocumentType in [.rtf, .rtfd, .html, .docFormat, .officeOpenXML, .openDocument, .wordML, .webArchive, .plain] where !types.contains(type) {
+            types.append(type)
+        }
+        var lastError: Error?
+        for type in types {
+            do {
+                let text = try NSAttributedString(url: url, options: [.documentType: type], documentAttributes: nil)
+                if type == .plain || !text.string.isEmpty || preferred == type {
+                    if type != preferred && type != .plain && text.string.isEmpty { continue }
+                    if type == .plain && preferred != .plain && !looksLikeText(url) { continue }
+                    return text
+                }
+            } catch {
+                lastError = error
+            }
+        }
+        if let plain = readPlainText(url) {
+            return NSAttributedString(string: plain, attributes: [.font: NSFont.systemFont(ofSize: 14)])
+        }
+        throw lastError ?? CocoaError(.fileReadCorruptFile)
+    }
+
+    private static func looksLikeText(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else { return false }
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) || data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            return true
+        }
+        return !data.prefix(4096).contains(0)
+    }
+
+    private static func readPlainText(_ url: URL) -> String? {
+        guard looksLikeText(url), let data = try? Data(contentsOf: url) else { return nil }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        if let text = String(data: data, encoding: .utf16) { return text }
+        if let text = String(data: data, encoding: .isoLatin1) { return text }
+        return nil
     }
 
     private func stopAccessing() {

@@ -22,6 +22,8 @@ extension Notification.Name {
     static let dagoMailOpenCalendar = Notification.Name("com.whigumstyx.MacPopMail.openCalendar")
     /// Switch to the PDF workspace after a PDF is opened from mail, the Browser, or a link.
     static let dagoMailOpenPDF = Notification.Name("com.whigumstyx.MacPopMail.openPDF")
+    /// Switch to the Documents workspace after a word-processor or spreadsheet file is opened.
+    static let dagoMailOpenDocuments = Notification.Name("com.whigumstyx.MacPopMail.openDocuments")
     /// Mailbox / Calendar → Import Calendar… (`.ics` / `.ical` / `.vcs` files).
     static let dagoMailImportCalendar = Notification.Name("com.whigumstyx.MacPopMail.importCalendar")
     /// Audio export asked to place a copy on a Video Editor channel.

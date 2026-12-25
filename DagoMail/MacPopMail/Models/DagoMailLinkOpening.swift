@@ -15,6 +15,7 @@ enum DagoMailLinkOpening {
         }
         if scheme == "file" {
             if PDFOpening.open(url) { return true }
+            if OfficeOpening.open(url) { return true }
             return NSWorkspace.shared.open(url)
         }
 
