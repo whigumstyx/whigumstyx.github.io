@@ -16,18 +16,18 @@ struct AltirraView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "desktopcomputer")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(appearance.mailboxIconColor)
 
                 Text("Altirra")
-                    .font(appearance.uiFontHeadline)
+                    .font(appearance.font(named: appearance.uiFontName, size: appearance.uiFontSize + 5, weight: .semibold))
 
                 Text("Atari 800XL")
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.font(named: appearance.uiFontName, size: max(10, appearance.uiFontSize - 2) + 4))
                     .foregroundStyle(.secondary)
 
                 Text("Arrows move · Space fires · P pauses")
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.font(named: appearance.uiFontName, size: max(10, appearance.uiFontSize - 2) + 4))
                     .foregroundStyle(.secondary)
 
                 Spacer(minLength: 0)
