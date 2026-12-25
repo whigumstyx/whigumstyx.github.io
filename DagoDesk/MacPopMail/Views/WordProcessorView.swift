@@ -54,9 +54,10 @@ struct WordProcessorView: View {
             }
             Spacer(minLength: 8)
             Button("New") { session.newDocument() }
+                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
             Button("Open…") { session.openFromPanel() }
             Button("Save") { session.save() }
-                .disabled(!session.isDirty && session.fileURL != nil)
+                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
             Button("Save As…") { session.saveAs() }
             Button("Save as PDF") { session.saveAsPDF() }
             Menu("Export") {
@@ -160,20 +161,34 @@ struct WordProcessorView: View {
                 toolButton("textformat.superscript", "Superscript") { session.toggleSuperscript() }
                 toolButton("textformat.subscript", "Subscript") { session.toggleSubscript() }
                 toolButton("eraser", "Clear formatting") { session.clearFormatting() }
-                ColorPicker("Text color", selection: $session.textColor, supportsOpacity: false)
-                    .labelsHidden()
-                    .frame(width: 32)
-                    .onChange(of: session.textColor) { _, color in
-                        session.applyTextColor(NSColor(color))
-                    }
-                    .help("Text color")
-                ColorPicker("Highlight", selection: $highlightColor, supportsOpacity: false)
-                    .labelsHidden()
-                    .frame(width: 32)
-                    .onChange(of: highlightColor) { _, color in
+                colorMenu(
+                    title: "Text color",
+                    systemImage: "pencil.tip",
+                    selection: $session.textColor,
+                    swatches: [
+                        ("Black", .black), ("Red", .red), ("Blue", .blue), ("Green", .green), ("Orange", .orange), ("Purple", .purple), ("White", .white)
+                    ]
+                ) { color in
+                    guard let color else { return }
+                    session.textColor = color
+                    session.applyTextColor(NSColor(color))
+                }
+                colorMenu(
+                    title: "Highlight",
+                    systemImage: "highlighter",
+                    selection: $highlightColor,
+                    swatches: [
+                        ("Yellow", .yellow), ("Green", .green), ("Blue", .blue), ("Pink", .pink), ("Orange", .orange)
+                    ],
+                    clearTitle: "No highlight"
+                ) { color in
+                    if let color {
+                        highlightColor = color
                         session.applyHighlight(NSColor(color))
+                    } else {
+                        session.applyHighlight(.clear)
                     }
-                    .help("Highlight")
+                }
                 toolDivider
                 toolButton("text.alignleft", "Align left") { session.align(.left) }
                 toolButton("text.aligncenter", "Align center") { session.align(.center) }
@@ -224,6 +239,39 @@ struct WordProcessorView: View {
         .buttonStyle(.borderless)
         .help(help)
     }
+
+    private func colorMenu(
+        title: String,
+        systemImage: String,
+        selection: Binding<Color>,
+        swatches: [(String, Color)],
+        clearTitle: String? = nil,
+        apply: @escaping (Color?) -> Void
+    ) -> some View {
+        Menu {
+            ForEach(swatches, id: \.0) { name, color in
+                Button(name) { apply(color) }
+            }
+            if let clearTitle {
+                Button(clearTitle) { apply(nil) }
+            }
+            Divider()
+            ColorPicker("Custom", selection: selection, supportsOpacity: false)
+                .onChange(of: selection.wrappedValue) { _, color in
+                    apply(color)
+                }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                Text(title)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 6)
+            .frame(height: 24)
+        }
+        .menuStyle(.borderlessButton)
+        .help(title)
+    }
 }
 
 @MainActor
@@ -270,7 +318,10 @@ final class WordProcessorSession: ObservableObject {
     }
 
     func newDocument() {
-        if isDirty { save() }
+        if isDirty {
+            save()
+            if isDirty { return }
+        }
         stopAccessing()
         applying = true
         pendingText = nil
@@ -282,8 +333,11 @@ final class WordProcessorSession: ObservableObject {
         fileURL = nil
         fileName = "Untitled"
         isDirty = false
-        status = nil
         revision += 1
+        setStatus("New document.", error: false)
+        if let textView {
+            textView.window?.makeFirstResponder(textView)
+        }
     }
 
     func openFromPanel() {
@@ -352,7 +406,7 @@ final class WordProcessorSession: ObservableObject {
         panel.nameFieldStringValue = fileURL?.lastPathComponent ?? "Document.rtf"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        write(to: url)
+        guard write(to: url) else { return }
         stopAccessing()
         if url.startAccessingSecurityScopedResource() {
             accessedURL = url
@@ -482,8 +536,15 @@ final class WordProcessorSession: ObservableObject {
 
     func applyHighlight(_ color: NSColor) {
         guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
         let range = textView.selectedRange()
-        if range.length == 0 {
+        if color == .clear {
+            if range.length == 0 {
+                textView.typingAttributes.removeValue(forKey: .backgroundColor)
+            } else {
+                textView.textStorage?.removeAttribute(.backgroundColor, range: range)
+            }
+        } else if range.length == 0 {
             textView.typingAttributes[.backgroundColor] = color
         } else {
             textView.textStorage?.addAttribute(.backgroundColor, value: color, range: range)
@@ -638,6 +699,7 @@ final class WordProcessorSession: ObservableObject {
 
     func applyTextColor(_ color: NSColor) {
         guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
         let range = textView.selectedRange()
         if range.length == 0 {
             textView.typingAttributes[.foregroundColor] = color
@@ -729,8 +791,9 @@ final class WordProcessorSession: ObservableObject {
         isDirty = true
     }
 
-    private func write(to url: URL) {
-        guard let textView, let storage = textView.textStorage else { return }
+    @discardableResult
+    private func write(to url: URL) -> Bool {
+        let storage = textView?.textStorage ?? NSTextStorage(attributedString: pendingText ?? NSAttributedString(string: ""))
         let type = Self.documentType(for: url)
         do {
             let data = try storage.data(
@@ -744,8 +807,10 @@ final class WordProcessorSession: ObservableObject {
             if started { url.stopAccessingSecurityScopedResource() }
             isDirty = false
             setStatus("Saved \(url.lastPathComponent).", error: false)
+            return true
         } catch {
             setStatus("Could not save \(url.lastPathComponent).", error: true)
+            return false
         }
     }
 
@@ -857,12 +922,16 @@ private struct WordTextView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.session = session
         scroll.backgroundColor = .white
+        scroll.isHidden = !isActive
         if let textView = scroll.documentView as? NSTextView {
             session.attach(textView)
             textView.backgroundColor = .white
             textView.textColor = .black
             textView.insertionPointColor = .black
             textView.isHidden = !isActive
+            if !isActive, textView.window?.firstResponder === textView {
+                textView.window?.makeFirstResponder(nil)
+            }
         }
     }
 

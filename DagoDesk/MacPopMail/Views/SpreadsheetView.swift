@@ -12,6 +12,7 @@ struct SpreadsheetView: View {
     @State private var dropTargeted = false
     @State private var showFind = false
     @State private var findText = ""
+    @FocusState private var cellEditorFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,7 +40,16 @@ struct SpreadsheetView: View {
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             session.openDropped(providers)
         }
-        .onAppear { openPendingSheet() }
+        .onAppear {
+            openPendingSheet()
+            if isWorkspaceVisible { cellEditorFocused = true }
+        }
+        .onChange(of: isWorkspaceVisible) { _, visible in
+            if visible { cellEditorFocused = true }
+        }
+        .onChange(of: session.selectedAddress) { _, _ in
+            if isWorkspaceVisible { cellEditorFocused = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSheetFile)) { note in
             if openPendingSheet() { return }
             guard let path = note.userInfo?["path"] as? String else { return }
@@ -69,8 +79,10 @@ struct SpreadsheetView: View {
             }
             Spacer(minLength: 8)
             Button("New") { session.newSheet() }
+                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
             Button("Open…") { session.openFromPanel() }
             Button("Save") { session.save() }
+                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
             Button("Save As…") { session.saveAs() }
             Button("Save as PDF") { session.saveAsPDF() }
             Menu("Export") {
@@ -147,7 +159,7 @@ struct SpreadsheetView: View {
                 .frame(width: 140)
                 .help("Font")
                 Picker("Size", selection: fontSizeBinding) {
-                    ForEach([8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36], id: \.self) { size in
+                    ForEach([9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36], id: \.self) { size in
                         Text("\(size) pt").tag(Double(size))
                     }
                 }
@@ -161,14 +173,28 @@ struct SpreadsheetView: View {
                 toolButton("strikethrough", "Strikethrough", active: session.selectedStyle.strike) { session.toggleStrike() }
                 toolButton("textformat.superscript", "Superscript", active: session.selectedStyle.superscript) { session.toggleSuperscript() }
                 toolButton("textformat.subscript", "Subscript", active: session.selectedStyle.subscripted) { session.toggleSubscript() }
-                ColorPicker("Text color", selection: textColorBinding, supportsOpacity: false)
-                    .labelsHidden()
-                    .frame(width: 32)
-                    .help("Text color")
-                ColorPicker("Fill color", selection: fillColorBinding, supportsOpacity: false)
-                    .labelsHidden()
-                    .frame(width: 32)
-                    .help("Fill color")
+                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+                colorMenu(
+                    title: "Text color",
+                    systemImage: "pencil.tip",
+                    selection: textColorBinding,
+                    swatches: Self.textSwatches
+                ) { color in
+                    if let color { session.setTextColor(color) }
+                }
+                colorMenu(
+                    title: "Highlight",
+                    systemImage: "highlighter",
+                    selection: fillColorBinding,
+                    swatches: Self.highlightSwatches,
+                    clearTitle: "No highlight"
+                ) { color in
+                    if let color {
+                        session.setFillColor(color)
+                    } else {
+                        session.clearFill()
+                    }
+                }
                 toolDivider
                 toolButton("text.alignleft", "Align left", active: session.selectedStyle.alignmentRaw == "leading") { session.setAlign(.leading) }
                 toolButton("text.aligncenter", "Align center", active: session.selectedStyle.alignmentRaw == "center") { session.setAlign(.center) }
@@ -256,7 +282,7 @@ struct SpreadsheetView: View {
                 .frame(width: 48, alignment: .leading)
             TextField("Formula or value", text: $session.formulaText)
                 .textFieldStyle(.roundedBorder)
-                .onSubmit { session.commitFormula() }
+                .onSubmit { session.moveSelection(rowDelta: 1, columnDelta: 0) }
             Button("Enter") { session.commitFormula() }
                 .buttonStyle(.bordered)
         }
@@ -301,14 +327,37 @@ struct SpreadsheetView: View {
         let style = session.style(row: row, column: column)
         let fill = SpreadsheetCellStyle.color(from: style.fillColorHex)
         let textColor = SpreadsheetCellStyle.color(from: style.textColorHex)
-        return Text(session.display(row: row, column: column))
-            .font(cellFont(style))
-            .italic(style.italic)
-            .underline(style.underline)
-            .strikethrough(style.strike)
-            .baselineOffset(scriptOffset(style))
-            .foregroundStyle(textColor ?? Color.black)
-            .lineLimit(style.wrap ? 3 : 1)
+        return Group {
+            if selected {
+                TextField("", text: $session.formulaText)
+                    .textFieldStyle(.plain)
+                    .font(cellFont(style))
+                    .foregroundStyle(textColor ?? Color.black)
+                    .focused($cellEditorFocused)
+                    .onSubmit { session.moveSelection(rowDelta: 1, columnDelta: 0) }
+                    .onKeyPress(.tab) {
+                        session.moveSelection(rowDelta: 0, columnDelta: 1)
+                        return .handled
+                    }
+                    .onKeyPress(.upArrow) {
+                        session.moveSelection(rowDelta: -1, columnDelta: 0)
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        session.moveSelection(rowDelta: 1, columnDelta: 0)
+                        return .handled
+                    }
+            } else {
+                Text(session.display(row: row, column: column))
+                    .font(cellFont(style))
+                    .italic(style.italic)
+                    .underline(style.underline)
+                    .strikethrough(style.strike)
+                    .baselineOffset(scriptOffset(style))
+                    .foregroundStyle(textColor ?? Color.black)
+                    .lineLimit(style.wrap ? 3 : 1)
+            }
+        }
             .frame(width: session.cellWidth, height: session.rowHeight(row), alignment: style.alignment)
             .padding(.horizontal, 4)
             .background(selected ? appearance.mailboxIconColor.opacity(0.18) : (fill ?? Color.white))
@@ -321,7 +370,46 @@ struct SpreadsheetView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 session.select(row: row, column: column)
+                cellEditorFocused = true
             }
+    }
+
+    private static let textSwatches: [(String, Color)] = [
+        ("Black", .black), ("Red", .red), ("Blue", .blue), ("Green", .green), ("Orange", .orange), ("Purple", .purple), ("White", .white)
+    ]
+
+    private static let highlightSwatches: [(String, Color)] = [
+        ("Yellow", .yellow), ("Green", .green), ("Blue", .blue), ("Pink", .pink), ("Orange", .orange)
+    ]
+
+    private func colorMenu(
+        title: String,
+        systemImage: String,
+        selection: Binding<Color>,
+        swatches: [(String, Color)],
+        clearTitle: String? = nil,
+        apply: @escaping (Color?) -> Void
+    ) -> some View {
+        Menu {
+            ForEach(swatches, id: \.0) { name, color in
+                Button(name) { apply(color) }
+            }
+            if let clearTitle {
+                Button(clearTitle) { apply(nil) }
+            }
+            Divider()
+            ColorPicker("Custom", selection: selection, supportsOpacity: false)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                Text(title)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 6)
+            .frame(height: 24)
+        }
+        .menuStyle(.borderlessButton)
+        .help(title)
     }
 
     private func scriptOffset(_ style: SpreadsheetCellStyle) -> CGFloat {
@@ -506,6 +594,20 @@ final class SpreadsheetSession: ObservableObject {
     func setFontSize(_ size: Double) { updateStyle { $0.fontSize = size } }
     func setTextColor(_ color: Color) { updateStyle { $0.textColorHex = SpreadsheetCellStyle.hex(from: color) } }
     func setFillColor(_ color: Color) { updateStyle { $0.fillColorHex = SpreadsheetCellStyle.hex(from: color) } }
+    func clearFill() { updateStyle { $0.fillColorHex = "" } }
+
+    func moveSelection(rowDelta: Int, columnDelta: Int) {
+        commitFormula()
+        var row = selectedRow + rowDelta
+        var column = selectedColumn + columnDelta
+        if row < 0 { row = 0 }
+        if column < 0 { column = 0 }
+        if row >= rowCount { rowCount = row + 1 }
+        if column >= columnCount { columnCount = column + 1 }
+        selectedRow = row
+        selectedColumn = column
+        formulaText = values[selectedAddress] ?? ""
+    }
     func setNumberFormat(_ format: String) { updateStyle { $0.numberFormat = format } }
 
     func changeDecimals(_ delta: Int) {
@@ -661,7 +763,6 @@ final class SpreadsheetSession: ObservableObject {
 
     func insertColumn() {
         commitFormula()
-        guard columnCount < 26 else { return }
         recordUndo()
         shiftColumns(startingAt: selectedColumn, by: 1)
         columnCount += 1
@@ -712,7 +813,10 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     func newSheet() {
-        if isDirty { save() }
+        if isDirty {
+            save()
+            if isDirty { return }
+        }
         stopAccessing()
         values = [:]
         styles = [:]
@@ -724,10 +828,10 @@ final class SpreadsheetSession: ObservableObject {
         fileURL = nil
         fileName = "Untitled"
         isDirty = false
-        status = nil
         undoStack = []
         redoStack = []
         formatPainterActive = false
+        setStatus("New spreadsheet.", error: false)
     }
 
     func openFromPanel() {
@@ -793,7 +897,7 @@ final class SpreadsheetSession: ObservableObject {
         panel.nameFieldStringValue = fileURL?.deletingPathExtension().lastPathComponent.appending(".dagosheet") ?? "Sheet.dagosheet"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        write(to: url)
+        guard write(to: url) else { return }
         stopAccessing()
         if url.startAccessingSecurityScopedResource() {
             accessedURL = url
@@ -856,7 +960,8 @@ final class SpreadsheetSession: ObservableObject {
         }
     }
 
-    private func write(to url: URL) {
+    @discardableResult
+    private func write(to url: URL) -> Bool {
         commitFormula()
         do {
             let started = accessedURL?.standardizedFileURL == url.standardizedFileURL
@@ -874,8 +979,10 @@ final class SpreadsheetSession: ObservableObject {
             if started { url.stopAccessingSecurityScopedResource() }
             isDirty = false
             setStatus("Saved \(url.lastPathComponent).", error: false)
+            return true
         } catch {
             setStatus("Could not save \(url.lastPathComponent).", error: true)
+            return false
         }
     }
 
@@ -887,7 +994,7 @@ final class SpreadsheetSession: ObservableObject {
             values = saved.values
             styles = saved.styles
             rowCount = max(saved.rowCount, 1)
-            columnCount = min(max(saved.columnCount, 1), 26)
+            columnCount = max(saved.columnCount, 1)
             return
         }
         if ["xlsx", "xlsm", "xltx", "xltm"].contains(ext) || data.starts(with: [0x50, 0x4B]) && ext == "xls" {
@@ -952,13 +1059,13 @@ final class SpreadsheetSession: ObservableObject {
         var widest = 1
         for (row, cells) in rows.enumerated() {
             widest = max(widest, cells.count)
-            for (column, cell) in cells.enumerated() where column < 26 {
+            for (column, cell) in cells.enumerated() {
                 if !cell.isEmpty {
                     values[Self.address(row: row, column: column)] = cell
                 }
             }
         }
-        columnCount = min(max(widest, 12), 26)
+        columnCount = max(widest, 12)
     }
 
     private func csvText(separator: String) -> String {
@@ -1064,14 +1171,23 @@ final class SpreadsheetSession: ObservableObject {
     private static func parseAddress(_ raw: String) -> (row: Int, column: Int)? {
         let letters = raw.prefix(while: { $0.isLetter })
         let digits = raw.drop(while: { $0.isLetter })
-        guard letters.count == 1, let column = letters.first?.asciiValue, let row = Int(digits), row > 0 else { return nil }
-        let index = Int(column - 65)
-        guard index >= 0, index < 26 else { return nil }
-        return (row - 1, index)
+        guard !letters.isEmpty, let row = Int(digits), row > 0 else { return nil }
+        var column = 0
+        for scalar in letters.uppercased().unicodeScalars {
+            guard scalar.value >= 65, scalar.value <= 90 else { return nil }
+            column = column * 26 + Int(scalar.value - 64)
+        }
+        return (row - 1, column - 1)
     }
 
     nonisolated static func columnName(_ column: Int) -> String {
-        String(UnicodeScalar(65 + column)!)
+        var value = column
+        var name = ""
+        repeat {
+            name = String(UnicodeScalar(65 + (value % 26))!) + name
+            value = value / 26 - 1
+        } while value >= 0
+        return name
     }
 
     private func updateStyle(_ change: (inout SpreadsheetCellStyle) -> Void) {
@@ -1137,7 +1253,7 @@ final class SpreadsheetSession: ObservableObject {
         var nextStyles: [String: SpreadsheetCellStyle] = [:]
         for column in 0..<columnCount {
             let destination = column >= start ? column + delta : column
-            guard destination >= 0, destination < 26 else { continue }
+            guard destination >= 0 else { continue }
             for row in 0..<rowCount {
                 let oldKey = Self.address(row: row, column: column)
                 let newKey = Self.address(row: row, column: destination)
