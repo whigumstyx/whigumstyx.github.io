@@ -52,6 +52,7 @@ struct PDFViewerView: View {
     @State private var confirmDeletePage = false
     @State private var pageDropTarget: Int?
     @State private var pageDropAtEnd = false
+    @State private var sidebarFileDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,10 +61,8 @@ struct PDFViewerView: View {
             toolBar
             Divider().overlay(appearance.themeTemplate.hairline)
             HStack(spacing: 0) {
-                if session.document != nil {
-                    pageSidebar
-                    Divider().overlay(appearance.themeTemplate.hairline)
-                }
+                pageSidebar
+                Divider().overlay(appearance.themeTemplate.hairline)
                 ZStack {
                     if session.document == nil {
                         emptyState
@@ -104,7 +103,7 @@ struct PDFViewerView: View {
         }
         .onChange(of: session.wantsTextEntry) { _, wants in
             if wants {
-                pendingText = ""
+                pendingText = session.pendingEditText
                 showTextSheet = true
                 session.wantsTextEntry = false
             }
@@ -245,7 +244,7 @@ struct PDFViewerView: View {
                 .foregroundStyle(appearance.mailboxIconColor)
             Text("Open a PDF to read and edit it")
                 .font(appearance.uiFontHeadline)
-            Text("Drop a PDF here, or choose Open. The page sidebar shows each page. Drag a page in that sidebar to change its place, or click it to open that page. You can also highlight text, add a note or text, draw, fill form fields, rotate or delete a page, then save.")
+            Text("Drop a PDF onto the page sidebar, or choose Open. Drag a page out of that sidebar to save a copy. Click a thumbnail to open that page, and drag a thumbnail to change its place. Highlight text, add a note or text, draw, fill form fields, and click a note or text mark to edit it.")
                 .font(appearance.uiFont)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -258,9 +257,9 @@ struct PDFViewerView: View {
 
     private var textSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(session.tool == .note ? "Note" : "Text")
+            Text(session.textSheetTitle)
                 .font(appearance.uiFontHeadline)
-            TextField(session.tool == .note ? "Note" : "Text", text: $pendingText, axis: .vertical)
+            TextField(session.textSheetTitle, text: $pendingText, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(3...6)
             HStack {
@@ -270,7 +269,7 @@ struct PDFViewerView: View {
                     session.cancelPendingPlacement()
                 }
                 .keyboardShortcut(.cancelAction)
-                Button("Add") {
+                Button(session.isEditingAnnotation ? "Save" : "Add") {
                     session.placePendingText(pendingText)
                     showTextSheet = false
                 }
@@ -284,38 +283,77 @@ struct PDFViewerView: View {
 
     private var pageSidebar: some View {
         VStack(spacing: 0) {
-            Text("Pages")
-                .font(appearance.uiFontCaption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
-
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(0..<session.pageCount, id: \.self) { index in
-                        pageThumbnail(index)
-                    }
-                    Color.clear
-                        .frame(height: 28)
-                        .overlay {
-                            if pageDropAtEnd {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
-                            }
-                        }
-                        .onDrop(of: [.plainText, .text], isTargeted: $pageDropAtEnd) { providers in
-                            handlePageDrop(providers, before: session.pageCount)
+            HStack(spacing: 6) {
+                Text("Pages")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if session.document != nil {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .help("Drag the PDF out of the sidebar")
+                        .onDrag {
+                            session.pdfDragProvider()
                         }
                 }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 10)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            .contentShape(Rectangle())
+            .onDrag {
+                session.pdfDragProvider()
+            }
+
+            if session.document == nil {
+                Text("Drop a PDF here")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(10)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(0..<session.pageCount, id: \.self) { index in
+                            pageThumbnail(index)
+                        }
+                        Color.clear
+                            .frame(height: 28)
+                            .overlay {
+                                if pageDropAtEnd {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                                }
+                            }
+                            .onDrop(of: [.plainText, .text, .fileURL, .pdf], isTargeted: $pageDropAtEnd) { providers in
+                                handleSidebarDrop(providers, before: session.pageCount)
+                            }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 10)
+                }
             }
         }
         .frame(width: 132)
         .frame(maxHeight: .infinity)
-        .background(appearance.themeTemplate.chromeBackground)
+        .background(
+            sidebarFileDropTargeted
+                ? appearance.mailboxIconColor.opacity(0.16)
+                : appearance.themeTemplate.chromeBackground
+        )
+        .overlay {
+            if sidebarFileDropTargeted {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .padding(4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL, .pdf], isTargeted: $sidebarFileDropTargeted) { providers in
+            handleSidebarDrop(providers, before: session.pageCount)
+        }
     }
 
     private func pageThumbnail(_ index: Int) -> some View {
@@ -354,11 +392,11 @@ struct PDFViewerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Page \(index + 1). Drag to move this page.")
+        .help("Page \(index + 1). Drag to move this page, or drag it out of the sidebar.")
         .onDrag {
-            NSItemProvider(object: Self.pageDragPayload(index) as NSString)
+            session.pageDragProvider(at: index, reorderPayload: Self.pageDragPayload(index))
         }
-        .onDrop(of: [.plainText, .text], isTargeted: Binding(
+        .onDrop(of: [.plainText, .text, .fileURL, .pdf], isTargeted: Binding(
             get: { pageDropTarget == index },
             set: { targeted in
                 if targeted {
@@ -369,7 +407,7 @@ struct PDFViewerView: View {
                 }
             }
         )) { providers in
-            handlePageDrop(providers, before: index)
+            handleSidebarDrop(providers, before: index)
         }
     }
 
@@ -377,6 +415,31 @@ struct PDFViewerView: View {
 
     private static func pageDragPayload(_ index: Int) -> String {
         pageDragPrefix + String(index)
+    }
+
+    private func handleSidebarDrop(_ providers: [NSItemProvider], before target: Int) -> Bool {
+        guard let provider = providers.first else { return false }
+        // A page drag also carries a PDF file, so the page index is checked first and still reorders the sidebar.
+        if provider.canLoadObject(ofClass: NSString.self) {
+            provider.loadObject(ofClass: NSString.self) { object, _ in
+                if let raw = object as? String, raw.hasPrefix(Self.pageDragPrefix),
+                   let from = Int(raw.dropFirst(Self.pageDragPrefix.count)) {
+                    DispatchQueue.main.async {
+                        self.session.movePage(from: from, before: target)
+                    }
+                    return
+                }
+                DispatchQueue.main.async {
+                    _ = self.session.acceptDroppedPDF(providers, insertBefore: target)
+                }
+            }
+            return true
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            || provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
+            return session.acceptDroppedPDF(providers, insertBefore: target)
+        }
+        return handlePageDrop(providers, before: target)
     }
 
     private func handlePageDrop(_ providers: [NSItemProvider], before target: Int) -> Bool {
@@ -393,7 +456,7 @@ struct PDFViewerView: View {
 
     private func toolHelp(_ tool: PDFEditTool) -> String {
         switch tool {
-        case .select: return "Select text and fill in form fields"
+        case .select: return "Select text, fill in form fields, and click a note or text mark to edit it"
         case .highlight: return "Select text to highlight it"
         case .underline: return "Select text to underline it"
         case .strike: return "Select text to strike it through"
@@ -542,11 +605,24 @@ final class PDFViewerSession: ObservableObject {
     @Published var statusMessage: String?
     @Published var statusIsError = false
     @Published var wantsTextEntry = false
+    /// Text shown when the note or text sheet opens, including an existing mark being edited.
+    @Published var pendingEditText = ""
 
     weak var pdfView: PDFView?
 
     private var pendingPage: PDFPage?
     private var pendingPoint: CGPoint?
+    private var editingAnnotation: PDFAnnotation?
+    private var editingPage: PDFPage?
+
+    var isEditingAnnotation: Bool { editingAnnotation != nil }
+
+    var textSheetTitle: String {
+        if isEditingAnnotation {
+            return editingAnnotation?.type == "Text" ? "Edit note" : "Edit text"
+        }
+        return tool == .note ? "Note" : "Text"
+    }
     private var accessedURL: URL?
     private var thumbnailCache: [Int: NSImage] = [:]
     private var thumbnailCacheRevision = -1
@@ -597,12 +673,53 @@ final class PDFViewerSession: ObservableObject {
             } else {
                 url = nil
             }
-            guard let url, url.pathExtension.lowercased() == "pdf" else { return }
+            guard let url, PDFOpening.isPDFFile(url) else { return }
             DispatchQueue.main.async {
                 self.open(url: url)
             }
         }
         return true
+    }
+
+    /// Opens a dropped PDF, or inserts its pages into the open PDF at `insertBefore`.
+    func acceptDroppedPDF(_ providers: [NSItemProvider], insertBefore target: Int) -> Bool {
+        let type = providers.contains(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) })
+            ? UTType.fileURL.identifier
+            : UTType.pdf.identifier
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
+            let url = Self.fileURL(from: item)
+            DispatchQueue.main.async {
+                guard let url, PDFOpening.isPDFFile(url) else { return }
+                if self.document == nil {
+                    self.open(url: url)
+                } else if url.standardizedFileURL != self.fileURL?.standardizedFileURL {
+                    self.insertPages(from: url, before: target)
+                }
+            }
+        }
+        return true
+    }
+
+    /// Drag provider for one page. The page index reorders inside the sidebar, and the PDF file can leave the app.
+    func pageDragProvider(at index: Int, reorderPayload: String) -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.registerObject(reorderPayload as NSString, visibility: .all)
+        if let url = temporaryPagePDF(at: index) {
+            registerPDFFile(url, on: provider)
+        }
+        return provider
+    }
+
+    /// Drag provider for the open PDF, so it can be dragged out of the page sidebar.
+    func pdfDragProvider() -> NSItemProvider {
+        let provider = NSItemProvider()
+        if let url = temporaryDocumentPDF() {
+            registerPDFFile(url, on: provider)
+        }
+        return provider
     }
 
     func open(url: URL) {
@@ -810,13 +927,45 @@ final class PDFViewerSession: ObservableObject {
 
     func beginPlacement(at viewPoint: CGPoint) {
         guard tool == .text || tool == .note, let pdfView, let page = pdfView.page(for: viewPoint, nearest: true) else { return }
+        editingAnnotation = nil
+        editingPage = nil
+        pendingEditText = ""
         pendingPage = page
         pendingPoint = pdfView.convert(viewPoint, to: page)
         wantsTextEntry = true
     }
 
+    /// Opens an existing note or text mark so its words can be changed.
+    @discardableResult
+    func beginAnnotationEdit(at viewPoint: CGPoint) -> Bool {
+        guard let pdfView, let page = pdfView.page(for: viewPoint, nearest: true) else { return false }
+        let pagePoint = pdfView.convert(viewPoint, to: page)
+        guard let annotation = page.annotation(at: pagePoint) else { return false }
+        let kind = annotation.type ?? ""
+        guard kind == "Text" || kind == "FreeText" else { return false }
+        editingAnnotation = annotation
+        editingPage = page
+        pendingPage = nil
+        pendingPoint = nil
+        pendingEditText = annotation.contents ?? ""
+        wantsTextEntry = true
+        return true
+    }
+
     func placePendingText(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let annotation = editingAnnotation, !text.isEmpty {
+            annotation.contents = text
+            editingAnnotation = nil
+            editingPage = nil
+            pendingEditText = ""
+            pdfView?.layoutDocumentView()
+            pageRevision += 1
+            thumbnailCache.removeAll()
+            markDirtyAndSave()
+            setStatus("Text updated.", error: false)
+            return
+        }
         guard !text.isEmpty, let page = pendingPage, let point = pendingPoint else {
             cancelPendingPlacement()
             return
@@ -844,6 +993,9 @@ final class PDFViewerSession: ObservableObject {
     func cancelPendingPlacement() {
         pendingPage = nil
         pendingPoint = nil
+        editingAnnotation = nil
+        editingPage = nil
+        pendingEditText = ""
     }
 
     func addInk(path: NSBezierPath, bounds: CGRect, on page: PDFPage) {
@@ -920,6 +1072,104 @@ final class PDFViewerSession: ObservableObject {
     private func setStatus(_ message: String?, error: Bool) {
         statusMessage = message
         statusIsError = error
+    }
+
+    /// Adds every page of another PDF in front of `target`.
+    private func insertPages(from url: URL, before target: Int) {
+        guard let document else {
+            open(url: url)
+            return
+        }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let incoming = PDFDocument(url: url), incoming.pageCount > 0 else {
+            setStatus("Could not open \(url.lastPathComponent).", error: true)
+            return
+        }
+        var insertAt = min(max(0, target), document.pageCount)
+        for index in 0..<incoming.pageCount {
+            guard let page = incoming.page(at: index), let copy = page.copy() as? PDFPage else { continue }
+            document.insert(copy, at: insertAt)
+            insertAt += 1
+        }
+        pageCount = document.pageCount
+        pageRevision += 1
+        thumbnailCache.removeAll()
+        pdfView?.document = document
+        pdfView?.layoutDocumentView()
+        if let page = document.page(at: min(target, max(0, document.pageCount - 1))) {
+            pdfView?.go(to: page)
+        }
+        refreshPageIndex()
+        markDirtyAndSave()
+        setStatus("Added \(incoming.pageCount) page\(incoming.pageCount == 1 ? "" : "s") from \(url.lastPathComponent).", error: false)
+    }
+
+    private func temporaryPagePDF(at index: Int) -> URL? {
+        guard let page = document?.page(at: index), let copy = page.copy() as? PDFPage else { return nil }
+        let outgoing = PDFDocument()
+        outgoing.insert(copy, at: 0)
+        let stem = (fileName as NSString).deletingPathExtension
+        let name = "\(stem.isEmpty ? "Page" : stem) page \(index + 1).pdf"
+        return writeTemporaryPDF(outgoing, named: name)
+    }
+
+    private func temporaryDocumentPDF() -> URL? {
+        guard let document else { return nil }
+        if !isDirty, let fileURL, FileManager.default.fileExists(atPath: fileURL.path) {
+            return fileURL
+        }
+        let name = fileName.isEmpty ? "Document.pdf" : fileName
+        return writeTemporaryPDF(document, named: name)
+    }
+
+    private func writeTemporaryPDF(_ document: PDFDocument, named name: String) -> URL? {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DagoMailPDFDrag", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let safe = name.replacingOccurrences(of: "/", with: "_")
+            let url = dir.appendingPathComponent(safe.lowercased().hasSuffix(".pdf") ? safe : safe + ".pdf")
+            guard document.write(to: url) else { return nil }
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    private func registerPDFFile(_ url: URL, on provider: NSItemProvider) {
+        provider.suggestedName = url.lastPathComponent
+        provider.registerFileRepresentation(
+            forTypeIdentifier: UTType.pdf.identifier,
+            fileOptions: [],
+            visibility: .all
+        ) { completion in
+            completion(url, false, nil)
+            return nil
+        }
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.fileURL.identifier,
+            visibility: .all
+        ) { completion in
+            completion(url.dataRepresentation, nil)
+            return nil
+        }
+    }
+
+    private static func fileURL(from item: NSSecureCoding?) -> URL? {
+        if let data = item as? Data {
+            return URL(dataRepresentation: data, relativeTo: nil)
+        }
+        if let url = item as? URL {
+            return url
+        }
+        if let raw = item as? String {
+            return URL(string: raw)
+        }
+        return nil
     }
 }
 
@@ -1005,6 +1255,11 @@ private final class EditingPDFView: PDFView {
         switch session?.tool {
         case .text, .note:
             session?.beginPlacement(at: point)
+        case .select:
+            if session?.beginAnnotationEdit(at: point) == true {
+                return
+            }
+            super.mouseDown(with: event)
         case .draw:
             inkPage = page(for: point, nearest: true)
             if let inkPage {
@@ -1031,6 +1286,11 @@ private final class EditingPDFView: PDFView {
             finishInk()
         case .text, .note:
             break
+        case .select:
+            if session?.isEditingAnnotation == true || session?.wantsTextEntry == true {
+                return
+            }
+            super.mouseUp(with: event)
         case .highlight, .underline, .strike:
             super.mouseUp(with: event)
             session?.applyMarkupFromSelection()
