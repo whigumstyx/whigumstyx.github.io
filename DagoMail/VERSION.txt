@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-25-dagomail-v347-save-as-pdf
+DagoMail build stamp: 2026-12-25-dagomail-v348-export

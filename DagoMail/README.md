@@ -18,10 +18,10 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 ## Open and run
 
 1. Fresh zip (named **DagoMail**):
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v347/DagoMail-v347.zip
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v348/DagoMail-v348.zip
    - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
 2. Open **`DagoMail/DagoMail.xcodeproj`**
-3. Confirm `VERSION.txt` says `dagomail-v347-save-as-pdf`
+3. Confirm `VERSION.txt` says `dagomail-v348-export`
 4. Scheme **DagoMail** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking a top tab or a Browser page tab selects it on mouse-down, including while the tab can still be dragged. After the opening workspace is on screen, the other top tabs are prepared so opening one shows that page. A top tab that is already prepared appears with the selected tab. The Browser loads the selected page first, then loads the other page tabs one at a time, so opening a page tab can show a page that is already there. Already-read mail stays selected without rewriting the mailbox, and a page that has been opened stays loaded.
