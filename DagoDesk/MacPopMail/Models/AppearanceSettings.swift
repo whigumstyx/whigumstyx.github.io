@@ -1,0 +1,510 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Persisted font choices for mailbox UI, message headers, and reading body.
+@MainActor
+final class AppearanceSettings: ObservableObject {
+    static let shared = AppearanceSettings()
+
+    @Published var bodyFontName: String {
+        didSet { UserDefaults.standard.set(bodyFontName, forKey: Keys.bodyFontName) }
+    }
+
+    @Published var bodyFontSize: Double {
+        didSet { UserDefaults.standard.set(bodyFontSize, forKey: Keys.bodyFontSize) }
+    }
+
+    @Published var uiFontName: String {
+        didSet { UserDefaults.standard.set(uiFontName, forKey: Keys.uiFontName) }
+    }
+
+    @Published var uiFontSize: Double {
+        didSet { UserDefaults.standard.set(uiFontSize, forKey: Keys.uiFontSize) }
+    }
+
+    /// Subject / From / To / Date above the message body.
+    @Published var headerFontName: String {
+        didSet { UserDefaults.standard.set(headerFontName, forKey: Keys.headerFontName) }
+    }
+
+    @Published var headerFontSize: Double {
+        didSet { UserDefaults.standard.set(headerFontSize, forKey: Keys.headerFontSize) }
+    }
+
+    /// Email / Address Book / Calendar / Browser / Calculator / Map workspace tabs in the top chrome.
+    @Published var workspaceTabFontName: String {
+        didSet { UserDefaults.standard.set(workspaceTabFontName, forKey: Keys.workspaceTabFontName) }
+    }
+
+    @Published var workspaceTabFontSize: Double {
+        didSet { UserDefaults.standard.set(workspaceTabFontSize, forKey: Keys.workspaceTabFontSize) }
+    }
+
+    /// Calendar chrome selected-day title (“Friday, December 25, 2026”).
+    @Published var calendarSelectedDateFontName: String {
+        didSet { UserDefaults.standard.set(calendarSelectedDateFontName, forKey: Keys.calendarSelectedDateFontName) }
+    }
+
+    @Published var calendarSelectedDateFontSize: Double {
+        didSet { UserDefaults.standard.set(calendarSelectedDateFontSize, forKey: Keys.calendarSelectedDateFontSize) }
+    }
+
+    @Published var timelineFontName: String {
+        didSet { UserDefaults.standard.set(timelineFontName, forKey: Keys.timelineFontName) }
+    }
+    @Published var timelineFontSize: Double {
+        didSet { UserDefaults.standard.set(timelineFontSize, forKey: Keys.timelineFontSize) }
+    }
+
+    /// Browser URL field.
+    @Published var browserFontName: String {
+        didSet { UserDefaults.standard.set(browserFontName, forKey: Keys.browserFontName) }
+    }
+    @Published var browserFontSize: Double {
+        didSet { UserDefaults.standard.set(browserFontSize, forKey: Keys.browserFontSize) }
+    }
+
+    /// Browser page tabs, including Create New Tab.
+    @Published var browserTabFontName: String {
+        didSet { UserDefaults.standard.set(browserTabFontName, forKey: Keys.browserTabFontName) }
+    }
+    @Published var browserTabFontSize: Double {
+        didSet { UserDefaults.standard.set(browserTabFontSize, forKey: Keys.browserTabFontSize) }
+    }
+
+    /// Browser favorites bar. Defaults to two sizes above the URL field and tabs.
+    @Published var browserFavoriteFontName: String {
+        didSet { UserDefaults.standard.set(browserFavoriteFontName, forKey: Keys.browserFavoriteFontName) }
+    }
+    @Published var browserFavoriteFontSize: Double {
+        didSet { UserDefaults.standard.set(browserFavoriteFontSize, forKey: Keys.browserFavoriteFontSize) }
+    }
+
+    /// Weather / Games / Messages rail and the Browser Saved websites column.
+    @Published var rightSidebarFontName: String {
+        didSet { UserDefaults.standard.set(rightSidebarFontName, forKey: Keys.rightSidebarFontName) }
+    }
+    @Published var rightSidebarFontSize: Double {
+        didSet { UserDefaults.standard.set(rightSidebarFontSize, forKey: Keys.rightSidebarFontSize) }
+    }
+    /// Family of the large DagoDesk wordmark in the mailbox sidebar.
+    @Published var brandFontName: String {
+        didSet { UserDefaults.standard.set(brandFontName, forKey: Keys.brandFontName) }
+    }
+    /// Point size of the large DagoDesk wordmark in the mailbox sidebar.
+    @Published var brandFontSize: Double {
+        didSet { UserDefaults.standard.set(brandFontSize, forKey: Keys.brandFontSize) }
+    }
+
+    /// RGB packed as 0xRRGGBB for the selected-day title color.
+    @Published var calendarSelectedDateColorRGB: UInt32 {
+        didSet { UserDefaults.standard.set(Int(calendarSelectedDateColorRGB), forKey: Keys.calendarSelectedDateColorRGB) }
+    }
+
+    @Published var themeTemplate: AppThemeTemplate {
+        didSet { UserDefaults.standard.set(themeTemplate.rawValue, forKey: Keys.themeTemplate) }
+    }
+
+    /// Soft peach/orange used before the color became user-configurable.
+    static let defaultCalendarSelectedDateColorRGB: UInt32 = 0xFFB86B
+
+    static let fontChoices: [String] = [
+        "System",
+        "System Rounded",
+        "Helvetica Neue",
+        "Helvetica",
+        "Arial",
+        "Times New Roman",
+        "Georgia",
+        "Palatino",
+        "Avenir Next",
+        "Futura",
+        "Gill Sans",
+        "Courier New",
+        "Menlo",
+        "SF Mono",
+    ]
+
+    static let bodySizes: [Double] = [12, 13, 14, 15, 16, 18, 20, 22, 24]
+    static let uiSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18]
+    static let headerSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18, 20]
+    /// Default 17 = previous fixed 15pt label + two sizes.
+    static let workspaceTabSizes: [Double] = [13, 14, 15, 16, 17, 18, 19, 20, 22, 24]
+    static let calendarSelectedDateSizes: [Double] = [14, 15, 16, 17, 18, 20, 22, 24, 26, 28]
+    static let timelineSizes: [Double] = [9, 10, 11, 12, 13, 14, 16, 18, 20, 22]
+    static let browserSizes: [Double] = [11, 12, 13, 14, 15, 16, 18, 20, 22]
+    static let rightSidebarSizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 18]
+    /// Large flag-colored DagoDesk wordmark above the mailbox folders.
+    static let brandSizes: [Double] = [24, 28, 32, 36, 40, 44, 48, 52]
+
+    private enum Keys {
+        static let bodyFontName = "dagomail.bodyFontName"
+        static let bodyFontSize = "dagomail.bodyFontSize"
+        static let uiFontName = "dagomail.uiFontName"
+        static let uiFontSize = "dagomail.uiFontSize"
+        static let headerFontName = "dagomail.headerFontName"
+        static let headerFontSize = "dagomail.headerFontSize"
+        static let workspaceTabFontName = "dagomail.workspaceTabFontName"
+        static let workspaceTabFontSize = "dagomail.workspaceTabFontSize"
+        static let calendarSelectedDateFontName = "dagomail.calendarSelectedDateFontName"
+        static let calendarSelectedDateFontSize = "dagomail.calendarSelectedDateFontSize"
+        static let calendarSelectedDateColorRGB = "dagomail.calendarSelectedDateColorRGB"
+        static let timelineFontName = "dagomail.timelineFontName"
+        static let timelineFontSize = "dagomail.timelineFontSize"
+        static let browserFontName = "dagomail.browserFontName"
+        static let browserFontSize = "dagomail.browserFontSize"
+        static let browserTabFontName = "dagomail.browserTabFontName"
+        static let browserTabFontSize = "dagomail.browserTabFontSize"
+        static let browserFavoriteFontName = "dagomail.browserFavoriteFontName"
+        static let browserFavoriteFontSize = "dagomail.browserFavoriteFontSize"
+        static let rightSidebarFontName = "dagomail.rightSidebarFontName"
+        static let rightSidebarFontSize = "dagomail.rightSidebarFontSize"
+        static let brandFontName = "dagomail.brandFontName"
+        static let brandFontSize = "dagomail.brandFontSize"
+        static let themeTemplate = "dagomail.themeTemplate"
+    }
+
+    private init() {
+        let defaults = UserDefaults.standard
+        bodyFontName = defaults.string(forKey: Keys.bodyFontName) ?? "System"
+        let bodySize = defaults.double(forKey: Keys.bodyFontSize)
+        bodyFontSize = bodySize > 0 ? bodySize : 15
+        uiFontName = defaults.string(forKey: Keys.uiFontName) ?? "System"
+        let uiSize = defaults.double(forKey: Keys.uiFontSize)
+        uiFontSize = uiSize > 0 ? uiSize : 13
+        headerFontName = defaults.string(forKey: Keys.headerFontName)
+            ?? defaults.string(forKey: Keys.uiFontName)
+            ?? "System"
+        let headerSize = defaults.double(forKey: Keys.headerFontSize)
+        headerFontSize = headerSize > 0 ? headerSize : (uiSize > 0 ? uiSize : 13)
+        workspaceTabFontName = defaults.string(forKey: Keys.workspaceTabFontName)
+            ?? defaults.string(forKey: Keys.uiFontName)
+            ?? "System"
+        let tabSize = defaults.double(forKey: Keys.workspaceTabFontSize)
+        // First launch / unset: two steps larger than the old hardcoded 15pt tabs.
+        workspaceTabFontSize = tabSize > 0 ? tabSize : 17
+        calendarSelectedDateFontName = defaults.string(forKey: Keys.calendarSelectedDateFontName)
+            ?? "System Rounded"
+        let selectedDateSize = defaults.double(forKey: Keys.calendarSelectedDateFontSize)
+        // Previous default was Month/header size + 2pt.
+        let fallbackSelectedDateSize = (headerSize > 0 ? headerSize : (uiSize > 0 ? uiSize : 13)) + 2
+        calendarSelectedDateFontSize = selectedDateSize > 0 ? selectedDateSize : fallbackSelectedDateSize
+        timelineFontName = defaults.string(forKey: Keys.timelineFontName) ?? "System"
+        let timelineSize = defaults.double(forKey: Keys.timelineFontSize)
+        timelineFontSize = timelineSize > 0 ? timelineSize : 11
+        browserFontName = defaults.string(forKey: Keys.browserFontName) ?? "System"
+        let browserSize = defaults.double(forKey: Keys.browserFontSize)
+        browserFontSize = browserSize > 0 ? browserSize : 13
+        browserTabFontName = defaults.string(forKey: Keys.browserTabFontName)
+            ?? defaults.string(forKey: Keys.browserFontName)
+            ?? "System"
+        let browserTabSize = defaults.double(forKey: Keys.browserTabFontSize)
+        browserTabFontSize = browserTabSize > 0 ? browserTabSize : (browserSize > 0 ? browserSize : 13)
+        browserFavoriteFontName = defaults.string(forKey: Keys.browserFavoriteFontName)
+            ?? defaults.string(forKey: Keys.browserFontName)
+            ?? "System"
+        let browserFavoriteSize = defaults.double(forKey: Keys.browserFavoriteFontSize)
+        // Two sizes above the URL field and tabs until the favorites size is chosen.
+        let favoriteFallback = (browserSize > 0 ? browserSize : 13) + 2
+        browserFavoriteFontSize = browserFavoriteSize > 0 ? browserFavoriteSize : favoriteFallback
+        rightSidebarFontName = defaults.string(forKey: Keys.rightSidebarFontName) ?? "System"
+        let rightSidebarSize = defaults.double(forKey: Keys.rightSidebarFontSize)
+        rightSidebarFontSize = rightSidebarSize > 0 ? rightSidebarSize : 11
+        brandFontName = defaults.string(forKey: Keys.brandFontName) ?? "System"
+        let brandSize = defaults.double(forKey: Keys.brandFontSize)
+        brandFontSize = brandSize > 0 ? brandSize : 36
+        if defaults.object(forKey: Keys.calendarSelectedDateColorRGB) != nil {
+            calendarSelectedDateColorRGB = UInt32(truncatingIfNeeded: defaults.integer(forKey: Keys.calendarSelectedDateColorRGB))
+        } else {
+            calendarSelectedDateColorRGB = Self.defaultCalendarSelectedDateColorRGB
+        }
+        // Italian is the app default; legacy "Default" migrates to MacMail.
+        let storedTheme = defaults.string(forKey: Keys.themeTemplate)
+        themeTemplate = AppThemeTemplate.fromStored(storedTheme)
+        // Persist migration / first-launch default (didSet does not run during init).
+        if storedTheme != themeTemplate.rawValue {
+            defaults.set(themeTemplate.rawValue, forKey: Keys.themeTemplate)
+        }
+    }
+
+    var accentColor: Color { themeTemplate.accentColor }
+    var secondaryAccent: Color { themeTemplate.secondaryAccent }
+    var linkColor: Color { themeTemplate.linkColor }
+    var windowBackground: Color { themeTemplate.windowBackground }
+    var sidebarBackground: Color { themeTemplate.sidebarBackground }
+    var showsLayoutOutlines: Bool { themeTemplate.showsLayoutOutlines }
+    var preferredColorScheme: ColorScheme? { themeTemplate.preferredColorScheme }
+
+    /// Same tint as Inbox / mailbox SF Symbols in the sidebar.
+    var mailboxIconColor: Color {
+        themeTemplate.tintsMailboxIcons ? secondaryAccent : accentColor
+    }
+
+    var bodyFont: Font {
+        font(named: bodyFontName, size: bodyFontSize)
+    }
+
+    /// One point smaller than the reading/compose body font (e.g. suggestion email under name).
+    var bodyFontSmaller: Font {
+        font(named: bodyFontName, size: max(10, bodyFontSize - 1))
+    }
+
+    var uiFont: Font {
+        font(named: uiFontName, size: uiFontSize)
+    }
+
+    var uiFontHeadline: Font {
+        font(named: uiFontName, size: uiFontSize + 1, weight: .semibold)
+    }
+
+    /// Large DagoDesk wordmark. Heavy weight so the flag-colored letters stay bold.
+    var brandFont: Font {
+        brandFont(named: brandFontName, size: brandFontSize)
+    }
+
+    /// Heavy face for the wordmark. Custom families use a bold cut when macOS has one.
+    func brandFont(named name: String, size: Double) -> Font {
+        if name == "System" || name.isEmpty {
+            return .system(size: size, weight: .heavy)
+        }
+        if name == "System Rounded" {
+            return .system(size: size, weight: .heavy, design: .rounded)
+        }
+        if let face = NSFont(name: Self.boldPostScriptName(for: name), size: size)
+            ?? NSFont(name: Self.postScriptName(for: name), size: size) {
+            return Font(face)
+        }
+        return .custom(name, size: size).weight(.heavy)
+    }
+
+    /// Compose chrome title (Reply to… / Forward…) — two steps above mailbox UI size.
+    var composeTitleFont: Font {
+        font(named: uiFontName, size: uiFontSize + 2, weight: .semibold)
+    }
+
+    var uiFontCaption: Font {
+        font(named: uiFontName, size: max(10, uiFontSize - 2))
+    }
+
+    /// Text in the right sidebars, including collapsed bar labels.
+    func rightSidebarFont(weight: Font.Weight = .regular) -> Font {
+        font(named: rightSidebarFontName, size: rightSidebarFontSize, weight: weight)
+    }
+
+    func rightSidebarFont(delta: Double, weight: Font.Weight = .regular) -> Font {
+        font(named: rightSidebarFontName, size: max(9, rightSidebarFontSize + delta), weight: weight)
+    }
+
+    /// Top workspace tab labels (Email / Address Book / Calendar / Browser).
+    var workspaceTabFont: Font {
+        font(named: workspaceTabFontName, size: workspaceTabFontSize, weight: .semibold)
+    }
+
+    /// Icon size paired with the top tab label (slightly smaller than the text).
+    /// Top-tab SF Symbols — larger than the label so an unread badge can’t swallow the icon.
+    var workspaceTabIconPointSize: CGFloat {
+        CGFloat(max(20, workspaceTabFontSize + 6))
+    }
+
+    var headerFont: Font {
+        font(named: headerFontName, size: headerFontSize)
+    }
+
+    /// From line — the reading-pane header’s top size (setting + 2).
+    var headerFontFrom: Font {
+        font(named: headerFontName, size: headerFontSize + 2, weight: .semibold)
+    }
+
+    /// Subject — 2pt smaller than From.
+    var headerFontSubject: Font {
+        font(named: headerFontName, size: headerFontSize, weight: .semibold)
+    }
+
+    /// To / Reply-To / Cc / folder · time — 2pt smaller than From.
+    var headerFontMeta: Font {
+        font(named: headerFontName, size: headerFontSize)
+    }
+
+    /// Base calendar “Month / Event font” from the sidebar Fonts panel.
+    var calendarMonthTitleFont: Font {
+        font(named: headerFontName, size: headerFontSize, weight: .semibold)
+    }
+
+    /// Event titles and New Event description — same face/size as Month font.
+    var calendarEventFont: Font {
+        font(named: headerFontName, size: headerFontSize)
+    }
+
+    /// Selected-day chrome title (“Monday, December 7, 2026”).
+    var calendarSelectedDateFont: Font {
+        font(named: calendarSelectedDateFontName, size: calendarSelectedDateFontSize, weight: .semibold)
+    }
+
+    var timelineFont: Font {
+        font(named: timelineFontName, size: timelineFontSize, weight: .semibold)
+    }
+
+    var timelineCaptionFont: Font {
+        font(named: timelineFontName, size: max(8, timelineFontSize - 2))
+    }
+
+    var browserFont: Font {
+        font(named: browserFontName, size: browserFontSize)
+    }
+
+    func browserFont(weight: Font.Weight) -> Font {
+        font(named: browserFontName, size: browserFontSize, weight: weight)
+    }
+
+    var browserTabFont: Font {
+        font(named: browserTabFontName, size: browserTabFontSize)
+    }
+
+    func browserTabFont(weight: Font.Weight) -> Font {
+        font(named: browserTabFontName, size: browserTabFontSize, weight: weight)
+    }
+
+    var browserFavoriteFont: Font {
+        font(named: browserFavoriteFontName, size: browserFavoriteFontSize, weight: .medium)
+    }
+
+    /// Prev/next chevrons beside the selected-day title — tracks the date font size.
+    var calendarSelectedDateChevronPointSize: CGFloat {
+        CGFloat(max(11, calendarSelectedDateFontSize * 0.72))
+    }
+
+    /// Color for the selected-day chrome title.
+    var calendarSelectedDateColor: Color {
+        Self.color(fromRGB: calendarSelectedDateColorRGB)
+    }
+
+    /// Sun–Sat headers and day numbers — one point above Month font.
+    var calendarWeekdayFont: Font {
+        font(named: headerFontName, size: headerFontSize + 1, weight: .semibold)
+    }
+
+    /// Left “W 49” column — five points below Month / Event font.
+    var calendarWeekNumberFont: Font {
+        font(named: headerFontName, size: max(8, headerFontSize - 5), weight: .medium)
+    }
+
+    func setCalendarSelectedDateColor(_ color: Color) {
+        calendarSelectedDateColorRGB = Self.rgb(from: color) ?? calendarSelectedDateColorRGB
+    }
+
+    var bodyCSSFamily: String {
+        if bodyFontName == "System" || bodyFontName.isEmpty {
+            return #"-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif"#
+        }
+        if bodyFontName == "SF Mono" || bodyFontName == "Menlo" || bodyFontName == "Courier New" {
+            return #"Menlo, "Courier New", ui-monospace, monospace"#
+        }
+        let cssName = Self.cssFamilyName(for: bodyFontName)
+        return #""\#(cssName)", -apple-system, "Helvetica Neue", sans-serif"#
+    }
+
+    func bumpBodySize(_ delta: Double) {
+        let next = min(28, max(10, bodyFontSize + delta))
+        bodyFontSize = next
+    }
+
+    func bumpUISize(_ delta: Double) {
+        let next = min(22, max(10, uiFontSize + delta))
+        uiFontSize = next
+    }
+
+    func bumpWorkspaceTabSize(_ delta: Double) {
+        let next = min(28, max(12, workspaceTabFontSize + delta))
+        workspaceTabFontSize = next
+    }
+
+    /// One label style for every font-control header, including Color.
+    var fontControlHeaderFont: Font {
+        .system(size: 12, weight: .semibold)
+    }
+
+    /// Build a SwiftUI font from a display-family name in `fontChoices`.
+    func font(named name: String, size: Double, weight: Font.Weight = .regular) -> Font {
+        if name == "System" || name.isEmpty {
+            return .system(size: size, weight: weight)
+        }
+        if name == "System Rounded" {
+            return .system(size: size, weight: weight, design: .rounded)
+        }
+        // Prefer a resolved macOS face so .custom() actually switches family.
+        if let face = NSFont(name: Self.postScriptName(for: name), size: size)
+            ?? NSFont(name: name, size: size) {
+            return Font(face)
+        }
+        return .custom(name, size: size).weight(weight)
+    }
+
+    static func color(fromRGB rgb: UInt32) -> Color {
+        Color(
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255
+        )
+    }
+
+    static func rgb(from color: Color) -> UInt32? {
+        let ns = NSColor(color)
+        guard let converted = ns.usingColorSpace(.sRGB) else { return nil }
+        let r = UInt32(max(0, min(255, (converted.redComponent * 255).rounded())))
+        let g = UInt32(max(0, min(255, (converted.greenComponent * 255).rounded())))
+        let b = UInt32(max(0, min(255, (converted.blueComponent * 255).rounded())))
+        return (r << 16) | (g << 8) | b
+    }
+
+    /// Display name → CSS family used inside HTML mail.
+    private static func cssFamilyName(for displayName: String) -> String {
+        switch displayName {
+        case "SF Mono": return "ui-monospace, Menlo, monospace"
+        case "Helvetica Neue": return "Helvetica Neue"
+        case "Times New Roman": return "Times New Roman"
+        case "Courier New": return "Courier New"
+        case "Avenir Next": return "Avenir Next"
+        case "Gill Sans": return "Gill Sans"
+        default: return displayName
+        }
+    }
+
+    /// Display name → AppKit PostScript name for SwiftUI Text.
+    private static func postScriptName(for displayName: String) -> String {
+        switch displayName {
+        case "Helvetica Neue": return "HelveticaNeue"
+        case "Helvetica": return "Helvetica"
+        case "Arial": return "ArialMT"
+        case "Times New Roman": return "TimesNewRomanPSMT"
+        case "Georgia": return "Georgia"
+        case "Palatino": return "Palatino-Roman"
+        case "Avenir Next": return "AvenirNext-Regular"
+        case "Futura": return "Futura-Medium"
+        case "Gill Sans": return "GillSans"
+        case "Courier New": return "CourierNewPSMT"
+        case "Menlo": return "Menlo-Regular"
+        case "SF Mono": return "Menlo-Regular"
+        default: return displayName
+        }
+    }
+
+    /// Bold cut used for the DagoDesk wordmark. Falls back to the regular face when missing.
+    private static func boldPostScriptName(for displayName: String) -> String {
+        switch displayName {
+        case "Helvetica Neue": return "HelveticaNeue-Bold"
+        case "Helvetica": return "Helvetica-Bold"
+        case "Arial": return "Arial-BoldMT"
+        case "Times New Roman": return "TimesNewRomanPS-BoldMT"
+        case "Georgia": return "Georgia-Bold"
+        case "Palatino": return "Palatino-Bold"
+        case "Avenir Next": return "AvenirNext-Bold"
+        case "Futura": return "Futura-Bold"
+        case "Gill Sans": return "GillSans-Bold"
+        case "Courier New": return "CourierNewPS-BoldMT"
+        case "Menlo": return "Menlo-Bold"
+        case "SF Mono": return "Menlo-Bold"
+        default: return displayName
+        }
+    }
+}
