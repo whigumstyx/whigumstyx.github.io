@@ -74,6 +74,8 @@ struct SettingsView: View {
     @State private var saveError: String?
     @State private var statusNote: String?
     @State private var didLoadSecrets = false
+    /// Window that hosts this Settings view, so Close can shut the Settings window.
+    @State private var hostWindow: NSWindow?
 
     var onSave: (AccountSettings, String) throws -> Void
     var onAddAccount: () throws -> AccountSettings
@@ -267,6 +269,7 @@ struct SettingsView: View {
             idealHeight: Self.preferredHeight,
             maxHeight: .infinity
         )
+        .background(SettingsHostWindowReader { hostWindow = $0 })
         .onAppear {
             if !didLoadSecrets {
                 didLoadSecrets = true
@@ -1569,8 +1572,9 @@ struct SettingsView: View {
                     .lineLimit(1)
             }
             Spacer()
-            Button("Cancel") { dismiss() }
+            Button("Cancel") { closeSettings() }
                 .keyboardShortcut(.cancelAction)
+            Button("Close") { closeSettings() }
             Button("Save") { save() }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
@@ -2005,6 +2009,7 @@ struct SettingsView: View {
 
     private func save() {
         saveError = nil
+        statusNote = nil
 
         if authMethod == .microsoft {
             let clientId = microsoftClientId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2047,7 +2052,7 @@ struct SettingsView: View {
                 } else {
                     accountList.append(settings)
                 }
-                dismiss()
+                statusNote = "Saved."
             } catch {
                 saveError = error.localizedDescription
             }
@@ -2100,7 +2105,7 @@ struct SettingsView: View {
                 } else {
                     accountList.append(settings)
                 }
-                dismiss()
+                statusNote = "Saved."
             } catch {
                 saveError = error.localizedDescription
             }
@@ -2208,9 +2213,39 @@ struct SettingsView: View {
             } else {
                 accountList.append(settings)
             }
-            dismiss()
+            statusNote = "Saved."
         } catch {
             saveError = error.localizedDescription
         }
+    }
+
+    /// Closes the Settings sheet or the Settings window. Save does not call this.
+    private func closeSettings() {
+        if let hostWindow, hostWindow.sheetParent != nil {
+            dismiss()
+            return
+        }
+        if let hostWindow, hostWindow.isVisible,
+           hostWindow !== NSApp.mainWindow
+            || hostWindow.title.localizedCaseInsensitiveContains("settings") {
+            hostWindow.close()
+            return
+        }
+        dismiss()
+    }
+}
+
+/// Remembers the AppKit window behind Settings so Close can shut that window.
+private struct SettingsHostWindowReader: NSViewRepresentable {
+    var onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { onWindow(view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { onWindow(nsView.window) }
     }
 }
