@@ -356,7 +356,7 @@ final class NESSession: ObservableObject {
             arguments: ["paused": paused],
             in: nil,
             in: .page
-        ) { _, _ in }
+        ) { _ in }
     }
 
     private func fitScreen() {
