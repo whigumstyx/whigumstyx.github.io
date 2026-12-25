@@ -806,6 +806,7 @@ struct BrowserView: View {
                         .padding(.bottom, 0)
                         .frame(minWidth: geo.size.width, maxHeight: .infinity, alignment: .trailing)
                     }
+                    .scrollClipDisabled()
                 }
                 .frame(height: pageTabBarHeight)
                 .overlay(alignment: .bottom) {
@@ -832,6 +833,7 @@ struct BrowserView: View {
                 .padding(.bottom, 0)
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
+            .scrollClipDisabled()
             .frame(height: pageTabBarHeight)
             .overlay(alignment: .bottom) {
                 Rectangle()
@@ -2500,12 +2502,15 @@ struct FolderTabOutline: Shape {
 private struct FolderTabRightShadow: View {
     var body: some View {
         FolderTabShape()
-            .fill(Color.black.opacity(0.62))
-            .blur(radius: 3.4)
-            .offset(x: 3, y: 1)
-            .mask(alignment: .trailing) {
-                Rectangle()
-                    .frame(width: 18)
+            .fill(Color.black.opacity(0.78))
+            .blur(radius: 3.6)
+            .offset(x: 3.5, y: 1.5)
+            .mask {
+                HStack(spacing: 0) {
+                    Color.clear
+                    Rectangle()
+                        .frame(width: 20)
+                }
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)

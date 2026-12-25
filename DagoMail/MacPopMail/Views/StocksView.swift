@@ -129,7 +129,9 @@ struct StocksView: View {
                     }
                 }
                 .padding(.top, 2)
+                .padding(.trailing, 8)
             }
+            .scrollClipDisabled()
         }
     }
 

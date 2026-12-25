@@ -148,6 +148,7 @@ struct RightSideRail: View {
                         }
                         .padding(.top, 6)
                     }
+                    .scrollClipDisabled()
                     Button {
                         withAnimation(RightSidebarMotion.animation) {
                             isExpanded = false
