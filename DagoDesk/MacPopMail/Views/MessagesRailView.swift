@@ -157,12 +157,15 @@ struct MessagesRailView: View {
                 store.selectChat(nil)
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 36, height: 36)
+                    .background(appearance.mailboxIconColor, in: Circle())
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .help("Back to conversations")
+            .accessibilityLabel("Back to conversations")
 
             Text(conversationTitle(chat))
                 .font(appearance.rightSidebarFont(weight: .semibold))
