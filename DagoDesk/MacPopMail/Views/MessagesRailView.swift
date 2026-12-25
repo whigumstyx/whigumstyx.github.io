@@ -58,7 +58,7 @@ struct MessagesRailView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(alignment: .firstTextBaseline) {
-                                        Text(chat.title)
+                                        Text(conversationTitle(chat))
                                             .font(appearance.rightSidebarFont(weight: .semibold))
                                             .lineLimit(1)
                                         Spacer(minLength: 4)
@@ -96,7 +96,7 @@ struct MessagesRailView: View {
             .buttonStyle(.plain)
             .help("Back to conversations")
 
-            Text(chat.title)
+            Text(conversationTitle(chat))
                 .font(appearance.rightSidebarFont(weight: .semibold))
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -153,6 +153,33 @@ struct MessagesRailView: View {
             }
             if !bubble.isFromMe { Spacer(minLength: 24) }
         }
+    }
+
+    /// Contact name when this conversation is connected to the address book. Otherwise the Messages title.
+    private func conversationTitle(_ chat: MessageChat) -> String {
+        if let name = contactName(forHandle: chat.handle) {
+            return name
+        }
+        if let name = contactName(forHandle: chat.title) {
+            return name
+        }
+        let replaced = chat.title
+            .split(separator: ",")
+            .map { part -> String in
+                let piece = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                return contactName(forHandle: piece) ?? piece
+            }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+        return replaced.isEmpty ? chat.title : replaced
+    }
+
+    private func contactName(forHandle raw: String) -> String? {
+        guard let contact = savedAddresses.contact(forHandle: raw) else { return nil }
+        let name = contact.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let company = contact.company.trimmingCharacters(in: .whitespacesAndNewlines)
+        return company.isEmpty ? nil : company
     }
 
     /// Address-book match for an incoming text. Unknown senders stay without an avatar.
