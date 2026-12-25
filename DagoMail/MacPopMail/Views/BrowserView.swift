@@ -126,6 +126,9 @@ struct BrowserView: View {
             trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
             Task { await BrowserPrivacy.ensureTrackingRuleList() }
         }
+        .task {
+            await session.preloadRemainingTabs()
+        }
         .onDisappear {
             addressSuggestionKeys.stop()
             relatedSearchTask?.cancel()
@@ -2677,6 +2680,33 @@ final class BrowserSessionController: ObservableObject {
         selectedTabID = id
         // Selection only needs the id. Rewriting every tab on each click stalled the tab bar.
         UserDefaults.standard.set(id.uuidString, forKey: Keys.selected)
+    }
+
+    /// Load the other page tabs one at a time after the selected page, so opening a tab can show a page that is already there.
+    func preloadRemainingTabs() async {
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        await waitForTabToSettle(selectedTabID)
+        while !Task.isCancelled {
+            guard let next = tabs.first(where: { !loadedTabIDs.contains($0.id) })?.id else { return }
+            loadedTabIDs.insert(next)
+            await waitForTabToSettle(next)
+        }
+    }
+
+    private func waitForTabToSettle(_ id: UUID) async {
+        let bridge = bridge(for: id)
+        var waited = 0
+        // The web view is created on the next update.
+        while bridge.webView == nil && waited < 15 && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            waited += 1
+        }
+        try? await Task.sleep(nanoseconds: 120_000_000)
+        waited = 0
+        while bridge.isLoading && waited < 25 && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            waited += 1
+        }
     }
 
     /// Opens a new tab on the homepage (DuckDuckGo) after the current right-most tab.

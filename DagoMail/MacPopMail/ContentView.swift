@@ -520,6 +520,9 @@ struct ContentView: View {
             .task(id: mailCheckIntervalMinutes) {
                 await runAutoMailCheckLoop()
             }
+            .task {
+                await preloadChromeWorkspaces()
+            }
             .onAppear {
                 // Do not mutate NSToolbar here — touching allowsUserCustomization /
                 // autosavesConfiguration during SwiftUI applyItemCustomizations
@@ -566,17 +569,15 @@ struct ContentView: View {
             .onChange(of: workspaceRaw) { oldValue, newValue in
                 searchTextByWorkspace[oldValue] = searchText
                 searchText = searchTextByWorkspace[newValue] ?? ""
-                // Let the selected tab paint before the workspace starts loading.
+                // A workspace that is already prepared can appear with the tab.
+                if chromeWorkspaceIsMounted(newValue) {
+                    showChromeWorkspace(newValue)
+                    return
+                }
+                // Let the selected tab paint before a first visit starts loading.
                 DispatchQueue.main.async {
                     guard workspaceRaw == newValue else { return }
-                    shownWorkspaceRaw = newValue
-                    if let tab = AppWorkspace(rawValue: newValue) {
-                        mountedWorkspaces.insert(tab)
-                    }
-                    if let item = ChromeTabItem.from(storageToken: newValue),
-                       case .website(let id) = item {
-                        mountedWebsiteIDs.insert(id)
-                    }
+                    showChromeWorkspace(newValue)
                 }
             }
         }
@@ -927,6 +928,51 @@ struct ContentView: View {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             workspaceRaw = token
+            if chromeWorkspaceIsMounted(token) {
+                shownWorkspaceRaw = token
+            }
+        }
+    }
+
+    private func chromeWorkspaceIsMounted(_ token: String) -> Bool {
+        if let tab = AppWorkspace(rawValue: token) {
+            return mountedWorkspaces.contains(tab)
+        }
+        if let item = ChromeTabItem.from(storageToken: token),
+           case .website(let id) = item {
+            return mountedWebsiteIDs.contains(id)
+        }
+        return false
+    }
+
+    private func showChromeWorkspace(_ token: String) {
+        shownWorkspaceRaw = token
+        if let tab = AppWorkspace(rawValue: token) {
+            mountedWorkspaces.insert(tab)
+        }
+        if let item = ChromeTabItem.from(storageToken: token),
+           case .website(let id) = item {
+            mountedWebsiteIDs.insert(id)
+        }
+    }
+
+    /// Prepare the other top tabs after the opening workspace is on screen, so opening one shows a page that is already built.
+    private func preloadChromeWorkspaces() async {
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        let builtins = [AppWorkspace.browser] + AppWorkspace.allCases.filter { $0 != .browser && $0 != .email }
+        for tab in builtins {
+            guard !Task.isCancelled else { return }
+            if !mountedWorkspaces.contains(tab) {
+                mountedWorkspaces.insert(tab)
+            }
+            try? await Task.sleep(nanoseconds: 180_000_000)
+        }
+        for site in websiteWorkspaces.sites {
+            guard !Task.isCancelled else { return }
+            if !mountedWebsiteIDs.contains(site.id) {
+                mountedWebsiteIDs.insert(site.id)
+            }
+            try? await Task.sleep(nanoseconds: 180_000_000)
         }
     }
 
