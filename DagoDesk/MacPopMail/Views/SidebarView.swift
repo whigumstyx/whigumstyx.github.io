@@ -110,7 +110,7 @@ struct SidebarView: View {
                 .foregroundStyle(AppThemeTemplate.italianGreen)
             Text("o")
                 .foregroundStyle(.white)
-            Text("Desk")
+            Text("Mail")
                 .foregroundStyle(AppThemeTemplate.italianRed)
         }
         .font(appearance.brandFont)
@@ -118,7 +118,7 @@ struct SidebarView: View {
         .minimumScaleFactor(0.35)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("DagoDesk")
+        .accessibilityLabel("DagoMail")
         .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, 12)
         .padding(.vertical, 12)
