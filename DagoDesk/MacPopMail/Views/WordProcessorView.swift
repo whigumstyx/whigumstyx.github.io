@@ -18,6 +18,7 @@ struct WordProcessorView: View {
             formatBar
             Divider().overlay(appearance.themeTemplate.hairline)
             ZStack {
+                Color.white
                 WordTextView(session: session, isActive: isWorkspaceVisible)
                 if dropTargeted {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -258,6 +259,8 @@ final class WordProcessorSession: ObservableObject {
             self.pendingText = nil
         } else if textView.string.isEmpty {
             textView.font = NSFont.systemFont(ofSize: 14)
+            textView.textColor = .black
+            textView.typingAttributes[.foregroundColor] = NSColor.black
         }
     }
 
@@ -273,6 +276,8 @@ final class WordProcessorSession: ObservableObject {
         pendingText = nil
         textView?.string = ""
         textView?.font = NSFont.systemFont(ofSize: 14)
+        textView?.textColor = .black
+        textView?.typingAttributes[.foregroundColor] = NSColor.black
         applying = false
         fileURL = nil
         fileName = "Untitled"
@@ -438,11 +443,11 @@ final class WordProcessorSession: ObservableObject {
         let range = formattingRange(in: textView)
         let font = NSFont.systemFont(ofSize: 14)
         if range.length == 0 {
-            textView.typingAttributes = [.font: font, .foregroundColor: NSColor.textColor]
+            textView.typingAttributes = [.font: font, .foregroundColor: NSColor.black]
         } else if let storage = textView.textStorage {
             storage.addAttributes([
                 .font: font,
-                .foregroundColor: NSColor.textColor,
+                .foregroundColor: NSColor.black,
                 .underlineStyle: 0,
                 .strikethroughStyle: 0,
                 .superscript: 0,
@@ -825,6 +830,7 @@ private struct WordTextView: NSViewRepresentable {
         scroll.hasHorizontalScroller = false
         scroll.borderType = .noBorder
         scroll.drawsBackground = true
+        scroll.backgroundColor = .white
         let textView = NSTextView()
         textView.isRichText = true
         textView.allowsUndo = true
@@ -833,6 +839,10 @@ private struct WordTextView: NSViewRepresentable {
         textView.usesFindBar = true
         textView.isContinuousSpellCheckingEnabled = true
         textView.font = NSFont.systemFont(ofSize: 14)
+        textView.backgroundColor = .white
+        textView.textColor = .black
+        textView.insertionPointColor = .black
+        textView.drawsBackground = true
         textView.textContainerInset = NSSize(width: 18, height: 16)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
@@ -846,8 +856,12 @@ private struct WordTextView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.session = session
+        scroll.backgroundColor = .white
         if let textView = scroll.documentView as? NSTextView {
             session.attach(textView)
+            textView.backgroundColor = .white
+            textView.textColor = .black
+            textView.insertionPointColor = .black
             textView.isHidden = !isActive
         }
     }

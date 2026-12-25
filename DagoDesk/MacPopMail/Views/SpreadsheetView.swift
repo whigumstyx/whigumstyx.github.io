@@ -25,6 +25,7 @@ struct SpreadsheetView: View {
             formulaBar
             Divider().overlay(appearance.themeTemplate.hairline)
             ZStack {
+                Color.white
                 grid
                 if dropTargeted {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -236,7 +237,7 @@ struct SpreadsheetView: View {
 
     private var textColorBinding: Binding<Color> {
         Binding(
-            get: { SpreadsheetCellStyle.color(from: session.selectedStyle.textColorHex) ?? Color.primary },
+            get: { SpreadsheetCellStyle.color(from: session.selectedStyle.textColorHex) ?? Color.black },
             set: { session.setTextColor($0) }
         )
     }
@@ -283,15 +284,16 @@ struct SpreadsheetView: View {
                 }
             }
         }
-        .background(appearance.windowBackground)
+        .background(Color.white)
     }
 
     private func headerCell(_ title: String, width: CGFloat, height: CGFloat = 24) -> some View {
         Text(title)
             .font(appearance.uiFontCaption.weight(.semibold))
+            .foregroundStyle(Color.black)
             .frame(width: width, height: height)
-            .background(appearance.themeTemplate.chromeBackground)
-            .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+            .background(Color(white: 0.94))
+            .overlay(Rectangle().strokeBorder(Color.black.opacity(0.16), lineWidth: 0.5))
     }
 
     private func cell(row: Int, column: Int) -> some View {
@@ -305,14 +307,14 @@ struct SpreadsheetView: View {
             .underline(style.underline)
             .strikethrough(style.strike)
             .baselineOffset(scriptOffset(style))
-            .foregroundStyle(textColor ?? Color.primary)
+            .foregroundStyle(textColor ?? Color.black)
             .lineLimit(style.wrap ? 3 : 1)
             .frame(width: session.cellWidth, height: session.rowHeight(row), alignment: style.alignment)
             .padding(.horizontal, 4)
-            .background(selected ? appearance.mailboxIconColor.opacity(0.18) : (fill ?? Color.clear))
+            .background(selected ? appearance.mailboxIconColor.opacity(0.18) : (fill ?? Color.white))
             .overlay(
                 Rectangle().strokeBorder(
-                    selected ? appearance.mailboxIconColor : (style.bordered ? Color.primary.opacity(0.7) : Color.primary.opacity(0.12)),
+                    selected ? appearance.mailboxIconColor : (style.bordered ? Color.black.opacity(0.7) : Color.black.opacity(0.16)),
                     lineWidth: selected || style.bordered ? 1.5 : 0.5
                 )
             )
