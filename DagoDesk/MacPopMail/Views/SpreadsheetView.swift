@@ -45,7 +45,7 @@ struct SpreadsheetView: View {
             if isWorkspaceVisible { cellEditorFocused = true }
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
-            if visible { cellEditorFocused = true }
+            cellEditorFocused = visible
         }
         .onChange(of: session.selectedAddress) { _, _ in
             if isWorkspaceVisible { cellEditorFocused = true }
@@ -150,6 +150,14 @@ struct SpreadsheetView: View {
     private var formatToolRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
+                Picker("Style", selection: styleNameBinding) {
+                    ForEach(SpreadsheetSession.styleChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 120)
+                .help("Cell style")
                 Picker("Font", selection: fontNameBinding) {
                     ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                         Text(name).tag(name)
@@ -245,6 +253,13 @@ struct SpreadsheetView: View {
         }
         .buttonStyle(.borderless)
         .help(help)
+    }
+
+    private var styleNameBinding: Binding<String> {
+        Binding(
+            get: { session.selectedStyleName },
+            set: { session.applyStyle($0) }
+        )
     }
 
     private var fontNameBinding: Binding<String> {
@@ -399,6 +414,9 @@ struct SpreadsheetView: View {
             }
             Divider()
             ColorPicker("Custom", selection: selection, supportsOpacity: false)
+                .onChange(of: selection.wrappedValue) { _, color in
+                    apply(color)
+                }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: systemImage)
@@ -521,8 +539,19 @@ final class SpreadsheetSession: ObservableObject {
         Self.address(row: selectedRow, column: selectedColumn)
     }
 
+    static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
+
     var selectedStyle: SpreadsheetCellStyle {
         style(row: selectedRow, column: selectedColumn)
+    }
+
+    var selectedStyleName: String {
+        let style = selectedStyle
+        if style.bold, style.fontSize == 28 { return "Title" }
+        if style.bold, style.fontSize == 22 { return "Heading 1" }
+        if style.bold, style.fontSize == 18 { return "Heading 2" }
+        if style.bold, style.fontSize == 16 { return "Heading 3" }
+        return "Body"
     }
 
     var cellWidth: CGFloat { 88 * zoom }
@@ -589,6 +618,28 @@ final class SpreadsheetSession: ObservableObject {
     }
     func toggleWrap() { updateStyle { $0.wrap.toggle() } }
     func toggleBorder() { updateStyle { $0.bordered.toggle() } }
+
+    func applyStyle(_ name: String) {
+        updateStyle { style in
+            switch name {
+            case "Title":
+                style.bold = true
+                style.fontSize = 28
+            case "Heading 1":
+                style.bold = true
+                style.fontSize = 22
+            case "Heading 2":
+                style.bold = true
+                style.fontSize = 18
+            case "Heading 3":
+                style.bold = true
+                style.fontSize = 16
+            default:
+                style.bold = false
+                style.fontSize = 12
+            }
+        }
+    }
 
     func setFontName(_ name: String) { updateStyle { $0.fontName = name } }
     func setFontSize(_ size: Double) { updateStyle { $0.fontSize = size } }
@@ -813,6 +864,7 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     func newSheet() {
+        commitFormula()
         if isDirty {
             save()
             if isDirty { return }
@@ -855,6 +907,7 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     func open(url: URL) {
+        commitFormula()
         if isDirty { save() }
         stopAccessing()
         let accessed = url.startAccessingSecurityScopedResource()
@@ -878,6 +931,7 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     func save() {
+        commitFormula()
         guard let fileURL else {
             saveAs()
             return
