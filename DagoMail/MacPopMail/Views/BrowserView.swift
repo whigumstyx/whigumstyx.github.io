@@ -94,9 +94,9 @@ struct BrowserView: View {
             VStack(spacing: 0) {
                 navigationBar
                     .zIndex(showAddressSuggestions ? 30 : 0)
-                Divider().overlay(appearance.themeTemplate.hairline)
+                favoritesEdgeLine(shadowAbove: true)
                 favoritesBar
-                Divider().overlay(appearance.themeTemplate.hairline)
+                favoritesEdgeLine(shadowAbove: false)
                 pageTabBar
                 Divider().overlay(appearance.themeTemplate.hairline)
                 webStack
@@ -288,6 +288,22 @@ struct BrowserView: View {
     }
 
     // MARK: - Favorites bar
+
+    /// Hairline above or below Favorites, with the same shaded overlap as the tabs.
+    /// The top line casts its shadow upward. The bottom line casts its shadow downward.
+    private func favoritesEdgeLine(shadowAbove: Bool) -> some View {
+        Rectangle()
+            .fill(appearance.themeTemplate.hairline)
+            .frame(height: 1)
+            .shadow(
+                color: Color.black.opacity(0.78),
+                radius: 3.6,
+                x: 0,
+                y: shadowAbove ? -2 : 2
+            )
+            .zIndex(2)
+            .allowsHitTesting(false)
+    }
 
     private var favoritesBar: some View {
         HStack(spacing: 0) {
