@@ -635,11 +635,11 @@ final class SpreadsheetSession: ObservableObject {
         return (row - 1, index)
     }
 
-    static func columnName(_ column: Int) -> String {
+    nonisolated static func columnName(_ column: Int) -> String {
         String(UnicodeScalar(65 + column)!)
     }
 
-    static func address(row: Int, column: Int) -> String {
+    nonisolated static func address(row: Int, column: Int) -> String {
         columnName(column) + String(row + 1)
     }
 

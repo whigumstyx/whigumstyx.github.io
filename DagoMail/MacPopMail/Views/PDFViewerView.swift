@@ -476,11 +476,11 @@ struct PDFViewerView: View {
 @MainActor
 /// Opens PDFs from mail, links, and the Browser in the PDF workspace.
 enum PDFOpening {
-    static func looksLikePDF(_ url: URL) -> Bool {
+    nonisolated static func looksLikePDF(_ url: URL) -> Bool {
         url.pathExtension.lowercased() == "pdf" || url.path.lowercased().hasSuffix(".pdf")
     }
 
-    static func isPDFFile(_ url: URL) -> Bool {
+    nonisolated static func isPDFFile(_ url: URL) -> Bool {
         if looksLikePDF(url) { return true }
         guard url.isFileURL, let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
@@ -488,7 +488,7 @@ enum PDFOpening {
         return prefix.starts(with: Array("%PDF".utf8))
     }
 
-    static func isPDFAttachment(_ attachment: MailAttachment) -> Bool {
+    nonisolated static func isPDFAttachment(_ attachment: MailAttachment) -> Bool {
         if attachment.filename.lowercased().hasSuffix(".pdf") { return true }
         if attachment.mimeType.lowercased().contains("pdf") { return true }
         if let data = attachment.data, data.starts(with: Array("%PDF".utf8)) { return true }
@@ -545,15 +545,8 @@ enum PDFOpening {
     }
 
     private static func reveal(_ url: URL) {
-        let work = {
-            PDFViewerSession.shared.open(url: url)
-            NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
-        }
-        if Thread.isMainThread {
-            work()
-        } else {
-            DispatchQueue.main.async(execute: work)
-        }
+        PDFViewerSession.shared.open(url: url)
+        NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
     }
 
     private static func downloadAndReveal(_ url: URL) {
@@ -767,6 +760,7 @@ final class PDFViewerSession: ObservableObject {
     }
 
     /// Saves the PDF text as a Word document and opens it in Word.
+    @MainActor
     func exportToWord() {
         guard document != nil else { return }
         let stem = ((fileName as NSString).deletingPathExtension)
@@ -797,6 +791,7 @@ final class PDFViewerSession: ObservableObject {
     }
 
     /// Saves the PDF text as a spreadsheet and opens it in Spreadsheet.
+    @MainActor
     func exportToSpreadsheet() {
         guard document != nil else { return }
         let stem = ((fileName as NSString).deletingPathExtension)

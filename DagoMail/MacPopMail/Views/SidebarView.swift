@@ -234,16 +234,16 @@ struct SidebarView: View {
         selection = row.folder.asFolder
         guard row.hasChildren else { return }
         withAnimation(.easeInOut(duration: 0.15)) {
-            expandedCustomIDs.insert(row.folder.id)
+            _ = expandedCustomIDs.insert(row.folder.id)
         }
     }
 
     private func toggleCustomFolderExpanded(_ id: UUID) {
         withAnimation(.easeInOut(duration: 0.15)) {
             if expandedCustomIDs.contains(id) {
-                expandedCustomIDs.remove(id)
+                _ = expandedCustomIDs.remove(id)
             } else {
-                expandedCustomIDs.insert(id)
+                _ = expandedCustomIDs.insert(id)
             }
         }
     }
@@ -261,7 +261,6 @@ struct SidebarView: View {
     /// Account name sits above that account’s Inbox, Sent, Drafts, Spam, and Trash.
     private func accountHeader(_ account: AccountSettings) -> some View {
         let expanded = expandedAccountIDs.contains(account.id)
-        let inbox = MailFolder.accountMailbox(account.id, .inbox)
         return HStack(spacing: 6) {
             Button {
                 toggleAccountExpanded(account.id)
@@ -313,9 +312,9 @@ struct SidebarView: View {
     private func toggleAccountExpanded(_ id: UUID) {
         withAnimation(.easeInOut(duration: 0.15)) {
             if expandedAccountIDs.contains(id) {
-                expandedAccountIDs.remove(id)
+                _ = expandedAccountIDs.remove(id)
             } else {
-                expandedAccountIDs.insert(id)
+                _ = expandedAccountIDs.insert(id)
             }
         }
     }
