@@ -18,7 +18,24 @@ struct OfficeWorkspaceView: View {
         OfficeEditor(rawValue: selectedRaw) ?? .word
     }
 
+    @Environment(\.workspacePaneWidth) private var paneWidth
+
+    private var displayedFilesWidth: CGFloat {
+        ColumnFit.cappedWidth(
+            preferred: columnWidth,
+            minimum: 180,
+            containerWidth: paneWidth,
+            reserved: 280
+        )
+    }
+
     var body: some View {
+        WorkspacePaneReader {
+            officeColumns
+        }
+    }
+
+    private var officeColumns: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 editorTabBar
@@ -129,7 +146,7 @@ struct OfficeWorkspaceView: View {
         return RightSidebarSlide(
             isExpanded: filesExpanded,
             collapsedWidth: collapsed,
-            expandedWidth: columnWidth + 5
+            expandedWidth: displayedFilesWidth + 5
         ) {
             expandedFilesColumn
         } collapsed: {
@@ -205,7 +222,7 @@ struct OfficeWorkspaceView: View {
                         .padding(8)
                 }
             }
-            .frame(width: columnWidth)
+            .frame(width: displayedFilesWidth)
             .frame(maxHeight: .infinity)
         }
         .background(appearance.themeTemplate.chromeBackground)

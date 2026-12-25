@@ -49,7 +49,128 @@ struct ColumnResizeHandle: View {
     }
 }
 
-/// Stops the window from becoming narrower than the fixed columns.
+private struct WindowContentWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+private struct WorkspacePaneWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// Width of the main window content, used to keep the right rail inside the window.
+    var windowContentWidth: CGFloat {
+        get { self[WindowContentWidthKey.self] }
+        set { self[WindowContentWidthKey.self] = newValue }
+    }
+
+    /// Width of the current workspace pane, used to keep side columns inside that pane.
+    var workspacePaneWidth: CGFloat {
+        get { self[WorkspacePaneWidthKey.self] }
+        set { self[WorkspacePaneWidthKey.self] = newValue }
+    }
+}
+
+/// Measures the window content and passes that width to the layout.
+struct WindowWidthReader<Content: View>: View {
+    @ViewBuilder var content: (CGFloat) -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            content(geo.size.width)
+                .environment(\.windowContentWidth, geo.size.width)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+    }
+}
+
+/// Measures one workspace and passes that width to its columns.
+struct WorkspacePaneReader<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            content()
+                .environment(\.workspacePaneWidth, geo.size.width)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+    }
+}
+
+/// Fits the mailbox and message list to the mail pane.
+struct MailColumnSplit<Content: View>: View {
+    var mailboxWidth: CGFloat
+    var listWidth: CGFloat
+    @ViewBuilder var content: (CGFloat, CGFloat) -> Content
+    @Environment(\.workspacePaneWidth) private var paneWidth
+
+    var body: some View {
+        let widths = ColumnFit.fittedWidths(
+            available: paneWidth,
+            preferred: [mailboxWidth, listWidth],
+            minimum: [ColumnLayoutStorage.mailboxMin, ColumnLayoutStorage.messageListMin],
+            reserved: ColumnFit.handle * 2 + 200
+        )
+        content(widths[0], widths[1])
+    }
+}
+
+/// Column widths that stay inside the window when it is resized.
+enum ColumnFit {
+    static let handle: CGFloat = 5
+    static let floor: CGFloat = 56
+
+    /// Caps one column so the rest of the pane keeps `reserved` points.
+    static func cappedWidth(
+        preferred: CGFloat,
+        minimum: CGFloat,
+        containerWidth: CGFloat,
+        reserved: CGFloat
+    ) -> CGFloat {
+        guard containerWidth > 0 else { return preferred }
+        let allowed = max(floor, containerWidth - reserved)
+        let lower = min(minimum, allowed)
+        return min(preferred, max(lower, allowed))
+    }
+
+    /// Shrinks fixed columns toward their minimums, then toward `floor`, so the flexible page stays visible.
+    static func fittedWidths(
+        available: CGFloat,
+        preferred: [CGFloat],
+        minimum: [CGFloat],
+        reserved: CGFloat
+    ) -> [CGFloat] {
+        guard preferred.count == minimum.count else { return preferred }
+        guard available > 0 else { return preferred }
+        let preferredSum = preferred.reduce(0, +) + reserved
+        if available + 0.5 >= preferredSum { return preferred }
+
+        var widths = preferred
+        var deficit = preferredSum - available
+        let slacks = zip(preferred, minimum).map { max(0, $0 - $1) }
+        let slackSum = slacks.reduce(0, +)
+        if slackSum > 0 {
+            let used = min(deficit, slackSum)
+            for index in widths.indices {
+                widths[index] -= used * slacks[index] / slackSum
+            }
+            deficit -= used
+        }
+        if deficit > 0 {
+            let shrinkable = widths.map { max(0, $0 - floor) }
+            let shrinkSum = shrinkable.reduce(0, +)
+            if shrinkSum > 0 {
+                let used = min(deficit, shrinkSum)
+                for index in widths.indices {
+                    widths[index] -= used * shrinkable[index] / shrinkSum
+                }
+            }
+        }
+        return widths.map { max(floor, $0) }
+    }
+}
+
+/// Keeps the window on screen and lets it narrow. Columns fit the new width.
 struct WindowMinimumWidth: NSViewRepresentable {
     var width: CGFloat
 
@@ -62,11 +183,43 @@ struct WindowMinimumWidth: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         DispatchQueue.main.async {
             guard let window = view.window else { return }
-            let minimum = NSSize(width: width, height: max(window.minSize.height, 600))
+            let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+            let screenWidth = visible?.width ?? width
+            let screenHeight = visible?.height ?? 600
+            let minimumWidth = min(max(width, 640), screenWidth)
+            let minimumHeight = min(600, screenHeight)
+            let minimum = NSSize(width: minimumWidth, height: minimumHeight)
             window.minSize = minimum
-            if window.frame.width + 0.5 < width {
-                var frame = window.frame
-                frame.size.width = width
+            window.contentMinSize = minimum
+
+            guard let visible, !window.inLiveResize, !window.styleMask.contains(.fullScreen) else { return }
+            var frame = window.frame
+            var changed = false
+            if frame.width > visible.width + 0.5 {
+                frame.size.width = visible.width
+                changed = true
+            }
+            if frame.height > visible.height + 0.5 {
+                frame.size.height = visible.height
+                changed = true
+            }
+            if frame.maxX > visible.maxX + 0.5 {
+                frame.origin.x = visible.maxX - frame.width
+                changed = true
+            }
+            if frame.minX < visible.minX - 0.5 {
+                frame.origin.x = visible.minX
+                changed = true
+            }
+            if frame.maxY > visible.maxY + 0.5 {
+                frame.origin.y = visible.maxY - frame.height
+                changed = true
+            }
+            if frame.minY < visible.minY - 0.5 {
+                frame.origin.y = visible.minY
+                changed = true
+            }
+            if changed {
                 window.setFrame(frame, display: true)
             }
         }

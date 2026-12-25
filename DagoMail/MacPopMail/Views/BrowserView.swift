@@ -89,7 +89,25 @@ struct BrowserView: View {
         nonmutating set { savedWebsitesColumnWidthStorage = Double(newValue) }
     }
 
+    @Environment(\.workspacePaneWidth) private var paneWidth
+
+    /// Saved column width that still fits beside the page.
+    private var displayedSavedWebsitesWidth: CGFloat {
+        ColumnFit.cappedWidth(
+            preferred: savedWebsitesColumnWidth,
+            minimum: ColumnLayoutStorage.savedWebsitesMin,
+            containerWidth: paneWidth,
+            reserved: 280
+        )
+    }
+
     var body: some View {
+        WorkspacePaneReader {
+            browserColumns
+        }
+    }
+
+    private var browserColumns: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 navigationBar
@@ -1547,7 +1565,7 @@ struct BrowserView: View {
     private var savedWebsitesPopOutColumn: some View {
         let collapsedWidth = max(36, appearance.rightSidebarFontSize + 22)
         // Resize handle is 1pt plus 2pt of padding on each side.
-        let expandedWidth = savedWebsitesColumnWidth + 5
+        let expandedWidth = displayedSavedWebsitesWidth + 5
         return RightSidebarSlide(
             isExpanded: savedWebsitesColumnExpanded,
             collapsedWidth: collapsedWidth,
@@ -1650,11 +1668,7 @@ struct BrowserView: View {
 
                     RightSidebarFontControls(appearance: appearance)
                 }
-                .frame(
-                    minWidth: ColumnLayoutStorage.savedWebsitesMin,
-                    idealWidth: savedWebsitesColumnWidth,
-                    maxWidth: ColumnLayoutStorage.savedWebsitesMax
-                )
+                .frame(width: displayedSavedWebsitesWidth)
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
                 .overlay {
@@ -2414,7 +2428,12 @@ struct OverlappingTabLayout: Layout {
         if sizes.count > 1 {
             width -= overlap * CGFloat(sizes.count - 1)
         }
-        return CGSize(width: max(0, width), height: height)
+        let ideal = max(0, width)
+        // A horizontal scroll view asks with no width. Any other parent gets a width that fits the window.
+        if let proposed = proposal.width, proposed.isFinite, proposed > 0 {
+            return CGSize(width: min(ideal, proposed), height: height)
+        }
+        return CGSize(width: ideal, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

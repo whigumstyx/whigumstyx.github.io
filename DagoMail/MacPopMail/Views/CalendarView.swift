@@ -42,6 +42,18 @@ struct CalendarView: View {
         nonmutating set { tasksWidthStorage = Double(newValue) }
     }
 
+    @Environment(\.workspacePaneWidth) private var paneWidth
+
+    private var fittedCalendarColumns: (sidebar: CGFloat, tasks: CGFloat) {
+        let widths = ColumnFit.fittedWidths(
+            available: paneWidth,
+            preferred: [sidebarColumnWidth, tasksColumnWidth],
+            minimum: [ColumnLayoutStorage.calendarSidebarMin, ColumnLayoutStorage.calendarTasksMin],
+            reserved: ColumnFit.handle * 2 + 240
+        )
+        return (widths[0], widths[1])
+    }
+
     private var accentBlue: Color {
         appearance.themeTemplate == .tron
             ? AppThemeTemplate.tronCyan
@@ -49,9 +61,15 @@ struct CalendarView: View {
     }
 
     var body: some View {
+        WorkspacePaneReader {
+            calendarColumns
+        }
+    }
+
+    private var calendarColumns: some View {
         HStack(spacing: 0) {
             calendarSidebar
-                .frame(width: sidebarColumnWidth)
+                .frame(width: fittedCalendarColumns.sidebar)
                 .frame(maxHeight: .infinity)
                 .background(appearance.sidebarBackground)
                 .dagoLayoutOutline(
@@ -98,7 +116,7 @@ struct CalendarView: View {
             )
 
             tasksPane
-                .frame(width: tasksColumnWidth)
+                .frame(width: fittedCalendarColumns.tasks)
                 .frame(maxHeight: .infinity)
                 .background(appearance.sidebarBackground)
         }

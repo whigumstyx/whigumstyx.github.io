@@ -45,7 +45,17 @@ struct PDFViewerView: View {
     var isWorkspaceVisible: Bool = true
 
     @EnvironmentObject private var appearance: AppearanceSettings
+    @Environment(\.windowContentWidth) private var windowContentWidth
     @ObservedObject private var session = PDFViewerSession.shared
+
+    private var pdfSidebarWidth: CGFloat {
+        ColumnFit.cappedWidth(
+            preferred: 132,
+            minimum: 88,
+            containerWidth: windowContentWidth,
+            reserved: 280
+        )
+    }
     @State private var dropTargeted = false
     @State private var pendingText = ""
     @State private var showTextSheet = false
@@ -342,7 +352,7 @@ struct PDFViewerView: View {
                 }
             }
         }
-        .frame(width: 132)
+        .frame(width: pdfSidebarWidth)
         .frame(maxHeight: .infinity)
         .background(
             sidebarFileDropTargeted

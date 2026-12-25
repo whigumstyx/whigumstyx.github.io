@@ -67,7 +67,7 @@ struct MacPopMailApp: App {
                     return .handled
                 })
                 .tint(AppearanceSettings.shared.accentColor)
-                .frame(minWidth: 1100, minHeight: 600)
+                .frame(minWidth: 720, minHeight: 480)
                 .onAppear {
                     // Defer off the first frame so the window can open before contact seeding.
                     let messages = store.messages

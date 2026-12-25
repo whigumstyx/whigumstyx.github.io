@@ -54,6 +54,30 @@ struct AddressBookView: View {
         nonmutating set { rosterColumnWidthStorage = Double(newValue) }
     }
 
+    @Environment(\.workspacePaneWidth) private var paneWidth
+
+    private var fittedAddressColumns: (lists: CGFloat, roster: CGFloat) {
+        let lists = ColumnLayoutStorage.sanitizedWidth(
+            listsColumnWidthStorage,
+            min: ColumnLayoutStorage.addressListsMin,
+            max: ColumnLayoutStorage.addressListsMax,
+            default: ColumnLayoutStorage.addressListsDefault
+        )
+        let roster = ColumnLayoutStorage.sanitizedWidth(
+            rosterColumnWidthStorage,
+            min: ColumnLayoutStorage.addressRosterMin,
+            max: ColumnLayoutStorage.addressRosterMax,
+            default: ColumnLayoutStorage.addressRosterDefault
+        )
+        let widths = ColumnFit.fittedWidths(
+            available: paneWidth,
+            preferred: [lists, roster],
+            minimum: [ColumnLayoutStorage.addressListsMin, ColumnLayoutStorage.addressRosterMin],
+            reserved: ColumnFit.handle * 2 + 200
+        )
+        return (widths[0], widths[1])
+    }
+
     /// Editable Contacts-style draft while in Edit mode (or add sheet).
     @State private var editDraft = ContactInfoDraft.blank()
 
@@ -112,9 +136,15 @@ struct AddressBookView: View {
     }
 
     var body: some View {
+        WorkspacePaneReader {
+            addressColumns
+        }
+    }
+
+    private var addressColumns: some View {
         HStack(spacing: 0) {
             listsSidebar
-                .frame(width: listsColumnWidth)
+                .frame(width: fittedAddressColumns.lists)
                 .frame(maxHeight: .infinity)
                 .background(appearance.sidebarBackground)
 
@@ -130,7 +160,7 @@ struct AddressBookView: View {
             )
 
             contactListColumn
-                .frame(width: rosterColumnWidth)
+                .frame(width: fittedAddressColumns.roster)
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.listBackground)
 

@@ -20,6 +20,7 @@ private enum RightRailTab: String, CaseIterable, Identifiable {
 /// Collapsible trailing column with **Weather**, **Games**, and **Messages** tabs.
 struct RightSideRail: View {
     @EnvironmentObject private var appearance: AppearanceSettings
+    @Environment(\.windowContentWidth) private var windowContentWidth
 
     private let collapsedWidth: CGFloat = 36
 
@@ -53,9 +54,19 @@ struct RightSideRail: View {
         max(collapsedWidth, appearance.rightSidebarFontSize + 22)
     }
 
+    /// Width shown in the window. The stored width returns when the window is wide enough.
+    private var displayedExpandedWidth: CGFloat {
+        ColumnFit.cappedWidth(
+            preferred: expandedWidth,
+            minimum: ColumnLayoutStorage.rightRailMin,
+            containerWidth: windowContentWidth,
+            reserved: 360
+        )
+    }
+
     /// Resize handle is 1pt plus 2pt of padding on each side.
     private var expandedColumnWidth: CGFloat {
-        expandedWidth + 5
+        displayedExpandedWidth + 5
     }
 
     var body: some View {
@@ -190,7 +201,7 @@ struct RightSideRail: View {
 
                 RightSidebarFontControls(appearance: appearance)
             }
-            .frame(width: expandedWidth)
+            .frame(width: displayedExpandedWidth)
             .frame(maxHeight: .infinity)
         }
         .background(railBackground)

@@ -196,6 +196,16 @@ struct GameLibrarySidebar: View {
     var onOpen: (URL) -> Void
 
     @EnvironmentObject private var appearance: AppearanceSettings
+    @Environment(\.windowContentWidth) private var windowContentWidth
+
+    private var displayedWidth: CGFloat {
+        ColumnFit.cappedWidth(
+            preferred: 220,
+            minimum: 140,
+            containerWidth: windowContentWidth,
+            reserved: 280
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -269,7 +279,7 @@ struct GameLibrarySidebar: View {
                 .scrollContentBackground(.hidden)
             }
         }
-        .frame(width: 220)
+        .frame(width: displayedWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(appearance.themeTemplate.chromeBackground)
         .overlay(alignment: .trailing) {

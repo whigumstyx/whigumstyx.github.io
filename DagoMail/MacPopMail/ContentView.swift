@@ -164,14 +164,6 @@ struct ContentView: View {
     /// Mailbox / inbox / Weather-Games column widths (restored after relaunch).
     @AppStorage(ColumnLayoutStorage.mailboxWidthKey) private var mailboxColumnWidthStorage = ColumnLayoutStorage.mailboxDefault
     @AppStorage(ColumnLayoutStorage.messageListWidthKey) private var messageListColumnWidthStorage = ColumnLayoutStorage.messageListDefault
-    @AppStorage("dagomail.linksColumnExpanded") private var linksColumnExpanded = true
-    @AppStorage(ColumnLayoutStorage.rightRailWidthKey) private var rightRailWidthStorage = ColumnLayoutStorage.rightRailDefault
-    @AppStorage("dagomail.browser.savedWebsitesColumnExpanded") private var savedWebsitesColumnExpanded = true
-    @AppStorage(ColumnLayoutStorage.savedWebsitesWidthKey) private var savedWebsitesWidthStorage = ColumnLayoutStorage.savedWebsitesDefault
-    @AppStorage(ColumnLayoutStorage.addressListsWidthKey) private var addressListsWidthStorage = ColumnLayoutStorage.addressListsDefault
-    @AppStorage(ColumnLayoutStorage.addressRosterWidthKey) private var addressRosterWidthStorage = ColumnLayoutStorage.addressRosterDefault
-    @AppStorage(ColumnLayoutStorage.calendarSidebarWidthKey) private var calendarSidebarWidthStorage = ColumnLayoutStorage.calendarSidebarDefault
-    @AppStorage(ColumnLayoutStorage.calendarTasksWidthKey) private var calendarTasksWidthStorage = ColumnLayoutStorage.calendarTasksDefault
 
     @ObservedObject private var websiteWorkspaces = WebsiteWorkspaceStore.shared
 
@@ -576,16 +568,25 @@ struct ContentView: View {
 
     /// Tabs above the active workspace and the right side rail.
     private var workspaceColumn: some View {
+        WindowWidthReader { _ in
+            workspaceColumnStack
+        }
+    }
+
+    private var workspaceColumnStack: some View {
         VStack(spacing: 0) {
             // Hard chrome — not toolbar / safeAreaInset (those were disappearing on macOS).
-            workspaceTabs
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(appearance.themeTemplate.chromeBackground)
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(appearance.themeTemplate.hairline)
-                        .frame(height: 1)
-                }
+            ScrollView(.horizontal, showsIndicators: false) {
+                workspaceTabs
+            }
+            .frame(height: workspaceTabBarHeight)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(appearance.themeTemplate.chromeBackground)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(appearance.themeTemplate.hairline)
+                    .frame(height: 1)
+            }
 
             HStack(spacing: 0) {
                 workspaceCanvas
@@ -771,6 +772,11 @@ struct ContentView: View {
 
     /// Each workspace tab overlaps the tab on its right, including when that tab is active.
     private var workspaceTabOverlap: CGFloat { FolderTabShape.defaultFlare * 2 }
+
+    /// Fixed strip height so the horizontal tab scroll view cannot stretch the window.
+    private var workspaceTabBarHeight: CGFloat {
+        max(48, appearance.workspaceTabIconPointSize + 32)
+    }
 
     /// Email / Calendar / Browser / Calculator / Map / pinned websites — folder-card tabs.
     private var workspaceTabs: some View {
@@ -1315,74 +1321,8 @@ struct ContentView: View {
             .accessibilityHidden(true)
     }
 
-    /// Narrowest window that still fits the fixed columns. The window cannot be dragged smaller than this.
-    private var windowMinimumWidth: CGFloat {
-        let handle: CGFloat = 5
-        let collapsedRail = max(36, appearance.rightSidebarFontSize + 22)
-        let rightRail: CGFloat = {
-            guard showsRightSideRail else { return 0 }
-            if linksColumnExpanded {
-                let width = ColumnLayoutStorage.sanitizedWidth(
-                    rightRailWidthStorage,
-                    min: ColumnLayoutStorage.rightRailMin,
-                    max: ColumnLayoutStorage.rightRailMax,
-                    default: ColumnLayoutStorage.rightRailDefault
-                )
-                return width + handle
-            }
-            return collapsedRail
-        }()
-
-        let page: CGFloat
-        switch AppWorkspace(rawValue: shownWorkspaceRaw) {
-        case .email:
-            page = mailboxColumnWidth + handle + messageListColumnWidth + handle + 280
-        case .contacts:
-            let lists = ColumnLayoutStorage.sanitizedWidth(
-                addressListsWidthStorage,
-                min: ColumnLayoutStorage.addressListsMin,
-                max: ColumnLayoutStorage.addressListsMax,
-                default: ColumnLayoutStorage.addressListsDefault
-            )
-            let roster = ColumnLayoutStorage.sanitizedWidth(
-                addressRosterWidthStorage,
-                min: ColumnLayoutStorage.addressRosterMin,
-                max: ColumnLayoutStorage.addressRosterMax,
-                default: ColumnLayoutStorage.addressRosterDefault
-            )
-            page = lists + handle + roster + handle + 280
-        case .calendar:
-            let sidebar = ColumnLayoutStorage.sanitizedWidth(
-                calendarSidebarWidthStorage,
-                min: ColumnLayoutStorage.calendarSidebarMin,
-                max: ColumnLayoutStorage.calendarSidebarMax,
-                default: ColumnLayoutStorage.calendarSidebarDefault
-            )
-            let tasks = ColumnLayoutStorage.sanitizedWidth(
-                calendarTasksWidthStorage,
-                min: ColumnLayoutStorage.calendarTasksMin,
-                max: ColumnLayoutStorage.calendarTasksMax,
-                default: ColumnLayoutStorage.calendarTasksDefault
-            )
-            page = sidebar + handle + tasks + handle + 360
-        case .browser:
-            let saved: CGFloat
-            if savedWebsitesColumnExpanded {
-                saved = ColumnLayoutStorage.sanitizedWidth(
-                    savedWebsitesWidthStorage,
-                    min: ColumnLayoutStorage.savedWebsitesMin,
-                    max: ColumnLayoutStorage.savedWebsitesMax,
-                    default: ColumnLayoutStorage.savedWebsitesDefault
-                ) + handle
-            } else {
-                saved = collapsedRail
-            }
-            page = 360 + saved
-        default:
-            page = 700
-        }
-        return max(1100, page + rightRail)
-    }
+    /// The window can be narrowed. Side columns shrink so the left and right edges stay visible.
+    private var windowMinimumWidth: CGFloat { 720 }
 
     /// Trailing Weather | Games | Messages column on Email, Address Book, Calendar, and Browser.
     private var showsRightSideRail: Bool {
@@ -1401,6 +1341,21 @@ struct ContentView: View {
     }
 
     private var mainSplit: some View {
+        WorkspacePaneReader {
+            mailColumns
+        }
+    }
+
+    private var mailColumns: some View {
+        MailColumnSplit(
+            mailboxWidth: mailboxColumnWidth,
+            listWidth: messageListColumnWidth
+        ) { mailbox, list in
+            mailSplit(mailboxWidth: mailbox, listWidth: list)
+        }
+    }
+
+    private func mailSplit(mailboxWidth: CGFloat, listWidth: CGFloat) -> some View {
         HStack(spacing: 0) {
             SidebarView(
                 selection: $store.selectedFolder,
@@ -1409,7 +1364,7 @@ struct ContentView: View {
                     moveMessages(ids, to: destination)
                 }
             )
-            .frame(width: mailboxColumnWidth)
+            .frame(width: mailboxWidth)
             .frame(maxHeight: .infinity)
             .background(appearance.sidebarBackground)
             .dagoLayoutOutline(
@@ -1463,7 +1418,7 @@ struct ContentView: View {
                 .id(folder.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(width: messageListColumnWidth)
+            .frame(width: listWidth)
             .frame(maxHeight: .infinity)
             .background(appearance.themeTemplate.listBackground)
             .dagoLayoutOutline(
