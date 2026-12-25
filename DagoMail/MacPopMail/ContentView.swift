@@ -377,7 +377,7 @@ struct ContentView: View {
                         MapWorkspaceView()
                     }
                     workspaceLayer(.altirra) {
-                        AltirraView(isWorkspaceVisible: isShowingBuiltin(.altirra))
+                        EmulatorWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.altirra))
                     }
                     workspaceLayer(.pdf) {
                         PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))

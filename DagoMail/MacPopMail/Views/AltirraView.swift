@@ -9,10 +9,36 @@ struct AltirraView: View {
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var session = AltirraSession()
+    @StateObject private var library = GameLibraryStore(system: .atari)
     @State private var uploadDropTargeted = false
     @State private var confirmCloseGame = false
 
     var body: some View {
+        HStack(spacing: 0) {
+            GameLibrarySidebar(library: library) { url in
+                session.openROM(at: url)
+            }
+            emulatorColumn
+        }
+        .background(appearance.windowBackground)
+        .onAppear {
+            session.start()
+            library.refresh()
+        }
+        .onChange(of: isWorkspaceVisible) { _, visible in
+            if visible { library.refresh() }
+        }
+        .confirmationDialog("Close the current game?", isPresented: $confirmCloseGame, titleVisibility: .visible) {
+            Button("Close Game", role: .destructive) {
+                session.closeGame()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the cartridge, disk, and cassette, then returns to the Atari start screen.")
+        }
+    }
+
+    private var emulatorColumn: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "desktopcomputer")
@@ -83,15 +109,6 @@ struct AltirraView: View {
             }
         }
         .background(appearance.windowBackground)
-        .onAppear { session.start() }
-        .confirmationDialog("Close the current game?", isPresented: $confirmCloseGame, titleVisibility: .visible) {
-            Button("Close Game", role: .destructive) {
-                session.closeGame()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This removes the cartridge, disk, and cassette, then returns to the Atari start screen.")
-        }
     }
 
     private var romUploadArea: some View {
