@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-24-dagomail-v345-altirra-close
+DagoMail build stamp: 2026-12-25-dagomail-v346-font-headers
