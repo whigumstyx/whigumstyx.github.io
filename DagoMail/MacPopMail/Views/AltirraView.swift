@@ -10,6 +10,7 @@ struct AltirraView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var session = AltirraSession()
     @State private var uploadDropTargeted = false
+    @State private var confirmCloseGame = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,6 +36,13 @@ struct AltirraView: View {
                     ProgressView()
                         .controlSize(.small)
                 }
+
+                Button("Close Game") {
+                    confirmCloseGame = true
+                }
+                .buttonStyle(.borderless)
+                .disabled(session.pageURL == nil || session.isLoading)
+                .help("Close the current game and return to the Atari start screen")
 
                 Button {
                     session.reload()
@@ -76,6 +84,14 @@ struct AltirraView: View {
         }
         .background(appearance.windowBackground)
         .onAppear { session.start() }
+        .confirmationDialog("Close the current game?", isPresented: $confirmCloseGame, titleVisibility: .visible) {
+            Button("Close Game", role: .destructive) {
+                session.closeGame()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the cartridge, disk, and cassette, then returns to the Atari start screen.")
+        }
     }
 
     private var romUploadArea: some View {
@@ -176,6 +192,38 @@ final class AltirraSession: ObservableObject {
         pageReady = false
         isLoading = true
         webView.load(URLRequest(url: pageURL))
+    }
+
+    /// Unmounts the current cartridge, disks, and cassette, then reloads the bare Atari start screen.
+    func closeGame() {
+        guard pageReady, let webView else {
+            romStatus = "The emulator is not ready yet."
+            return
+        }
+        pendingROM = nil
+        romStatus = "Closing the game…"
+        webView.callAsyncJavaScript(
+            "return await window.dagoMailCloseGame()",
+            arguments: [:],
+            in: nil,
+            in: .page
+        ) { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                switch result {
+                case .success(let value):
+                    let text = (value as? String) ?? ""
+                    if text == "Closed" {
+                        self.reload()
+                        self.romStatus = "Closed the game. The Atari is back at the start screen."
+                    } else {
+                        self.romStatus = text.isEmpty ? "Could not close the game." : text
+                    }
+                case .failure(let error):
+                    self.romStatus = "Could not close the game. \(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     func notePageLoading() {
@@ -288,9 +336,13 @@ final class AltirraSession: ObservableObject {
             return
         }
         webView.evaluateJavaScript(Self.romBridgeScript) { _, _ in
-            webView.evaluateJavaScript(Self.playKeysScript) { _, _ in
-                Task { @MainActor in
-                    completion()
+            webView.evaluateJavaScript(Self.closeGameScript) { _, _ in
+                webView.evaluateJavaScript(Self.consoleKeysScript) { _, _ in
+                    webView.evaluateJavaScript(Self.playKeysScript) { _, _ in
+                        Task { @MainActor in
+                            completion()
+                        }
+                    }
                 }
             }
         }
@@ -382,6 +434,97 @@ final class AltirraSession: ObservableObject {
       Module._free(cstr);
       return 'Opened ' + safe;
     };
+    """
+
+    /// Clears mounted media so the next launch boots the bare Atari start screen.
+    private static let closeGameScript = """
+    window.dagoMailCloseGame = async function() {
+      const start = Date.now();
+      while (!(window.Module && Module.FS)) {
+        if (Date.now() - start > 8000) return 'The emulator is not ready yet.';
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const path = '/home/web_user/.config/altirra/settings.ini';
+      let text = '';
+      try { text = Module.FS.readFile(path, { encoding: 'utf8' }); } catch (e) { text = ''; }
+      if (text) {
+        const lines = text.split(/\\r?\\n/);
+        const out = [];
+        let skipping = false;
+        for (const line of lines) {
+          if (line.charAt(0) === '[') {
+            skipping = /Mounted Images/i.test(line);
+            out.push(line);
+            continue;
+          }
+          if (!skipping) out.push(line);
+        }
+        try { Module.FS.mkdirTree('/home/web_user/.config/altirra'); } catch (e) {}
+        Module.FS.writeFile(path, out.join('\\n'));
+      }
+      await new Promise((resolve) => {
+        try {
+          if (Module.FS && typeof Module.FS.syncfs === 'function') {
+            Module.FS.syncfs(false, function() { resolve(); });
+            return;
+          }
+        } catch (e) {}
+        resolve();
+      });
+      return 'Closed';
+    };
+    """
+
+    /// START, SELECT, and OPTION stay held while the button is down, and a quick click lasts long enough for the Atari to notice.
+    private static let consoleKeysScript = """
+    (function() {
+      if (window.dagoMailConsoleKeys) return;
+      window.dagoMailConsoleKeys = true;
+      var bits = { 'btn-c-start': 1, 'btn-c-select': 2, 'btn-c-option': 4 };
+      function setSwitch(bit, down) {
+        if (!(window.Module && Module._ATWasmConsoleSwitch)) return;
+        try { Module._ATWasmConsoleSwitch(bit, down ? 1 : 0); } catch (e) {}
+      }
+      Object.keys(bits).forEach(function(id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        var bit = bits[id];
+        var held = false;
+        var pressedAt = 0;
+        var releaseTimer = 0;
+        function press(event) {
+          if (event.button != null && event.button !== 0) return;
+          event.preventDefault();
+          if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = 0; }
+          held = true;
+          pressedAt = Date.now();
+          setSwitch(bit, true);
+          try { el.setPointerCapture(event.pointerId); } catch (e) {}
+        }
+        function release() {
+          if (!held) return;
+          held = false;
+          var wait = Math.max(0, 320 - (Date.now() - pressedAt));
+          releaseTimer = setTimeout(function() {
+            releaseTimer = 0;
+            setSwitch(bit, false);
+          }, wait);
+          try { document.getElementById('canvas').focus({ preventScroll: true }); } catch (e) {}
+        }
+        el.addEventListener('pointerdown', press);
+        el.addEventListener('pointerup', release);
+        el.addEventListener('pointercancel', release);
+        el.addEventListener('click', function(event) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }, true);
+      });
+      window.addEventListener('blur', function() {
+        setSwitch(1, false);
+        setSwitch(2, false);
+        setSwitch(4, false);
+      });
+    })();
     """
 
     /// Space holds the joystick fire button. P pauses or resumes the emulator.
@@ -602,6 +745,8 @@ private final class AltirraDropWebView: WKWebView {
         registerForDraggedTypes([.fileURL])
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let accepted = !fileURLs(from: sender).isEmpty
         onDropTargeted?(accepted)
@@ -662,6 +807,7 @@ private struct AltirraWebView: NSViewRepresentable {
             session?.screenDropTargeted = targeted
         }
         webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
         webView.isHidden = !isActive
         session.webView = webView
@@ -704,11 +850,45 @@ private struct AltirraWebView: NSViewRepresentable {
         Coordinator(session: session)
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var session: AltirraSession
 
         init(session: AltirraSession) {
             self.session = session
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+            let alert = NSAlert()
+            alert.messageText = "Altirra"
+            alert.informativeText = message
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            completionHandler()
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+            let alert = NSAlert()
+            alert.messageText = "Altirra"
+            alert.informativeText = message
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Cancel")
+            completionHandler(alert.runModal() == .alertFirstButtonReturn)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+            let alert = NSAlert()
+            alert.messageText = "Altirra"
+            alert.informativeText = prompt
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Cancel")
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            field.stringValue = defaultText ?? ""
+            alert.accessoryView = field
+            if alert.runModal() == .alertFirstButtonReturn {
+                completionHandler(field.stringValue)
+            } else {
+                completionHandler(nil)
+            }
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
