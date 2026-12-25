@@ -244,11 +244,13 @@ struct EmbeddedSidebarName: View {
 
         Group {
             if vertical {
-                label
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.45)
-                    .rotationEffect(.degrees(-90))
-                    .fixedSize()
+                // Swap the layout size so a short name and a long name start at the same top edge.
+                SidewaysSidebarLabel {
+                    label
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.45)
+                        .fixedSize()
+                }
             } else {
                 label
                     .lineLimit(1)
@@ -256,6 +258,35 @@ struct EmbeddedSidebarName: View {
             }
         }
         .accessibilityLabel(text)
+    }
+}
+
+/// Reports the rotated name's tall, narrow size so neighboring sidebar labels line up.
+private struct SidewaysSidebarLabel<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    @State private var textSize = CGSize(width: 16, height: 16)
+
+    var body: some View {
+        ZStack {
+            content()
+                .hidden()
+                .background {
+                    GeometryReader { geo in
+                        Color.clear.preference(key: SidewaysSidebarLabelSizeKey.self, value: geo.size)
+                    }
+                }
+            content()
+                .rotationEffect(.degrees(-90))
+        }
+        .onPreferenceChange(SidewaysSidebarLabelSizeKey.self) { textSize = $0 }
+        .frame(width: max(textSize.height, 1), height: max(textSize.width, 1))
+    }
+}
+
+private struct SidewaysSidebarLabelSizeKey: PreferenceKey {
+    static var defaultValue = CGSize(width: 16, height: 16)
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        value = nextValue()
     }
 }
 

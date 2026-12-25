@@ -1417,9 +1417,21 @@ struct BrowserView: View {
 
             addressField(bridge: bridge)
 
-            Button("Go") { submitAddress() }
-                .font(appearance.browserFont)
-                .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button(action: submitAddress) {
+                Text("Go")
+                    .font(appearance.browserFont.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 28)
+                    .background(
+                        Color(red: 0, green: 122 / 255, blue: 1),
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+            .frame(height: Self.navChromeHitSize)
+            .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .opacity(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
 
             Menu {
                 BrowserFontMenuContent(appearance: appearance)
@@ -1434,6 +1446,7 @@ struct BrowserView: View {
                 Image(systemName: "ellipsis.circle")
                     .frame(width: 28, height: 28)
             }
+            .frame(height: Self.navChromeHitSize)
             .help("Browser menu")
             .menuIndicator(.hidden)
 
@@ -1572,7 +1585,9 @@ struct BrowserView: View {
                             }
                         } label: {
                             Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
                         .help("Collapse saved websites")
@@ -1657,15 +1672,16 @@ struct BrowserView: View {
             } label: {
                 VStack(spacing: 12) {
                     Image(systemName: "chevron.left")
-                        .font(.caption.weight(.semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .padding(.top, 14)
+                        .frame(width: 28, height: 28)
+                        .padding(.top, 10)
                     EmbeddedSidebarName(
                         text: RightSidebarTitles.savedCollapsedName(savedWebsitesBarTitle),
                         font: appearance.rightSidebarFont(weight: .semibold),
                         vertical: true
                     )
-                    .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 140)
+                    .frame(height: 140, alignment: .top)
                     Image(systemName: "folder.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(localTabGreen)

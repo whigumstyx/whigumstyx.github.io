@@ -97,16 +97,17 @@ struct RightSideRail: View {
             } label: {
                 VStack(spacing: 12) {
                     Image(systemName: "chevron.left")
-                        .font(.caption.weight(.semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
-                        .padding(.top, 14)
+                        .frame(width: 28, height: 28)
+                        .padding(.top, 10)
 
                     EmbeddedSidebarName(
                         text: displayName(for: selectedTab),
                         font: appearance.rightSidebarFont(weight: .semibold),
                         vertical: true
                     )
-                    .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 140)
+                    .frame(height: 140, alignment: .top)
 
                     Spacer(minLength: 0)
                 }
@@ -155,9 +156,9 @@ struct RightSideRail: View {
                         }
                     } label: {
                         Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
-                            .frame(width: 24, height: 24)
+                            .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
