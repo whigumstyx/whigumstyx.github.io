@@ -1,16 +1,16 @@
 If Xcode says: Invalid redeclaration of 'body'
 
-You are opening an OLD unzip. The last published zip is still named DagoMail:
+You are opening an OLD unzip. The last published zip is:
 
-Preferred (DagoMail folder only):
-https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v354/DagoMail-v354.zip
+Preferred (DagoDesk folder only):
+https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagodesk-v355/DagoDesk-v355.zip
 
 Fallback (full repo tag archive):
-https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
+https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoDesk.zip
 
-This branch is named DagoDesk. Open:
+Open:
 
   .../DagoDesk/DagoDesk.xcodeproj
 
-Confirm VERSION.txt says dagomail-v354-window-edges.
+Confirm VERSION.txt says dagodesk-v355-desk.
 Clean Build Folder, then Run.

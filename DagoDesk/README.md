@@ -17,11 +17,11 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 ## Open and run
 
-1. This branch is named **DagoDesk**. The last published zip is still the earlier **DagoMail** v354 zip:
-   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagomail-v354/DagoMail-v354.zip
-   - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoMail.zip
-2. Open **`DagoDesk/DagoDesk.xcodeproj`** when building this branch. The v354 zip still opens `DagoMail/DagoMail.xcodeproj`.
-3. Confirm `VERSION.txt` says `dagomail-v354-window-edges`
+1. Download and unzip the latest build:
+   - Preferred: https://github.com/whigumstyx/whigumstyx.github.io/releases/download/dagodesk-v355/DagoDesk-v355.zip
+   - Fallback (full repo): https://github.com/whigumstyx/whigumstyx.github.io/archive/refs/tags/DagoDesk.zip
+2. Open **`DagoDesk/DagoDesk.xcodeproj`**
+3. Confirm `VERSION.txt` says `dagodesk-v355-desk`
 4. Scheme **DagoDesk** → **My Mac** → **Product → Clean Build Folder**, then **⌘R** (ad-hoc signed for local runs)
 
 **Selection:** Clicking a top tab or a Browser page tab selects it on mouse-down, including while the tab can still be dragged. After the opening workspace is on screen, the other top tabs are prepared so opening one shows that page. A top tab that is already prepared appears with the selected tab. The Browser loads the selected page first, then loads the other page tabs one at a time, so opening a page tab can show a page that is already there. Already-read mail stays selected without rewriting the mailbox, and a page that has been opened stays loaded.

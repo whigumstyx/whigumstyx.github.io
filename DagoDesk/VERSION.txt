@@ -1,1 +1,1 @@
-DagoDesk build stamp: 2026-12-25-dagomail-v354-window-edges
+DagoDesk build stamp: 2026-12-25-dagodesk-v355-desk
