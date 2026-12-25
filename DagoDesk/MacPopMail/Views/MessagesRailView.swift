@@ -157,7 +157,9 @@ struct MessagesRailView: View {
                 store.selectChat(nil)
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Back to conversations")
