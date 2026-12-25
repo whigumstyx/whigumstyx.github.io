@@ -9,6 +9,7 @@ struct WordProcessorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var session = WordProcessorSession()
     @State private var dropTargeted = false
+    @State private var highlightColor = Color.yellow
 
     var body: some View {
         VStack(spacing: 0) {
@@ -75,54 +76,133 @@ struct WordProcessorView: View {
     }
 
     private var formatBar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            standardToolRow
+            Divider().overlay(appearance.themeTemplate.hairline)
+            formatToolRow
+        }
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var standardToolRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 2) {
+                toolButton("doc.badge.plus", "New") { session.newDocument() }
+                toolButton("folder", "Open") { session.openFromPanel() }
+                toolButton("square.and.arrow.down", "Save") { session.save() }
+                toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
+                toolButton("printer", "Print") { session.printDocument() }
+                toolDivider
+                toolButton("scissors", "Cut") { session.cut() }
+                toolButton("doc.on.doc", "Copy") { session.copy() }
+                toolButton("clipboard", "Paste") { session.paste() }
+                toolButton("paintbrush", "Copy format") { session.copyFormat() }
+                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+                toolDivider
                 toolButton("arrow.uturn.backward", "Undo") { session.undo() }
                 toolButton("arrow.uturn.forward", "Redo") { session.redo() }
-                Divider().frame(height: 18)
+                toolDivider
+                toolButton("magnifyingglass", "Find") { session.showFind() }
+                toolButton("text.badge.checkmark", "Spelling") { session.checkSpelling() }
+                toolButton("checkmark.circle", "Spell check as you type", active: session.spellChecking) { session.toggleSpellChecking() }
+                toolDivider
+                toolButton("tablecells", "Insert table") { session.insertTable() }
+                toolButton("photo", "Insert image") { session.insertImage() }
+                toolButton("square.and.arrow.up", "Export to Spreadsheet") { session.exportToSpreadsheet() }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var formatToolRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                Picker("Style", selection: $session.styleName) {
+                    ForEach(WordProcessorSession.styleChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 120)
+                .onChange(of: session.styleName) { _, name in
+                    session.applyStyle(name)
+                }
+                .help("Paragraph style")
                 Picker("Font", selection: $session.fontName) {
                     ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                         Text(name).tag(name)
                     }
                 }
-                .frame(width: 150)
+                .labelsHidden()
+                .frame(width: 140)
                 .onChange(of: session.fontName) { _, name in
                     session.applyFont(name)
                 }
+                .help("Font")
                 Picker("Size", selection: $session.fontSize) {
-                    ForEach([10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36], id: \.self) { size in
-                        Text("\(size)").tag(CGFloat(size))
+                    ForEach([9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36], id: \.self) { size in
+                        Text("\(size) pt").tag(CGFloat(size))
                     }
                 }
-                .frame(width: 64)
+                .labelsHidden()
+                .frame(width: 72)
                 .onChange(of: session.fontSize) { _, size in
                     session.applyFontSize(size)
                 }
-                Divider().frame(height: 18)
+                .help("Font size")
+                toolDivider
                 toolButton("bold", "Bold") { session.toggleTrait(.boldFontMask) }
                 toolButton("italic", "Italic") { session.toggleTrait(.italicFontMask) }
                 toolButton("underline", "Underline") { session.toggleUnderline() }
                 toolButton("strikethrough", "Strikethrough") { session.toggleStrike() }
-                Divider().frame(height: 18)
-                toolButton("text.alignleft", "Align left") { session.align(.left) }
-                toolButton("text.aligncenter", "Align center") { session.align(.center) }
-                toolButton("text.alignright", "Align right") { session.align(.right) }
-                toolButton("text.justify", "Justify") { session.align(.justified) }
-                Divider().frame(height: 18)
-                toolButton("list.bullet", "Bulleted list") { session.toggleList(ordered: false) }
-                toolButton("list.number", "Numbered list") { session.toggleList(ordered: true) }
+                toolButton("textformat.superscript", "Superscript") { session.toggleSuperscript() }
+                toolButton("textformat.subscript", "Subscript") { session.toggleSubscript() }
+                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
                 ColorPicker("Text color", selection: $session.textColor, supportsOpacity: false)
                     .labelsHidden()
-                    .frame(width: 36)
+                    .frame(width: 32)
                     .onChange(of: session.textColor) { _, color in
                         session.applyTextColor(NSColor(color))
                     }
                     .help("Text color")
+                ColorPicker("Highlight", selection: $highlightColor, supportsOpacity: false)
+                    .labelsHidden()
+                    .frame(width: 32)
+                    .onChange(of: highlightColor) { _, color in
+                        session.applyHighlight(NSColor(color))
+                    }
+                    .help("Highlight")
+                toolDivider
+                toolButton("text.alignleft", "Align left") { session.align(.left) }
+                toolButton("text.aligncenter", "Align center") { session.align(.center) }
+                toolButton("text.alignright", "Align right") { session.align(.right) }
+                toolButton("text.justify", "Justify") { session.align(.justified) }
+                toolDivider
+                toolButton("list.bullet", "Bulleted list") { session.toggleList(ordered: false) }
+                toolButton("list.number", "Numbered list") { session.toggleList(ordered: true) }
+                toolButton("decrease.indent", "Decrease indent") { session.changeIndent(-18) }
+                toolButton("increase.indent", "Increase indent") { session.changeIndent(18) }
+                Picker("Line spacing", selection: $session.lineSpacing) {
+                    Text("1.0").tag(1.0)
+                    Text("1.15").tag(1.15)
+                    Text("1.5").tag(1.5)
+                    Text("2.0").tag(2.0)
+                }
+                .labelsHidden()
+                .frame(width: 64)
+                .onChange(of: session.lineSpacing) { _, spacing in
+                    session.applyLineSpacing(spacing)
+                }
+                .help("Line spacing")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
         }
-        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var toolDivider: some View {
+        Divider().frame(height: 18)
     }
 
     @discardableResult
@@ -132,11 +212,13 @@ struct WordProcessorView: View {
         return true
     }
 
-    private func toolButton(_ image: String, _ help: String, action: @escaping () -> Void) -> some View {
+    private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: image)
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 26, height: 24)
+                .foregroundStyle(active ? appearance.mailboxIconColor : Color.primary)
+                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
         .buttonStyle(.borderless)
         .help(help)
@@ -153,12 +235,19 @@ final class WordProcessorSession: ObservableObject {
     @Published var fontName = "System"
     @Published var fontSize: CGFloat = 14
     @Published var textColor = Color.primary
+    @Published var styleName = "Body"
+    @Published var lineSpacing = 1.0
+    @Published var spellChecking = true
     @Published var revision = 0
+
+    static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
 
     weak var textView: NSTextView?
     private var accessedURL: URL?
     private var applying = false
     private var pendingText: NSAttributedString?
+    private var copiedFormat: [NSAttributedString.Key: Any]?
+    private var formatPainterActive = false
 
     func attach(_ textView: NSTextView) {
         self.textView = textView
@@ -304,6 +393,174 @@ final class WordProcessorSession: ObservableObject {
     func undo() { textView?.undoManager?.undo() }
     func redo() { textView?.undoManager?.redo() }
 
+    func cut() { textView?.cut(nil) }
+    func copy() { textView?.copy(nil) }
+    func paste() { textView?.paste(nil) }
+
+    func printDocument() {
+        guard let textView else { return }
+        let printInfo = NSPrintInfo.shared
+        printInfo.horizontalPagination = .fit
+        printInfo.verticalPagination = .automatic
+        let operation = NSPrintOperation(view: textView, printInfo: printInfo)
+        operation.showsPrintPanel = true
+        operation.run()
+    }
+
+    func showFind() {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        textView.performTextFinderAction(item)
+    }
+
+    func checkSpelling() {
+        textView?.checkSpelling(nil)
+    }
+
+    func toggleSpellChecking() {
+        guard let textView else { return }
+        spellChecking.toggle()
+        textView.isContinuousSpellCheckingEnabled = spellChecking
+    }
+
+    func toggleSuperscript() {
+        toggleScript(1)
+    }
+
+    func toggleSubscript() {
+        toggleScript(-1)
+    }
+
+    func clearFormatting() {
+        guard let textView else { return }
+        let range = formattingRange(in: textView)
+        let font = NSFont.systemFont(ofSize: 14)
+        if range.length == 0 {
+            textView.typingAttributes = [.font: font, .foregroundColor: NSColor.textColor]
+        } else if let storage = textView.textStorage {
+            storage.addAttributes([
+                .font: font,
+                .foregroundColor: NSColor.textColor,
+                .underlineStyle: 0,
+                .strikethroughStyle: 0,
+                .superscript: 0,
+                .backgroundColor: NSColor.clear
+            ], range: range)
+        }
+        fontName = "System"
+        fontSize = 14
+        isDirty = true
+    }
+
+    func copyFormat() {
+        guard let textView else { return }
+        let range = textView.selectedRange()
+        if range.length > 0, let storage = textView.textStorage {
+            copiedFormat = storage.attributes(at: range.location, effectiveRange: nil)
+        } else {
+            copiedFormat = textView.typingAttributes
+        }
+        formatPainterActive = true
+        setStatus("Select text to apply the copied format.", error: false)
+    }
+
+    func noteSelectionChange() {
+        guard formatPainterActive, let copiedFormat, let textView else { return }
+        let range = textView.selectedRange()
+        guard range.length > 0 else { return }
+        textView.textStorage?.addAttributes(copiedFormat, range: range)
+        formatPainterActive = false
+        isDirty = true
+    }
+
+    func applyHighlight(_ color: NSColor) {
+        guard let textView else { return }
+        let range = textView.selectedRange()
+        if range.length == 0 {
+            textView.typingAttributes[.backgroundColor] = color
+        } else {
+            textView.textStorage?.addAttribute(.backgroundColor, value: color, range: range)
+        }
+        isDirty = true
+    }
+
+    func applyStyle(_ name: String) {
+        guard !applying else { return }
+        switch name {
+        case "Title":
+            applyFontSize(28)
+            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
+        case "Heading 1":
+            applyFontSize(22)
+            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
+        case "Heading 2":
+            applyFontSize(18)
+            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
+        case "Heading 3":
+            applyFontSize(16)
+            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
+        default:
+            applyFontSize(14)
+        }
+    }
+
+    func changeIndent(_ delta: CGFloat) {
+        updateParagraph { style in
+            style.headIndent = max(0, style.headIndent + delta)
+            style.firstLineHeadIndent = max(0, style.firstLineHeadIndent + delta)
+        }
+    }
+
+    func applyLineSpacing(_ multiple: Double) {
+        guard !applying else { return }
+        updateParagraph { style in
+            style.lineHeightMultiple = CGFloat(multiple)
+        }
+    }
+
+    func insertImage() {
+        guard let textView else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .gif, .heic]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose an image"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let image = NSImage(contentsOf: url) else { return }
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        let piece = NSAttributedString(attachment: attachment)
+        textView.insertText(piece, replacementRange: textView.selectedRange())
+        isDirty = true
+    }
+
+    func insertTable() {
+        guard let textView else { return }
+        let table = NSTextTable()
+        table.numberOfColumns = 3
+        let result = NSMutableAttributedString()
+        let font = currentFont() ?? NSFont.systemFont(ofSize: fontSize)
+        for row in 0..<3 {
+            for column in 0..<3 {
+                let block = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
+                block.setBorderColor(.separatorColor)
+                block.setWidth(1, type: .absoluteValueType, for: .border)
+                block.setWidth(4, type: .absoluteValueType, for: .padding)
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.textBlocks = [block]
+                result.append(NSAttributedString(string: "\n", attributes: [
+                    .font: font,
+                    .paragraphStyle: paragraph
+                ]))
+            }
+        }
+        textView.insertText(result, replacementRange: textView.selectedRange())
+        isDirty = true
+    }
+
     func applyFont(_ name: String) {
         guard let textView else { return }
         let size = currentFont()?.pointSize ?? fontSize
@@ -419,6 +676,54 @@ final class WordProcessorSession: ObservableObject {
         return textView.typingAttributes[.font] as? NSFont ?? textView.font
     }
 
+    private func currentFontTraits() -> NSFontTraitMask {
+        guard let font = currentFont() else { return [] }
+        return NSFontManager.shared.traits(of: font)
+    }
+
+    private func formattingRange(in textView: NSTextView) -> NSRange {
+        let range = textView.selectedRange()
+        if range.length > 0 { return range }
+        return (textView.string as NSString).lineRange(for: range)
+    }
+
+    private func toggleScript(_ direction: Int) {
+        guard let textView else { return }
+        let range = textView.selectedRange()
+        let current: Int
+        if range.length > 0 {
+            current = textView.textStorage?.attribute(.superscript, at: range.location, effectiveRange: nil) as? Int ?? 0
+        } else {
+            current = textView.typingAttributes[.superscript] as? Int ?? 0
+        }
+        if current == direction {
+            textView.unscript(nil)
+        } else if direction > 0 {
+            if current < 0 { textView.unscript(nil) }
+            textView.superscript(nil)
+        } else {
+            if current > 0 { textView.unscript(nil) }
+            textView.subscript(nil)
+        }
+        isDirty = true
+    }
+
+    private func updateParagraph(_ change: (NSMutableParagraphStyle) -> Void) {
+        guard let textView else { return }
+        let range = formattingRange(in: textView)
+        let existing = (range.length > 0
+            ? textView.textStorage?.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
+            : textView.typingAttributes[.paragraphStyle]) as? NSParagraphStyle
+        let style = (existing?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+        change(style)
+        if range.length == 0 {
+            textView.typingAttributes[.paragraphStyle] = style
+        } else {
+            textView.textStorage?.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        isDirty = true
+    }
+
     private func write(to url: URL) {
         guard let textView, let storage = textView.textStorage else { return }
         let type = Self.documentType(for: url)
@@ -526,6 +831,7 @@ private struct WordTextView: NSViewRepresentable {
         textView.isEditable = true
         textView.isSelectable = true
         textView.usesFindBar = true
+        textView.isContinuousSpellCheckingEnabled = true
         textView.font = NSFont.systemFont(ofSize: 14)
         textView.textContainerInset = NSSize(width: 18, height: 16)
         textView.isVerticallyResizable = true
@@ -556,6 +862,12 @@ private struct WordTextView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             Task { @MainActor in
                 session.noteEdit()
+            }
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            Task { @MainActor in
+                session.noteSelectionChange()
             }
         }
     }

@@ -158,6 +158,8 @@ struct SpreadsheetView: View {
                 toolButton("italic", "Italic", active: session.selectedStyle.italic) { session.toggleItalic() }
                 toolButton("underline", "Underline", active: session.selectedStyle.underline) { session.toggleUnderline() }
                 toolButton("strikethrough", "Strikethrough", active: session.selectedStyle.strike) { session.toggleStrike() }
+                toolButton("textformat.superscript", "Superscript", active: session.selectedStyle.superscript) { session.toggleSuperscript() }
+                toolButton("textformat.subscript", "Subscript", active: session.selectedStyle.subscripted) { session.toggleSubscript() }
                 ColorPicker("Text color", selection: textColorBinding, supportsOpacity: false)
                     .labelsHidden()
                     .frame(width: 32)
@@ -302,6 +304,7 @@ struct SpreadsheetView: View {
             .italic(style.italic)
             .underline(style.underline)
             .strikethrough(style.strike)
+            .baselineOffset(scriptOffset(style))
             .foregroundStyle(textColor ?? Color.primary)
             .lineLimit(style.wrap ? 3 : 1)
             .frame(width: session.cellWidth, height: session.rowHeight(row), alignment: style.alignment)
@@ -319,8 +322,15 @@ struct SpreadsheetView: View {
             }
     }
 
+    private func scriptOffset(_ style: SpreadsheetCellStyle) -> CGFloat {
+        if style.superscript { return 5 * session.zoom }
+        if style.subscripted { return -3 * session.zoom }
+        return 0
+    }
+
     private func cellFont(_ style: SpreadsheetCellStyle) -> Font {
-        let size = style.fontSize * session.zoom
+        var size = style.fontSize * session.zoom
+        if style.superscript || style.subscripted { size *= 0.72 }
         let weight: Font.Weight = style.bold ? .semibold : .regular
         if style.fontName.isEmpty || style.fontName == "System" {
             return .system(size: size, weight: weight)
@@ -334,6 +344,8 @@ struct SpreadsheetCellStyle: Codable, Equatable {
     var italic = false
     var underline = false
     var strike = false
+    var superscript = false
+    var subscripted = false
     var alignmentRaw = "leading"
     var fontName = "Arial"
     var fontSize: Double = 12
@@ -360,6 +372,8 @@ struct SpreadsheetCellStyle: Codable, Equatable {
         italic = try container.decodeIfPresent(Bool.self, forKey: .italic) ?? false
         underline = try container.decodeIfPresent(Bool.self, forKey: .underline) ?? false
         strike = try container.decodeIfPresent(Bool.self, forKey: .strike) ?? false
+        superscript = try container.decodeIfPresent(Bool.self, forKey: .superscript) ?? false
+        subscripted = try container.decodeIfPresent(Bool.self, forKey: .subscripted) ?? false
         alignmentRaw = try container.decodeIfPresent(String.self, forKey: .alignmentRaw) ?? "leading"
         fontName = try container.decodeIfPresent(String.self, forKey: .fontName) ?? "Arial"
         fontSize = try container.decodeIfPresent(Double.self, forKey: .fontSize) ?? 12
@@ -469,6 +483,20 @@ final class SpreadsheetSession: ObservableObject {
     func toggleItalic() { updateStyle { $0.italic.toggle() } }
     func toggleUnderline() { updateStyle { $0.underline.toggle() } }
     func toggleStrike() { updateStyle { $0.strike.toggle() } }
+
+    func toggleSuperscript() {
+        updateStyle { style in
+            style.superscript.toggle()
+            if style.superscript { style.subscripted = false }
+        }
+    }
+
+    func toggleSubscript() {
+        updateStyle { style in
+            style.subscripted.toggle()
+            if style.subscripted { style.superscript = false }
+        }
+    }
     func toggleWrap() { updateStyle { $0.wrap.toggle() } }
     func toggleBorder() { updateStyle { $0.bordered.toggle() } }
 
