@@ -289,7 +289,13 @@ struct ContentView: View {
 
     private var folder: MailFolder {
         get { store.selectedFolder }
-        nonmutating set { store.selectedFolder = newValue }
+        nonmutating set {
+            if case .account(let accountID) = newValue {
+                store.selectedFolder = .accountMailbox(accountID, .inbox)
+            } else {
+                store.selectedFolder = newValue
+            }
+        }
     }
 
     private var canReply: Bool {

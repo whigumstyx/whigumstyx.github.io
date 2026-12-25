@@ -1387,7 +1387,7 @@ final class AudioEditorSession: ObservableObject {
                 }
                 export.outputURL = url
                 export.outputFileType = .m4a
-                export.audioMix = built.mix
+                export.audioMix = makeAudioMix(lanes: built.lanes)
                 if FileManager.default.fileExists(atPath: url.path) {
                     try FileManager.default.removeItem(at: url)
                 }
@@ -1503,7 +1503,7 @@ final class AudioEditorSession: ObservableObject {
                 let built = try await buildComposition()
                 guard generation == self.rebuildGeneration else { return }
                 let item = AVPlayerItem(asset: built.composition)
-                item.audioMix = built.mix
+                item.audioMix = makeAudioMix(lanes: built.lanes)
                 let newPlayer = AVPlayer(playerItem: item)
                 await MainActor.run {
                     guard generation == self.rebuildGeneration else { return }
@@ -1620,7 +1620,6 @@ final class AudioEditorSession: ObservableObject {
     private struct BuiltComposition {
         let composition: AVMutableComposition
         let lanes: [AudioMixLane]
-        let mix: AVMutableAudioMix
     }
 
     private func buildComposition() async throws -> BuiltComposition {
@@ -1657,8 +1656,7 @@ final class AudioEditorSession: ObservableObject {
             }
         }
         guard inserted else { throw AudioExportError.empty }
-        let mix = await MainActor.run { self.makeAudioMix(lanes: lanes) }
-        return BuiltComposition(composition: composition, lanes: lanes, mix: mix)
+        return BuiltComposition(composition: composition, lanes: lanes)
     }
 
     private static func compositionLanes(_ clips: [AudioClip]) -> [[AudioClip]] {

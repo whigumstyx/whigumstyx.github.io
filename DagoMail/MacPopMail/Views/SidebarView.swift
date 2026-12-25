@@ -293,11 +293,21 @@ struct SidebarView: View {
             )
         }
         .onTapGesture(count: 1) {
-            selection = inbox
-            expandedAccountIDs.insert(account.id)
+            selectAccountInbox(account)
+        }
+        .overlay {
+            ImmediateTabClick(stackOrder: 1) {
+                selectAccountInbox(account)
+            }
         }
         .selectionDisabled()
-        .help("Double-click to open this account’s settings")
+        .help("Click to open this account’s Inbox. Double-click to open this account’s settings")
+    }
+
+    /// Clicking the account name shows the same mail as clicking that account’s Inbox.
+    private func selectAccountInbox(_ account: AccountSettings) {
+        selection = MailFolder.accountMailbox(account.id, .inbox)
+        expandedAccountIDs.insert(account.id)
     }
 
     private func toggleAccountExpanded(_ id: UUID) {

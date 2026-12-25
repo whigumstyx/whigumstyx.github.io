@@ -117,8 +117,8 @@ final class MailStore: ObservableObject {
         pruneOrphanCustomFolderSelection()
         if selectedFolder.scopedAccountID == nil, MailFolder.systemCases.contains(selectedFolder) {
             selectedFolder = accountMailbox(for: selectedFolder)
-        } else if selectedFolder == .account(defaultAccountID ?? UUID()) {
-            selectedFolder = defaultInboxFolder
+        } else if case .account(let accountID) = selectedFolder {
+            selectedFolder = .accountMailbox(accountID, .inbox)
         }
         publishUnreadInboxCount()
     }

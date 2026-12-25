@@ -95,7 +95,7 @@ enum IMAPClient {
                             password: password,
                             accessToken: nil,
                             knownUIDs: knownUIDs,
-                            timeout: 8
+                            timeout: 20
                         )
                     } catch {
                         lastError = error
@@ -150,22 +150,23 @@ enum IMAPClient {
                     port: port
                 )
             } else if let password {
-                // Bridge accepts PLAIN and LOGIN. PLAIN avoids quoting problems in the Bridge password.
+                // Proton Mail Bridge on macOS accepts LOGIN. SASL PLAIN has failed
+                // against current Bridge builds, so Bridge signs in with LOGIN first.
                 if Self.isLoopback(host) {
                     do {
-                        try await authenticatePlain(
-                            client,
-                            tag: tagName(nextTagNumber),
-                            username: username,
-                            password: password
-                        )
-                    } catch {
-                        nextTagNumber += 1
                         try await runCommand(
                             client,
                             tag: tagName(nextTagNumber),
                             command: "LOGIN \(quote(username)) \(quote(password))",
                             timeout: timeout
+                        )
+                    } catch {
+                        nextTagNumber += 1
+                        try await authenticatePlain(
+                            client,
+                            tag: tagName(nextTagNumber),
+                            username: username,
+                            password: password
                         )
                     }
                 } else {
@@ -209,18 +210,33 @@ enum IMAPClient {
                 let remoteID = "imap:\(uid)"
                 nextTagNumber += 1
                 do {
-                    let chunks = try await runFetch(
+                    var raw = try await fetchMessageBody(
                         client,
                         tag: tagName(nextTagNumber),
-                        command: "UID FETCH \(uid) (UID BODY.PEEK[])"
+                        uid: uid,
+                        item: "BODY.PEEK[]",
+                        timeout: max(timeout, 90)
                     )
-                    if let raw = extractRFC822(from: chunks) {
+                    if raw == nil {
+                        nextTagNumber += 1
+                        raw = try await fetchMessageBody(
+                            client,
+                            tag: tagName(nextTagNumber),
+                            uid: uid,
+                            item: "RFC822",
+                            timeout: max(timeout, 90)
+                        )
+                    }
+                    if let raw {
                         fetched.append(POP3FetchedMessage(uidl: remoteID, raw: raw))
                     }
                 } catch {
                     if fetched.isEmpty { throw error }
                     break
                 }
+            }
+            if fetched.isEmpty, !pending.isEmpty {
+                throw IMAPError.unexpected("Bridge listed \(pending.count) message\(pending.count == 1 ? "" : "s"), but DagoMail could not read them.")
             }
 
             nextTagNumber += 1
@@ -303,13 +319,34 @@ enum IMAPClient {
         }
     }
 
-    private static func runFetch(_ client: TCPClient, tag: String, command: String) async throws -> [String] {
+    private static func fetchMessageBody(
+        _ client: TCPClient,
+        tag: String,
+        uid: String,
+        item: String,
+        timeout: TimeInterval
+    ) async throws -> String? {
+        let chunks = try await runFetch(
+            client,
+            tag: tag,
+            command: "UID FETCH \(uid) (UID \(item))",
+            timeout: timeout
+        )
+        return extractRFC822(from: chunks)
+    }
+
+    private static func runFetch(
+        _ client: TCPClient,
+        tag: String,
+        command: String,
+        timeout: TimeInterval = 30
+    ) async throws -> [String] {
         try await client.sendLine("\(tag) \(command)")
         var chunks: [String] = []
         var current = ""
 
         while true {
-            let line = try await client.readLine()
+            let line = try await client.readLine(timeout: timeout)
 
             if line.hasPrefix("\(tag) ") {
                 if !current.isEmpty {
@@ -324,7 +361,7 @@ enum IMAPClient {
 
             if let literalSize = literalByteCount(in: line) {
                 current += stripLiteralSuffix(from: line)
-                let data = try await client.readExact(count: literalSize)
+                let data = try await client.readExact(count: literalSize, timeout: max(timeout, 90))
                 let text = String(data: data, encoding: .utf8)
                     ?? String(data: data, encoding: .isoLatin1)
                     ?? ""

@@ -38,7 +38,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
 
-**Folders:** Each mail account in the sidebar lists its own Inbox, Sent, Drafts, Spam, and Trash under the account name, with the account name above that account’s Inbox. Each account’s Inbox, Sent, Drafts, Spam, and Trash show only that account’s mail and unread count. Clicking one account’s Inbox selects that inbox alone. Double-click the account name to open Settings on the Accounts tab for that account. Create custom folders under **Folders → New Folder…** (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes**, an account, and **Folders** with the chevrons; nested folders expand the same way.
+**Folders:** Each mail account in the sidebar lists its own Inbox, Sent, Drafts, Spam, and Trash under the account name, with the account name above that account’s Inbox. Each account’s Inbox, Sent, Drafts, Spam, and Trash show only that account’s mail and unread count. Clicking the account name shows that account’s Inbox, the same as clicking Inbox. Double-click the account name to open Settings on the Accounts tab for that account. Create custom folders under **Folders → New Folder…** (right-click a folder for rename, subfolder, or delete). Collapse or expand **Mailboxes**, an account, and **Folders** with the chevrons; nested folders expand the same way.
 
 **Settings:** Uses a left tab list — **DagoMail display** (theme, fonts, sizes), Email signatures, Address book, Blocked senders, Calendars, Browser, **Saved websites**, **Accounts** (add/edit/remove; Get Mail checks all), Sign-in method, plus Microsoft or Identity / Receive / SMTP for the account you’re editing. **Save** stores the account and leaves Settings open. **Close** closes Settings.
 
@@ -162,7 +162,7 @@ Proton does not offer public IMAP. Use [Proton Mail Bridge](https://proton.me/ma
 1. Install Bridge, sign in, leave it running
 2. Settings → Sign-in method → **Password** → **Use Proton Mail Bridge defaults**
 3. Identity: your Proton address + the **Bridge mailbox password** from Bridge Mailbox details (not your Proton login password)
-4. Confirm the IMAP/SMTP ports match Bridge. Defaults are `127.0.0.1:1143` and `1025`. A Proton address is enough: Save fills those Bridge hosts if the account still has the Outlook defaults. DagoMail then tries STARTTLS and SSL on `127.0.0.1` and `::1`, and the next few ports if Bridge moved them.
+4. Confirm the IMAP/SMTP ports match Bridge. Defaults are `127.0.0.1:1143` and `1025`. A Proton address is enough: Save fills those Bridge hosts if the account still has the Outlook defaults. DagoMail signs in to Bridge with IMAP LOGIN, then tries STARTTLS and SSL on `127.0.0.1` and `::1`, and the next few ports if Bridge moved them.
 5. Save. DagoMail checks the account and lists it under Mailboxes. If mail does not appear, the status bar at the bottom of the mail window shows the Bridge error. The status bar text is two sizes larger, with a little more padding around it. Leave Bridge open while you read or send mail.
 
 ## What works

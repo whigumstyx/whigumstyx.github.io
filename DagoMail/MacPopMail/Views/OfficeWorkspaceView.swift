@@ -430,19 +430,13 @@ final class OfficeOpenRequest {
 }
 
 /// Opens word-processor and spreadsheet files in the Documents tab.
+@MainActor
 enum OfficeOpening {
     @discardableResult
     static func open(_ url: URL) -> Bool {
         guard url.isFileURL, OfficeFileKind.isOfficeFile(url) else { return false }
         let editor = OfficeFileKind.editor(for: url)
-        let work = {
-            OfficeOpenRequest.shared.request(url: url, editor: editor)
-        }
-        if Thread.isMainThread {
-            work()
-        } else {
-            DispatchQueue.main.async(execute: work)
-        }
+        OfficeOpenRequest.shared.request(url: url, editor: editor)
         return true
     }
 

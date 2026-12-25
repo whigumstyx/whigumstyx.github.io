@@ -172,11 +172,11 @@ final class MailService: ObservableObject {
             throw MailServiceError.missingPassword
         }
         let proton = AccountSettings.looksLikeProtonEmail(account.emailAddress) || account.looksLikeProtonBridge
+        let savedUsername = account.username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         let username = {
-            let saved = account.username.trimmingCharacters(in: .whitespacesAndNewlines)
-            let email = account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
             if proton, !email.isEmpty { return email }
-            return saved.isEmpty ? email : saved
+            return savedUsername.isEmpty ? email : savedUsername
         }()
 
         let known = store.knownRemoteUIDs(for: account.id)
@@ -195,14 +195,34 @@ final class MailService: ObservableObject {
                     knownUIDLs: known
                 )
             case .pop3, .imap:
-                fetched = try await IMAPClient.fetchNewMessages(
-                    host: useBridge ? "127.0.0.1" : account.imapHost,
-                    port: useBridge ? (account.imapPort == 1143 || account.imapPort == 993 ? account.imapPort : 1143) : account.imapPort,
-                    security: useBridge ? (account.imapSecurity == .tls ? .tls : .startTLS) : account.imapSecurity,
-                    username: username,
-                    password: password,
-                    knownUIDs: known
-                )
+                let host = useBridge ? "127.0.0.1" : account.imapHost
+                let port = useBridge ? (account.imapPort > 0 ? account.imapPort : 1143) : account.imapPort
+                let security: MailSocketSecurity = useBridge ? (account.imapSecurity == .tls ? .tls : .startTLS) : account.imapSecurity
+                do {
+                    fetched = try await IMAPClient.fetchNewMessages(
+                        host: host,
+                        port: port,
+                        security: security,
+                        username: username,
+                        password: password,
+                        knownUIDs: known
+                    )
+                } catch {
+                    let alternate = savedUsername
+                    guard useBridge,
+                          !alternate.isEmpty,
+                          alternate.caseInsensitiveCompare(username) != .orderedSame else {
+                        throw error
+                    }
+                    fetched = try await IMAPClient.fetchNewMessages(
+                        host: host,
+                        port: port,
+                        security: security,
+                        username: alternate,
+                        password: password,
+                        knownUIDs: known
+                    )
+                }
             }
 
         var imported: [MailMessage] = []

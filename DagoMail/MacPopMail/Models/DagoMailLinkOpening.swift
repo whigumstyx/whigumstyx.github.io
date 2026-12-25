@@ -4,6 +4,7 @@ import Foundation
 /// Routes user-facing links into DagoMail’s Browser (http/https), Map (map URLs),
 /// or the system (mailto / tel / file). Prefer this over `NSWorkspace.shared.open`
 /// for anything the person clicked or selected inside the app.
+@MainActor
 enum DagoMailLinkOpening {
     /// Opens `url` in the appropriate DagoMail workspace or the system handler.
     @discardableResult

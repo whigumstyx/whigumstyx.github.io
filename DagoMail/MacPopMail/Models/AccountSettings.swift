@@ -219,7 +219,7 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
                 && smtpPort > 0
         case .password:
             let identityOK = !emailAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let smtpOK = !smtpHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && smtpPort > 0
             switch receiveProtocol {
             case .pop3:
