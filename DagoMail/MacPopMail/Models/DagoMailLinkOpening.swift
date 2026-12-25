@@ -14,6 +14,7 @@ enum DagoMailLinkOpening {
             return NSWorkspace.shared.open(url)
         }
         if scheme == "file" {
+            if PDFOpening.open(url) { return true }
             return NSWorkspace.shared.open(url)
         }
 
@@ -43,6 +44,7 @@ enum DagoMailLinkOpening {
                 }
                 return true
             }
+            if PDFOpening.open(absolute) { return true }
             NotificationCenter.default.post(
                 name: .dagoMailOpenBrowserURL,
                 object: nil,

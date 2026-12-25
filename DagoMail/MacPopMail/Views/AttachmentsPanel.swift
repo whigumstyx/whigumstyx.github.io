@@ -147,6 +147,7 @@ struct AttachmentsPanel: View {
     }
 
     private func open(_ attachment: MailAttachment) {
+        if PDFOpening.open(attachment: attachment) { return }
         guard let url = writeTemporaryFile(attachment) else { return }
         NSWorkspace.shared.open(url)
     }

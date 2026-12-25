@@ -405,6 +405,128 @@ struct PDFViewerView: View {
 }
 
 @MainActor
+/// Opens PDFs from mail, links, and the Browser in the PDF workspace.
+enum PDFOpening {
+    static func looksLikePDF(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "pdf" || url.path.lowercased().hasSuffix(".pdf")
+    }
+
+    static func isPDFFile(_ url: URL) -> Bool {
+        if looksLikePDF(url) { return true }
+        guard url.isFileURL, let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let prefix = (try? handle.read(upToCount: 5)) ?? Data()
+        return prefix.starts(with: Array("%PDF".utf8))
+    }
+
+    static func isPDFAttachment(_ attachment: MailAttachment) -> Bool {
+        if attachment.filename.lowercased().hasSuffix(".pdf") { return true }
+        if attachment.mimeType.lowercased().contains("pdf") { return true }
+        if let data = attachment.data, data.starts(with: Array("%PDF".utf8)) { return true }
+        return false
+    }
+
+    /// Opens a local PDF, or downloads a remote PDF, then switches to the PDF tab.
+    @discardableResult
+    static func open(_ url: URL) -> Bool {
+        if url.isFileURL {
+            guard isPDFFile(url) else { return false }
+            reveal(url)
+            return true
+        }
+        let scheme = (url.scheme ?? "").lowercased()
+        guard scheme == "http" || scheme == "https", looksLikePDF(url) else { return false }
+        downloadAndReveal(url)
+        return true
+    }
+
+    /// Opens a mail PDF from its bytes so the PDF tab shows the original file name.
+    @discardableResult
+    static func open(attachment: MailAttachment) -> Bool {
+        guard isPDFAttachment(attachment), let data = attachment.data else { return false }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DagoMailPDFs", isDirectory: true)
+            .appendingPathComponent(attachment.id.uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let safeName = attachment.filename.replacingOccurrences(of: "/", with: "_")
+        let name = safeName.lowercased().hasSuffix(".pdf") ? safeName : safeName + ".pdf"
+        let url = dir.appendingPathComponent(name)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            return false
+        }
+        reveal(url)
+        return true
+    }
+
+    /// Browser responses use the MIME type, so a PDF still opens when the address has no .pdf ending.
+    static func openBrowserResponse(_ response: URLResponse) -> Bool {
+        guard let url = response.url else { return false }
+        let mime = (response.mimeType ?? "").lowercased()
+        let pdfResponse = mime == "application/pdf" || mime == "application/x-pdf" || looksLikePDF(url)
+        guard pdfResponse else { return false }
+        if url.isFileURL {
+            return open(url)
+        }
+        let scheme = (url.scheme ?? "").lowercased()
+        guard scheme == "http" || scheme == "https" else { return false }
+        downloadAndReveal(url)
+        return true
+    }
+
+    private static func reveal(_ url: URL) {
+        let work = {
+            PDFViewerSession.shared.open(url: url)
+            NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
+        }
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.async(execute: work)
+        }
+    }
+
+    private static func downloadAndReveal(_ url: URL) {
+        Task {
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                let mime = (response as? HTTPURLResponse)?.mimeType?.lowercased() ?? ""
+                let isPDF = data.starts(with: Array("%PDF".utf8)) || mime.contains("pdf")
+                guard isPDF else {
+                    await MainActor.run {
+                        NotificationCenter.default.post(
+                            name: .dagoMailOpenBrowserURL,
+                            object: nil,
+                            userInfo: ["url": url.absoluteString]
+                        )
+                    }
+                    return
+                }
+                let dir = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("DagoMailPDFs", isDirectory: true)
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let base = url.deletingPathExtension().lastPathComponent
+                let name = (base.isEmpty ? "Document" : base) + ".pdf"
+                let file = dir.appendingPathComponent(name)
+                try data.write(to: file, options: .atomic)
+                await MainActor.run {
+                    reveal(file)
+                }
+            } catch {
+                await MainActor.run {
+                    NotificationCenter.default.post(
+                        name: .dagoMailOpenBrowserURL,
+                        object: nil,
+                        userInfo: ["url": url.absoluteString]
+                    )
+                }
+            }
+        }
+    }
+}
+
 final class PDFViewerSession: ObservableObject {
     static let shared = PDFViewerSession()
 
