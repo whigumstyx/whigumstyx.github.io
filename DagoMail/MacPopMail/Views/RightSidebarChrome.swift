@@ -322,7 +322,7 @@ struct RightSidebarFontControls: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Right sidebar font")
-                        .font(appearance.font(named: appearance.rightSidebarFontName, size: 12, weight: .semibold))
+                        .font(appearance.fontControlHeaderFont)
                         .foregroundStyle(.secondary)
                     Picker("Right sidebar family", selection: $appearance.rightSidebarFontName) {
                         ForEach(AppearanceSettings.fontChoices, id: \.self) { name in

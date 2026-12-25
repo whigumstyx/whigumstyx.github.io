@@ -149,8 +149,7 @@ struct FontControlsPanel: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                // Heading previews the face chosen for this control (caption size).
-                .font(appearance.font(named: family.wrappedValue, size: 12, weight: .semibold))
+                .font(appearance.fontControlHeaderFont)
                 .foregroundStyle(.secondary)
 
             Picker(title + " family", selection: family) {
@@ -174,11 +173,7 @@ struct FontControlsPanel: View {
     private var selectedDateFontBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(selectedDateTitle)
-                .font(appearance.font(
-                    named: appearance.calendarSelectedDateFontName,
-                    size: 12,
-                    weight: .semibold
-                ))
+                .font(appearance.fontControlHeaderFont)
                 .foregroundStyle(.secondary)
 
             Picker(selectedDateTitle + " family", selection: $appearance.calendarSelectedDateFontName) {
@@ -199,7 +194,7 @@ struct FontControlsPanel: View {
 
             HStack(spacing: 8) {
                 Text("Color")
-                    .font(.caption)
+                    .font(appearance.fontControlHeaderFont)
                     .foregroundStyle(.secondary)
                 ColorPicker(
                     "",

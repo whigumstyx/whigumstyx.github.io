@@ -419,6 +419,11 @@ final class AppearanceSettings: ObservableObject {
         workspaceTabFontSize = next
     }
 
+    /// One label style for every font-control header, including Color.
+    var fontControlHeaderFont: Font {
+        .system(size: 12, weight: .semibold)
+    }
+
     /// Build a SwiftUI font from a display-family name in `fontChoices`.
     func font(named name: String, size: Double, weight: Font.Weight = .regular) -> Font {
         if name == "System" || name.isEmpty {

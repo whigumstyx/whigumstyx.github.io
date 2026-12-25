@@ -542,11 +542,7 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Calendar selected date")
-                    .font(appearance.font(
-                        named: appearance.calendarSelectedDateFontName,
-                        size: 12,
-                        weight: .semibold
-                    ))
+                    .font(appearance.fontControlHeaderFont)
                     .foregroundStyle(.secondary)
 
                 Text("Chrome date under Calendar (e.g. Friday, December 25, 2026). Also under Calendar → Fonts.")
@@ -572,7 +568,7 @@ struct SettingsView: View {
 
                 HStack(spacing: 8) {
                     Text("Color")
-                        .font(.caption)
+                        .font(appearance.fontControlHeaderFont)
                         .foregroundStyle(.secondary)
                     ColorPicker(
                         "",
@@ -1904,7 +1900,7 @@ struct SettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(appearance.font(named: family.wrappedValue, size: 12, weight: .semibold))
+                .font(appearance.fontControlHeaderFont)
                 .foregroundStyle(.secondary)
 
             Text(help)
