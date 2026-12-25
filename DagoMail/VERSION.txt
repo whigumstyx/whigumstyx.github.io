@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-25-dagomail-v349-proton-login
+DagoMail build stamp: 2026-12-25-dagomail-v350-nes-build
