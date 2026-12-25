@@ -74,7 +74,7 @@ struct AltirraView: View {
             } else {
                 AltirraWebView(session: session, isActive: isWorkspaceVisible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.leading, 20)
+                    .padding(.leading, 36)
                     .overlay {
                         if session.screenDropTargeted {
                             dropHighlight("Drop the ROM to open it")
@@ -335,12 +335,14 @@ final class AltirraSession: ObservableObject {
             completion()
             return
         }
-        webView.evaluateJavaScript(Self.romBridgeScript) { _, _ in
-            webView.evaluateJavaScript(Self.closeGameScript) { _, _ in
-                webView.evaluateJavaScript(Self.consoleKeysScript) { _, _ in
-                    webView.evaluateJavaScript(Self.playKeysScript) { _, _ in
-                        Task { @MainActor in
-                            completion()
+        webView.evaluateJavaScript(Self.leftMarginScript) { _, _ in
+            webView.evaluateJavaScript(Self.romBridgeScript) { _, _ in
+                webView.evaluateJavaScript(Self.closeGameScript) { _, _ in
+                    webView.evaluateJavaScript(Self.consoleKeysScript) { _, _ in
+                        webView.evaluateJavaScript(Self.playKeysScript) { _, _ in
+                            Task { @MainActor in
+                                completion()
+                            }
                         }
                     }
                 }
@@ -524,6 +526,18 @@ final class AltirraSession: ObservableObject {
         setSwitch(2, false);
         setSwitch(4, false);
       });
+    })();
+    """
+
+    /// Keeps the emulator page off the left edge of the window.
+    /// The bundled Altirra page fills the web view, so the margin is added after load.
+    private static let leftMarginScript = """
+    (function() {
+      if (window.dagoMailAltirraLeftMargin) return;
+      window.dagoMailAltirraLeftMargin = true;
+      var style = document.createElement('style');
+      style.textContent = 'html, body { padding-left: 28px !important; box-sizing: border-box !important; }';
+      (document.head || document.documentElement).appendChild(style);
     })();
     """
 
