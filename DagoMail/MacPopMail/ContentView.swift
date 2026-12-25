@@ -353,6 +353,10 @@ struct ContentView: View {
 
     /// Split out of `body` so the compiler can type-check the workspace chrome.
     private var decoratedWorkspace: some View {
+        workspaceLifecycle
+    }
+
+    private var workspaceChrome: some View {
         workspaceColumn
             .tint(appearance.accentColor)
             .background(appearance.windowBackground)
@@ -374,34 +378,28 @@ struct ContentView: View {
                     statusBar
                 }
             }
+    }
+
+    private var workspaceSheets: some View {
+        workspaceChrome
             .sheet(isPresented: $showSettings, onDismiss: {
                 settingsTabHint = nil
                 settingsAccountID = nil
             }) {
                 settingsSheet
             }
-            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab)) { note in
-                settingsTabHint = note.userInfo?["tab"] as? String
-                if let raw = note.userInfo?["accountID"] as? String {
-                    settingsAccountID = UUID(uuidString: raw)
-                } else {
-                    settingsAccountID = nil
-                }
-                showSettings = true
+            .sheet(isPresented: $showAttachments) {
+                AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
             }
-            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL)) { note in
-                let raw: String?
-                if let string = note.userInfo?["url"] as? String {
-                    raw = string
-                } else if let url = note.userInfo?["url"] as? URL {
-                    raw = url.absoluteString
-                } else {
-                    raw = nil
-                }
-                guard let raw, let url = URL(string: raw) else { return }
-                BrowserSessionController.shared.openURLInNewTab(url, select: true)
-                workspace = .browser
+            .sheet(item: $renameChromeTab) { tab in
+                chromeTabRenameSheet(for: tab)
             }
+    }
+
+    private var workspaceLifecycle: some View {
+        workspaceSheets
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab), perform: handleOpenSettings)
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL), perform: handleOpenBrowserURL)
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenMapAddress)) { _ in
                 workspace = .map
             }
@@ -422,22 +420,7 @@ struct ContentView: View {
                 importCalendarFilesFromPanel()
             }
             .onSubmit(of: .search) {
-                let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !query.isEmpty else { return }
-                if activeBuiltinWorkspace == .map {
-                    MapSessionController.shared.openAddress(query)
-                } else if activeBuiltinWorkspace == .pdf {
-                    PDFViewerSession.shared.find(query)
-                } else if activeBuiltinWorkspace == .stocks {
-                    StockBoard.shared.addTicker(query)
-                    searchText = ""
-                }
-            }
-            .sheet(isPresented: $showAttachments) {
-                AttachmentsSheet(attachments: selectedMessage?.viewableAttachments ?? [])
-            }
-            .sheet(item: $renameChromeTab) { tab in
-                chromeTabRenameSheet(for: tab)
+                handleSearchSubmit()
             }
             .task(id: mailCheckIntervalMinutes) {
                 await runAutoMailCheckLoop()
@@ -446,28 +429,7 @@ struct ContentView: View {
                 await preloadChromeWorkspaces()
             }
             .onAppear {
-                // Do not mutate NSToolbar here — touching allowsUserCustomization /
-                // autosavesConfiguration during SwiftUI applyItemCustomizations
-                // (e.g. right after Customize Toolbar…) causes EXC_BREAKPOINT freezes.
-                Self.restoreChromeIfNeeded(workspaceRaw: $workspaceRaw)
-                if store.selectedMessageIDs.isEmpty,
-                   let first = store.messages(in: folder).first?.id {
-                    store.selectMessages([first], focusing: first)
-                }
-                shownWorkspaceRaw = workspaceRaw
-                if let builtin = activeBuiltinWorkspace {
-                    mountedWorkspaces.insert(builtin)
-                }
-                if let siteID = activeWebsiteID {
-                    mountedWebsiteIDs.insert(siteID)
-                }
-                if searchTextByWorkspace[workspaceRaw] == nil {
-                    searchTextByWorkspace[workspaceRaw] = searchText
-                } else {
-                    searchText = searchTextByWorkspace[workspaceRaw] ?? ""
-                }
-                EditorSpacebarMonitor.install()
-                StockBoard.shared.start()
+                handleAppear()
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailSend)) { _ in
                 startSend()
@@ -476,32 +438,100 @@ struct ContentView: View {
                 Task { await mailService.importMail(destination: store.selectedFolder) }
             }
             .onChange(of: store.focusedMessageID) { _, newValue in
-                guard let newValue else { return }
-                // Let the row highlight and reading pane paint before the mailbox update.
-                Task { @MainActor in
-                    await Task.yield()
-                    guard store.focusedMessageID == newValue else { return }
-                    try? store.markRead(newValue, isRead: true)
-                }
-                Task { await mailService.ensureAttachments(for: newValue) }
+                handleFocusedMessageChange(newValue)
             }
             .onChange(of: searchText) { _, newValue in
                 searchTextByWorkspace[workspaceRaw] = newValue
             }
-            .onChange(of: workspaceRaw) { oldValue, newValue in
-                searchTextByWorkspace[oldValue] = searchText
-                searchText = searchTextByWorkspace[newValue] ?? ""
-                // A workspace that is already prepared can appear with the tab.
-                if chromeWorkspaceIsMounted(newValue) {
-                    showChromeWorkspace(newValue)
-                    return
-                }
-                // Let the selected tab paint before a first visit starts loading.
-                DispatchQueue.main.async {
-                    guard workspaceRaw == newValue else { return }
-                    showChromeWorkspace(newValue)
-                }
-            }
+            .onChange(of: workspaceRaw, handleWorkspaceChange)
+    }
+
+    private func handleOpenSettings(_ note: Notification) {
+        settingsTabHint = note.userInfo?["tab"] as? String
+        if let raw = note.userInfo?["accountID"] as? String {
+            settingsAccountID = UUID(uuidString: raw)
+        } else {
+            settingsAccountID = nil
+        }
+        showSettings = true
+    }
+
+    private func handleOpenBrowserURL(_ note: Notification) {
+        let raw: String?
+        if let string = note.userInfo?["url"] as? String {
+            raw = string
+        } else if let url = note.userInfo?["url"] as? URL {
+            raw = url.absoluteString
+        } else {
+            raw = nil
+        }
+        guard let raw, let url = URL(string: raw) else { return }
+        BrowserSessionController.shared.openURLInNewTab(url, select: true)
+        workspace = .browser
+    }
+
+    private func handleSearchSubmit() {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        if activeBuiltinWorkspace == .map {
+            MapSessionController.shared.openAddress(query)
+        } else if activeBuiltinWorkspace == .pdf {
+            PDFViewerSession.shared.find(query)
+        } else if activeBuiltinWorkspace == .stocks {
+            StockBoard.shared.addTicker(query)
+            searchText = ""
+        }
+    }
+
+    private func handleAppear() {
+        // Do not mutate NSToolbar here — touching allowsUserCustomization /
+        // autosavesConfiguration during SwiftUI applyItemCustomizations
+        // (e.g. right after Customize Toolbar…) causes EXC_BREAKPOINT freezes.
+        Self.restoreChromeIfNeeded(workspaceRaw: $workspaceRaw)
+        if store.selectedMessageIDs.isEmpty,
+           let first = store.messages(in: folder).first?.id {
+            store.selectMessages([first], focusing: first)
+        }
+        shownWorkspaceRaw = workspaceRaw
+        if let builtin = activeBuiltinWorkspace {
+            mountedWorkspaces.insert(builtin)
+        }
+        if let siteID = activeWebsiteID {
+            mountedWebsiteIDs.insert(siteID)
+        }
+        if searchTextByWorkspace[workspaceRaw] == nil {
+            searchTextByWorkspace[workspaceRaw] = searchText
+        } else {
+            searchText = searchTextByWorkspace[workspaceRaw] ?? ""
+        }
+        EditorSpacebarMonitor.install()
+        StockBoard.shared.start()
+    }
+
+    private func handleFocusedMessageChange(_ newValue: UUID?) {
+        guard let newValue else { return }
+        // Let the row highlight and reading pane paint before the mailbox update.
+        Task { @MainActor in
+            await Task.yield()
+            guard store.focusedMessageID == newValue else { return }
+            try? store.markRead(newValue, isRead: true)
+        }
+        Task { await mailService.ensureAttachments(for: newValue) }
+    }
+
+    private func handleWorkspaceChange(_ oldValue: String, _ newValue: String) {
+        searchTextByWorkspace[oldValue] = searchText
+        searchText = searchTextByWorkspace[newValue] ?? ""
+        // A workspace that is already prepared can appear with the tab.
+        if chromeWorkspaceIsMounted(newValue) {
+            showChromeWorkspace(newValue)
+            return
+        }
+        // Let the selected tab paint before a first visit starts loading.
+        DispatchQueue.main.async {
+            guard workspaceRaw == newValue else { return }
+            showChromeWorkspace(newValue)
+        }
     }
 
     private var settingsSheet: some View {
@@ -572,54 +602,106 @@ struct ContentView: View {
     /// Built-in workspaces and pinned website tabs, kept alive after the first visit.
     private var workspaceCanvas: some View {
         ZStack {
-            workspaceLayer(.email) {
-                mainSplit
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            workspaceLayer(.contacts) {
-                AddressBookView(searchText: searchText)
-            }
-            workspaceLayer(.calendar) {
-                CalendarView()
-            }
-            workspaceLayer(.browser) {
-                BrowserView(isWorkspaceVisible: isShowingBuiltin(.browser))
-            }
-            workspaceLayer(.video) {
-                VideoEditorView()
-            }
-            workspaceLayer(.audio) {
-                AudioEditorView()
-            }
-            workspaceLayer(.calculator) {
-                CalculatorView(isWorkspaceVisible: isShowingBuiltin(.calculator))
-            }
-            workspaceLayer(.map) {
-                MapWorkspaceView()
-            }
-            workspaceLayer(.altirra) {
-                EmulatorWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.altirra))
-            }
-            workspaceLayer(.pdf) {
-                PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
-            }
-            workspaceLayer(.documents) {
-                OfficeWorkspaceView(
-                    isWorkspaceVisible: isShowingBuiltin(.documents),
-                    searchText: searchText
-                )
-            }
-            workspaceLayer(.stocks) {
-                StocksView()
-            }
-            ForEach(websiteWorkspaces.sites) { site in
-                websiteLayer(site.id) {
-                    WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
-                }
-            }
+            emailWorkspace
+            contactsWorkspace
+            calendarWorkspace
+            browserWorkspace
+            videoWorkspace
+            audioWorkspace
+            calculatorWorkspace
+            mapWorkspace
+            altirraWorkspace
+            pdfWorkspace
+            documentsWorkspace
+            stocksWorkspace
+            websiteWorkspaceLayers
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .zIndex(0)
+    }
+
+    private var emailWorkspace: some View {
+        workspaceLayer(.email) {
+            mainSplit
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var contactsWorkspace: some View {
+        workspaceLayer(.contacts) {
+            AddressBookView(searchText: searchText)
+        }
+    }
+
+    private var calendarWorkspace: some View {
+        workspaceLayer(.calendar) {
+            CalendarView()
+        }
+    }
+
+    private var browserWorkspace: some View {
+        workspaceLayer(.browser) {
+            BrowserView(isWorkspaceVisible: isShowingBuiltin(.browser))
+        }
+    }
+
+    private var videoWorkspace: some View {
+        workspaceLayer(.video) {
+            VideoEditorView()
+        }
+    }
+
+    private var audioWorkspace: some View {
+        workspaceLayer(.audio) {
+            AudioEditorView()
+        }
+    }
+
+    private var calculatorWorkspace: some View {
+        workspaceLayer(.calculator) {
+            CalculatorView(isWorkspaceVisible: isShowingBuiltin(.calculator))
+        }
+    }
+
+    private var mapWorkspace: some View {
+        workspaceLayer(.map) {
+            MapWorkspaceView()
+        }
+    }
+
+    private var altirraWorkspace: some View {
+        workspaceLayer(.altirra) {
+            EmulatorWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.altirra))
+        }
+    }
+
+    private var pdfWorkspace: some View {
+        workspaceLayer(.pdf) {
+            PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
+        }
+    }
+
+    private var documentsWorkspace: some View {
+        workspaceLayer(.documents) {
+            OfficeWorkspaceView(
+                isWorkspaceVisible: isShowingBuiltin(.documents),
+                searchText: searchText
+            )
+        }
+    }
+
+    private var stocksWorkspace: some View {
+        workspaceLayer(.stocks) {
+            StocksView()
+        }
+    }
+
+    private var websiteWorkspaceLayers: some View {
+        ForEach(websiteWorkspaces.sites) { site in
+            websiteLayer(site.id) {
+                WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
+            }
+        }
     }
 
     /// Keep each visited workspace in the hierarchy (hidden) so pages don’t reload on tab switch.
