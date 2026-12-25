@@ -271,7 +271,7 @@ struct GameLibrarySidebar: View {
                         }
                     )
                     .onDrag {
-                        NSItemProvider(contentsOf: game.url) ?? NSItemProvider()
+                        NSItemProvider(object: game.url as NSURL)
                     }
                     .help("Double-click to open, or drag onto the emulator")
                 }
