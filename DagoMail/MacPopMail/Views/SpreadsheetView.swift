@@ -10,12 +10,17 @@ struct SpreadsheetView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var session = SpreadsheetSession()
     @State private var dropTargeted = false
+    @State private var showFind = false
+    @State private var findText = ""
 
     var body: some View {
         VStack(spacing: 0) {
             fileBar
             Divider().overlay(appearance.themeTemplate.hairline)
             toolBar
+            if showFind {
+                findBar
+            }
             Divider().overlay(appearance.themeTemplate.hairline)
             formulaBar
             Divider().overlay(appearance.themeTemplate.hairline)
@@ -85,22 +90,160 @@ struct SpreadsheetView: View {
     }
 
     private var toolBar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            standardToolRow
+            Divider().overlay(appearance.themeTemplate.hairline)
+            formatToolRow
+        }
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var standardToolRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                toolButton("doc.badge.plus", "New") { session.newSheet() }
+                toolButton("folder", "Open") { session.openFromPanel() }
+                toolButton("square.and.arrow.down", "Save") { session.save() }
+                toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
+                toolButton("printer", "Print") { session.printSheet() }
+                toolDivider
+                toolButton("scissors", "Cut") { session.cutSelection() }
+                toolButton("doc.on.doc", "Copy") { session.copySelection() }
+                toolButton("clipboard", "Paste") { session.pasteSelection() }
+                toolButton("paintbrush", "Copy format") { session.copyFormat() }
+                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+                toolDivider
+                toolButton("arrow.uturn.backward", "Undo") { session.undo() }
+                toolButton("arrow.uturn.forward", "Redo") { session.redo() }
+                toolDivider
+                toolButton("magnifyingglass", "Find") { showFind = true }
+                toolButton("plus.magnifyingglass", "Zoom in") { session.zoomIn() }
+                toolButton("minus.magnifyingglass", "Zoom out") { session.zoomOut() }
+                toolDivider
+                toolButton("rectangle.split.1x2", "Insert row") { session.insertRow() }
+                toolButton("rectangle.split.2x1", "Insert column") { session.insertColumn() }
+                toolButton("minus.rectangle", "Delete row") { session.deleteRow() }
+                toolButton("rectangle", "Delete column") { session.deleteColumn() }
+                toolDivider
+                toolButton("arrow.up", "Sort ascending") { session.sortSelectedColumn(ascending: true) }
+                toolButton("arrow.down", "Sort descending") { session.sortSelectedColumn(ascending: false) }
+                toolButton("doc.text", "Export to Word") { session.exportToWord() }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var formatToolRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                Picker("Font", selection: fontNameBinding) {
+                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 140)
+                .help("Font")
+                Picker("Size", selection: fontSizeBinding) {
+                    ForEach([8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36], id: \.self) { size in
+                        Text("\(size) pt").tag(Double(size))
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 72)
+                .help("Font size")
+                toolDivider
+                toolButton("bold", "Bold", active: session.selectedStyle.bold) { session.toggleBold() }
+                toolButton("italic", "Italic", active: session.selectedStyle.italic) { session.toggleItalic() }
+                toolButton("underline", "Underline", active: session.selectedStyle.underline) { session.toggleUnderline() }
+                toolButton("strikethrough", "Strikethrough", active: session.selectedStyle.strike) { session.toggleStrike() }
+                ColorPicker("Text color", selection: textColorBinding, supportsOpacity: false)
+                    .labelsHidden()
+                    .frame(width: 32)
+                    .help("Text color")
+                ColorPicker("Fill color", selection: fillColorBinding, supportsOpacity: false)
+                    .labelsHidden()
+                    .frame(width: 32)
+                    .help("Fill color")
+                toolDivider
+                toolButton("text.alignleft", "Align left", active: session.selectedStyle.alignmentRaw == "leading") { session.setAlign(.leading) }
+                toolButton("text.aligncenter", "Align center", active: session.selectedStyle.alignmentRaw == "center") { session.setAlign(.center) }
+                toolButton("text.alignright", "Align right", active: session.selectedStyle.alignmentRaw == "trailing") { session.setAlign(.trailing) }
+                toolButton("text.justify", "Wrap text", active: session.selectedStyle.wrap) { session.toggleWrap() }
+                toolDivider
+                toolButton("dollarsign", "Currency") { session.setNumberFormat("currency") }
+                toolButton("percent", "Percent") { session.setNumberFormat("percent") }
+                toolButton("number", "Number") { session.setNumberFormat("number") }
+                toolButton("textformat.123", "General") { session.setNumberFormat("general") }
+                toolButton("plus.circle", "More decimals") { session.changeDecimals(1) }
+                toolButton("minus.circle", "Fewer decimals") { session.changeDecimals(-1) }
+                toolDivider
+                toolButton("square", "Borders", active: session.selectedStyle.bordered) { session.toggleBorder() }
+                toolButton("xmark.circle", "Clear cell") { session.clearCell() }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var findBar: some View {
         HStack(spacing: 8) {
-            Button("Bold") { session.toggleBold() }
-            Button("Left") { session.setAlign(.leading) }
-            Button("Center") { session.setAlign(.center) }
-            Button("Right") { session.setAlign(.trailing) }
-            Divider().frame(height: 16)
-            Button("Insert Row") { session.insertRow() }
-            Button("Insert Column") { session.insertColumn() }
-            Button("Delete Row") { session.deleteRow() }
-            Button("Delete Column") { session.deleteColumn() }
+            TextField("Find", text: $findText)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { session.find(findText) }
+            Button("Find") { session.find(findText) }
+            Button("Done") { showFind = false }
             Spacer(minLength: 0)
         }
         .buttonStyle(.borderless)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var toolDivider: some View {
+        Divider().frame(height: 18)
+    }
+
+    private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: image)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 24)
+                .foregroundStyle(active ? appearance.mailboxIconColor : Color.primary)
+                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
+        }
+        .buttonStyle(.borderless)
+        .help(help)
+    }
+
+    private var fontNameBinding: Binding<String> {
+        Binding(
+            get: { session.selectedStyle.fontName },
+            set: { session.setFontName($0) }
+        )
+    }
+
+    private var fontSizeBinding: Binding<Double> {
+        Binding(
+            get: { session.selectedStyle.fontSize },
+            set: { session.setFontSize($0) }
+        )
+    }
+
+    private var textColorBinding: Binding<Color> {
+        Binding(
+            get: { SpreadsheetCellStyle.color(from: session.selectedStyle.textColorHex) ?? Color.primary },
+            set: { session.setTextColor($0) }
+        )
+    }
+
+    private var fillColorBinding: Binding<Color> {
+        Binding(
+            get: { SpreadsheetCellStyle.color(from: session.selectedStyle.fillColorHex) ?? Color.clear },
+            set: { session.setFillColor($0) }
+        )
     }
 
     private var formulaBar: some View {
@@ -125,12 +268,12 @@ struct SpreadsheetView: View {
                 HStack(spacing: 0) {
                     headerCell("", width: 42)
                     ForEach(0..<session.columnCount, id: \.self) { column in
-                        headerCell(SpreadsheetSession.columnName(column), width: 88)
+                        headerCell(SpreadsheetSession.columnName(column), width: session.cellWidth)
                     }
                 }
                 ForEach(0..<session.rowCount, id: \.self) { row in
                     HStack(spacing: 0) {
-                        headerCell("\(row + 1)", width: 42)
+                        headerCell("\(row + 1)", width: 42, height: session.rowHeight(row))
                         ForEach(0..<session.columnCount, id: \.self) { column in
                             cell(row: row, column: column)
                         }
@@ -141,10 +284,10 @@ struct SpreadsheetView: View {
         .background(appearance.windowBackground)
     }
 
-    private func headerCell(_ title: String, width: CGFloat) -> some View {
+    private func headerCell(_ title: String, width: CGFloat, height: CGFloat = 24) -> some View {
         Text(title)
             .font(appearance.uiFontCaption.weight(.semibold))
-            .frame(width: width, height: 24)
+            .frame(width: width, height: height)
             .background(appearance.themeTemplate.chromeBackground)
             .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
     }
@@ -152,15 +295,22 @@ struct SpreadsheetView: View {
     private func cell(row: Int, column: Int) -> some View {
         let selected = session.selectedRow == row && session.selectedColumn == column
         let style = session.style(row: row, column: column)
+        let fill = SpreadsheetCellStyle.color(from: style.fillColorHex)
+        let textColor = SpreadsheetCellStyle.color(from: style.textColorHex)
         return Text(session.display(row: row, column: column))
-            .font(.system(size: 12, weight: style.bold ? .semibold : .regular))
-            .frame(width: 88, height: 24, alignment: style.alignment)
+            .font(cellFont(style))
+            .italic(style.italic)
+            .underline(style.underline)
+            .strikethrough(style.strike)
+            .foregroundStyle(textColor ?? Color.primary)
+            .lineLimit(style.wrap ? 3 : 1)
+            .frame(width: session.cellWidth, height: session.rowHeight(row), alignment: style.alignment)
             .padding(.horizontal, 4)
-            .background(selected ? appearance.mailboxIconColor.opacity(0.18) : Color.clear)
+            .background(selected ? appearance.mailboxIconColor.opacity(0.18) : (fill ?? Color.clear))
             .overlay(
                 Rectangle().strokeBorder(
-                    selected ? appearance.mailboxIconColor : Color.primary.opacity(0.12),
-                    lineWidth: selected ? 1.5 : 0.5
+                    selected ? appearance.mailboxIconColor : (style.bordered ? Color.primary.opacity(0.7) : Color.primary.opacity(0.12)),
+                    lineWidth: selected || style.bordered ? 1.5 : 0.5
                 )
             )
             .contentShape(Rectangle())
@@ -168,11 +318,31 @@ struct SpreadsheetView: View {
                 session.select(row: row, column: column)
             }
     }
+
+    private func cellFont(_ style: SpreadsheetCellStyle) -> Font {
+        let size = style.fontSize * session.zoom
+        let weight: Font.Weight = style.bold ? .semibold : .regular
+        if style.fontName.isEmpty || style.fontName == "System" {
+            return .system(size: size, weight: weight)
+        }
+        return .custom(style.fontName, size: size).weight(weight)
+    }
 }
 
 struct SpreadsheetCellStyle: Codable, Equatable {
     var bold = false
+    var italic = false
+    var underline = false
+    var strike = false
     var alignmentRaw = "leading"
+    var fontName = "Arial"
+    var fontSize: Double = 12
+    var textColorHex = ""
+    var fillColorHex = ""
+    var bordered = false
+    var wrap = false
+    var numberFormat = "general"
+    var decimals = 2
 
     var alignment: Alignment {
         switch alignmentRaw {
@@ -180,6 +350,43 @@ struct SpreadsheetCellStyle: Codable, Equatable {
         case "trailing": return .trailing
         default: return .leading
         }
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        bold = try container.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+        italic = try container.decodeIfPresent(Bool.self, forKey: .italic) ?? false
+        underline = try container.decodeIfPresent(Bool.self, forKey: .underline) ?? false
+        strike = try container.decodeIfPresent(Bool.self, forKey: .strike) ?? false
+        alignmentRaw = try container.decodeIfPresent(String.self, forKey: .alignmentRaw) ?? "leading"
+        fontName = try container.decodeIfPresent(String.self, forKey: .fontName) ?? "Arial"
+        fontSize = try container.decodeIfPresent(Double.self, forKey: .fontSize) ?? 12
+        textColorHex = try container.decodeIfPresent(String.self, forKey: .textColorHex) ?? ""
+        fillColorHex = try container.decodeIfPresent(String.self, forKey: .fillColorHex) ?? ""
+        bordered = try container.decodeIfPresent(Bool.self, forKey: .bordered) ?? false
+        wrap = try container.decodeIfPresent(Bool.self, forKey: .wrap) ?? false
+        numberFormat = try container.decodeIfPresent(String.self, forKey: .numberFormat) ?? "general"
+        decimals = try container.decodeIfPresent(Int.self, forKey: .decimals) ?? 2
+    }
+
+    static func color(from hex: String) -> Color? {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard cleaned.count == 6, let value = Int(cleaned, radix: 16) else { return nil }
+        return Color(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+
+    static func hex(from color: Color) -> String {
+        let converted = NSColor(color).usingColorSpace(.sRGB) ?? NSColor(color)
+        let red = Int((converted.redComponent * 255).rounded())
+        let green = Int((converted.greenComponent * 255).rounded())
+        let blue = Int((converted.blueComponent * 255).rounded())
+        return String(format: "%02X%02X%02X", red, green, blue)
     }
 }
 
@@ -195,13 +402,30 @@ final class SpreadsheetSession: ObservableObject {
     @Published var selectedRow = 0
     @Published var selectedColumn = 0
     @Published var formulaText = ""
+    @Published var zoom: CGFloat = 1
     @Published private var values: [String: String] = [:]
     @Published private var styles: [String: SpreadsheetCellStyle] = [:]
 
     private var accessedURL: URL?
+    private var undoStack: [SheetSnapshot] = []
+    private var redoStack: [SheetSnapshot] = []
+    private var copiedFormat: SpreadsheetCellStyle?
+    private var formatPainterActive = false
+    private var lastFind = ""
 
     var selectedAddress: String {
         Self.address(row: selectedRow, column: selectedColumn)
+    }
+
+    var selectedStyle: SpreadsheetCellStyle {
+        style(row: selectedRow, column: selectedColumn)
+    }
+
+    var cellWidth: CGFloat { 88 * zoom }
+
+    func rowHeight(_ row: Int) -> CGFloat {
+        let wraps = (0..<columnCount).contains { style(row: row, column: $0).wrap }
+        return (wraps ? 40 : 24) * zoom
     }
 
     func select(row: Int, column: Int) {
@@ -209,12 +433,19 @@ final class SpreadsheetSession: ObservableObject {
         selectedRow = row
         selectedColumn = column
         formulaText = values[Self.address(row: row, column: column)] ?? ""
+        if formatPainterActive, let copiedFormat {
+            recordUndo()
+            styles[selectedAddress] = copiedFormat
+            formatPainterActive = false
+            isDirty = true
+        }
     }
 
     func commitFormula() {
         let key = selectedAddress
         let trimmed = formulaText
         if (values[key] ?? "") != trimmed {
+            recordUndo()
             if trimmed.isEmpty {
                 values.removeValue(forKey: key)
             } else {
@@ -226,60 +457,228 @@ final class SpreadsheetSession: ObservableObject {
 
     func display(row: Int, column: Int) -> String {
         let raw = values[Self.address(row: row, column: column)] ?? ""
-        guard raw.hasPrefix("=") else { return raw }
-        return evaluate(String(raw.dropFirst()), visiting: [])
+        let shown = raw.hasPrefix("=") ? evaluate(String(raw.dropFirst()), visiting: []) : raw
+        return formatted(shown, style: style(row: row, column: column))
     }
 
     func style(row: Int, column: Int) -> SpreadsheetCellStyle {
         styles[Self.address(row: row, column: column)] ?? SpreadsheetCellStyle()
     }
 
-    func toggleBold() {
-        commitFormula()
-        var style = style(row: selectedRow, column: selectedColumn)
-        style.bold.toggle()
-        styles[selectedAddress] = style
-        isDirty = true
+    func toggleBold() { updateStyle { $0.bold.toggle() } }
+    func toggleItalic() { updateStyle { $0.italic.toggle() } }
+    func toggleUnderline() { updateStyle { $0.underline.toggle() } }
+    func toggleStrike() { updateStyle { $0.strike.toggle() } }
+    func toggleWrap() { updateStyle { $0.wrap.toggle() } }
+    func toggleBorder() { updateStyle { $0.bordered.toggle() } }
+
+    func setFontName(_ name: String) { updateStyle { $0.fontName = name } }
+    func setFontSize(_ size: Double) { updateStyle { $0.fontSize = size } }
+    func setTextColor(_ color: Color) { updateStyle { $0.textColorHex = SpreadsheetCellStyle.hex(from: color) } }
+    func setFillColor(_ color: Color) { updateStyle { $0.fillColorHex = SpreadsheetCellStyle.hex(from: color) } }
+    func setNumberFormat(_ format: String) { updateStyle { $0.numberFormat = format } }
+
+    func changeDecimals(_ delta: Int) {
+        updateStyle { style in
+            style.decimals = min(8, max(0, style.decimals + delta))
+            if style.numberFormat == "general" { style.numberFormat = "number" }
+        }
     }
 
     func setAlign(_ alignment: Alignment) {
-        commitFormula()
-        var style = style(row: selectedRow, column: selectedColumn)
-        switch alignment {
-        case .center: style.alignmentRaw = "center"
-        case .trailing: style.alignmentRaw = "trailing"
-        default: style.alignmentRaw = "leading"
+        updateStyle { style in
+            switch alignment {
+            case .center: style.alignmentRaw = "center"
+            case .trailing: style.alignmentRaw = "trailing"
+            default: style.alignmentRaw = "leading"
+            }
         }
-        styles[selectedAddress] = style
+    }
+
+    func clearFormatting() {
+        updateStyle { $0 = SpreadsheetCellStyle() }
+    }
+
+    func clearCell() {
+        commitFormula()
+        recordUndo()
+        values.removeValue(forKey: selectedAddress)
+        formulaText = ""
+        isDirty = true
+    }
+
+    func copyFormat() {
+        copiedFormat = selectedStyle
+        formatPainterActive = true
+        setStatus("Click a cell to apply the copied format.", error: false)
+    }
+
+    func copySelection() {
+        commitFormula()
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(values[selectedAddress] ?? "", forType: .string)
+        setStatus("Copied \(selectedAddress).", error: false)
+    }
+
+    func cutSelection() {
+        copySelection()
+        clearCell()
+    }
+
+    func pasteSelection() {
+        guard let text = NSPasteboard.general.string(forType: .string) else {
+            setStatus("The clipboard has no text to paste.", error: true)
+            return
+        }
+        commitFormula()
+        recordUndo()
+        if text.isEmpty {
+            values.removeValue(forKey: selectedAddress)
+        } else {
+            values[selectedAddress] = text
+        }
+        formulaText = text
+        isDirty = true
+    }
+
+    func undo() {
+        guard let previous = undoStack.popLast() else { return }
+        redoStack.append(snapshot())
+        restore(previous)
+    }
+
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(snapshot())
+        restore(next)
+    }
+
+    func zoomIn() {
+        zoom = min(2, zoom + 0.1)
+    }
+
+    func zoomOut() {
+        zoom = max(0.7, zoom - 0.1)
+    }
+
+    func find(_ text: String) {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        lastFind = query
+        let startRow = selectedRow
+        let startColumn = selectedColumn
+        var row = startRow
+        var column = startColumn + 1
+        let total = rowCount * columnCount
+        for _ in 0..<total {
+            if column >= columnCount {
+                column = 0
+                row = (row + 1) % rowCount
+            }
+            let shown = display(row: row, column: column)
+            let raw = values[Self.address(row: row, column: column)] ?? ""
+            if shown.localizedCaseInsensitiveContains(query) || raw.localizedCaseInsensitiveContains(query) {
+                select(row: row, column: column)
+                setStatus("Found \(query) in \(selectedAddress).", error: false)
+                return
+            }
+            column += 1
+        }
+        setStatus("No cell contains \(query).", error: true)
+    }
+
+    func sortSelectedColumn(ascending: Bool) {
+        commitFormula()
+        recordUndo()
+        let column = selectedColumn
+        let order = (0..<rowCount).sorted { left, right in
+            let leftText = display(row: left, column: column)
+            let rightText = display(row: right, column: column)
+            let comparison: ComparisonResult
+            if let leftNumber = Double(leftText.replacingOccurrences(of: ",", with: "")),
+               let rightNumber = Double(rightText.replacingOccurrences(of: ",", with: "")) {
+                comparison = leftNumber == rightNumber ? .orderedSame : (leftNumber < rightNumber ? .orderedAscending : .orderedDescending)
+            } else {
+                comparison = leftText.localizedCaseInsensitiveCompare(rightText)
+            }
+            if comparison == .orderedSame { return left < right }
+            return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+        }
+        var nextValues: [String: String] = [:]
+        var nextStyles: [String: SpreadsheetCellStyle] = [:]
+        for (newRow, oldRow) in order.enumerated() {
+            for currentColumn in 0..<columnCount {
+                let oldKey = Self.address(row: oldRow, column: currentColumn)
+                let newKey = Self.address(row: newRow, column: currentColumn)
+                if let value = values[oldKey] { nextValues[newKey] = value }
+                if let style = styles[oldKey] { nextStyles[newKey] = style }
+            }
+        }
+        values = nextValues
+        styles = nextStyles
+        formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
 
     func insertRow() {
         commitFormula()
+        recordUndo()
+        shiftRows(startingAt: selectedRow, by: 1)
         rowCount += 1
+        formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
 
     func insertColumn() {
         commitFormula()
-        columnCount = min(columnCount + 1, 26)
+        guard columnCount < 26 else { return }
+        recordUndo()
+        shiftColumns(startingAt: selectedColumn, by: 1)
+        columnCount += 1
+        formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
 
     func deleteRow() {
         commitFormula()
         guard rowCount > 1 else { return }
+        recordUndo()
+        clearRow(selectedRow)
+        shiftRows(startingAt: selectedRow + 1, by: -1)
         rowCount -= 1
         selectedRow = min(selectedRow, rowCount - 1)
+        formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
 
     func deleteColumn() {
         commitFormula()
         guard columnCount > 1 else { return }
+        recordUndo()
+        clearColumn(selectedColumn)
+        shiftColumns(startingAt: selectedColumn + 1, by: -1)
         columnCount -= 1
         selectedColumn = min(selectedColumn, columnCount - 1)
+        formulaText = values[selectedAddress] ?? ""
         isDirty = true
+    }
+
+    func printSheet() {
+        commitFormula()
+        let text = (0..<rowCount).map { row in
+            (0..<columnCount).map { column in
+                display(row: row, column: column)
+            }.joined(separator: "\t")
+        }.joined(separator: "\n")
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 720))
+        view.string = text
+        view.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        let printInfo = NSPrintInfo.shared
+        printInfo.horizontalPagination = .fit
+        printInfo.verticalPagination = .automatic
+        let operation = NSPrintOperation(view: view, printInfo: printInfo)
+        operation.showsPrintPanel = true
+        operation.run()
     }
 
     func newSheet() {
@@ -296,6 +695,9 @@ final class SpreadsheetSession: ObservableObject {
         fileName = "Untitled"
         isDirty = false
         status = nil
+        undoStack = []
+        redoStack = []
+        formatPainterActive = false
     }
 
     func openFromPanel() {
@@ -331,6 +733,9 @@ final class SpreadsheetSession: ObservableObject {
             selectedColumn = 0
             formulaText = values[selectedAddress] ?? ""
             isDirty = false
+            undoStack = []
+            redoStack = []
+            formatPainterActive = false
             setStatus("Opened \(url.lastPathComponent).", error: false)
         } catch {
             if accessed { url.stopAccessingSecurityScopedResource() }
@@ -639,6 +1044,113 @@ final class SpreadsheetSession: ObservableObject {
         String(UnicodeScalar(65 + column)!)
     }
 
+    private func updateStyle(_ change: (inout SpreadsheetCellStyle) -> Void) {
+        commitFormula()
+        recordUndo()
+        var style = selectedStyle
+        change(&style)
+        styles[selectedAddress] = style
+        isDirty = true
+    }
+
+    private func recordUndo() {
+        undoStack.append(snapshot())
+        if undoStack.count > 40 {
+            undoStack.removeFirst()
+        }
+        redoStack.removeAll()
+    }
+
+    private func snapshot() -> SheetSnapshot {
+        SheetSnapshot(
+            values: values,
+            styles: styles,
+            rowCount: rowCount,
+            columnCount: columnCount,
+            selectedRow: selectedRow,
+            selectedColumn: selectedColumn
+        )
+    }
+
+    private func restore(_ snapshot: SheetSnapshot) {
+        values = snapshot.values
+        styles = snapshot.styles
+        rowCount = snapshot.rowCount
+        columnCount = snapshot.columnCount
+        selectedRow = min(snapshot.selectedRow, rowCount - 1)
+        selectedColumn = min(snapshot.selectedColumn, columnCount - 1)
+        formulaText = values[selectedAddress] ?? ""
+        isDirty = true
+    }
+
+    private func shiftRows(startingAt start: Int, by delta: Int) {
+        guard delta != 0 else { return }
+        var nextValues: [String: String] = [:]
+        var nextStyles: [String: SpreadsheetCellStyle] = [:]
+        for row in 0..<rowCount {
+            let destination = row >= start ? row + delta : row
+            guard destination >= 0 else { continue }
+            for column in 0..<columnCount {
+                let oldKey = Self.address(row: row, column: column)
+                let newKey = Self.address(row: destination, column: column)
+                if let value = values[oldKey] { nextValues[newKey] = value }
+                if let style = styles[oldKey] { nextStyles[newKey] = style }
+            }
+        }
+        values = nextValues
+        styles = nextStyles
+    }
+
+    private func shiftColumns(startingAt start: Int, by delta: Int) {
+        guard delta != 0 else { return }
+        var nextValues: [String: String] = [:]
+        var nextStyles: [String: SpreadsheetCellStyle] = [:]
+        for column in 0..<columnCount {
+            let destination = column >= start ? column + delta : column
+            guard destination >= 0, destination < 26 else { continue }
+            for row in 0..<rowCount {
+                let oldKey = Self.address(row: row, column: column)
+                let newKey = Self.address(row: row, column: destination)
+                if let value = values[oldKey] { nextValues[newKey] = value }
+                if let style = styles[oldKey] { nextStyles[newKey] = style }
+            }
+        }
+        values = nextValues
+        styles = nextStyles
+    }
+
+    private func clearRow(_ row: Int) {
+        for column in 0..<columnCount {
+            let key = Self.address(row: row, column: column)
+            values.removeValue(forKey: key)
+            styles.removeValue(forKey: key)
+        }
+    }
+
+    private func clearColumn(_ column: Int) {
+        for row in 0..<rowCount {
+            let key = Self.address(row: row, column: column)
+            values.removeValue(forKey: key)
+            styles.removeValue(forKey: key)
+        }
+    }
+
+    private func formatted(_ text: String, style: SpreadsheetCellStyle) -> String {
+        guard style.numberFormat != "general", let number = Double(text) else { return text }
+        let formatter = NumberFormatter()
+        formatter.minimumFractionDigits = style.decimals
+        formatter.maximumFractionDigits = style.decimals
+        switch style.numberFormat {
+        case "currency":
+            formatter.numberStyle = .currency
+        case "percent":
+            formatter.numberStyle = .percent
+        default:
+            formatter.numberStyle = .decimal
+        }
+        return formatter.string(from: NSNumber(value: number)) ?? text
+    }
+
     nonisolated static func address(row: Int, column: Int) -> String {
         columnName(column) + String(row + 1)
     }
@@ -657,6 +1169,15 @@ final class SpreadsheetSession: ObservableObject {
         status = message
         statusIsError = error
     }
+}
+
+private struct SheetSnapshot {
+    var values: [String: String]
+    var styles: [String: SpreadsheetCellStyle]
+    var rowCount: Int
+    var columnCount: Int
+    var selectedRow: Int
+    var selectedColumn: Int
 }
 
 private struct SavedSheet: Codable {
