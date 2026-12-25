@@ -27,6 +27,8 @@ private enum MessageEditorTab: String, CaseIterable, Identifiable {
 struct MessagesEditorView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject var store: MessagesStore
+    /// When set, the editor fills this height and the panels grow with it.
+    var height: CGFloat? = nil
 
     @State private var selectedTab: MessageEditorTab = .write
     @State private var giphyLink = ""
@@ -46,9 +48,14 @@ struct MessagesEditorView: View {
             selectedPanel
                 .padding(.horizontal, 8)
                 .padding(.top, 6)
+                .frame(maxWidth: .infinity, maxHeight: height == nil ? nil : .infinity, alignment: .top)
             attachmentStrip
+            if height != nil {
+                Spacer(minLength: 0)
+            }
             replyBar
         }
+        .frame(height: height, alignment: .top)
         .background(dropTargeted ? outlineBlue.opacity(0.12) : Color.clear)
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
@@ -177,7 +184,7 @@ struct MessagesEditorView: View {
             TextEditor(text: $store.draft)
                 .font(appearance.rightSidebarFont())
                 .scrollContentBackground(.hidden)
-                .frame(minHeight: 64, maxHeight: 110)
+                .frame(minHeight: 64, maxHeight: height == nil ? 110 : .infinity)
                 .padding(4)
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         case .emoji:
@@ -218,7 +225,7 @@ struct MessagesEditorView: View {
                 }
             }
         }
-        .frame(height: 92)
+        .frame(minHeight: 92, maxHeight: height == nil ? 92 : .infinity)
     }
 
     private var giphyPanel: some View {
@@ -282,6 +289,7 @@ struct MessagesEditorView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxHeight: height == nil ? nil : .infinity, alignment: .top)
         .onAppear {
             if GiphyService.apiKey() != nil, giphyResults.isEmpty {
                 Task { await searchGiphy() }

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Messages tab in the trailing pop-out: conversation list, thread, and reply.
@@ -5,20 +6,46 @@ struct MessagesRailView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @ObservedObject private var store = MessagesStore.shared
+    @AppStorage("dagomail.layout.messagesEditorHeight") private var editorHeightStorage = 0.0
+    @State private var pageHeight: CGFloat = 0
+    @State private var editorDragStart: CGFloat?
+
+    private var editorMinHeight: CGFloat { 132 }
+
+    private var editorMaxHeight: CGFloat {
+        let half = pageHeight > 0 ? pageHeight / 2 : 280
+        return max(editorMinHeight, half)
+    }
+
+    private var editorHeight: CGFloat {
+        let stored = CGFloat(editorHeightStorage)
+        let preferred = stored.isFinite && stored > 0 ? stored : 196
+        return min(editorMaxHeight, max(editorMinHeight, preferred))
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let chat = store.selectedChat {
-                threadHeader(chat)
-                Divider()
-                threadList
-                Divider()
-                MessagesEditorView(store: store)
-            } else {
-                conversationList
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                if let chat = store.selectedChat {
+                    threadHeader(chat)
+                    Divider()
+                    threadList
+                    editorResizeHandle
+                    MessagesEditorView(store: store, height: editorHeight)
+                } else {
+                    conversationList
+                }
+                if let status = store.status, !status.isEmpty {
+                    statusBar(status)
+                }
             }
-            if let status = store.status, !status.isEmpty {
-                statusBar(status)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+            .onAppear { pageHeight = geo.size.height }
+            .onChange(of: geo.size.height) { _, height in
+                pageHeight = height
+                if editorHeightStorage > Double(editorMaxHeight) {
+                    editorHeightStorage = Double(editorMaxHeight)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -53,36 +80,75 @@ struct MessagesRailView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(store.chats) { chat in
-                            Button {
-                                store.selectChat(chat.id)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(alignment: .firstTextBaseline) {
-                                        Text(conversationTitle(chat))
-                                            .font(appearance.rightSidebarFont(weight: .semibold))
-                                            .lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        Text(chat.date == .distantPast ? "" : chat.date.formatted(date: .omitted, time: .shortened))
+                            HStack(alignment: .top, spacing: 8) {
+                                conversationAvatar(chat)
+                                Button {
+                                    store.selectChat(chat.id)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(alignment: .firstTextBaseline) {
+                                            Text(conversationTitle(chat))
+                                                .font(appearance.rightSidebarFont(weight: .semibold))
+                                                .lineLimit(1)
+                                            Spacer(minLength: 4)
+                                            Text(chat.date == .distantPast ? "" : chat.date.formatted(date: .omitted, time: .shortened))
+                                                .font(appearance.rightSidebarFont(delta: -1))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Text(chat.preview.isEmpty ? " " : chat.preview)
                                             .font(appearance.rightSidebarFont(delta: -1))
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(2)
                                     }
-                                    Text(chat.preview.isEmpty ? " " : chat.preview)
-                                        .font(appearance.rightSidebarFont(delta: -1))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
                             Divider().opacity(0.5)
                         }
                     }
                 }
             }
         }
+    }
+
+    /// Drag the border above the editor. The editor can grow to half the Messages page.
+    private var editorResizeHandle: some View {
+        ZStack {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+                .frame(maxWidth: .infinity)
+            Color.clear
+                .contentShape(Rectangle())
+                .onHover { hovering in
+                    if hovering {
+                        NSCursor.resizeUpDown.push()
+                    } else {
+                        NSCursor.pop()
+                    }
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 1)
+                        .onChanged { value in
+                            if editorDragStart == nil {
+                                editorDragStart = editorHeight
+                            }
+                            let start = editorDragStart ?? editorHeight
+                            let next = min(editorMaxHeight, max(editorMinHeight, start - value.translation.height))
+                            editorHeightStorage = Double(next)
+                        }
+                        .onEnded { _ in
+                            editorDragStart = nil
+                        }
+                )
+                .help("Drag to resize the Messages editor")
+        }
+        .frame(height: 8)
+        .frame(maxWidth: .infinity)
     }
 
     private func threadHeader(_ chat: MessageChat) -> some View {
@@ -153,6 +219,27 @@ struct MessagesRailView: View {
             }
             if !bubble.isFromMe { Spacer(minLength: 24) }
         }
+    }
+
+    /// Contact photo when the conversation matches a contact. Otherwise the default avatar.
+    private func conversationAvatar(_ chat: MessageChat) -> some View {
+        let contact = contact(for: chat)
+        return ContactAvatarView(
+            contact: contact,
+            emailFallback: contact?.email ?? "",
+            size: 32,
+            showsContactMenu: contact != nil,
+            allowsPhotoDrop: false,
+            onTap: { store.selectChat(chat.id) }
+        )
+        .environmentObject(savedAddresses)
+    }
+
+    private func contact(for chat: MessageChat) -> SavedContact? {
+        if let match = savedAddresses.contact(forHandle: chat.handle) {
+            return match
+        }
+        return savedAddresses.contact(forHandle: chat.title)
     }
 
     /// Contact name when this conversation is connected to the address book. Otherwise the Messages title.
