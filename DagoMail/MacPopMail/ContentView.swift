@@ -347,76 +347,13 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                // Hard chrome — not toolbar / safeAreaInset (those were disappearing on macOS).
-                workspaceTabs
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(appearance.themeTemplate.chromeBackground)
-                    .overlay(alignment: .bottom) {
-                        Rectangle()
-                            .fill(appearance.themeTemplate.hairline)
-                            .frame(height: 1)
-                    }
+            decoratedWorkspace
+        }
+    }
 
-                HStack(spacing: 0) {
-                ZStack {
-                    workspaceLayer(.email) {
-                        mainSplit
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    workspaceLayer(.contacts) {
-                        AddressBookView(searchText: searchText)
-                    }
-                    workspaceLayer(.calendar) {
-                        CalendarView()
-                    }
-                    workspaceLayer(.browser) {
-                        BrowserView(isWorkspaceVisible: isShowingBuiltin(.browser))
-                    }
-                    workspaceLayer(.video) {
-                        VideoEditorView()
-                    }
-                    workspaceLayer(.audio) {
-                        AudioEditorView()
-                    }
-                    workspaceLayer(.calculator) {
-                        CalculatorView(isWorkspaceVisible: isShowingBuiltin(.calculator))
-                    }
-                    workspaceLayer(.map) {
-                        MapWorkspaceView()
-                    }
-                    workspaceLayer(.altirra) {
-                        EmulatorWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.altirra))
-                    }
-                    workspaceLayer(.pdf) {
-                        PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
-                    }
-                    workspaceLayer(.documents) {
-                        OfficeWorkspaceView(
-                            isWorkspaceVisible: isShowingBuiltin(.documents),
-                            searchText: searchText
-                        )
-                    }
-                    workspaceLayer(.stocks) {
-                        StocksView()
-                    }
-                    ForEach(websiteWorkspaces.sites) { site in
-                        websiteLayer(site.id) {
-                            WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .zIndex(0)
-
-                if showsRightSideRail {
-                    linksRail
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// Split out of `body` so the compiler can type-check the workspace chrome.
+    private var decoratedWorkspace: some View {
+        workspaceColumn
             .tint(appearance.accentColor)
             .background(appearance.windowBackground)
             .background(WindowMinimumWidth(width: windowMinimumWidth))
@@ -441,43 +378,7 @@ struct ContentView: View {
                 settingsTabHint = nil
                 settingsAccountID = nil
             }) {
-                SettingsView(
-                    accounts: store.accounts,
-                    defaultAccountID: store.defaultAccountID,
-                    onSave: { settings, password in
-                        try store.saveAccount(settings)
-                        if password.isEmpty {
-                            try KeychainStore.deletePassword(accountID: settings.id)
-                        } else {
-                            try KeychainStore.savePassword(password, accountID: settings.id)
-                        }
-                        if settings.isConfigured {
-                            store.selectedFolder = .accountMailbox(settings.id, .inbox)
-                            Task { await mailService.checkMail() }
-                        }
-                    },
-                    onAddAccount: {
-                        try store.addAccount()
-                    },
-                    onDeleteAccount: { id in
-                        try store.deleteAccount(id)
-                    },
-                    onSetDefaultAccount: { id in
-                        try store.setDefaultAccount(id)
-                    },
-                    initialTabRaw: settingsTabHint,
-                    initialAccountID: settingsAccountID
-                )
-                .environmentObject(appearance)
-                .environmentObject(SignatureStore.shared)
-                .environmentObject(SavedAddressStore.shared)
-                .environmentObject(MailBlacklistStore.shared)
-                .environmentObject(BrowserFavoritesStore.shared)
-                .environmentObject(BrowserVisitHistoryStore.shared)
-                .environmentObject(CalendarStore.shared)
-                .environmentObject(SavedWebsitesStore.shared)
-                .environmentObject(WebsiteWorkspaceStore.shared)
-                .frame(width: SettingsView.preferredWidth, height: SettingsView.preferredHeight)
+                settingsSheet
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab)) { note in
                 settingsTabHint = note.userInfo?["tab"] as? String
@@ -601,7 +502,124 @@ struct ContentView: View {
                     showChromeWorkspace(newValue)
                 }
             }
+    }
+
+    private var settingsSheet: some View {
+        SettingsView(
+            accounts: store.accounts,
+            defaultAccountID: store.defaultAccountID,
+            onSave: { settings, password in
+                try store.saveAccount(settings)
+                if password.isEmpty {
+                    try KeychainStore.deletePassword(accountID: settings.id)
+                } else {
+                    try KeychainStore.savePassword(password, accountID: settings.id)
+                }
+                if settings.isConfigured {
+                    store.selectedFolder = .accountMailbox(settings.id, .inbox)
+                    Task { await mailService.checkMail() }
+                }
+            },
+            onAddAccount: {
+                try store.addAccount()
+            },
+            onDeleteAccount: { id in
+                try store.deleteAccount(id)
+            },
+            onSetDefaultAccount: { id in
+                try store.setDefaultAccount(id)
+            },
+            initialTabRaw: settingsTabHint,
+            initialAccountID: settingsAccountID
+        )
+        .environmentObject(appearance)
+        .environmentObject(SignatureStore.shared)
+        .environmentObject(SavedAddressStore.shared)
+        .environmentObject(MailBlacklistStore.shared)
+        .environmentObject(BrowserFavoritesStore.shared)
+        .environmentObject(BrowserVisitHistoryStore.shared)
+        .environmentObject(CalendarStore.shared)
+        .environmentObject(SavedWebsitesStore.shared)
+        .environmentObject(WebsiteWorkspaceStore.shared)
+        .frame(width: SettingsView.preferredWidth, height: SettingsView.preferredHeight)
+    }
+
+    /// Tabs above the active workspace and the right side rail.
+    private var workspaceColumn: some View {
+        VStack(spacing: 0) {
+            // Hard chrome — not toolbar / safeAreaInset (those were disappearing on macOS).
+            workspaceTabs
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(appearance.themeTemplate.chromeBackground)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(appearance.themeTemplate.hairline)
+                        .frame(height: 1)
+                }
+
+            HStack(spacing: 0) {
+                workspaceCanvas
+                if showsRightSideRail {
+                    linksRail
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Built-in workspaces and pinned website tabs, kept alive after the first visit.
+    private var workspaceCanvas: some View {
+        ZStack {
+            workspaceLayer(.email) {
+                mainSplit
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            workspaceLayer(.contacts) {
+                AddressBookView(searchText: searchText)
+            }
+            workspaceLayer(.calendar) {
+                CalendarView()
+            }
+            workspaceLayer(.browser) {
+                BrowserView(isWorkspaceVisible: isShowingBuiltin(.browser))
+            }
+            workspaceLayer(.video) {
+                VideoEditorView()
+            }
+            workspaceLayer(.audio) {
+                AudioEditorView()
+            }
+            workspaceLayer(.calculator) {
+                CalculatorView(isWorkspaceVisible: isShowingBuiltin(.calculator))
+            }
+            workspaceLayer(.map) {
+                MapWorkspaceView()
+            }
+            workspaceLayer(.altirra) {
+                EmulatorWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.altirra))
+            }
+            workspaceLayer(.pdf) {
+                PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
+            }
+            workspaceLayer(.documents) {
+                OfficeWorkspaceView(
+                    isWorkspaceVisible: isShowingBuiltin(.documents),
+                    searchText: searchText
+                )
+            }
+            workspaceLayer(.stocks) {
+                StocksView()
+            }
+            ForEach(websiteWorkspaces.sites) { site in
+                websiteLayer(site.id) {
+                    WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .zIndex(0)
     }
 
     /// Keep each visited workspace in the hierarchy (hidden) so pages don’t reload on tab switch.
@@ -1658,11 +1676,15 @@ private enum EditorSpacebarMonitor {
 
             let workspace = UserDefaults.standard.string(forKey: "dagomail.workspace")
             if workspace == AppWorkspace.video.rawValue {
-                VideoEditorSession.shared.togglePlay()
+                MainActor.assumeIsolated {
+                    VideoEditorSession.shared.togglePlay()
+                }
                 return nil
             }
             if workspace == AppWorkspace.audio.rawValue {
-                AudioEditorSession.shared.togglePlay()
+                MainActor.assumeIsolated {
+                    AudioEditorSession.shared.togglePlay()
+                }
                 return nil
             }
             return event
