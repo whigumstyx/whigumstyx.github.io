@@ -98,7 +98,6 @@ struct BrowserView: View {
                 favoritesBar
                 favoritesEdgeLine(shadowAbove: false)
                 pageTabBar
-                Divider().overlay(appearance.themeTemplate.hairline)
                 webStack
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -828,12 +827,6 @@ struct BrowserView: View {
                     .scrollClipDisabled()
                 }
                 .frame(height: pageTabBarHeight)
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(appearance.themeTemplate.hairline.opacity(0.55))
-                        .frame(height: 1)
-                        .allowsHitTesting(false)
-                }
             }
 
             // Bottom row: normal + pinned tabs grow from the left; Create New Tab stays with them.
@@ -854,12 +847,6 @@ struct BrowserView: View {
             }
             .scrollClipDisabled()
             .frame(height: pageTabBarHeight)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(appearance.themeTemplate.hairline.opacity(0.85))
-                    .frame(height: 1)
-                    .allowsHitTesting(false)
-            }
         }
         // Height follows content: one row when no green tabs, two when any are open.
         .fixedSize(horizontal: false, vertical: true)
