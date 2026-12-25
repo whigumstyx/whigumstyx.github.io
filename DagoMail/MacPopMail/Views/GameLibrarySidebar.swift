@@ -258,6 +258,7 @@ struct GameLibrarySidebar: View {
                         Text(game.name)
                             .font(appearance.uiFont)
                             .lineLimit(1)
+                            .help(game.name)
                         Text(game.detail)
                             .font(appearance.uiFontCaption)
                             .foregroundStyle(.secondary)
@@ -273,7 +274,7 @@ struct GameLibrarySidebar: View {
                     .onDrag {
                         NSItemProvider(object: game.url as NSURL)
                     }
-                    .help("Double-click to open, or drag onto the emulator")
+                    .help(game.name)
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
