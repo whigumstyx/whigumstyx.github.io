@@ -169,6 +169,7 @@ struct StocksView: View {
             }
         }
         .contentShape(shape)
+        .folderTabRightShadow()
         .help("Show \(symbol)")
     }
 
@@ -277,6 +278,7 @@ private struct StockQuoteCard: View {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .folderTabRightShadow()
         .help(range == .day ? "Show today's performance" : "Show the past year")
     }
 

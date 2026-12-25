@@ -747,6 +747,7 @@ struct ContentView: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .folderTabRightShadow()
         .help(chromeTabHelp(for: tab))
         .contextMenu {
             Button("Rename…") {

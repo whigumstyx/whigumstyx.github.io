@@ -244,6 +244,7 @@ struct RightSideRail: View {
                     )
             }
         }
+        .folderTabRightShadow()
         .help(displayName(for: tab))
         .contextMenu {
             barMenu(for: tab)

@@ -166,6 +166,7 @@ struct MessagesEditorView: View {
                     )
             }
         }
+        .folderTabRightShadow()
         .help(tab.rawValue)
     }
 

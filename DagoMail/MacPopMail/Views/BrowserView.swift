@@ -890,6 +890,7 @@ struct BrowserView: View {
                     )
             }
         }
+        .folderTabRightShadow()
         .onDrop(
             of: [.plainText, .text, .utf8PlainText],
             isTargeted: Binding(
@@ -1023,6 +1024,7 @@ struct BrowserView: View {
             }
         }
         .contentShape(shape)
+        .folderTabRightShadow()
         .help(
             tab.isLocal
                 ? "Local saved page — \(tab.displayTitle)."
@@ -2491,6 +2493,31 @@ struct FolderTabShape: Shape {
 struct FolderTabOutline: Shape {
     func path(in rect: CGRect) -> Path {
         FolderTabShape().openOutline(in: rect)
+    }
+}
+
+/// Shadow under the right flare so a tab reads as sitting over the tab on its right.
+private struct FolderTabRightShadow: View {
+    var body: some View {
+        FolderTabShape()
+            .fill(Color.black.opacity(0.62))
+            .blur(radius: 3.4)
+            .offset(x: 3, y: 1)
+            .mask(alignment: .trailing) {
+                Rectangle()
+                    .frame(width: 18)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Adds the right-side overlap shadow used by every folder tab.
+    func folderTabRightShadow() -> some View {
+        background(alignment: .trailing) {
+            FolderTabRightShadow()
+        }
     }
 }
 
