@@ -48,21 +48,42 @@ struct PDFViewerView: View {
     @Environment(\.windowContentWidth) private var windowContentWidth
     @ObservedObject private var session = PDFViewerSession.shared
 
-    private var pdfSidebarWidth: CGFloat {
-        ColumnFit.cappedWidth(
-            preferred: 132,
-            minimum: 88,
-            containerWidth: windowContentWidth,
-            reserved: 280
-        )
-    }
+    @AppStorage(ColumnLayoutStorage.pdfPagesWidthKey) private var pageSidebarWidthStorage = ColumnLayoutStorage.pdfPagesDefault
+    @AppStorage("dagomail.pdf.pageSidebarExpanded") private var pageSidebarExpanded = true
     @State private var dropTargeted = false
     @State private var pendingText = ""
     @State private var showTextSheet = false
     @State private var confirmDeletePage = false
+    @State private var pendingDeleteIndex: Int?
     @State private var pageDropTarget: Int?
     @State private var pageDropAtEnd = false
     @State private var sidebarFileDropTargeted = false
+
+    private var storedPageSidebarWidth: CGFloat {
+        ColumnLayoutStorage.sanitizedWidth(
+            pageSidebarWidthStorage,
+            min: ColumnLayoutStorage.pdfPagesMin,
+            max: ColumnLayoutStorage.pdfPagesMax,
+            default: ColumnLayoutStorage.pdfPagesDefault
+        )
+    }
+
+    private var collapsedPageSidebarWidth: CGFloat { 36 }
+
+    private var pdfSidebarWidth: CGFloat {
+        guard pageSidebarExpanded else { return collapsedPageSidebarWidth }
+        return ColumnFit.cappedWidth(
+            preferred: storedPageSidebarWidth,
+            minimum: ColumnLayoutStorage.pdfPagesMin,
+            containerWidth: windowContentWidth,
+            reserved: 280
+        )
+    }
+
+    private var pageThumbnailSize: CGSize {
+        let width = max(72, pdfSidebarWidth - 28)
+        return CGSize(width: width, height: width * 124 / 96)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,7 +93,20 @@ struct PDFViewerView: View {
             Divider().overlay(appearance.themeTemplate.hairline)
             HStack(spacing: 0) {
                 pageSidebar
-                Divider().overlay(appearance.themeTemplate.hairline)
+                if pageSidebarExpanded {
+                    ColumnResizeHandle(
+                        width: Binding(
+                            get: { storedPageSidebarWidth },
+                            set: { pageSidebarWidthStorage = Double($0) }
+                        ),
+                        minWidth: ColumnLayoutStorage.pdfPagesMin,
+                        maxWidth: ColumnLayoutStorage.pdfPagesMax,
+                        hairline: appearance.themeTemplate.hairline,
+                        helpText: "Drag to resize the page list"
+                    )
+                } else {
+                    Divider().overlay(appearance.themeTemplate.hairline)
+                }
                 ZStack {
                     if session.document == nil {
                         emptyState
@@ -91,7 +125,15 @@ struct PDFViewerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(appearance.windowBackground)
-        .onAppear { session.restoreLastDocumentIfNeeded() }
+        .onAppear {
+            session.restoreLastDocumentIfNeeded()
+            PDFPageDeleteMonitor.install()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailPDFDeletePage)) { _ in
+            guard isWorkspaceVisible, session.canDeletePage, !showTextSheet else { return }
+            pendingDeleteIndex = session.pageIndex
+            confirmDeletePage = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { notification in
             session.noteFormEdit(from: notification.object)
         }
@@ -107,9 +149,16 @@ struct PDFViewerView: View {
             titleVisibility: .visible
         ) {
             Button("Delete Page", role: .destructive) {
-                session.deleteCurrentPage()
+                if let pendingDeleteIndex {
+                    session.deletePage(at: pendingDeleteIndex)
+                } else {
+                    session.deleteCurrentPage()
+                }
+                pendingDeleteIndex = nil
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) {
+                pendingDeleteIndex = nil
+            }
         }
         .onChange(of: session.wantsTextEntry) { _, wants in
             if wants {
@@ -235,7 +284,10 @@ struct PDFViewerView: View {
                 .disabled(session.document == nil)
                 .help("Rotate the current page")
 
-            Button("Delete Page") { confirmDeletePage = true }
+            Button("Delete Page") {
+                pendingDeleteIndex = session.pageIndex
+                confirmDeletePage = true
+            }
                 .buttonStyle(.borderless)
                 .disabled(!session.canDeletePage)
                 .help("Delete the current page")
@@ -298,6 +350,59 @@ struct PDFViewerView: View {
     }
 
     private var pageSidebar: some View {
+        Group {
+            if pageSidebarExpanded {
+                expandedPageSidebar
+            } else {
+                collapsedPageSidebar
+            }
+        }
+        .frame(width: pdfSidebarWidth)
+        .frame(maxHeight: .infinity)
+        .background(
+            sidebarFileDropTargeted
+                ? appearance.mailboxIconColor.opacity(0.16)
+                : appearance.themeTemplate.chromeBackground
+        )
+        .overlay {
+            if sidebarFileDropTargeted {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .padding(4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL, .pdf], isTargeted: $sidebarFileDropTargeted) { providers in
+            handleSidebarDrop(providers, before: session.pageCount)
+        }
+    }
+
+    private var collapsedPageSidebar: some View {
+        Button {
+            pageSidebarExpanded = true
+        } label: {
+            VStack(spacing: 12) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .padding(.top, 10)
+                Text("Pages")
+                    .font(appearance.uiFontCaption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(-90))
+                    .fixedSize()
+                    .frame(height: 72)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open the page list")
+    }
+
+    private var expandedPageSidebar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text("Pages")
@@ -313,6 +418,17 @@ struct PDFViewerView: View {
                             session.pdfDragProvider()
                         }
                 }
+                Button {
+                    pageSidebarExpanded = false
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close the page list")
             }
             .padding(.horizontal, 10)
             .padding(.top, 8)
@@ -352,24 +468,6 @@ struct PDFViewerView: View {
                 }
             }
         }
-        .frame(width: pdfSidebarWidth)
-        .frame(maxHeight: .infinity)
-        .background(
-            sidebarFileDropTargeted
-                ? appearance.mailboxIconColor.opacity(0.16)
-                : appearance.themeTemplate.chromeBackground
-        )
-        .overlay {
-            if sidebarFileDropTargeted {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .padding(4)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onDrop(of: [.fileURL, .pdf], isTargeted: $sidebarFileDropTargeted) { providers in
-            handleSidebarDrop(providers, before: session.pageCount)
-        }
     }
 
     private func pageThumbnail(_ index: Int) -> some View {
@@ -390,7 +488,7 @@ struct PDFViewerView: View {
                             .fill(Color.primary.opacity(0.08))
                     }
                 }
-                .frame(width: 96, height: 124)
+                .frame(width: pageThumbnailSize.width, height: pageThumbnailSize.height)
                 .background(Color.white)
                 .overlay {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -409,6 +507,14 @@ struct PDFViewerView: View {
         }
         .buttonStyle(.plain)
         .help("Page \(index + 1). Drag to move this page, or drag it out of the sidebar.")
+        .contextMenu {
+            Button("Delete Page", role: .destructive) {
+                session.goToPage(index)
+                pendingDeleteIndex = index
+                confirmDeletePage = true
+            }
+            .disabled(!session.canDeletePage)
+        }
         .onDrag {
             session.pageDragProvider(at: index, reorderPayload: Self.pageDragPayload(index))
         }
@@ -878,7 +984,7 @@ final class PDFViewerSession: ObservableObject {
         }
         if let cached = thumbnailCache[index] { return cached }
         guard let page = document?.page(at: index) else { return nil }
-        let image = page.thumbnail(of: CGSize(width: 192, height: 248), for: .cropBox)
+        let image = page.thumbnail(of: CGSize(width: 640, height: 820), for: .cropBox)
         thumbnailCache[index] = image
         return image
     }
@@ -942,8 +1048,12 @@ final class PDFViewerSession: ObservableObject {
     }
 
     func deleteCurrentPage() {
+        deletePage(at: pageIndex)
+    }
+
+    func deletePage(at index: Int) {
         guard let document, canDeletePage else { return }
-        let index = pageIndex
+        guard index >= 0, index < document.pageCount else { return }
         document.removePage(at: index)
         pageCount = document.pageCount
         pageRevision += 1
@@ -1400,5 +1510,38 @@ private final class EditingPDFView: PDFView {
             bounds = bounds.union(CGRect(origin: point, size: .zero))
         }
         session?.addInk(path: path, bounds: bounds, on: inkPage)
+    }
+}
+
+/// Delete or Forward Delete asks the open PDF tab to delete the current page.
+/// Typing in a text field keeps the key.
+private enum PDFPageDeleteMonitor {
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 51 || event.keyCode == 117, !event.isARepeat else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                .subtracting([.capsLock, .numericPad, .function])
+            guard flags.isEmpty else { return event }
+            guard NSApp.modalWindow == nil else { return event }
+            if textInputHasFocus() { return event }
+            let workspace = UserDefaults.standard.string(forKey: "dagomail.workspace")
+            guard workspace == "PDF" else { return event }
+            NotificationCenter.default.post(name: .dagoMailPDFDeletePage, object: nil)
+            return nil
+        }
+    }
+
+    private static func textInputHasFocus() -> Bool {
+        var responder: NSResponder? = NSApp.keyWindow?.firstResponder
+        while let current = responder {
+            if current is NSTextView || current is NSTextField || current is WKWebView {
+                return true
+            }
+            responder = current.nextResponder
+        }
+        return false
     }
 }

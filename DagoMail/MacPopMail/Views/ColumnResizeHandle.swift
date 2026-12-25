@@ -237,6 +237,7 @@ enum ColumnLayoutStorage {
     static let calendarTasksWidthKey = "dagomail.layout.calendarTasksColumnWidth"
     static let composeBodyHeightKey = "dagomail.layout.composeBodyHeight"
     static let savedWebsitesWidthKey = "dagomail.layout.savedWebsitesColumnWidth"
+    static let pdfPagesWidthKey = "dagomail.layout.pdfPagesColumnWidth"
 
     static let mailboxDefault: Double = 220
     static let messageListDefault: Double = 360
@@ -247,6 +248,7 @@ enum ColumnLayoutStorage {
     static let calendarTasksDefault: Double = 200
     static let composeBodyHeightDefault: Double = 200
     static let savedWebsitesDefault: Double = 240
+    static let pdfPagesDefault: Double = 132
 
     static let mailboxMin: CGFloat = 180
     static let mailboxMax: CGFloat = 320
@@ -264,6 +266,8 @@ enum ColumnLayoutStorage {
     static let calendarTasksMax: CGFloat = 320
     static let savedWebsitesMin: CGFloat = 180
     static let savedWebsitesMax: CGFloat = 360
+    static let pdfPagesMin: CGFloat = 112
+    static let pdfPagesMax: CGFloat = 420
 
     /// Coerce a persisted width back into range. Zero / NaN / junk resets to the default
     /// so a bad AppStorage value cannot collapse a whole column (blank Calendar, etc.).
