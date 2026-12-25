@@ -102,11 +102,9 @@ struct BrowserView: View {
                 webStack
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .layoutPriority(1)
             .zIndex(0)
 
             savedWebsitesPopOutColumn
-                .layoutPriority(0)
                 .overlappingRightSidebar(stackOrder: 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1628,9 +1626,9 @@ struct BrowserView: View {
                     RightSidebarFontControls(appearance: appearance)
                 }
                 .frame(
-                    minWidth: 0,
+                    minWidth: ColumnLayoutStorage.savedWebsitesMin,
                     idealWidth: savedWebsitesColumnWidth,
-                    maxWidth: .infinity
+                    maxWidth: ColumnLayoutStorage.savedWebsitesMax
                 )
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)

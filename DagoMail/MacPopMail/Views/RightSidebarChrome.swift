@@ -23,7 +23,7 @@ struct RightSidebarSlide<Expanded: View, Collapsed: View>: View {
         let width = isExpanded ? expandedWidth : collapsedWidth
         ZStack(alignment: .trailing) {
             expanded()
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .frame(width: expandedWidth, alignment: .trailing)
                 .opacity(isExpanded ? 1 : 0)
                 .allowsHitTesting(isExpanded)
                 .accessibilityHidden(!isExpanded)
@@ -33,15 +33,8 @@ struct RightSidebarSlide<Expanded: View, Collapsed: View>: View {
                 .allowsHitTesting(!isExpanded)
                 .accessibilityHidden(isExpanded)
         }
-        // Shrink below the saved width when the window is narrow, so the
-        // trailing text stays inside the window instead of being clipped.
-        .frame(
-            minWidth: collapsedWidth,
-            idealWidth: width,
-            maxWidth: width,
-            maxHeight: .infinity,
-            alignment: .trailing
-        )
+        .frame(width: width, alignment: .trailing)
+        .frame(maxHeight: .infinity, alignment: .trailing)
         .clipped()
         .animation(RightSidebarMotion.animation, value: isExpanded)
     }

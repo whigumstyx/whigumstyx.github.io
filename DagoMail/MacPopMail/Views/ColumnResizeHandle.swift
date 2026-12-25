@@ -49,6 +49,30 @@ struct ColumnResizeHandle: View {
     }
 }
 
+/// Stops the window from becoming narrower than the fixed columns.
+struct WindowMinimumWidth: NSViewRepresentable {
+    var width: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            let minimum = NSSize(width: width, height: max(window.minSize.height, 600))
+            window.minSize = minimum
+            if window.frame.width + 0.5 < width {
+                var frame = window.frame
+                frame.size.width = width
+                window.setFrame(frame, display: true)
+            }
+        }
+    }
+}
+
 /// Persisted column widths for the main Email layout (and Address Book panes).
 enum ColumnLayoutStorage {
     static let mailboxWidthKey = "dagomail.layout.mailboxColumnWidth"

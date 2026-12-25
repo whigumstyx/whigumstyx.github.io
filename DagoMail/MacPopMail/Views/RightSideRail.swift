@@ -188,7 +188,8 @@ struct RightSideRail: View {
 
                 RightSidebarFontControls(appearance: appearance)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: expandedWidth)
+            .frame(maxHeight: .infinity)
         }
         .background(railBackground)
         .dagoLayoutOutline(
