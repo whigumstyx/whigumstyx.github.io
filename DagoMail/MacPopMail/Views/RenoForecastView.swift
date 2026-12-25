@@ -89,9 +89,13 @@ struct RenoForecastView: View {
                 .font(.system(size: 8, weight: .semibold, design: .monospaced))
                 .tracking(1.4)
                 .foregroundStyle(ForecastPalette.cyan)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Text("Reno, NV")
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .foregroundStyle(ForecastPalette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Spacer(minLength: 0)
             refreshControl
         }
@@ -216,6 +220,7 @@ private struct ForecastDayCard: View {
                 .font(.system(size: 7, design: .monospaced))
                 .foregroundStyle(ForecastPalette.muted)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 

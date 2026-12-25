@@ -106,7 +106,7 @@ struct RightSideRail: View {
                         font: appearance.rightSidebarFont(weight: .semibold),
                         vertical: true
                     )
-                    .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 72)
+                    .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 140)
 
                     Spacer(minLength: 0)
                 }
@@ -188,8 +188,7 @@ struct RightSideRail: View {
 
                 RightSidebarFontControls(appearance: appearance)
             }
-            .frame(width: expandedWidth)
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(railBackground)
         .dagoLayoutOutline(
@@ -222,6 +221,7 @@ struct RightSideRail: View {
                     .font(appearance.rightSidebarFont(weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .padding(.leading, FolderTabShape.defaultFlare + 6)
             .padding(.trailing, FolderTabShape.defaultFlare + 8)

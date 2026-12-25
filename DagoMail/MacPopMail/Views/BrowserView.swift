@@ -102,9 +102,11 @@ struct BrowserView: View {
                 webStack
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
             .zIndex(0)
 
             savedWebsitesPopOutColumn
+                .layoutPriority(0)
                 .overlappingRightSidebar(stackOrder: 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1626,9 +1628,9 @@ struct BrowserView: View {
                     RightSidebarFontControls(appearance: appearance)
                 }
                 .frame(
-                    minWidth: ColumnLayoutStorage.savedWebsitesMin,
+                    minWidth: 0,
                     idealWidth: savedWebsitesColumnWidth,
-                    maxWidth: ColumnLayoutStorage.savedWebsitesMax
+                    maxWidth: .infinity
                 )
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
@@ -1658,7 +1660,7 @@ struct BrowserView: View {
                         font: appearance.rightSidebarFont(weight: .semibold),
                         vertical: true
                     )
-                    .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 64)
+                    .frame(width: max(14, appearance.rightSidebarFontSize + 3), height: 140)
                     Image(systemName: "folder.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(localTabGreen)
@@ -1691,6 +1693,64 @@ struct BrowserView: View {
         }
     }
 
+    @ViewBuilder
+    private func savedWebsiteActions(_ record: SavedWebsiteRecord, stacked: Bool) -> some View {
+        if stacked {
+            VStack(alignment: .leading, spacing: 6) {
+                savedWebsiteActionButtons(record)
+            }
+        } else {
+            HStack(spacing: 8) {
+                savedWebsiteActionButtons(record)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func savedWebsiteActionButtons(_ record: SavedWebsiteRecord) -> some View {
+        Button("Open page") {
+            openSavedWebsite(record)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(localTabGreen)
+        .controlSize(.small)
+
+        Button("Reveal") {
+            savedWebsites.reveal(record)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+
+        Menu {
+            Button("Uncategorized") {
+                savedWebsites.setCategory(for: record.id, categoryID: nil)
+            }
+            if !savedWebsites.sortedCategories.isEmpty {
+                Divider()
+                ForEach(savedWebsites.sortedCategories) { category in
+                    Button(category.name) {
+                        savedWebsites.setCategory(for: record.id, categoryID: category.id)
+                    }
+                }
+            }
+        } label: {
+            Text("Category")
+                .font(.caption)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Assign a category (create categories in Settings → Saved websites)")
+
+        Button(role: .destructive) {
+            savedWebsites.remove(record)
+        } label: {
+            Image(systemName: "trash")
+        }
+        .buttonStyle(.borderless)
+        .help("Remove saved website")
+    }
+
     private func savedWebsiteRow(_ record: SavedWebsiteRecord) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
@@ -1717,49 +1777,9 @@ struct BrowserView: View {
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 8) {
-                Button("Open page") {
-                    openSavedWebsite(record)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(localTabGreen)
-                .controlSize(.small)
-
-                Button("Reveal") {
-                    savedWebsites.reveal(record)
-                }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-
-                Menu {
-                    Button("Uncategorized") {
-                        savedWebsites.setCategory(for: record.id, categoryID: nil)
-                    }
-                    if !savedWebsites.sortedCategories.isEmpty {
-                        Divider()
-                        ForEach(savedWebsites.sortedCategories) { category in
-                            Button(category.name) {
-                                savedWebsites.setCategory(for: record.id, categoryID: category.id)
-                            }
-                        }
-                    }
-                } label: {
-                    Text("Category")
-                        .font(.caption)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Assign a category (create categories in Settings → Saved websites)")
-
-                Spacer(minLength: 0)
-
-                Button(role: .destructive) {
-                    savedWebsites.remove(record)
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
-                .help("Remove saved website")
+            ViewThatFits(in: .horizontal) {
+                savedWebsiteActions(record, stacked: false)
+                savedWebsiteActions(record, stacked: true)
             }
         }
         .padding(10)

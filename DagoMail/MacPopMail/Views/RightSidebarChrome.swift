@@ -23,7 +23,7 @@ struct RightSidebarSlide<Expanded: View, Collapsed: View>: View {
         let width = isExpanded ? expandedWidth : collapsedWidth
         ZStack(alignment: .trailing) {
             expanded()
-                .frame(width: expandedWidth, alignment: .trailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 .opacity(isExpanded ? 1 : 0)
                 .allowsHitTesting(isExpanded)
                 .accessibilityHidden(!isExpanded)
@@ -33,8 +33,15 @@ struct RightSidebarSlide<Expanded: View, Collapsed: View>: View {
                 .allowsHitTesting(!isExpanded)
                 .accessibilityHidden(isExpanded)
         }
-        .frame(width: width, alignment: .trailing)
-        .frame(maxHeight: .infinity, alignment: .trailing)
+        // Shrink below the saved width when the window is narrow, so the
+        // trailing text stays inside the window instead of being clipped.
+        .frame(
+            minWidth: collapsedWidth,
+            idealWidth: width,
+            maxWidth: width,
+            maxHeight: .infinity,
+            alignment: .trailing
+        )
         .clipped()
         .animation(RightSidebarMotion.animation, value: isExpanded)
     }
@@ -245,11 +252,14 @@ struct EmbeddedSidebarName: View {
         Group {
             if vertical {
                 label
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.45)
                     .rotationEffect(.degrees(-90))
                     .fixedSize()
             } else {
                 label
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
         }
         .accessibilityLabel(text)

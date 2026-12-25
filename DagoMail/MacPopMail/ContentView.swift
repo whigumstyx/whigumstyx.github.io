@@ -384,10 +384,12 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .layoutPriority(1)
                 .zIndex(0)
 
                 if showsRightSideRail {
                     linksRail
+                        .layoutPriority(0)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
                 }
