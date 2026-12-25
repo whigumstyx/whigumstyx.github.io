@@ -45,7 +45,8 @@ struct AltirraView: View {
                 .disabled(session.pageURL == nil)
                 .help("Reload the Atari 800XL")
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, 28)
+            .padding(.trailing, 14)
             .padding(.vertical, 8)
             .background(appearance.themeTemplate.chromeBackground)
             .overlay(alignment: .bottom) {
@@ -65,6 +66,7 @@ struct AltirraView: View {
             } else {
                 AltirraWebView(session: session, isActive: isWorkspaceVisible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.leading, 20)
                     .overlay {
                         if session.screenDropTargeted {
                             dropHighlight("Drop the ROM to open it")
@@ -95,7 +97,8 @@ struct AltirraView: View {
             }
             .disabled(session.pageURL == nil)
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 28)
+        .padding(.trailing, 14)
         .padding(.vertical, 8)
         .background(uploadDropTargeted ? appearance.mailboxIconColor.opacity(0.16) : appearance.themeTemplate.chromeBackground)
         .overlay {

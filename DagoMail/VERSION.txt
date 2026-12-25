@@ -1,1 +1,1 @@
-DagoMail build stamp: 2026-12-24-dagomail-v343-altirra-keys
+DagoMail build stamp: 2026-12-24-dagomail-v344-altirra-inset
