@@ -99,6 +99,13 @@ private struct KeptAliveWorkspace<Content: View>: View, Equatable {
 }
 
 /// Built-in workspace or a user-pinned website top tab.
+private enum ChromeTabColorTarget: String, Identifiable {
+    case active
+    case inactive
+
+    var id: String { rawValue }
+}
+
 private enum ChromeTabItem: Identifiable, Hashable {
     case builtin(AppWorkspace)
     case website(UUID)
@@ -159,6 +166,7 @@ struct ContentView: View {
     @State private var workspaceTabDropAtEnd = false
     @State private var renameChromeTab: ChromeTabItem?
     @State private var renameChromeTabText = ""
+    @State private var chromeTabColorTarget: ChromeTabColorTarget?
     /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
     @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
     /// Mailbox / inbox / Weather-Games column widths (restored after relaunch).
@@ -385,6 +393,9 @@ struct ContentView: View {
             }
             .sheet(item: $renameChromeTab) { tab in
                 chromeTabRenameSheet(for: tab)
+            }
+            .sheet(item: $chromeTabColorTarget) { target in
+                chromeTabColorSheet(for: target)
             }
     }
 
@@ -825,6 +836,9 @@ struct ContentView: View {
                 return appearance.mailboxIconColor.opacity(0.22)
             }
             if active {
+                if let custom = appearance.workspaceTabActiveFill {
+                    return custom
+                }
                 return appearance.mailboxIconColor.opacity(
                     appearance.preferredColorScheme == .dark
                         || appearance.themeTemplate == .italian
@@ -832,6 +846,9 @@ struct ContentView: View {
                         ? 0.62
                         : 0.78
                 )
+            }
+            if let custom = appearance.workspaceTabInactiveFill {
+                return custom
             }
             return Color.primary.opacity(0.1)
         }()
@@ -884,6 +901,19 @@ struct ContentView: View {
             if chromeTabHasCustomTitle(tab) {
                 Button("Reset Name") {
                     resetChromeTabTitle(tab)
+                }
+            }
+            Divider()
+            Button("Active Tab Color…") {
+                chromeTabColorTarget = .active
+            }
+            Button("Inactive Tab Color…") {
+                chromeTabColorTarget = .inactive
+            }
+            if appearance.hasCustomWorkspaceTabColors {
+                Button("Reset Tab Colors") {
+                    appearance.workspaceTabActiveColorRGB = -1
+                    appearance.workspaceTabInactiveColorRGB = -1
                 }
             }
             if case .website(let id) = tab {
@@ -942,10 +972,10 @@ struct ContentView: View {
             } else {
                 base = chromeTabTitle(tab)
             }
-            return "\(base). Drag to rearrange. Right-click to rename. Drop a favorite or page tab here to pin a website."
+            return "\(base). Drag to rearrange. Right-click to rename or change tab colors. Drop a favorite or page tab here to pin a website."
         case .website(let id):
             let title = websiteWorkspaces.site(id: id)?.displayTitle ?? "Website"
-            return "\(title). Drag to rearrange. Right-click to rename or remove."
+            return "\(title). Drag to rearrange. Right-click to rename, change tab colors, or remove."
         }
     }
 
@@ -1016,6 +1046,71 @@ struct ContentView: View {
             guard let site = websiteWorkspaces.site(id: id) else { return }
             let fallback = WebsiteWorkspaceStore.preferredTitle("", urlString: site.urlString)
             websiteWorkspaces.update(id: id, title: fallback)
+        }
+    }
+
+    private func chromeTabColorSheet(for target: ChromeTabColorTarget) -> some View {
+        let selected = target == .active ? appearance.workspaceTabActiveColorRGB : appearance.workspaceTabInactiveColorRGB
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(target == .active ? "Active Tab Color" : "Inactive Tab Color")
+                .font(.headline)
+            Text("Standard")
+                .font(.subheadline.weight(.semibold))
+            chromeTabSwatchRow(AppearanceSettings.workspaceTabStandardColors, selected: selected, target: target)
+            Text("Pastel")
+                .font(.subheadline.weight(.semibold))
+            chromeTabSwatchRow(AppearanceSettings.workspaceTabPastelColors, selected: selected, target: target)
+            HStack {
+                Button("Default") {
+                    if target == .active {
+                        appearance.workspaceTabActiveColorRGB = -1
+                    } else {
+                        appearance.workspaceTabInactiveColorRGB = -1
+                    }
+                    chromeTabColorTarget = nil
+                }
+                Spacer()
+                Button("Done") { chromeTabColorTarget = nil }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private func chromeTabSwatchRow(
+        _ colors: [(name: String, rgb: UInt32)],
+        selected: Int,
+        target: ChromeTabColorTarget
+    ) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 10) {
+            ForEach(colors, id: \.rgb) { swatch in
+                let isSelected = selected == Int(swatch.rgb)
+                Button {
+                    if target == .active {
+                        appearance.workspaceTabActiveColorRGB = Int(swatch.rgb)
+                    } else {
+                        appearance.workspaceTabInactiveColorRGB = Int(swatch.rgb)
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        Circle()
+                            .fill(AppearanceSettings.color(fromRGB: swatch.rgb))
+                            .frame(width: 26, height: 26)
+                            .overlay {
+                                Circle()
+                                    .strokeBorder(isSelected ? Color.primary : Color.primary.opacity(0.25), lineWidth: isSelected ? 2.5 : 1)
+                            }
+                        Text(swatch.name)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+                .help(swatch.name)
+            }
         }
     }
 

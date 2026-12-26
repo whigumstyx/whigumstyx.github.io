@@ -41,6 +41,16 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(workspaceTabFontSize, forKey: Keys.workspaceTabFontSize) }
     }
 
+    /// Custom fill for the active top tab. `-1` keeps the theme color.
+    @Published var workspaceTabActiveColorRGB: Int {
+        didSet { UserDefaults.standard.set(workspaceTabActiveColorRGB, forKey: Keys.workspaceTabActiveColorRGB) }
+    }
+
+    /// Custom fill for inactive top tabs. `-1` keeps the theme color.
+    @Published var workspaceTabInactiveColorRGB: Int {
+        didSet { UserDefaults.standard.set(workspaceTabInactiveColorRGB, forKey: Keys.workspaceTabInactiveColorRGB) }
+    }
+
     /// Calendar chrome selected-day title (“Friday, December 25, 2026”).
     @Published var calendarSelectedDateFontName: String {
         didSet { UserDefaults.standard.set(calendarSelectedDateFontName, forKey: Keys.calendarSelectedDateFontName) }
@@ -147,6 +157,8 @@ final class AppearanceSettings: ObservableObject {
         static let headerFontSize = "dagomail.headerFontSize"
         static let workspaceTabFontName = "dagomail.workspaceTabFontName"
         static let workspaceTabFontSize = "dagomail.workspaceTabFontSize"
+        static let workspaceTabActiveColorRGB = "dagomail.workspaceTabActiveColorRGB"
+        static let workspaceTabInactiveColorRGB = "dagomail.workspaceTabInactiveColorRGB"
         static let calendarSelectedDateFontName = "dagomail.calendarSelectedDateFontName"
         static let calendarSelectedDateFontSize = "dagomail.calendarSelectedDateFontSize"
         static let calendarSelectedDateColorRGB = "dagomail.calendarSelectedDateColorRGB"
@@ -184,6 +196,16 @@ final class AppearanceSettings: ObservableObject {
         let tabSize = defaults.double(forKey: Keys.workspaceTabFontSize)
         // First launch / unset: two steps larger than the old hardcoded 15pt tabs.
         workspaceTabFontSize = tabSize > 0 ? tabSize : 17
+        if defaults.object(forKey: Keys.workspaceTabActiveColorRGB) != nil {
+            workspaceTabActiveColorRGB = defaults.integer(forKey: Keys.workspaceTabActiveColorRGB)
+        } else {
+            workspaceTabActiveColorRGB = -1
+        }
+        if defaults.object(forKey: Keys.workspaceTabInactiveColorRGB) != nil {
+            workspaceTabInactiveColorRGB = defaults.integer(forKey: Keys.workspaceTabInactiveColorRGB)
+        } else {
+            workspaceTabInactiveColorRGB = -1
+        }
         calendarSelectedDateFontName = defaults.string(forKey: Keys.calendarSelectedDateFontName)
             ?? "System Rounded"
         let selectedDateSize = defaults.double(forKey: Keys.calendarSelectedDateFontSize)
@@ -439,6 +461,30 @@ final class AppearanceSettings: ObservableObject {
         }
         return .custom(name, size: size).weight(weight)
     }
+
+    var workspaceTabActiveFill: Color? {
+        workspaceTabActiveColorRGB >= 0 ? Self.color(fromRGB: UInt32(workspaceTabActiveColorRGB)) : nil
+    }
+
+    var workspaceTabInactiveFill: Color? {
+        workspaceTabInactiveColorRGB >= 0 ? Self.color(fromRGB: UInt32(workspaceTabInactiveColorRGB)) : nil
+    }
+
+    var hasCustomWorkspaceTabColors: Bool {
+        workspaceTabActiveColorRGB >= 0 || workspaceTabInactiveColorRGB >= 0
+    }
+
+    static let workspaceTabStandardColors: [(name: String, rgb: UInt32)] = [
+        ("Red", 0xE53935), ("Orange", 0xFB8C00), ("Yellow", 0xFDD835), ("Green", 0x43A047),
+        ("Blue", 0x1E88E5), ("Purple", 0x8E24AA), ("Pink", 0xD81B60), ("Brown", 0x6D4C41),
+        ("Gray", 0x757575), ("Black", 0x212121), ("White", 0xFFFFFF)
+    ]
+
+    static let workspaceTabPastelColors: [(name: String, rgb: UInt32)] = [
+        ("Rose", 0xF7C6C7), ("Peach", 0xF8D2B0), ("Butter", 0xF8E7A0), ("Mint", 0xC7E8C8),
+        ("Sky", 0xB9DCF5), ("Lavender", 0xD9C8F0), ("Blush", 0xF6C9DC), ("Sage", 0xC9D7C2),
+        ("Lilac", 0xE4D4F2), ("Cream", 0xF6EFD9), ("Powder", 0xC9D8EA), ("Cloud", 0xE6E6EA)
+    ]
 
     static func color(fromRGB rgb: UInt32) -> Color {
         Color(
