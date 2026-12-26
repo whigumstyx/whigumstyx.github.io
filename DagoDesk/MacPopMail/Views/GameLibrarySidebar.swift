@@ -272,7 +272,7 @@ struct GameLibrarySidebar: View {
                         }
                     )
                     .onDrag {
-                        NSItemProvider(object: game.url as NSURL)
+                        NSItemProvider(contentsOf: game.url) ?? NSItemProvider(object: game.url as NSURL)
                     }
                     .help(game.name)
                 }

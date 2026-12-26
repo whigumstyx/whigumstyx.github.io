@@ -427,6 +427,12 @@ private enum NESLocalFileDrop {
         .URL
     ]
 
+    static func canAccept(_ pasteboard: NSPasteboard) -> Bool {
+        if !fileURLs(from: pasteboard).isEmpty { return true }
+        let types = Set(pasteboard.types ?? [])
+        return draggedTypes.contains { types.contains($0) }
+    }
+
     static func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
         var urls: [URL] = []
         let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
@@ -453,14 +459,13 @@ private enum NESLocalFileDrop {
     }
 }
 
-/// WKWebView keeps Finder drops for itself, so this overlay sits on the screen and accepts any local file.
-private final class NESScreenDropOverlay: NSView {
-    weak var webView: WKWebView?
+/// The emulator screen accepts a Nintendo ROM from Finder or the games list.
+private final class NESDropWebView: WKWebView {
     var onDropROMs: (([URL]) -> Void)?
     var onDropTargeted: ((Bool) -> Void)?
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
         registerForDraggedTypes(NESLocalFileDrop.draggedTypes)
     }
 
@@ -469,72 +474,21 @@ private final class NESScreenDropOverlay: NSView {
         registerForDraggedTypes(NESLocalFileDrop.draggedTypes)
     }
 
-    override var isOpaque: Bool { false }
-    override var acceptsFirstResponder: Bool { false }
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let local = convert(point, from: superview)
-        return bounds.contains(local) ? self : nil
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        focusWebView()
-        webView?.mouseDown(with: event)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        webView?.mouseDragged(with: event)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        webView?.mouseUp(with: event)
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        focusWebView()
-        webView?.rightMouseDown(with: event)
-    }
-
-    override func rightMouseDragged(with event: NSEvent) {
-        webView?.rightMouseDragged(with: event)
-    }
-
-    override func rightMouseUp(with event: NSEvent) {
-        webView?.rightMouseUp(with: event)
-    }
-
-    override func otherMouseDown(with event: NSEvent) {
-        focusWebView()
-        webView?.otherMouseDown(with: event)
-    }
-
-    override func otherMouseDragged(with event: NSEvent) {
-        webView?.otherMouseDragged(with: event)
-    }
-
-    override func otherMouseUp(with event: NSEvent) {
-        webView?.otherMouseUp(with: event)
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        webView?.scrollWheel(with: event)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        focusWebView()
-        webView?.keyDown(with: event)
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        registerForDraggedTypes(NESLocalFileDrop.draggedTypes)
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let accepted = !NESLocalFileDrop.fileURLs(from: sender.draggingPasteboard).isEmpty
+        let accepted = NESLocalFileDrop.canAccept(sender.draggingPasteboard)
         onDropTargeted?(accepted)
         return accepted ? .copy : []
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        NESLocalFileDrop.fileURLs(from: sender.draggingPasteboard).isEmpty ? [] : .copy
+        NESLocalFileDrop.canAccept(sender.draggingPasteboard) ? .copy : []
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -546,7 +500,7 @@ private final class NESScreenDropOverlay: NSView {
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        !NESLocalFileDrop.fileURLs(from: sender.draggingPasteboard).isEmpty
+        NESLocalFileDrop.canAccept(sender.draggingPasteboard)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -556,79 +510,50 @@ private final class NESScreenDropOverlay: NSView {
         onDropROMs?(urls)
         return true
     }
-
-    private func focusWebView() {
-        window?.makeFirstResponder(webView)
-    }
-}
-
-private final class NESScreenHost: NSView {
-    let webView: WKWebView
-    let dropOverlay = NESScreenDropOverlay(frame: .zero)
-
-    init(webView: WKWebView) {
-        self.webView = webView
-        super.init(frame: .zero)
-        webView.autoresizingMask = [.width, .height]
-        dropOverlay.autoresizingMask = [.width, .height]
-        dropOverlay.webView = webView
-        addSubview(webView)
-        addSubview(dropOverlay)
-    }
-
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override func layout() {
-        super.layout()
-        webView.frame = bounds
-        dropOverlay.frame = bounds
-    }
-
-    func setDropHandlers(session: NESSession?) {
-        dropOverlay.onDropROMs = { [weak session] urls in
-            guard let url = urls.first else { return }
-            session?.openROM(at: url)
-        }
-        dropOverlay.onDropTargeted = { [weak session] targeted in
-            session?.screenDropTargeted = targeted
-        }
-    }
 }
 
 private struct NESWebView: NSViewRepresentable {
     @ObservedObject var session: NESSession
     var isActive: Bool = true
 
-    func makeNSView(context: Context) -> NESScreenHost {
+    func makeNSView(context: Context) -> NESDropWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
 
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = NESDropWebView(frame: .zero, configuration: config)
+        webView.onDropROMs = { [weak session] urls in
+            guard let url = urls.first else { return }
+            session?.openROM(at: url)
+        }
+        webView.onDropTargeted = { [weak session] targeted in
+            session?.screenDropTargeted = targeted
+        }
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
-        let host = NESScreenHost(webView: webView)
-        host.setDropHandlers(session: session)
-        host.isHidden = !isActive
+        webView.isHidden = !isActive
         session.webView = webView
         context.coordinator.session = session
         if let url = session.pageURL {
             session.isLoading = true
             webView.load(URLRequest(url: url))
         }
-        return host
+        return webView
     }
 
-    func updateNSView(_ host: NESScreenHost, context: Context) {
-        let webView = host.webView
+    func updateNSView(_ webView: NESDropWebView, context: Context) {
         session.webView = webView
         context.coordinator.session = session
-        host.setDropHandlers(session: session)
-        if host.isHidden == isActive {
-            host.isHidden = !isActive
+        webView.onDropROMs = { [weak session] urls in
+            guard let url = urls.first else { return }
+            session?.openROM(at: url)
+        }
+        webView.onDropTargeted = { [weak session] targeted in
+            session?.screenDropTargeted = targeted
+        }
+        if webView.isHidden == isActive {
+            webView.isHidden = !isActive
             session.setPaused(!isActive)
             if isActive {
                 DispatchQueue.main.async {
