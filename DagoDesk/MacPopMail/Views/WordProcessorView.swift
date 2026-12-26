@@ -25,7 +25,10 @@ struct WordProcessorView: View {
                 PlacedImageBoard(
                     images: $session.placedImages,
                     selectedID: $session.selectedImageID,
-                    onChange: { session.isDirty = true }
+                    onChange: {
+                        session.isDirty = true
+                        session.applyImageWrap()
+                    }
                 )
                 if dropTargeted {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -264,7 +267,7 @@ struct WordProcessorView: View {
                 .frame(width: 26, height: 24)
                 .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(EmulatorBarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle())
         .help(help)
     }
 
@@ -298,7 +301,7 @@ struct WordProcessorView: View {
             .frame(height: 24)
         }
         .menuStyle(.button)
-        .buttonStyle(EmulatorBarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle())
         .help(title)
     }
 }
@@ -337,6 +340,7 @@ final class WordProcessorSession: ObservableObject {
 
     func attach(_ textView: NSTextView) {
         self.textView = textView
+        applyImageWrap()
         if let pendingText {
             applying = true
             textView.textStorage?.setAttributedString(pendingText)
@@ -421,6 +425,7 @@ final class WordProcessorSession: ObservableObject {
             }
             placedImages = extracted.images
             selectedImageID = nil
+            applyImageWrap()
             applying = false
             if accessed { accessedURL = url }
             fileURL = url
@@ -673,6 +678,34 @@ final class WordProcessorSession: ObservableObject {
         placedImages.append(item)
         selectedImageID = item.id
         isDirty = true
+        applyImageWrap()
+    }
+
+    /// Moves Word text around images according to each picture's Wrap choice.
+    func applyImageWrap() {
+        guard let textView, let container = textView.textContainer else { return }
+        let inset = textView.textContainerInset
+        let scrollY = textView.visibleRect.minY
+        var paths: [NSBezierPath] = []
+        for image in placedImages {
+            let rect = CGRect(
+                x: image.x - inset.width,
+                y: image.y - inset.height + scrollY,
+                width: image.width,
+                height: image.height
+            )
+            switch image.wrap {
+            case "None", "Through", "In Background":
+                continue
+            case "Before":
+                paths.append(NSBezierPath(rect: CGRect(x: rect.minX, y: rect.minY, width: max(rect.width, container.size.width - rect.minX), height: rect.height)))
+            case "After":
+                paths.append(NSBezierPath(rect: CGRect(x: 0, y: rect.minY, width: rect.maxX, height: rect.height)))
+            default:
+                paths.append(NSBezierPath(rect: rect.insetBy(dx: -6, dy: -4)))
+            }
+        }
+        container.exclusionPaths = paths
     }
 
     /// Pulls image attachments out of the document so they can be moved, rotated, and resized.

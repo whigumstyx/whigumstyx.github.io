@@ -1890,6 +1890,10 @@ private final class EditingPDFView: PDFView {
     private var inkPage: PDFPage?
     private var inkPoints: [CGPoint] = []
     private var imageDrag: ImageDrag?
+    private var imageMenuActions: [PDFImageMenuAction] = []
+    private var croppingImageID: UUID?
+    private var cropStart: CGPoint?
+    private var cropEnd: CGPoint?
 
     private struct ImageDrag {
         var id: UUID
@@ -1899,8 +1903,24 @@ private final class EditingPDFView: PDFView {
         enum Mode { case move, resize(ResizeEdge), rotate }
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let id = imageID(at: point) {
+            session?.selectedImageID = id
+            needsDisplay = true
+            showImageMenu(for: id, event: event)
+            return
+        }
+        super.rightMouseDown(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if croppingImageID != nil {
+            cropStart = point
+            cropEnd = point
+            return
+        }
         if beginImageDrag(at: point) { return }
         switch session?.tool {
         case .text, .note:
@@ -1921,6 +1941,11 @@ private final class EditingPDFView: PDFView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if croppingImageID != nil {
+            cropEnd = convert(event.locationInWindow, from: nil)
+            needsDisplay = true
+            return
+        }
         if imageDrag != nil {
             continueImageDrag(at: convert(event.locationInWindow, from: nil))
             return
@@ -1935,6 +1960,10 @@ private final class EditingPDFView: PDFView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if croppingImageID != nil {
+            finishCrop()
+            return
+        }
         if imageDrag != nil {
             imageDrag = nil
             session?.isDirty = true
@@ -2003,7 +2032,31 @@ private final class EditingPDFView: PDFView {
             transform.rotate(byDegrees: CGFloat(-placed.item.rotation))
             transform.translateX(by: -rect.midX, yBy: -rect.midY)
             transform.concat()
-            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            let flip = NSAffineTransform()
+            flip.translateX(by: rect.midX, yBy: rect.midY)
+            flip.scaleX(by: placed.item.flippedHorizontally ? -1 : 1, yBy: placed.item.flippedVertically ? -1 : 1)
+            flip.translateX(by: -rect.midX, yBy: -rect.midY)
+            flip.concat()
+            let faded = placed.item.wrap == "In Background" || placed.item.wrap == "Through"
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: faded ? 0.45 : 1)
+            if !placed.item.caption.isEmpty {
+                let caption = placed.item.caption as NSString
+                caption.draw(at: CGPoint(x: rect.minX, y: rect.minY - 16), withAttributes: [
+                    .font: NSFont.systemFont(ofSize: 11),
+                    .foregroundColor: NSColor.black
+                ])
+            }
+            if croppingImageID == placed.id, let cropStart, let cropEnd {
+                NSColor.white.setStroke()
+                let crop = NSBezierPath(rect: CGRect(
+                    x: min(cropStart.x, cropEnd.x),
+                    y: min(cropStart.y, cropEnd.y),
+                    width: abs(cropEnd.x - cropStart.x),
+                    height: abs(cropEnd.y - cropStart.y)
+                ))
+                crop.lineWidth = 1
+                crop.stroke()
+            }
             if session.selectedImageID == placed.id {
                 NSColor(calibratedRed: 52 / 255, green: 120 / 255, blue: 246 / 255, alpha: 1).setStroke()
                 let outline = NSBezierPath(rect: rect)
@@ -2080,6 +2133,7 @@ private final class EditingPDFView: PDFView {
         var frame = startView
         switch drag.mode {
         case .move:
+            guard !drag.start.protectPosition else { return }
             frame.origin.x += dx
             frame.origin.y += dy
         case .rotate:
@@ -2088,6 +2142,7 @@ private final class EditingPDFView: PDFView {
             needsDisplay = true
             return
         case .resize(let edge):
+            guard !drag.start.protectSize else { return }
             frame = resized(startView, edge: edge, dx: dx, dy: dy)
         }
         let pageRect = convert(frame, to: page)
@@ -2121,6 +2176,287 @@ private final class EditingPDFView: PDFView {
         next.size.width = max(28, next.size.width)
         next.size.height = max(28, next.size.height)
         return next
+    }
+
+    private func imageID(at point: CGPoint) -> UUID? {
+        guard let session else { return nil }
+        for placed in session.placedImages.reversed() {
+            guard let page = document?.page(at: placed.pageIndex) else { continue }
+            if convert(placed.item.frame, from: page).contains(point) {
+                return placed.id
+            }
+        }
+        return nil
+    }
+
+    private func finishCrop() {
+        defer {
+            croppingImageID = nil
+            cropStart = nil
+            cropEnd = nil
+            needsDisplay = true
+        }
+        guard let id = croppingImageID,
+              let cropStart,
+              let cropEnd,
+              let session,
+              let index = session.placedImages.firstIndex(where: { $0.id == id }),
+              let page = document?.page(at: session.placedImages[index].pageIndex) else { return }
+        let viewRect = convert(session.placedImages[index].item.frame, from: page)
+        let crop = CGRect(
+            x: min(cropStart.x, cropEnd.x),
+            y: min(cropStart.y, cropEnd.y),
+            width: abs(cropEnd.x - cropStart.x),
+            height: abs(cropEnd.y - cropStart.y)
+        ).intersection(viewRect)
+        guard crop.width > 4, crop.height > 4, viewRect.width > 0, viewRect.height > 0 else { return }
+        let unit = CGRect(
+            x: (crop.minX - viewRect.minX) / viewRect.width,
+            y: (viewRect.maxY - crop.maxY) / viewRect.height,
+            width: crop.width / viewRect.width,
+            height: crop.height / viewRect.height
+        )
+        session.placedImages[index].item.crop(to: unit)
+        let pageRect = convert(crop, to: page)
+        session.placedImages[index].item.x = pageRect.origin.x
+        session.placedImages[index].item.y = pageRect.origin.y
+        session.placedImages[index].item.width = max(28, pageRect.width)
+        session.placedImages[index].item.height = max(28, pageRect.height)
+        session.isDirty = true
+    }
+
+    private func showImageMenu(for id: UUID, event: NSEvent) {
+        guard let session, let index = session.placedImages.firstIndex(where: { $0.id == id }) else { return }
+        imageMenuActions.removeAll()
+        let menu = NSMenu()
+        let item = session.placedImages[index].item
+        addMenuItem(menu, "Cut") { [weak self] in self?.cutImage(id) }
+        addMenuItem(menu, "Copy") { [weak self] in self?.copyImage(id) }
+        addMenuItem(menu, "Paste", enabled: PlacedImageClipboard.item != nil) { [weak self] in self?.pasteImage() }
+        menu.addItem(.separator())
+        addMenuItem(menu, "Crop") { [weak self] in
+            self?.croppingImageID = id
+            self?.session?.selectedImageID = id
+        }
+        addMenuItem(menu, "Edit with External Tool") { [weak self] in self?.openImageExternally(id) }
+        addMenuItem(menu, "Replace...") { [weak self] in self?.replaceImage(id) }
+        addMenuItem(menu, "Compress...") { [weak self] in self?.updateImage(id) { $0.compress() } }
+        let protect = NSMenu()
+        addMenuItem(protect, "Position", checked: item.protectPosition) { [weak self] in
+            self?.updateImage(id) { $0.protectPosition.toggle() }
+        }
+        addMenuItem(protect, "Size", checked: item.protectSize) { [weak self] in
+            self?.updateImage(id) { $0.protectSize.toggle() }
+        }
+        let protectItem = NSMenuItem(title: "Protect", action: nil, keyEquivalent: "")
+        protectItem.submenu = protect
+        menu.addItem(protectItem)
+        addMenuItem(menu, "Save...") { [weak self] in self?.saveImage(id) }
+        menu.addItem(.separator())
+        menu.addItem(choiceMenu(title: "Anchor", choices: ["To Page", "To Paragraph", "To Character", "As Character"], current: item.anchor) { [weak self] choice in
+            self?.updateImage(id) { $0.anchor = choice }
+        })
+        let wrap = NSMenu()
+        for choice in ["None", "Parallel", "Optimal", "Before", "After"] {
+            addMenuItem(wrap, choice, checked: item.wrap == choice) { [weak self] in
+                self?.updateImage(id) { $0.wrap = choice }
+            }
+        }
+        wrap.addItem(.separator())
+        for choice in ["Through", "In Background"] {
+            addMenuItem(wrap, choice, checked: item.wrap == choice) { [weak self] in
+                self?.updateImage(id) { $0.wrap = choice }
+            }
+        }
+        wrap.addItem(.separator())
+        addMenuItem(wrap, "Contour", checked: item.wrap == "Contour") { [weak self] in
+            self?.updateImage(id) { $0.wrap = "Contour" }
+        }
+        addMenuItem(wrap, "Edit Contour...") { [weak self] in
+            self?.updateImage(id) { $0.wrap = "Contour" }
+        }
+        let wrapItem = NSMenuItem(title: "Wrap", action: nil, keyEquivalent: "")
+        wrapItem.submenu = wrap
+        menu.addItem(wrapItem)
+        let align = NSMenu()
+        addMenuItem(align, "Left") { [weak self] in self?.alignImage(id, horizontal: 0) }
+        addMenuItem(align, "Centered") { [weak self] in self?.alignImage(id, horizontal: 0.5) }
+        addMenuItem(align, "Right") { [weak self] in self?.alignImage(id, horizontal: 1) }
+        align.addItem(.separator())
+        addMenuItem(align, "Top") { [weak self] in self?.alignImage(id, vertical: 1) }
+        addMenuItem(align, "Center") { [weak self] in self?.alignImage(id, vertical: 0.5) }
+        addMenuItem(align, "Bottom") { [weak self] in self?.alignImage(id, vertical: 0) }
+        let alignItem = NSMenuItem(title: "Align Objects", action: nil, keyEquivalent: "")
+        alignItem.submenu = align
+        menu.addItem(alignItem)
+        let arrange = NSMenu()
+        addMenuItem(arrange, "Bring to Front") { [weak self] in self?.arrangeImage(id, "Bring to Front") }
+        addMenuItem(arrange, "Bring Forward") { [weak self] in self?.arrangeImage(id, "Bring Forward") }
+        addMenuItem(arrange, "Send Backward") { [weak self] in self?.arrangeImage(id, "Send Backward") }
+        addMenuItem(arrange, "Send to Back") { [weak self] in self?.arrangeImage(id, "Send to Back") }
+        let arrangeItem = NSMenuItem(title: "Arrange", action: nil, keyEquivalent: "")
+        arrangeItem.submenu = arrange
+        menu.addItem(arrangeItem)
+        let rotate = NSMenu()
+        addMenuItem(rotate, "Rotate 90° Left") { [weak self] in self?.updateImage(id) { $0.rotation -= 90 } }
+        addMenuItem(rotate, "Rotate 90° Right") { [weak self] in self?.updateImage(id) { $0.rotation += 90 } }
+        rotate.addItem(.separator())
+        addMenuItem(rotate, "Flip Horizontally") { [weak self] in self?.updateImage(id) { $0.flippedHorizontally.toggle() } }
+        addMenuItem(rotate, "Flip Vertically") { [weak self] in self?.updateImage(id) { $0.flippedVertically.toggle() } }
+        let rotateItem = NSMenuItem(title: "Rotate or Flip", action: nil, keyEquivalent: "")
+        rotateItem.submenu = rotate
+        menu.addItem(rotateItem)
+        menu.addItem(.separator())
+        addMenuItem(menu, "Insert Caption...") { [weak self] in self?.captionImage(id) }
+        addMenuItem(menu, "Properties...") { [weak self] in self?.showImageProperties(id) }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    private func choiceMenu(title: String, choices: [String], current: String, apply: @escaping (String) -> Void) -> NSMenuItem {
+        let submenu = NSMenu()
+        for choice in choices {
+            addMenuItem(submenu, choice, checked: current == choice) { apply(choice) }
+        }
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
+    private func addMenuItem(_ menu: NSMenu, _ title: String, enabled: Bool = true, checked: Bool = false, _ run: @escaping () -> Void) {
+        let action = PDFImageMenuAction(run)
+        imageMenuActions.append(action)
+        let item = NSMenuItem(title: title, action: #selector(PDFImageMenuAction.invoke), keyEquivalent: "")
+        item.target = action
+        item.isEnabled = enabled
+        item.state = checked ? .on : .off
+        menu.addItem(item)
+    }
+
+    private func updateImage(_ id: UUID, _ change: (inout PlacedImageItem) -> Void) {
+        guard let session, let index = session.placedImages.firstIndex(where: { $0.id == id }) else { return }
+        change(&session.placedImages[index].item)
+        session.isDirty = true
+        needsDisplay = true
+    }
+
+    private func copyImage(_ id: UUID) {
+        PlacedImageClipboard.item = session?.placedImages.first(where: { $0.id == id })?.item
+    }
+
+    private func cutImage(_ id: UUID) {
+        copyImage(id)
+        session?.placedImages.removeAll { $0.id == id }
+        if session?.selectedImageID == id { session?.selectedImageID = nil }
+        session?.isDirty = true
+        needsDisplay = true
+    }
+
+    private func pasteImage() {
+        guard let session, var item = PlacedImageClipboard.item, let page = self.currentPage ?? document?.page(at: session.pageIndex), let document else { return }
+        item.id = UUID()
+        item.x += 16
+        item.y -= 16
+        let pageIndex = document.index(for: page)
+        session.placedImages.append(PDFPlacedImage(id: item.id, pageIndex: pageIndex, item: item))
+        session.selectedImageID = item.id
+        session.isDirty = true
+        needsDisplay = true
+    }
+
+    private func arrangeImage(_ id: UUID, _ command: String) {
+        guard let session, let index = session.placedImages.firstIndex(where: { $0.id == id }) else { return }
+        let placed = session.placedImages.remove(at: index)
+        switch command {
+        case "Bring to Front":
+            session.placedImages.append(placed)
+        case "Bring Forward":
+            session.placedImages.insert(placed, at: min(index + 1, session.placedImages.count))
+        case "Send Backward":
+            session.placedImages.insert(placed, at: max(index - 1, 0))
+        default:
+            session.placedImages.insert(placed, at: 0)
+        }
+        session.isDirty = true
+        needsDisplay = true
+    }
+
+    private func alignImage(_ id: UUID, horizontal: CGFloat? = nil, vertical: CGFloat? = nil) {
+        guard let session, let index = session.placedImages.firstIndex(where: { $0.id == id }),
+              !session.placedImages[index].item.protectPosition,
+              let page = document?.page(at: session.placedImages[index].pageIndex) else { return }
+        let bounds = page.bounds(for: .mediaBox)
+        if let horizontal {
+            session.placedImages[index].item.x = bounds.minX + (bounds.width - session.placedImages[index].item.width) * horizontal
+        }
+        if let vertical {
+            session.placedImages[index].item.y = bounds.minY + (bounds.height - session.placedImages[index].item.height) * vertical
+        }
+        session.isDirty = true
+        needsDisplay = true
+    }
+
+    private func openImageExternally(_ id: UUID) {
+        guard let item = session?.placedImages.first(where: { $0.id == id })?.item,
+              let rendered = item.renderedImage(),
+              let data = rendered.tiffRepresentation else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("DagoDesk-image-\(id.uuidString).tiff")
+        try? data.write(to: url)
+        NSWorkspace.shared.open(url)
+    }
+
+    private func replaceImage(_ id: UUID) {
+        guard let url = PlacedImagePicker.choose(),
+              let replacement = PlacedImageItem.load(url: url, at: .zero) else { return }
+        updateImage(id) { $0.imageData = replacement.imageData }
+    }
+
+    private func saveImage(_ id: UUID) {
+        guard let item = session?.placedImages.first(where: { $0.id == id })?.item,
+              let rendered = item.renderedImage(),
+              let tiff = rendered.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let data = rep.representation(using: .png, properties: [:]) else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "Image.png"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? data.write(to: url)
+    }
+
+    private func captionImage(_ id: UUID) {
+        guard let item = session?.placedImages.first(where: { $0.id == id })?.item else { return }
+        let alert = NSAlert()
+        alert.messageText = "Insert Caption"
+        let field = NSTextField(string: item.caption)
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        updateImage(id) { $0.caption = field.stringValue }
+    }
+
+    private func showImageProperties(_ id: UUID) {
+        guard let item = session?.placedImages.first(where: { $0.id == id })?.item else { return }
+        let alert = NSAlert()
+        alert.messageText = "Image Properties"
+        alert.informativeText = "Width \(Int(item.width)), height \(Int(item.height)), rotation \(Int(item.rotation))°. Wrap: \(item.wrap). Anchor: \(item.anchor)."
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+}
+
+/// Holds a PDF image menu action while the menu is open.
+private final class PDFImageMenuAction: NSObject {
+    private let run: () -> Void
+
+    init(_ run: @escaping () -> Void) {
+        self.run = run
+    }
+
+    @objc func invoke() {
+        run()
     }
 }
 

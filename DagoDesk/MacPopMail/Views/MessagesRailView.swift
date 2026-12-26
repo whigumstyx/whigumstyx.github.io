@@ -267,9 +267,7 @@ private struct MessageImageBoard: View {
             images: Binding(
                 get: { store.bubbles.first(where: { $0.id == bubbleID })?.images ?? images },
                 set: { next in
-                    for image in next {
-                        store.updateBubbleImage(bubbleID: bubbleID, image: image)
-                    }
+                    store.replaceBubbleImages(bubbleID: bubbleID, images: next)
                 }
             ),
             selectedID: $selectedID

@@ -34,7 +34,7 @@ struct SpreadsheetView: View {
             Divider().overlay(appearance.themeTemplate.hairline)
             formulaBar
             Divider().overlay(appearance.themeTemplate.hairline)
-            ZStack {
+            ZStack(alignment: .topLeading) {
                 Color.white
                 grid
                 PlacedImageBoard(
@@ -329,7 +329,7 @@ struct SpreadsheetView: View {
                 .frame(width: 26, height: 24)
                 .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(EmulatorBarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle())
         .help(help)
     }
 
@@ -417,24 +417,28 @@ struct SpreadsheetView: View {
     }
 
     private var grid: some View {
-        ScrollView([.horizontal, .vertical]) {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 0) {
-                    headerCell("", width: 42, selected: false)
-                    ForEach(0..<session.columnCount, id: \.self) { column in
-                        columnHeader(column)
-                    }
-                }
-                ForEach(0..<session.rowCount, id: \.self) { row in
+        GeometryReader { geo in
+            ScrollView([.horizontal, .vertical]) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
-                        rowHeader(row)
+                        headerCell("", width: 42, selected: false)
                         ForEach(0..<session.columnCount, id: \.self) { column in
-                            cell(row: row, column: column)
+                            columnHeader(column)
+                        }
+                    }
+                    ForEach(0..<session.rowCount, id: \.self) { row in
+                        HStack(spacing: 0) {
+                            rowHeader(row)
+                            ForEach(0..<session.columnCount, id: \.self) { column in
+                                cell(row: row, column: column)
+                            }
                         }
                     }
                 }
+                .coordinateSpace(name: "sheetGrid")
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
             }
-            .coordinateSpace(name: "sheetGrid")
+            .defaultScrollAnchor(.topLeading)
         }
         .background(Color.white)
     }
@@ -708,7 +712,7 @@ struct SpreadsheetView: View {
             .frame(height: 24)
         }
         .menuStyle(.button)
-        .buttonStyle(EmulatorBarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle())
         .help(title)
     }
 

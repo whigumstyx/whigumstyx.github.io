@@ -1545,3 +1545,27 @@ struct DocumentTabBar: View {
         .help("Add New Document")
     }
 }
+
+/// Compact Word and Spreadsheet toolbar button. The background highlights while the pointer is over it.
+struct OfficeToolbarButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        OfficeToolbarButtonBody(configuration: configuration)
+    }
+}
+
+private struct OfficeToolbarButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color.primary.opacity(hovering || configuration.isPressed ? 0.16 : 0))
+            )
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .onHover { hovering = $0 }
+    }
+}

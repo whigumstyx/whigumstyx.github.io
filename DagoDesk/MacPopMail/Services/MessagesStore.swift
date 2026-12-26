@@ -189,6 +189,11 @@ final class MessagesStore: ObservableObject {
         bubbles[bubbleIndex].images[imageIndex] = image
     }
 
+    func replaceBubbleImages(bubbleID: Int64, images: [PlacedImageItem]) {
+        guard let bubbleIndex = bubbles.firstIndex(where: { $0.id == bubbleID }) else { return }
+        bubbles[bubbleIndex].images = images
+    }
+
     func openPrivacySettings() {
         let urls = [
             "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
