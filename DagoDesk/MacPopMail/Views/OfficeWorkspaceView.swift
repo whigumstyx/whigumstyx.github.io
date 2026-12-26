@@ -107,13 +107,20 @@ struct OfficeWorkspaceView: View {
         .background(appearance.themeTemplate.chromeBackground)
     }
 
+    /// A little larger than the document tabs, and still smaller than the top workspace tabs.
+    private var editorTabFontSize: Double {
+        let top = appearance.workspaceTabFontSize
+        let bumped = appearance.browserTabFontSize + 2
+        return min(bumped, max(11, top - 2))
+    }
+
     private func editorTab(_ editor: OfficeEditor) -> some View {
         let active = selected == editor
         let shape = FolderTabShape()
         let darkChrome = appearance.preferredColorScheme == .dark
             || appearance.themeTemplate == .italian
             || appearance.themeTemplate == .tron
-        let outline = Color(red: 0, green: 122 / 255, blue: 1)
+        let outline = Color.white
         let fill: Color = {
             if active {
                 return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
@@ -124,18 +131,18 @@ struct OfficeWorkspaceView: View {
         return Button {
             selectedRaw = editor.rawValue
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: editor.systemImage)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(active ? appearance.mailboxIconColor : Color.secondary)
                 Text(editor.title)
-                    .font(appearance.browserTabFont(weight: active ? .semibold : .regular))
+                    .font(appearance.font(named: appearance.browserTabFontName, size: editorTabFontSize, weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
             }
-            .padding(.leading, FolderTabShape.defaultFlare + 6)
-            .padding(.trailing, FolderTabShape.defaultFlare + 10)
-            .padding(.vertical, 8)
+            .padding(.leading, FolderTabShape.defaultFlare + 8)
+            .padding(.trailing, FolderTabShape.defaultFlare + 12)
+            .padding(.vertical, 9)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
