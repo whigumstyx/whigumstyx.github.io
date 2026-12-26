@@ -90,6 +90,9 @@ struct EmulatorWorkspaceView: View {
         }
         .folderTabRightShadow()
         .overlay {
+            TabBorderLights(paused: !isWorkspaceVisible)
+        }
+        .overlay {
             ImmediateTabClick(stackOrder: system == .atari ? 2 : 1) {
                 selectedRaw = system.rawValue
             }
