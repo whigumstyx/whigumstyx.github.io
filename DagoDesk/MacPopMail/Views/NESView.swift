@@ -68,7 +68,7 @@ struct NESView: View {
                 Button("Close Game") {
                     confirmCloseGame = true
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(!session.hasGame || session.isLoading)
                 .help("Close the current game and return to the Nintendo start screen")
 
@@ -77,7 +77,7 @@ struct NESView: View {
                 } label: {
                     Label("Reload", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.pageURL == nil)
                 .help("Reload the Nintendo emulator")
             }
@@ -149,6 +149,7 @@ struct NESView: View {
             Button("Upload ROM…") {
                 session.chooseROM()
             }
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.pageURL == nil)
         }
         .padding(.leading, 28)

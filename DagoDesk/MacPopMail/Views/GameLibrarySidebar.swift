@@ -190,6 +190,40 @@ final class GameLibraryStore: ObservableObject {
     }
 }
 
+/// Blue emulator-bar button. The border is thicker than a plain text button, and the pointer adds a light fill.
+struct EmulatorBarButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        EmulatorBarButtonBody(configuration: configuration)
+    }
+}
+
+private struct EmulatorBarButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    private let blue = Color(red: 52 / 255, green: 120 / 255, blue: 246 / 255)
+
+    var body: some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(blue)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(blue.opacity(hovering || configuration.isPressed ? 0.22 : 0))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(blue, lineWidth: 2.5)
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .onHover { hovering = $0 }
+    }
+}
+
 /// Sidebar that lists games from a chosen folder. Double-click or drag a game to open it.
 struct GameLibrarySidebar: View {
     @ObservedObject var library: GameLibraryStore

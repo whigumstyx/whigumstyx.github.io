@@ -66,14 +66,14 @@ struct AltirraView: View {
                 Button(session.crtEnabled ? "CRT On" : "CRT") {
                     session.setCRTEnabled(!session.crtEnabled)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.pageURL == nil)
                 .help(session.crtEnabled ? "Turn off the rounded CRT look" : "Turn on the rounded CRT look")
 
                 Button("Close Game") {
                     confirmCloseGame = true
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.pageURL == nil || session.isLoading)
                 .help("Close the current game and return to the Atari start screen")
 
@@ -82,7 +82,7 @@ struct AltirraView: View {
                 } label: {
                     Label("Reload", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.pageURL == nil)
                 .help("Reload the Atari 800XL")
             }
@@ -135,6 +135,7 @@ struct AltirraView: View {
             Button("Upload ROM…") {
                 session.chooseROM()
             }
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.pageURL == nil)
         }
         .padding(.leading, 28)
