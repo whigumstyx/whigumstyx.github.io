@@ -68,6 +68,8 @@ struct WordProcessorView: View {
                 Button("Export to PDF") { session.saveAsPDF() }
                 Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
             }
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
             if let status = session.status {
                 Text(status)
                     .font(appearance.uiFontCaption)
@@ -75,7 +77,7 @@ struct WordProcessorView: View {
                     .lineLimit(1)
             }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(EmulatorBarButtonStyle())
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
@@ -237,10 +239,9 @@ struct WordProcessorView: View {
             Image(systemName: image)
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 26, height: 24)
-                .foregroundStyle(active ? appearance.mailboxIconColor : Color.primary)
                 .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(EmulatorBarButtonStyle())
         .help(help)
     }
 
@@ -273,7 +274,8 @@ struct WordProcessorView: View {
             .padding(.horizontal, 6)
             .frame(height: 24)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(EmulatorBarButtonStyle())
         .help(title)
     }
 }

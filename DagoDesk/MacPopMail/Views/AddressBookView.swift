@@ -316,7 +316,7 @@ struct AddressBookView: View {
                     Image(systemName: "plus")
                         .font(appearance.uiFont.weight(.semibold))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .help("New Contact")
             }
             .padding(.horizontal, 12)

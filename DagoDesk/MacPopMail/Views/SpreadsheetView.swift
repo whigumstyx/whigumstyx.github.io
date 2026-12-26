@@ -142,6 +142,8 @@ struct SpreadsheetView: View {
                 Button("Export to PDF") { session.saveAsPDF() }
                 Button("Export to Word") { session.exportToWord() }
             }
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
             if let status = session.status {
                 Text(status)
                     .font(appearance.uiFontCaption)
@@ -149,7 +151,7 @@ struct SpreadsheetView: View {
                     .lineLimit(1)
             }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(EmulatorBarButtonStyle())
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
@@ -286,7 +288,7 @@ struct SpreadsheetView: View {
             Button("Done") { showFind = false }
             Spacer(minLength: 0)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(EmulatorBarButtonStyle())
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(appearance.themeTemplate.chromeBackground)
@@ -301,10 +303,9 @@ struct SpreadsheetView: View {
             Image(systemName: image)
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 26, height: 24)
-                .foregroundStyle(active ? appearance.mailboxIconColor : Color.primary)
                 .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(EmulatorBarButtonStyle())
         .help(help)
     }
 
@@ -360,7 +361,8 @@ struct SpreadsheetView: View {
                 Image(systemName: "chevron.down")
                     .font(appearance.uiFontCaption.weight(.semibold))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
             .fixedSize()
             .help("Insert a function")
             Text("=")
@@ -383,7 +385,7 @@ struct SpreadsheetView: View {
                     .strokeBorder(Color.black.opacity(0.22), lineWidth: 1)
             )
             Button("Enter") { session.commitFormula() }
-                .buttonStyle(.bordered)
+                .buttonStyle(EmulatorBarButtonStyle())
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -681,7 +683,8 @@ struct SpreadsheetView: View {
             .padding(.horizontal, 6)
             .frame(height: 24)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(EmulatorBarButtonStyle())
         .help(title)
     }
 

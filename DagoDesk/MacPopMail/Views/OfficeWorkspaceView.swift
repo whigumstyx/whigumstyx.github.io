@@ -221,8 +221,7 @@ struct OfficeWorkspaceView: View {
                         .textFieldStyle(.roundedBorder)
                         .font(appearance.rightSidebarFont())
                     Button("Folder…") { library.chooseFolder() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(EmulatorBarButtonStyle())
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 8)
@@ -850,14 +849,13 @@ struct OfficeSaveArea: View {
                 .lineLimit(1)
                 .help((usesDocumentsFolder ? folder.documentsFolderURL : folder.folderURL)?.path ?? "Choose the folder Save should use")
             Button("Folder…") { folder.chooseFolder() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(EmulatorBarButtonStyle())
             Spacer(minLength: 8)
             Button("Save", action: save)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(!canSave)
             Button("Save As…", action: saveAs)
-                .buttonStyle(.bordered)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(!canSave)
         }
         .padding(.horizontal, 14)

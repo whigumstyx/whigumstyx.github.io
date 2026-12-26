@@ -1438,18 +1438,7 @@ struct BrowserView: View {
 
             addressField(bridge: bridge)
 
-            Button(action: submitAddress) {
-                Text("Go")
-                    .font(appearance.browserFont.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(height: 28)
-                    .background(
-                        Color(red: 0, green: 122 / 255, blue: 1),
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    )
-            }
-            .buttonStyle(.plain)
+            Button("Go", action: submitAddress)
             .frame(height: Self.navChromeHitSize)
             .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .opacity(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
@@ -1467,6 +1456,8 @@ struct BrowserView: View {
                 Image(systemName: "ellipsis.circle")
                     .frame(width: 28, height: 28)
             }
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
             .frame(height: Self.navChromeHitSize)
             .help("Browser menu")
             .menuIndicator(.hidden)
@@ -1477,7 +1468,7 @@ struct BrowserView: View {
                     .padding(.leading, 2)
             }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(EmulatorBarButtonStyle())
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)

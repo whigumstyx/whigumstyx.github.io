@@ -61,7 +61,7 @@ struct MapWorkspaceView: View {
                 .onSubmit { goToSearch() }
 
             Button("Go") { goToSearch() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.isGeocoding)
 
             if let status = session.statusMessage {

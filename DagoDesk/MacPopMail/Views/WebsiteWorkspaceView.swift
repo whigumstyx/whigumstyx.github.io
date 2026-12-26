@@ -35,7 +35,7 @@ struct WebsiteWorkspaceView: View {
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(!bridge.canGoBack)
             .help("Back")
 
@@ -91,7 +91,7 @@ struct WebsiteWorkspaceView: View {
                     systemImage: bridge.isLoading ? "xmark" : "arrow.clockwise"
                 )
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help(bridge.isLoading ? "Stop loading" : "Reload website")
         }
         .padding(.horizontal, 14)

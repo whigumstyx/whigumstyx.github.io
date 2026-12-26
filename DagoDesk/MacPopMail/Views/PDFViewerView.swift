@@ -228,20 +228,22 @@ struct PDFViewerPane: View {
             Spacer(minLength: 8)
 
             Button("Open…") { PDFTabStore.shared.openFromPanel() }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
 
             Button("Save") { session.save() }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.document == nil)
 
             Button("Save As…") { session.saveAs() }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.document == nil)
 
             Menu("Export") {
                 Button("Export to Word") { session.exportToWord() }
                 Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
             }
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.document == nil)
 
             Button {
@@ -249,7 +251,7 @@ struct PDFViewerPane: View {
             } label: {
                 Image(systemName: "chevron.up")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(!session.canGoToPreviousPage)
             .help("Previous page")
 
@@ -263,7 +265,7 @@ struct PDFViewerPane: View {
             } label: {
                 Image(systemName: "chevron.down")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(!session.canGoToNextPage)
             .help("Next page")
 
@@ -272,7 +274,7 @@ struct PDFViewerPane: View {
             } label: {
                 Image(systemName: "minus.magnifyingglass")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.document == nil)
             .help("Zoom out")
 
@@ -281,12 +283,12 @@ struct PDFViewerPane: View {
             } label: {
                 Image(systemName: "plus.magnifyingglass")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.document == nil)
             .help("Zoom in")
 
             Button("Fit") { session.fitPage() }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.document == nil)
                 .help("Fit the page in the window")
         }
@@ -320,7 +322,7 @@ struct PDFViewerPane: View {
             Spacer(minLength: 8)
 
             Button("Rotate") { session.rotateCurrentPage() }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.document == nil)
                 .help("Rotate the current page")
 
@@ -328,7 +330,7 @@ struct PDFViewerPane: View {
                 pendingDeleteIndex = session.pageIndex
                 confirmDeletePage = true
             }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(!session.canDeletePage)
                 .help("Delete the current page")
 
@@ -358,7 +360,7 @@ struct PDFViewerPane: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
             Button("Open PDF…") { PDFTabStore.shared.openFromPanel() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(EmulatorBarButtonStyle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

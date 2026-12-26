@@ -36,7 +36,7 @@ struct CalculatorView: View {
                 } label: {
                     Label("Reload", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(bridge.isLoading)
                 .help("Reload calculator")
             }

@@ -81,7 +81,7 @@ struct AudioEditorView: View {
             } label: {
                 Label("Import…", systemImage: "plus")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help("Add audio files, or the audio track from a video, as tracks")
 
             Button {
@@ -89,7 +89,7 @@ struct AudioEditorView: View {
             } label: {
                 Label("Export…", systemImage: "square.and.arrow.up")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.tracks.isEmpty || session.isExporting)
             .help("Export the mix to an audio file, with an option to send a copy to the Video Editor")
         }
@@ -112,7 +112,7 @@ struct AudioEditorView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help("Go to start")
 
             Button {
@@ -122,7 +122,7 @@ struct AudioEditorView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.tracks.isEmpty)
             .help("Stop")
 
@@ -133,7 +133,7 @@ struct AudioEditorView: View {
                     .font(.system(size: 32, weight: .semibold))
                     .frame(width: 56, height: 56)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.tracks.isEmpty)
             .help(session.isPlaying ? "Pause (Space)" : "Play (Space)")
 
@@ -144,7 +144,7 @@ struct AudioEditorView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help("Go to end")
 
             EditorDigitalTimeText(text: AudioEditorSession.formatTime(session.playhead))
@@ -184,7 +184,7 @@ struct AudioEditorView: View {
             } label: {
                 Label("Split", systemImage: "scissors")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.selectedTrackID == nil)
             .help("Split the selected waveform at the playhead")
 
@@ -193,7 +193,7 @@ struct AudioEditorView: View {
             } label: {
                 Label("Delete", systemImage: "trash")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.selectedTrackID == nil)
             .help("Remove the selected track")
         }
@@ -227,7 +227,7 @@ struct AudioEditorView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Button("Import…") { session.importAudio() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(EmulatorBarButtonStyle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(24)

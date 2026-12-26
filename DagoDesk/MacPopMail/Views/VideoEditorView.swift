@@ -104,7 +104,7 @@ struct VideoEditorView: View {
             } label: {
                 Label("Import…", systemImage: "plus")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help("Add video or audio clips to the project bin")
 
             Button {
@@ -112,7 +112,7 @@ struct VideoEditorView: View {
             } label: {
                 Label("Export…", systemImage: "square.and.arrow.up")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.timeline.isEmpty || session.isExporting)
             .help("Render the timeline to a movie file")
         }
@@ -151,7 +151,7 @@ struct VideoEditorView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     Button("Import Media…") { session.importMedia() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(EmulatorBarButtonStyle())
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(16)
@@ -197,7 +197,7 @@ struct VideoEditorView: View {
                     } label: {
                         Label("Add to Timeline", systemImage: "plus.rectangle.on.rectangle")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(EmulatorBarButtonStyle())
                     .disabled(session.selectedBinID == nil)
 
                     Spacer(minLength: 0)
@@ -209,7 +209,7 @@ struct VideoEditorView: View {
                     } label: {
                         Image(systemName: "trash")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(EmulatorBarButtonStyle())
                     .disabled(session.selectedBinID == nil)
                 }
                 .padding(10)
@@ -279,7 +279,7 @@ struct VideoEditorView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help("Go to start")
 
             Button {
@@ -289,7 +289,7 @@ struct VideoEditorView: View {
                     .font(.system(size: 32, weight: .semibold))
                     .frame(width: 56, height: 56)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.timeline.isEmpty)
             .help(session.isPlaying ? "Pause (Space)" : "Play (Space)")
 
@@ -300,7 +300,7 @@ struct VideoEditorView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help("Go to end")
 
             EditorDigitalTimeText(text: VideoEditorSession.formatTime(session.playhead))
@@ -319,7 +319,7 @@ struct VideoEditorView: View {
             } label: {
                 Label("Split", systemImage: "scissors")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.timeline.isEmpty)
             .help("Split the clip under the playhead")
 
@@ -328,7 +328,7 @@ struct VideoEditorView: View {
             } label: {
                 Label("Delete", systemImage: "trash")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.selectedTimelineID == nil)
             .help("Remove the selected timeline clip")
 
@@ -337,7 +337,7 @@ struct VideoEditorView: View {
             } label: {
                 Image(systemName: "arrow.up")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.selectedTimelineID == nil)
             .help("Move this channel up")
 
@@ -346,7 +346,7 @@ struct VideoEditorView: View {
             } label: {
                 Image(systemName: "arrow.down")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.selectedTimelineID == nil)
             .help("Move this channel down")
         }
@@ -385,7 +385,7 @@ struct VideoEditorView: View {
                 } label: {
                     Image(systemName: "minus.magnifyingglass")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(timelineZoom <= 1.001)
                 .help("Contract the timeline")
 
@@ -394,7 +394,7 @@ struct VideoEditorView: View {
                 } label: {
                     Image(systemName: "plus.magnifyingglass")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(timelineZoom >= 32)
                 .help("Expand the timeline")
 

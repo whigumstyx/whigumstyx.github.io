@@ -251,9 +251,7 @@ struct CalendarView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
-            // Same bordered “tab” look as Import Calendar — dark fill, accent label; keep rounded shape.
-            .buttonStyle(.bordered)
-            .tint(accentBlue)
+            .buttonStyle(EmulatorBarButtonStyle())
             .padding(.horizontal, 12)
             .padding(.top, 12)
             .padding(.bottom, 6)
@@ -266,7 +264,7 @@ struct CalendarView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(EmulatorBarButtonStyle())
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .help("Import .ics / .ical / .vcs invites sent by others")
@@ -574,7 +572,7 @@ struct CalendarView: View {
                     .frame(height: CGFloat(appearance.calendarSelectedDateFontSize))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help("Previous")
 
             Button { step(1) } label: {
@@ -583,7 +581,7 @@ struct CalendarView: View {
                     .frame(height: CGFloat(appearance.calendarSelectedDateFontSize))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(EmulatorBarButtonStyle())
             .help("Next")
 
             // Always tracks the selected day (Month / Week / Day / Multiweek).
@@ -619,8 +617,7 @@ struct CalendarView: View {
             }
 
             Button("Today") { calendarStore.goToToday() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(EmulatorBarButtonStyle())
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

@@ -212,7 +212,7 @@ enum EmulatorFullScreen {
     }
 }
 
-/// Blue emulator-bar button. The border is thicker than a plain text button, and the pointer adds a light fill.
+/// Blue bar button. The border is thicker than a plain text button, and the pointer adds a light fill.
 struct EmulatorBarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         EmulatorBarButtonBody(configuration: configuration)
@@ -284,7 +284,7 @@ struct GameLibrarySidebar: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(library.folderURL == nil)
                 .help("Refresh the game list")
             }
@@ -295,6 +295,7 @@ struct GameLibrarySidebar: View {
             Button("Choose Folder…") {
                 library.chooseFolder()
             }
+            .buttonStyle(EmulatorBarButtonStyle())
             .padding(.horizontal, 12)
 
             Text(library.folderName)
