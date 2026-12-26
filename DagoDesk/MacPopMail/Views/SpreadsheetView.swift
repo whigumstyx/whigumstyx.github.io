@@ -42,13 +42,17 @@ struct SpreadsheetView: View {
         }
         .onAppear {
             openPendingSheet()
-            if isWorkspaceVisible { cellEditorFocused = true }
+            focusCellEditor()
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
-            cellEditorFocused = visible
+            if visible {
+                focusCellEditor()
+            } else {
+                cellEditorFocused = false
+            }
         }
         .onChange(of: session.selectedAddress) { _, _ in
-            if isWorkspaceVisible { cellEditorFocused = true }
+            focusCellEditor()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSheetFile)) { note in
             if openPendingSheet() { return }
@@ -349,6 +353,7 @@ struct SpreadsheetView: View {
                     .font(cellFont(style))
                     .foregroundStyle(textColor ?? Color.black)
                     .focused($cellEditorFocused)
+                    .id(session.selectedAddress)
                     .onSubmit { session.moveSelection(rowDelta: 1, columnDelta: 0) }
                     .onKeyPress(.tab) {
                         session.moveSelection(rowDelta: 0, columnDelta: 1)
@@ -385,8 +390,17 @@ struct SpreadsheetView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 session.select(row: row, column: column)
-                cellEditorFocused = true
+                focusCellEditor()
             }
+    }
+
+    /// The selected cell gets a new editor after an arrow move, so focus has to be set again.
+    private func focusCellEditor() {
+        guard isWorkspaceVisible else { return }
+        cellEditorFocused = false
+        DispatchQueue.main.async {
+            cellEditorFocused = true
+        }
     }
 
     private static let textSwatches: [(String, Color)] = [
