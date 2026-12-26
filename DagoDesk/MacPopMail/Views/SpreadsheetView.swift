@@ -8,7 +8,7 @@ struct SpreadsheetView: View {
     var isWorkspaceVisible: Bool = true
 
     @EnvironmentObject private var appearance: AppearanceSettings
-    @StateObject private var session = SpreadsheetSession()
+    @ObservedObject var session: SpreadsheetSession
     @State private var dropTargeted = false
     @State private var showFind = false
     @State private var findText = ""
@@ -42,7 +42,7 @@ struct SpreadsheetView: View {
         }
         .opacity(isWorkspaceVisible ? 1 : 1)
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            session.openDropped(providers)
+            OfficeDocumentStore.shared.openDropped(providers)
         }
         .onAppear {
             OfficeSaveFolder.shared.restore()
@@ -62,15 +62,14 @@ struct SpreadsheetView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSheetFile)) { note in
             if openPendingSheet() { return }
             guard let path = note.userInfo?["path"] as? String else { return }
-            if session.fileURL?.path == path { return }
-            session.open(url: URL(fileURLWithPath: path))
+            OfficeDocumentStore.shared.openSheet(URL(fileURLWithPath: path))
         }
     }
 
     @discardableResult
     private func openPendingSheet() -> Bool {
         guard let url = OfficeOpenRequest.shared.take(for: .spreadsheet) else { return false }
-        session.open(url: url)
+        OfficeDocumentStore.shared.openSheet(url)
         return true
     }
 
@@ -87,9 +86,9 @@ struct SpreadsheetView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button("New") { session.newSheet() }
+            Button("New") { OfficeDocumentStore.shared.addSheet() }
                 .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
-            Button("Open…") { session.openFromPanel() }
+            Button("Open…") { OfficeDocumentStore.shared.openSheetFromPanel() }
             Button("Save") { session.save() }
                 .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
             Button("Save As…") { session.saveAs() }
@@ -123,8 +122,8 @@ struct SpreadsheetView: View {
     private var standardToolRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
-                toolButton("doc.badge.plus", "New") { session.newSheet() }
-                toolButton("folder", "Open") { session.openFromPanel() }
+                toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addSheet() }
+                toolButton("folder", "Open") { OfficeDocumentStore.shared.openSheetFromPanel() }
                 toolButton("square.and.arrow.down", "Save") { session.save() }
                 toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
                 toolButton("printer", "Print") { session.printSheet() }

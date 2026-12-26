@@ -7,7 +7,7 @@ struct WordProcessorView: View {
     var isWorkspaceVisible: Bool = true
 
     @EnvironmentObject private var appearance: AppearanceSettings
-    @StateObject private var session = WordProcessorSession()
+    @ObservedObject var session: WordProcessorSession
     @State private var dropTargeted = false
     @State private var highlightColor = Color.yellow
 
@@ -31,7 +31,7 @@ struct WordProcessorView: View {
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            session.openDropped(providers)
+            OfficeDocumentStore.shared.openDropped(providers)
         }
         .onAppear {
             OfficeSaveFolder.shared.restore()
@@ -40,8 +40,7 @@ struct WordProcessorView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenWordFile)) { note in
             if openPendingWord() { return }
             guard let path = note.userInfo?["path"] as? String else { return }
-            if session.fileURL?.path == path { return }
-            session.open(url: URL(fileURLWithPath: path))
+            OfficeDocumentStore.shared.openWord(URL(fileURLWithPath: path))
         }
     }
 
@@ -58,9 +57,9 @@ struct WordProcessorView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button("New") { session.newDocument() }
+            Button("New") { OfficeDocumentStore.shared.addWord() }
                 .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
-            Button("Open…") { session.openFromPanel() }
+            Button("Open…") { OfficeDocumentStore.shared.openWordFromPanel() }
             Button("Save") { session.save() }
                 .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
             Button("Save As…") { session.saveAs() }
@@ -94,8 +93,8 @@ struct WordProcessorView: View {
     private var standardToolRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
-                toolButton("doc.badge.plus", "New") { session.newDocument() }
-                toolButton("folder", "Open") { session.openFromPanel() }
+                toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addWord() }
+                toolButton("folder", "Open") { OfficeDocumentStore.shared.openWordFromPanel() }
                 toolButton("square.and.arrow.down", "Save") { session.save() }
                 toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
                 toolButton("printer", "Print") { session.printDocument() }
@@ -229,7 +228,7 @@ struct WordProcessorView: View {
     @discardableResult
     private func openPendingWord() -> Bool {
         guard let url = OfficeOpenRequest.shared.take(for: .word) else { return false }
-        session.open(url: url)
+        OfficeDocumentStore.shared.openWord(url)
         return true
     }
 
@@ -302,6 +301,12 @@ final class WordProcessorSession: ObservableObject {
     private var pendingText: NSAttributedString?
     private var copiedFormat: [NSAttributedString.Key: Any]?
     private var formatPainterActive = false
+
+    func stashText() {
+        guard let textView else { return }
+        pendingText = textView.attributedString()
+        self.textView = nil
+    }
 
     func attach(_ textView: NSTextView) {
         self.textView = textView

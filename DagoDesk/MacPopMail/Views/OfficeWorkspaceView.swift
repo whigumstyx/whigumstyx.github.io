@@ -10,6 +10,7 @@ struct OfficeWorkspaceView: View {
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var library = OfficeFileLibrary()
+    @ObservedObject private var documents = OfficeDocumentStore.shared
     @AppStorage("dagomail.office.selectedEditor") private var selectedRaw = OfficeEditor.word.rawValue
     @AppStorage("dagomail.office.filesColumnExpanded") private var filesExpanded = true
     @State private var columnWidth: CGFloat = 240
@@ -39,15 +40,25 @@ struct OfficeWorkspaceView: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 editorTabBar
+                OfficeDocumentTabBar(store: documents, editor: selected)
+                    .id(documents.selectedWordID.uuidString + documents.selectedSheetID.uuidString + documents.activeWord.fileName + documents.activeSheet.fileName)
                 ZStack {
-                    WordProcessorView(isWorkspaceVisible: isWorkspaceVisible && selected == .word)
-                        .opacity(selected == .word ? 1 : 0)
-                        .allowsHitTesting(selected == .word)
-                        .accessibilityHidden(selected != .word)
-                    SpreadsheetView(isWorkspaceVisible: isWorkspaceVisible && selected == .spreadsheet)
-                        .opacity(selected == .spreadsheet ? 1 : 0)
-                        .allowsHitTesting(selected == .spreadsheet)
-                        .accessibilityHidden(selected != .spreadsheet)
+                    WordProcessorView(
+                        session: documents.activeWord,
+                        isWorkspaceVisible: isWorkspaceVisible && selected == .word
+                    )
+                    .id(documents.selectedWordID)
+                    .opacity(selected == .word ? 1 : 0)
+                    .allowsHitTesting(selected == .word)
+                    .accessibilityHidden(selected != .word)
+                    SpreadsheetView(
+                        session: documents.activeSheet,
+                        isWorkspaceVisible: isWorkspaceVisible && selected == .spreadsheet
+                    )
+                    .id(documents.selectedSheetID)
+                    .opacity(selected == .spreadsheet ? 1 : 0)
+                    .allowsHitTesting(selected == .spreadsheet)
+                    .accessibilityHidden(selected != .spreadsheet)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -297,11 +308,11 @@ struct OfficeWorkspaceView: View {
     private func openFile(_ url: URL) {
         let editor = OfficeFileKind.editor(for: url)
         selectedRaw = editor.rawValue
-        NotificationCenter.default.post(
-            name: editor == .word ? .dagoMailOpenWordFile : .dagoMailOpenSheetFile,
-            object: nil,
-            userInfo: ["path": url.path]
-        )
+        if editor == .word {
+            documents.openWord(url)
+        } else {
+            documents.openSheet(url)
+        }
     }
 
     private func openPendingFile() {
@@ -786,7 +797,7 @@ enum OfficePDFExport {
             if accessed { url.stopAccessingSecurityScopedResource() }
             return
         }
-        PDFViewerSession.shared.open(url: url)
+        PDFTabStore.shared.open(url: url)
         NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
         if accessed { url.stopAccessingSecurityScopedResource() }
     }
@@ -944,7 +955,7 @@ enum OfficeExport {
             return
         }
         if contentType == .pdf {
-            PDFViewerSession.shared.open(url: url)
+            PDFTabStore.shared.open(url: url)
             NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
         } else {
             _ = OfficeOpening.open(url)
@@ -992,5 +1003,462 @@ enum OfficeExport {
             return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
         return value
+    }
+}
+
+/// One open PDF and the session that holds it.
+struct PDFTab: Identifiable {
+    let id: UUID
+    let session: PDFViewerSession
+}
+
+/// Open PDF tabs. Opening a PDF selects its tab or adds a new one.
+@MainActor
+final class PDFTabStore: ObservableObject {
+    static let shared = PDFTabStore()
+
+    @Published private(set) var tabs: [PDFTab]
+    @Published var selectedID: UUID
+
+    var active: PDFViewerSession {
+        tabs.first(where: { $0.id == selectedID })?.session ?? tabs[0].session
+    }
+
+    private init() {
+        let session = PDFViewerSession()
+        let tab = PDFTab(id: UUID(), session: session)
+        tabs = [tab]
+        selectedID = tab.id
+    }
+
+    func select(_ id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        selectedID = id
+    }
+
+    func addBlank() {
+        if active.document == nil {
+            active.newBlankDocument()
+            objectWillChange.send()
+            return
+        }
+        let session = PDFViewerSession()
+        session.newBlankDocument()
+        let tab = PDFTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+    }
+
+    func open(url: URL) {
+        if let existing = tabs.first(where: { $0.session.fileURL?.standardizedFileURL == url.standardizedFileURL }) {
+            selectedID = existing.id
+            return
+        }
+        if active.document == nil {
+            active.open(url: url)
+            objectWillChange.send()
+            return
+        }
+        let session = PDFViewerSession()
+        session.open(url: url)
+        let tab = PDFTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+    }
+
+    func openFromPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Choose a PDF to open"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        open(url: url)
+    }
+
+    func openDropped(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+            guard let url else { return }
+            DispatchQueue.main.async {
+                self.open(url: url)
+            }
+        }
+        return true
+    }
+
+    func close(_ id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let session = tabs[index].session
+        if session.isDirty {
+            session.save()
+            if session.isDirty { return }
+        }
+        tabs.remove(at: index)
+        if tabs.isEmpty {
+            let session = PDFViewerSession()
+            let tab = PDFTab(id: UUID(), session: session)
+            tabs = [tab]
+            selectedID = tab.id
+        } else if selectedID == id {
+            selectedID = tabs[min(index, tabs.count - 1)].id
+        }
+    }
+}
+
+/// One open Word document or spreadsheet.
+struct OfficeDocumentTab: Identifiable {
+    let id: UUID
+    let editor: OfficeEditor
+    let word: WordProcessorSession?
+    let sheet: SpreadsheetSession?
+}
+
+/// Open document and spreadsheet tabs.
+@MainActor
+final class OfficeDocumentStore: ObservableObject {
+    static let shared = OfficeDocumentStore()
+
+    @Published private(set) var wordTabs: [OfficeDocumentTab]
+    @Published private(set) var sheetTabs: [OfficeDocumentTab]
+    @Published var selectedWordID: UUID
+    @Published var selectedSheetID: UUID
+
+    var activeWord: WordProcessorSession {
+        wordTabs.first(where: { $0.id == selectedWordID })?.word ?? wordTabs[0].word!
+    }
+
+    var activeSheet: SpreadsheetSession {
+        sheetTabs.first(where: { $0.id == selectedSheetID })?.sheet ?? sheetTabs[0].sheet!
+    }
+
+    private init() {
+        let word = OfficeDocumentTab(id: UUID(), editor: .word, word: WordProcessorSession(), sheet: nil)
+        let sheet = OfficeDocumentTab(id: UUID(), editor: .spreadsheet, word: nil, sheet: SpreadsheetSession())
+        wordTabs = [word]
+        sheetTabs = [sheet]
+        selectedWordID = word.id
+        selectedSheetID = sheet.id
+    }
+
+    func addWord() {
+        activeWord.stashText()
+        let tab = OfficeDocumentTab(id: UUID(), editor: .word, word: WordProcessorSession(), sheet: nil)
+        wordTabs.append(tab)
+        selectedWordID = tab.id
+    }
+
+    func addSheet() {
+        let tab = OfficeDocumentTab(id: UUID(), editor: .spreadsheet, word: nil, sheet: SpreadsheetSession())
+        sheetTabs.append(tab)
+        selectedSheetID = tab.id
+    }
+
+    func selectWord(_ id: UUID) {
+        guard id != selectedWordID else { return }
+        activeWord.stashText()
+        selectedWordID = id
+    }
+
+    func selectSheet(_ id: UUID) {
+        selectedSheetID = id
+    }
+
+    func openWord(_ url: URL) {
+        if let existing = wordTabs.first(where: { $0.word?.fileURL?.standardizedFileURL == url.standardizedFileURL }) {
+            selectWord(existing.id)
+            return
+        }
+        if activeWord.fileURL == nil && !activeWord.isDirty {
+            activeWord.open(url: url)
+            objectWillChange.send()
+            return
+        }
+        addWord()
+        activeWord.open(url: url)
+        objectWillChange.send()
+    }
+
+    func openSheet(_ url: URL) {
+        if let existing = sheetTabs.first(where: { $0.sheet?.fileURL?.standardizedFileURL == url.standardizedFileURL }) {
+            selectedSheetID = existing.id
+            return
+        }
+        if activeSheet.fileURL == nil && !activeSheet.isDirty {
+            activeSheet.open(url: url)
+            objectWillChange.send()
+            return
+        }
+        addSheet()
+        activeSheet.open(url: url)
+        objectWillChange.send()
+    }
+
+    func openWordFromPanel() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Choose a document"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openWord(url)
+    }
+
+    func openSheetFromPanel() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Choose a spreadsheet"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openSheet(url)
+    }
+
+    func openDropped(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+            guard let url else { return }
+            DispatchQueue.main.async {
+                if OfficeFileKind.editor(for: url) == .word {
+                    self.openWord(url)
+                } else {
+                    self.openSheet(url)
+                }
+            }
+        }
+        return true
+    }
+
+    func closeWord(_ id: UUID) {
+        guard let index = wordTabs.firstIndex(where: { $0.id == id }), let session = wordTabs[index].word else { return }
+        session.stashText()
+        if session.isDirty {
+            session.save()
+            if session.isDirty { return }
+        }
+        wordTabs.remove(at: index)
+        if wordTabs.isEmpty {
+            addWord()
+        } else if selectedWordID == id {
+            selectedWordID = wordTabs[min(index, wordTabs.count - 1)].id
+        }
+    }
+
+    func closeSheet(_ id: UUID) {
+        guard let index = sheetTabs.firstIndex(where: { $0.id == id }), let session = sheetTabs[index].sheet else { return }
+        if session.isDirty {
+            session.save()
+            if session.isDirty { return }
+        }
+        sheetTabs.remove(at: index)
+        if sheetTabs.isEmpty {
+            addSheet()
+        } else if selectedSheetID == id {
+            selectedSheetID = sheetTabs[min(index, sheetTabs.count - 1)].id
+        }
+    }
+}
+
+/// Blue folder tabs for open PDFs, with Add New Document at the end.
+struct PDFDocumentTabBar: View {
+    @ObservedObject var tabs: PDFTabStore
+    @ObservedObject private var active: PDFViewerSession
+
+    init(tabs: PDFTabStore) {
+        self.tabs = tabs
+        _active = ObservedObject(wrappedValue: tabs.active)
+    }
+
+    var body: some View {
+        DocumentTabBar(
+            items: tabs.tabs.map { tab in
+                DocumentTabItem(
+                    id: tab.id,
+                    title: tab.session.fileName.isEmpty ? "Untitled PDF" : tab.session.fileName,
+                    systemImage: "doc.richtext"
+                )
+            },
+            selectedID: tabs.selectedID,
+            onSelect: { tabs.select($0) },
+            onClose: { tabs.close($0) },
+            onAdd: { tabs.addBlank() }
+        )
+        .id(active.fileName + (active.isDirty ? "-edited" : ""))
+    }
+}
+
+/// Blue folder tabs for the open documents or spreadsheets.
+struct OfficeDocumentTabBar: View {
+    @ObservedObject var store: OfficeDocumentStore
+    var editor: OfficeEditor
+
+    var body: some View {
+        let tabs = editor == .word ? store.wordTabs : store.sheetTabs
+        let selected = editor == .word ? store.selectedWordID : store.selectedSheetID
+        DocumentTabBar(
+            items: tabs.map { tab in
+                let name = editor == .word ? (tab.word?.fileName ?? "Untitled") : (tab.sheet?.fileName ?? "Untitled")
+                return DocumentTabItem(
+                    id: tab.id,
+                    title: name,
+                    systemImage: editor.systemImage
+                )
+            },
+            selectedID: selected,
+            onSelect: { id in
+                if editor == .word {
+                    store.selectWord(id)
+                } else {
+                    store.selectSheet(id)
+                }
+            },
+            onClose: { id in
+                if editor == .word {
+                    store.closeWord(id)
+                } else {
+                    store.closeSheet(id)
+                }
+            },
+            onAdd: {
+                if editor == .word {
+                    store.addWord()
+                } else {
+                    store.addSheet()
+                }
+            }
+        )
+    }
+}
+
+struct DocumentTabItem: Identifiable {
+    var id: UUID
+    var title: String
+    var systemImage: String
+}
+
+/// Folder tabs in the same blue outline as the Browser page tabs.
+struct DocumentTabBar: View {
+    var items: [DocumentTabItem]
+    var selectedID: UUID?
+    var onSelect: (UUID) -> Void
+    var onClose: (UUID) -> Void
+    var onAdd: () -> Void
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    documentTab(item, index: index)
+                        .zIndex(Double(items.count - index))
+                }
+                addTab
+                    .zIndex(0.5)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 10)
+            .padding(.top, 8)
+        }
+        .frame(height: max(44, CGFloat(appearance.browserTabFontSize) + 31))
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private func documentTab(_ item: DocumentTabItem, index: Int) -> some View {
+        let selected = item.id == selectedID
+        let shape = FolderTabShape()
+        let outline = Color(red: 0, green: 122 / 255, blue: 1)
+        let darkChrome = appearance.preferredColorScheme == .dark
+            || appearance.themeTemplate == .italian
+            || appearance.themeTemplate == .tron
+        return HStack(spacing: 6) {
+            Button {
+                onSelect(item.id)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: item.systemImage)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(selected ? appearance.mailboxIconColor : Color.secondary)
+                    Text(item.title)
+                        .font(appearance.browserTabFont(weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
+                        .lineLimit(1)
+                        .frame(maxWidth: 140, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if items.count > 1 {
+                Button {
+                    onClose(item.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close tab")
+            }
+        }
+        .padding(.leading, FolderTabShape.defaultFlare + 6)
+        .padding(.trailing, FolderTabShape.defaultFlare + 10)
+        .padding(.vertical, 8)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(selected ? Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3) : Color.primary.opacity(0.1 / 3))
+                if selected {
+                    shape.fill(outline.opacity(darkChrome ? 0.14 / 3 : 0.1 / 3))
+                }
+                FolderTabOutline()
+                    .stroke(
+                        selected ? outline : outline.opacity(0.82),
+                        style: StrokeStyle(lineWidth: selected ? 2.25 : 1.5, lineCap: .round, lineJoin: .round)
+                    )
+            }
+        }
+        .folderTabRightShadow()
+        .help(item.title)
+        .overlay {
+            ImmediateTabClick(stackOrder: Double(items.count - index)) {
+                onSelect(item.id)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var addTab: some View {
+        let shape = FolderTabShape()
+        return Button(action: onAdd) {
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.secondary)
+                Text("Add New Document")
+                    .font(appearance.browserTabFont)
+                    .lineLimit(1)
+                    .foregroundStyle(Color.primary.opacity(0.85))
+            }
+            .padding(.leading, FolderTabShape.defaultFlare + 6)
+            .padding(.trailing, FolderTabShape.defaultFlare + 10)
+            .padding(.vertical, 8)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(Color.primary.opacity(0.08 / 3))
+                shape.stroke(appearance.themeTemplate.hairline.opacity(0.75), lineWidth: 1)
+            }
+        }
+        .folderTabRightShadow()
+        .help("Add New Document")
     }
 }

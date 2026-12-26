@@ -41,13 +41,28 @@ enum PDFEditTool: String, CaseIterable, Identifiable {
     }
 }
 
-/// PDF workspace: open a file, read it, mark it up, fill forms, and save the edits.
+/// PDF workspace with a blue tab for each open PDF.
 struct PDFViewerView: View {
+    var isWorkspaceVisible: Bool = true
+
+    @ObservedObject private var tabs = PDFTabStore.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PDFDocumentTabBar(tabs: tabs)
+            PDFViewerPane(session: tabs.active, isWorkspaceVisible: isWorkspaceVisible)
+                .id(tabs.selectedID)
+        }
+    }
+}
+
+/// PDF reader and markup for one tab.
+struct PDFViewerPane: View {
     var isWorkspaceVisible: Bool = true
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @Environment(\.windowContentWidth) private var windowContentWidth
-    @ObservedObject private var session = PDFViewerSession.shared
+    @ObservedObject var session: PDFViewerSession
 
     @AppStorage(ColumnLayoutStorage.pdfPagesWidthKey) private var pageSidebarWidthStorage = ColumnLayoutStorage.pdfPagesDefault
     @AppStorage("dagomail.pdf.pageSidebarExpanded") private var pageSidebarExpanded = true
@@ -149,7 +164,7 @@ struct PDFViewerView: View {
             session.noteFormEdit(from: notification.object)
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            session.openDroppedProviders(providers)
+            PDFTabStore.shared.openDropped(providers)
         }
         .sheet(isPresented: $showTextSheet) {
             textSheet
@@ -198,7 +213,7 @@ struct PDFViewerView: View {
 
             Spacer(minLength: 8)
 
-            Button("Open…") { session.openFromPanel() }
+            Button("Open…") { PDFTabStore.shared.openFromPanel() }
                 .buttonStyle(.borderless)
 
             Button("Save") { session.save() }
@@ -328,7 +343,7 @@ struct PDFViewerView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
-            Button("Open PDF…") { session.openFromPanel() }
+            Button("Open PDF…") { PDFTabStore.shared.openFromPanel() }
                 .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -672,7 +687,7 @@ enum PDFOpening {
     }
 
     private static func reveal(_ url: URL) {
-        PDFViewerSession.shared.open(url: url)
+        PDFTabStore.shared.open(url: url)
         NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
     }
 
@@ -717,7 +732,7 @@ enum PDFOpening {
 }
 
 final class PDFViewerSession: ObservableObject {
-    static let shared = PDFViewerSession()
+    static var shared: PDFViewerSession { PDFTabStore.shared.active }
 
     @Published var document: PDFDocument?
     @Published var fileName = ""
@@ -762,6 +777,31 @@ final class PDFViewerSession: ObservableObject {
     var canGoToPreviousPage: Bool { document != nil && pageIndex > 0 }
     var canGoToNextPage: Bool { document != nil && pageIndex + 1 < pageCount }
     var canDeletePage: Bool { document != nil && pageCount > 1 }
+
+    func newBlankDocument() {
+        if isDirty {
+            save()
+            if isDirty { return }
+        }
+        stopAccessing()
+        let document = PDFDocument()
+        let page = PDFPage()
+        page.setBounds(CGRect(x: 0, y: 0, width: 612, height: 792), for: .mediaBox)
+        document.insert(page, at: 0)
+        self.document = document
+        fileURL = nil
+        fileName = "Untitled.pdf"
+        pageCount = 1
+        pageIndex = 0
+        pageRevision += 1
+        thumbnailCache.removeAll()
+        isDirty = false
+        tool = .select
+        pdfView?.document = document
+        pdfView?.autoScales = true
+        setStatus("New PDF.", error: false)
+        refreshPageIndex()
+    }
 
     func restoreLastDocumentIfNeeded() {
         guard document == nil else { return }
