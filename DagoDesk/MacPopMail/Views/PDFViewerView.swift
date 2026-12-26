@@ -143,6 +143,17 @@ struct PDFViewerPane: View {
                             .padding(10)
                             .allowsHitTesting(false)
                     }
+                    PDFFileDropCatcher(
+                        ignorePageDrags: false,
+                        onTargeted: { dropTargeted = $0 },
+                        onDrop: { urls in
+                            let pdfs = urls.filter { PDFOpening.isPDFFile($0) }
+                            for url in pdfs {
+                                PDFTabStore.shared.open(url: url)
+                            }
+                        }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
@@ -404,6 +415,16 @@ struct PDFViewerPane: View {
         }
         .onDrop(of: Self.sidebarDropTypes, isTargeted: $sidebarFileDropTargeted) { providers in
             handleSidebarDrop(providers, before: session.pageCount)
+        }
+        .overlay {
+            PDFFileDropCatcher(
+                ignorePageDrags: true,
+                onTargeted: { sidebarFileDropTargeted = $0 },
+                onDrop: { urls in
+                    session.acceptDroppedPDFURLs(urls, insertBefore: session.pageCount)
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -862,6 +883,11 @@ final class PDFViewerSession: ObservableObject {
             }
         }
         return true
+    }
+
+    /// Opens dropped PDF files, or inserts their pages into the open PDF.
+    func acceptDroppedPDFURLs(_ urls: [URL], insertBefore target: Int) {
+        applyDroppedPDFs(urls, insertBefore: target)
     }
 
     /// Opens a dropped PDF, or inserts its pages into the open PDF at `insertBefore`.
@@ -1604,6 +1630,139 @@ private struct PDFKitView: NSViewRepresentable {
             }
             observer = nil
         }
+    }
+}
+
+/// File URLs from a Finder drag, including the filenames pasteboard type.
+private enum PDFDroppedFiles {
+    static let draggedTypes: [NSPasteboard.PasteboardType] = [
+        .fileURL,
+        NSPasteboard.PasteboardType("public.file-url"),
+        NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+        .URL,
+        NSPasteboard.PasteboardType(UTType.pdf.identifier)
+    ]
+
+    static func urls(from pasteboard: NSPasteboard) -> [URL] {
+        var urls: [URL] = []
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        if let read = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] {
+            urls.append(contentsOf: read.filter(\.isFileURL))
+        }
+        if urls.isEmpty,
+           let names = pasteboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] {
+            urls.append(contentsOf: names.map { URL(fileURLWithPath: $0) })
+        }
+        if urls.isEmpty {
+            for item in pasteboard.pasteboardItems ?? [] {
+                let raw = item.string(forType: .fileURL)
+                    ?? item.string(forType: NSPasteboard.PasteboardType("public.file-url"))
+                    ?? item.string(forType: .URL)
+                guard let raw, let url = URL(string: raw), url.isFileURL else { continue }
+                urls.append(url)
+            }
+        }
+        var seen = Set<String>()
+        return urls.filter { seen.insert($0.standardizedFileURL.path).inserted }
+    }
+
+    static func canAccept(_ pasteboard: NSPasteboard) -> Bool {
+        if !urls(from: pasteboard).isEmpty { return true }
+        let types = Set(pasteboard.types ?? [])
+        return draggedTypes.contains { types.contains($0) }
+    }
+}
+
+/// Takes a Finder file drag before PDFKit or the page list can refuse it. Clicks still reach the view underneath.
+private struct PDFFileDropCatcher: NSViewRepresentable {
+    var ignorePageDrags: Bool
+    var onTargeted: (Bool) -> Void
+    var onDrop: ([URL]) -> Void
+
+    func makeNSView(context: Context) -> PDFFileDropView {
+        let view = PDFFileDropView()
+        view.ignorePageDrags = ignorePageDrags
+        view.onTargeted = onTargeted
+        view.onDrop = onDrop
+        return view
+    }
+
+    func updateNSView(_ view: PDFFileDropView, context: Context) {
+        view.ignorePageDrags = ignorePageDrags
+        view.onTargeted = onTargeted
+        view.onDrop = onDrop
+    }
+}
+
+private final class PDFFileDropView: NSView {
+    var ignorePageDrags = false
+    var onTargeted: ((Bool) -> Void)?
+    var onDrop: (([URL]) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes(PDFDroppedFiles.draggedTypes)
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        registerForDraggedTypes(PDFDroppedFiles.draggedTypes)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard acceptsCurrentDrag else { return nil }
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepted = PDFDroppedFiles.canAccept(sender.draggingPasteboard)
+        onTargeted?(accepted)
+        return accepted ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        PDFDroppedFiles.canAccept(sender.draggingPasteboard) ? .copy : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onTargeted?(false)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onTargeted?(false)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        PDFDroppedFiles.canAccept(sender.draggingPasteboard)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onTargeted?(false)
+        let urls = PDFDroppedFiles.urls(from: sender.draggingPasteboard)
+        guard !urls.isEmpty else { return false }
+        onDrop?(urls)
+        return true
+    }
+
+    private var acceptsCurrentDrag: Bool {
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { return false }
+        guard let type = NSApp.currentEvent?.type else { return false }
+        switch type {
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            break
+        default:
+            return false
+        }
+        let pasteboard = NSPasteboard(name: .drag)
+        if ignorePageDrags, Self.isPageReorder(pasteboard) { return false }
+        return PDFDroppedFiles.canAccept(pasteboard)
+    }
+
+    private static func isPageReorder(_ pasteboard: NSPasteboard) -> Bool {
+        let text = pasteboard.string(forType: .string)
+            ?? pasteboard.string(forType: NSPasteboard.PasteboardType("public.utf8-plain-text"))
+        return text?.hasPrefix("dagomail.pdf.page:") == true
     }
 }
 

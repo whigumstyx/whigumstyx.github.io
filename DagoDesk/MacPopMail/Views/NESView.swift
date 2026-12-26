@@ -104,6 +104,16 @@ struct NESView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.leading, 36)
                     .overlay {
+                        NESFileDropCatcher(
+                            onTargeted: { session.screenDropTargeted = $0 },
+                            onDrop: { urls in
+                                guard let url = urls.first else { return }
+                                session.openROM(at: url)
+                            }
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .overlay {
                         if session.screenDropTargeted {
                             ZStack {
                                 Color.black.opacity(0.45)
@@ -152,7 +162,98 @@ struct NESView: View {
         .onDrop(of: [.fileURL, .url], isTargeted: $uploadDropTargeted) { providers in
             session.openDroppedProviders(providers)
         }
+        .overlay {
+            NESFileDropCatcher(
+                onTargeted: { uploadDropTargeted = $0 },
+                onDrop: { urls in
+                    guard let url = urls.first else { return }
+                    session.openROM(at: url)
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
         .help("Upload a Nintendo ROM, or drop one onto this area")
+    }
+}
+
+/// Takes a Finder or games-list drag before the emulator page can refuse it. Clicks still reach the screen.
+private struct NESFileDropCatcher: NSViewRepresentable {
+    var onTargeted: (Bool) -> Void
+    var onDrop: ([URL]) -> Void
+
+    func makeNSView(context: Context) -> NESFileDropView {
+        let view = NESFileDropView()
+        view.onTargeted = onTargeted
+        view.onDrop = onDrop
+        return view
+    }
+
+    func updateNSView(_ view: NESFileDropView, context: Context) {
+        view.onTargeted = onTargeted
+        view.onDrop = onDrop
+    }
+}
+
+private final class NESFileDropView: NSView {
+    var onTargeted: ((Bool) -> Void)?
+    var onDrop: (([URL]) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes(NESLocalFileDrop.draggedTypes)
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        registerForDraggedTypes(NESLocalFileDrop.draggedTypes)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard acceptsCurrentDrag else { return nil }
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepted = NESLocalFileDrop.canAccept(sender.draggingPasteboard)
+        onTargeted?(accepted)
+        return accepted ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        NESLocalFileDrop.canAccept(sender.draggingPasteboard) ? .copy : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onTargeted?(false)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onTargeted?(false)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        NESLocalFileDrop.canAccept(sender.draggingPasteboard)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onTargeted?(false)
+        let urls = NESLocalFileDrop.fileURLs(from: sender.draggingPasteboard)
+        guard !urls.isEmpty else { return false }
+        onDrop?(urls)
+        return true
+    }
+
+    private var acceptsCurrentDrag: Bool {
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { return false }
+        guard let type = NSApp.currentEvent?.type else { return false }
+        switch type {
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            break
+        default:
+            return false
+        }
+        return NESLocalFileDrop.canAccept(NSPasteboard(name: .drag))
     }
 }
 
