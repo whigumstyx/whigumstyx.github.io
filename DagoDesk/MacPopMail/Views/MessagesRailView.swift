@@ -229,15 +229,20 @@ struct MessagesRailView: View {
                 .environmentObject(savedAddresses)
             }
             VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 2) {
-                Text(bubble.text.isEmpty ? " " : bubble.text)
-                    .font(appearance.rightSidebarFont())
-                    .foregroundStyle(bubble.isFromMe ? Color.white : Color.primary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(bubble.isFromMe ? Color.accentColor : Color.primary.opacity(0.08))
-                    )
+                if !bubble.text.isEmpty {
+                    Text(bubble.text)
+                        .font(appearance.rightSidebarFont())
+                        .foregroundStyle(bubble.isFromMe ? Color.white : Color.primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(bubble.isFromMe ? Color.accentColor : Color.primary.opacity(0.08))
+                        )
+                }
+                if !bubble.images.isEmpty {
+                    MessageImageBoard(bubbleID: bubble.id, images: bubble.images)
+                }
                 Text(bubble.date.formatted(date: .omitted, time: .shortened))
                     .font(appearance.rightSidebarFont(delta: -2))
                     .foregroundStyle(.secondary)
@@ -246,6 +251,34 @@ struct MessagesRailView: View {
         }
     }
 
+    }
+
+/// Images in one Messages bubble. Drag to move, drag an edge or corner to resize, and drag the top handle to rotate.
+private struct MessageImageBoard: View {
+    let bubbleID: Int64
+    let images: [PlacedImageItem]
+    @ObservedObject private var store = MessagesStore.shared
+    @State private var selectedID: UUID?
+
+    var body: some View {
+        let width = max(images.map { $0.x + $0.width }.max() ?? 180, 180)
+        let height = max(images.map { $0.y + $0.height }.max() ?? 120, 80) + 24
+        PlacedImageBoard(
+            images: Binding(
+                get: { store.bubbles.first(where: { $0.id == bubbleID })?.images ?? images },
+                set: { next in
+                    for image in next {
+                        store.updateBubbleImage(bubbleID: bubbleID, image: image)
+                    }
+                }
+            ),
+            selectedID: $selectedID
+        )
+        .frame(width: width, height: height, alignment: .topLeading)
+    }
+}
+
+extension MessagesRailView {
     /// Contact photo when the conversation matches a contact. Otherwise the default avatar.
     private func conversationAvatar(_ chat: MessageChat) -> some View {
         let contact = contact(for: chat)

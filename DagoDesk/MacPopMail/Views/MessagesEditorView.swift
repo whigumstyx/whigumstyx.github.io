@@ -286,6 +286,12 @@ struct MessagesEditorView: View {
                     HStack(spacing: 6) {
                         ForEach(store.attachments) { attachment in
                             HStack(spacing: 4) {
+                                if PlacedImageItem.isImageFile(attachment.url), let image = NSImage(contentsOf: attachment.url) {
+                                    Image(nsImage: image)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 36, height: 36)
+                                }
                                 Text(attachment.name)
                                     .font(appearance.rightSidebarFont(delta: -1))
                                     .lineLimit(1)

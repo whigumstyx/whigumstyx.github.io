@@ -22,6 +22,11 @@ struct WordProcessorView: View {
             ZStack {
                 Color.white
                 WordTextView(session: session, isActive: isWorkspaceVisible)
+                PlacedImageBoard(
+                    images: $session.placedImages,
+                    selectedID: $session.selectedImageID,
+                    onChange: { session.isDirty = true }
+                )
                 if dropTargeted {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
@@ -31,7 +36,7 @@ struct WordProcessorView: View {
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            OfficeDocumentStore.shared.openDropped(providers)
+            placeOrOpenDropped(providers)
         }
         .onAppear {
             OfficeSaveFolder.shared.restore()
@@ -42,6 +47,24 @@ struct WordProcessorView: View {
             guard let path = note.userInfo?["path"] as? String else { return }
             OfficeDocumentStore.shared.openWord(URL(fileURLWithPath: path))
         }
+    }
+
+    private func placeOrOpenDropped(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+            guard let url else { return }
+            DispatchQueue.main.async {
+                if PlacedImageItem.isImageFile(url) {
+                    session.placeImage(at: url)
+                } else {
+                    OfficeDocumentStore.shared.openDropped(providers)
+                }
+            }
+        }
+        return true
     }
 
     private var fileBar: some View {
@@ -283,6 +306,8 @@ struct WordProcessorView: View {
 @MainActor
 final class WordProcessorSession: ObservableObject {
     @Published var fileName = "Untitled"
+    @Published var placedImages: [PlacedImageItem] = []
+    @Published var selectedImageID: UUID?
     @Published var fileURL: URL?
     @Published var isDirty = false
     @Published var status: String?
@@ -338,6 +363,8 @@ final class WordProcessorSession: ObservableObject {
         applying = true
         pendingText = nil
         textView?.string = ""
+        placedImages = []
+        selectedImageID = nil
         textView?.font = NSFont.systemFont(ofSize: 14)
         textView?.textColor = .black
         textView?.typingAttributes[.foregroundColor] = NSColor.black
@@ -384,13 +411,16 @@ final class WordProcessorSession: ObservableObject {
         let accessed = url.startAccessingSecurityScopedResource()
         do {
             let attributed = try Self.readDocument(url)
+            let extracted = Self.extractImages(from: attributed)
             applying = true
             if let textView {
-                textView.textStorage?.setAttributedString(attributed)
+                textView.textStorage?.setAttributedString(extracted.text)
                 pendingText = nil
             } else {
-                pendingText = attributed
+                pendingText = extracted.text
             }
+            placedImages = extracted.images
+            selectedImageID = nil
             applying = false
             if accessed { accessedURL = url }
             fileURL = url
@@ -634,12 +664,43 @@ final class WordProcessorSession: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        guard let image = NSImage(contentsOf: url) else { return }
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        let piece = NSAttributedString(attachment: attachment)
-        textView.insertText(piece, replacementRange: textView.selectedRange())
+        placeImage(at: url)
+    }
+
+    func placeImage(at url: URL) {
+        let origin = CGPoint(x: 36 + CGFloat(placedImages.count * 16), y: 36 + CGFloat(placedImages.count * 16))
+        guard let item = PlacedImageItem.load(url: url, at: origin) else { return }
+        placedImages.append(item)
+        selectedImageID = item.id
         isDirty = true
+    }
+
+    /// Pulls image attachments out of the document so they can be moved, rotated, and resized.
+    private static func extractImages(from attributed: NSAttributedString) -> (text: NSAttributedString, images: [PlacedImageItem]) {
+        let text = NSMutableAttributedString(attributedString: attributed)
+        var images: [PlacedImageItem] = []
+        var index = 0
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            guard let attachment = value as? NSTextAttachment else { return }
+            let image = attachment.image ?? attachment.fileWrapper?.regularFileContents.flatMap { NSImage(data: $0) }
+            guard let image, let item = PlacedImageItem.make(from: image, at: CGPoint(x: 36 + index * 16, y: 36 + index * 16)) else { return }
+            images.append(item)
+            index += 1
+            _ = range
+        }
+        if !images.isEmpty {
+            var ranges: [NSRange] = []
+            text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+                guard let attachment = value as? NSTextAttachment else { return }
+                let image = attachment.image ?? attachment.fileWrapper?.regularFileContents.flatMap { NSImage(data: $0) }
+                guard image != nil else { return }
+                ranges.append(range)
+            }
+            for range in ranges.reversed() {
+                text.deleteCharacters(in: range)
+            }
+        }
+        return (text, images)
     }
 
     func insertTable() {
@@ -832,7 +893,15 @@ final class WordProcessorSession: ObservableObject {
 
     @discardableResult
     private func write(to url: URL) -> Bool {
-        let storage = textView?.textStorage ?? NSTextStorage(attributedString: pendingText ?? NSAttributedString(string: ""))
+        let storage = NSMutableAttributedString(attributedString: textView?.textStorage ?? pendingText ?? NSAttributedString(string: ""))
+        for item in placedImages {
+            guard let rendered = item.renderedImage() else { continue }
+            let attachment = NSTextAttachment()
+            attachment.image = rendered
+            attachment.bounds = CGRect(x: 0, y: 0, width: item.width, height: item.height)
+            storage.append(NSAttributedString(string: "\n"))
+            storage.append(NSAttributedString(attachment: attachment))
+        }
         let type = Self.documentType(for: url)
         do {
             let data = try storage.data(

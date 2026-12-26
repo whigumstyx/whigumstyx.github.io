@@ -20,6 +20,7 @@ struct MessageBubble: Identifiable, Hashable {
     var date: Date
     var isFromMe: Bool
     var sender: String
+    var images: [PlacedImageItem] = []
 }
 
 struct MessagesAttachment: Identifiable, Hashable {
@@ -180,6 +181,12 @@ final class MessagesStore: ObservableObject {
 
     func noteStatus(_ message: String) {
         status = message
+    }
+
+    func updateBubbleImage(bubbleID: Int64, image: PlacedImageItem) {
+        guard let bubbleIndex = bubbles.firstIndex(where: { $0.id == bubbleID }),
+              let imageIndex = bubbles[bubbleIndex].images.firstIndex(where: { $0.id == image.id }) else { return }
+        bubbles[bubbleIndex].images[imageIndex] = image
     }
 
     func openPrivacySettings() {
@@ -516,17 +523,47 @@ private enum MessagesLibrary {
                 attributed: dataColumn(statement, 2),
                 hasAttachment: hasAttachment
             )
+            let messageID = sqlite3_column_int64(statement, 0)
             bubbles.append(
                 MessageBubble(
-                    id: sqlite3_column_int64(statement, 0),
-                    text: text,
+                    id: messageID,
+                    text: text == "Attachment" ? "" : text,
                     date: appleDate(sqlite3_column_int64(statement, 3)),
                     isFromMe: sqlite3_column_int(statement, 4) != 0,
-                    sender: stringColumn(statement, 6)
+                    sender: stringColumn(statement, 6),
+                    images: hasAttachment ? imageAttachments(db, messageID: messageID) : []
                 )
             )
         }
         return bubbles.reversed()
+    }
+
+    /// Image files attached to one Messages row.
+    private static func imageAttachments(_ db: OpaquePointer, messageID: Int64) -> [PlacedImageItem] {
+        let sql = """
+        SELECT a.filename, IFNULL(a.mime_type, '')
+        FROM message_attachment_join maj
+        JOIN attachment a ON a.ROWID = maj.attachment_id
+        WHERE maj.message_id = ?
+        """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, messageID)
+        var images: [PlacedImageItem] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let filename = stringColumn(statement, 0)
+            let mime = stringColumn(statement, 1).lowercased()
+            let path = (filename as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: path)
+            guard mime.hasPrefix("image/") || PlacedImageItem.isImageFile(url) else { continue }
+            guard let item = PlacedImageItem.load(url: url, at: CGPoint(x: 0, y: CGFloat(images.count) * 8)) else { continue }
+            var sized = item
+            sized.width = min(item.width, 180)
+            sized.height = item.height * (sized.width / max(item.width, 1))
+            images.append(sized)
+        }
+        return images
     }
 
     private static func columnExists(_ db: OpaquePointer, table: String, column: String) -> Bool {

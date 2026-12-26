@@ -37,6 +37,11 @@ struct SpreadsheetView: View {
             ZStack {
                 Color.white
                 grid
+                PlacedImageBoard(
+                    images: $session.placedImages,
+                    selectedID: $session.selectedImageID,
+                    onChange: { session.isDirty = true }
+                )
                 if dropTargeted {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
@@ -47,7 +52,7 @@ struct SpreadsheetView: View {
         }
         .opacity(isWorkspaceVisible ? 1 : 1)
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            OfficeDocumentStore.shared.openDropped(providers)
+            placeOrOpenDropped(providers)
         }
         .onAppear {
             OfficeSaveFolder.shared.restore()
@@ -115,6 +120,24 @@ struct SpreadsheetView: View {
     private func openPendingSheet() -> Bool {
         guard let url = OfficeOpenRequest.shared.take(for: .spreadsheet) else { return false }
         OfficeDocumentStore.shared.openSheet(url)
+        return true
+    }
+
+    private func placeOrOpenDropped(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+            guard let url else { return }
+            DispatchQueue.main.async {
+                if PlacedImageItem.isImageFile(url) {
+                    session.placeImage(at: url)
+                } else {
+                    OfficeDocumentStore.shared.openDropped(providers)
+                }
+            }
+        }
         return true
     }
 
@@ -187,6 +210,7 @@ struct SpreadsheetView: View {
                 toolButton("magnifyingglass", "Find") { showFind = true }
                 toolButton("plus.magnifyingglass", "Zoom in") { session.zoomIn() }
                 toolButton("minus.magnifyingglass", "Zoom out") { session.zoomOut() }
+                toolButton("photo", "Insert image") { session.insertImage() }
                 toolDivider
                 toolButton("rectangle.split.1x2", "Insert row") { session.insertRow() }
                 toolButton("rectangle.split.2x1", "Insert column") { session.insertColumn() }
@@ -773,6 +797,8 @@ struct SpreadsheetCellStyle: Codable, Equatable {
 @MainActor
 final class SpreadsheetSession: ObservableObject {
     @Published var fileName = "Untitled"
+    @Published var placedImages: [PlacedImageItem] = []
+    @Published var selectedImageID: UUID?
     @Published var fileURL: URL?
     @Published var isDirty = false
     @Published var status: String?
@@ -1513,6 +1539,19 @@ final class SpreadsheetSession: ObservableObject {
         operation.run()
     }
 
+    func insertImage() {
+        guard let url = PlacedImagePicker.choose() else { return }
+        placeImage(at: url)
+    }
+
+    func placeImage(at url: URL) {
+        let origin = CGPoint(x: 48 + CGFloat(placedImages.count * 16), y: 48 + CGFloat(placedImages.count * 16))
+        guard let item = PlacedImageItem.load(url: url, at: origin) else { return }
+        placedImages.append(item)
+        selectedImageID = item.id
+        isDirty = true
+    }
+
     func newSheet() {
         commitFormula()
         if isDirty {
@@ -1524,6 +1563,8 @@ final class SpreadsheetSession: ObservableObject {
         styles = [:]
         columnWidths = [:]
         rowHeights = [:]
+        placedImages = []
+        selectedImageID = nil
         rowCount = 40
         columnCount = 12
         selectedRow = 0
@@ -1582,6 +1623,7 @@ final class SpreadsheetSession: ObservableObject {
             undoStack = []
             redoStack = []
             formatPainterActive = false
+            selectedImageID = nil
             setStatus("Opened \(url.lastPathComponent).", error: false)
         } catch {
             if accessed { url.stopAccessingSecurityScopedResource() }
@@ -1723,7 +1765,8 @@ final class SpreadsheetSession: ObservableObject {
                     values: values,
                     styles: styles,
                     columnWidths: Dictionary(uniqueKeysWithValues: columnWidths.map { (String($0.key), Double($0.value)) }),
-                    rowHeights: Dictionary(uniqueKeysWithValues: rowHeights.map { (String($0.key), Double($0.value)) })
+                    rowHeights: Dictionary(uniqueKeysWithValues: rowHeights.map { (String($0.key), Double($0.value)) }),
+                    images: placedImages
                 )
                 let data = try JSONEncoder().encode(saved)
                 try data.write(to: url, options: .atomic)
@@ -1749,8 +1792,10 @@ final class SpreadsheetSession: ObservableObject {
             columnCount = max(saved.columnCount, 1)
             columnWidths = Self.sizeMap(saved.columnWidths)
             rowHeights = Self.sizeMap(saved.rowHeights)
+            placedImages = saved.images ?? []
             return
         }
+        placedImages = []
         if ["xlsx", "xlsm", "xltx", "xltm"].contains(ext) || data.starts(with: [0x50, 0x4B]) && ext == "xls" {
             guard let rows = OfficeSpreadsheetXLSX.rows(from: data) else { throw CocoaError(.fileReadCorruptFile) }
             loadRows(rows)
@@ -2351,6 +2396,7 @@ private struct SavedSheet: Codable {
     var styles: [String: SpreadsheetCellStyle]
     var columnWidths: [String: Double]?
     var rowHeights: [String: Double]?
+    var images: [PlacedImageItem]?
 }
 
 /// Reads the first worksheet of an .xlsx file into rows of cell text.

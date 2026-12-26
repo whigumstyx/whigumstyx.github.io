@@ -13,6 +13,7 @@ enum PDFEditTool: String, CaseIterable, Identifiable {
     case text
     case note
     case draw
+    case image
 
     var id: String { rawValue }
 
@@ -25,6 +26,7 @@ enum PDFEditTool: String, CaseIterable, Identifiable {
         case .text: return "Text"
         case .note: return "Note"
         case .draw: return "Draw"
+        case .image: return "Image"
         }
     }
 
@@ -37,6 +39,7 @@ enum PDFEditTool: String, CaseIterable, Identifiable {
         case .text: return "textformat"
         case .note: return "note.text"
         case .draw: return "pencil.tip"
+        case .image: return "photo"
         }
     }
 }
@@ -136,6 +139,9 @@ struct PDFViewerPane: View {
                         emptyState
                     } else {
                         PDFKitView(session: session, isActive: isWorkspaceVisible)
+                            .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                                session.placeDroppedImages(providers)
+                            }
                     }
                     if dropTargeted {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -146,10 +152,13 @@ struct PDFViewerPane: View {
                     PDFFileDropCatcher(
                         ignorePageDrags: false,
                         onTargeted: { dropTargeted = $0 },
-                        onDrop: { urls in
+                            onDrop: { urls in
                             let pdfs = urls.filter { PDFOpening.isPDFFile($0) }
                             for url in pdfs {
                                 PDFTabStore.shared.open(url: url)
+                            }
+                            for url in urls where PlacedImageItem.isImageFile(url) {
+                                session.placeImage(at: url)
                             }
                         }
                     )
@@ -301,14 +310,18 @@ struct PDFViewerPane: View {
         HStack(spacing: 8) {
             ForEach(PDFEditTool.allCases) { tool in
                 Button {
-                    session.tool = tool
+                    if tool == .image {
+                        session.insertImage()
+                    } else {
+                        session.tool = tool
+                    }
                 } label: {
                     Label(tool.title, systemImage: tool.systemImage)
                         .font(appearance.uiFontCaption)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(
-                            session.tool == tool
+                            session.tool == tool || (tool == .image && session.selectedImageID != nil)
                                 ? appearance.mailboxIconColor.opacity(0.22)
                                 : Color.primary.opacity(0.06),
                             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -650,6 +663,7 @@ struct PDFViewerPane: View {
         case .text: return "Click the page to add text"
         case .note: return "Click the page to add a note"
         case .draw: return "Drag on the page to draw"
+        case .image: return "Choose an image to place on the page"
         }
     }
 }
@@ -788,6 +802,8 @@ final class PDFViewerSession: ObservableObject {
     @Published var wantsTextEntry = false
     /// Text shown when the note or text sheet opens, including an existing mark being edited.
     @Published var pendingEditText = ""
+    @Published var placedImages: [PDFPlacedImage] = []
+    @Published var selectedImageID: UUID?
 
     weak var pdfView: PDFView?
 
@@ -1042,6 +1058,8 @@ final class PDFViewerSession: ObservableObject {
         thumbnailCache.removeAll()
         isDirty = false
         tool = .select
+        placedImages = []
+        selectedImageID = nil
         pdfView?.document = loaded
         pdfView?.autoScales = true
         rememberBookmark(for: url)
@@ -1414,14 +1432,73 @@ final class PDFViewerSession: ObservableObject {
     private func write(_ document: PDFDocument, to url: URL) {
         let alreadyHolding = accessedURL?.standardizedFileURL == url.standardizedFileURL
         let started = alreadyHolding ? false : url.startAccessingSecurityScopedResource()
-        let wrote = document.write(to: url)
+        let target: PDFDocument
+        if placedImages.isEmpty {
+            target = document
+        } else if let data = document.dataRepresentation(), let copy = PDFDocument(data: data) {
+            stampPlacedImages(onto: copy)
+            target = copy
+        } else {
+            target = document
+            stampPlacedImages(onto: document)
+        }
+        let wrote = target.write(to: url)
         if started { url.stopAccessingSecurityScopedResource() }
         if wrote {
+            if !placedImages.isEmpty {
+                stampPlacedImages(onto: document)
+                placedImages = []
+                selectedImageID = nil
+                pageRevision += 1
+                pdfView?.document = document
+            }
             isDirty = false
             setStatus("Saved \(url.lastPathComponent).", error: false)
         } else {
             isDirty = true
             setStatus("Could not save \(url.lastPathComponent).", error: true)
+        }
+    }
+
+    func insertImage() {
+        guard document != nil, let url = PlacedImagePicker.choose() else { return }
+        placeImage(at: url)
+    }
+
+    func placeImage(at url: URL) {
+        guard let page = currentPage, let document else { return }
+        let pageIndex = document.index(for: page)
+        let bounds = page.bounds(for: .mediaBox)
+        let origin = CGPoint(x: bounds.minX + 36, y: bounds.maxY - 220)
+        guard var item = PlacedImageItem.load(url: url, at: origin) else { return }
+        item.y = origin.y - item.height
+        placedImages.append(PDFPlacedImage(id: item.id, pageIndex: pageIndex, item: item))
+        selectedImageID = item.id
+        tool = .select
+        isDirty = true
+        pdfView?.needsDisplay = true
+    }
+
+    func placeDroppedImages(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+            guard let url, PlacedImageItem.isImageFile(url) else { return }
+            DispatchQueue.main.async { self.placeImage(at: url) }
+        }
+        return true
+    }
+
+    private func stampPlacedImages(onto document: PDFDocument) {
+        for placed in placedImages {
+            guard let page = document.page(at: placed.pageIndex), let image = placed.item.renderedImage() else { continue }
+            let bounds = placed.item.frame
+            let annotation = PDFAnnotation(bounds: bounds, forType: .stamp, withProperties: nil)
+            let stamp = ImageStampAnnotation(bounds: bounds, image: image, rotation: placed.item.rotation)
+            page.addAnnotation(stamp)
+            _ = annotation
         }
     }
 
@@ -1596,6 +1673,7 @@ private struct PDFKitView: NSViewRepresentable {
         if view.isHidden == isActive {
             view.isHidden = !isActive
         }
+        view.needsDisplay = true
     }
 
     static func dismantleNSView(_ view: EditingPDFView, coordinator: Coordinator) {
@@ -1768,15 +1846,62 @@ private final class PDFFileDropView: NSView {
     }
 }
 
+/// Image placed on one PDF page. The frame uses page coordinates.
+struct PDFPlacedImage: Identifiable, Equatable {
+    var id: UUID
+    var pageIndex: Int
+    var item: PlacedImageItem
+}
+
+/// Draws a placed image into the PDF when the file is saved.
+private final class ImageStampAnnotation: PDFAnnotation {
+    private let image: NSImage
+    private let rotation: Double
+
+    init(bounds: CGRect, image: NSImage, rotation: Double) {
+        self.image = image
+        self.rotation = rotation
+        super.init(bounds: bounds, forType: .stamp, withProperties: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        let rect = bounds
+        let transform = NSAffineTransform()
+        transform.translateX(by: rect.midX, yBy: rect.midY)
+        transform.rotate(byDegrees: CGFloat(-rotation))
+        transform.translateX(by: -rect.midX, yBy: -rect.midY)
+        transform.concat()
+        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        _ = box
+    }
+}
+
 /// PDF view that applies the current markup tool to clicks, selections, and drags.
 @MainActor
 private final class EditingPDFView: PDFView {
     weak var session: PDFViewerSession?
     private var inkPage: PDFPage?
     private var inkPoints: [CGPoint] = []
+    private var imageDrag: ImageDrag?
+
+    private struct ImageDrag {
+        var id: UUID
+        var start: PlacedImageItem
+        var mode: Mode
+        var startPoint: CGPoint
+        enum Mode { case move, resize(ResizeEdge), rotate }
+    }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if beginImageDrag(at: point) { return }
         switch session?.tool {
         case .text, .note:
             session?.beginPlacement(at: point)
@@ -1796,6 +1921,10 @@ private final class EditingPDFView: PDFView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if imageDrag != nil {
+            continueImageDrag(at: convert(event.locationInWindow, from: nil))
+            return
+        }
         guard session?.tool == .draw, let inkPage else {
             super.mouseDragged(with: event)
             return
@@ -1806,6 +1935,11 @@ private final class EditingPDFView: PDFView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if imageDrag != nil {
+            imageDrag = nil
+            session?.isDirty = true
+            return
+        }
         switch session?.tool {
         case .draw:
             finishInk()
@@ -1826,6 +1960,7 @@ private final class EditingPDFView: PDFView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        drawPlacedImages()
         guard session?.tool == .draw, inkPoints.count > 1, let inkPage else { return }
         let path = NSBezierPath()
         path.lineWidth = 2
@@ -1855,6 +1990,137 @@ private final class EditingPDFView: PDFView {
             bounds = bounds.union(CGRect(origin: point, size: .zero))
         }
         session?.addInk(path: path, bounds: bounds, on: inkPage)
+    }
+
+    private func drawPlacedImages() {
+        guard let session else { return }
+        for placed in session.placedImages {
+            guard let page = document?.page(at: placed.pageIndex), let image = NSImage(data: placed.item.imageData) else { continue }
+            let rect = convert(placed.item.frame, from: page)
+            NSGraphicsContext.saveGraphicsState()
+            let transform = NSAffineTransform()
+            transform.translateX(by: rect.midX, yBy: rect.midY)
+            transform.rotate(byDegrees: CGFloat(-placed.item.rotation))
+            transform.translateX(by: -rect.midX, yBy: -rect.midY)
+            transform.concat()
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            if session.selectedImageID == placed.id {
+                NSColor(calibratedRed: 52 / 255, green: 120 / 255, blue: 246 / 255, alpha: 1).setStroke()
+                let outline = NSBezierPath(rect: rect)
+                outline.lineWidth = 2
+                outline.stroke()
+                for handle in handleRects(in: rect) {
+                    NSColor.white.setFill()
+                    handle.fill()
+                    handle.stroke()
+                }
+                let rotate = NSBezierPath(ovalIn: CGRect(x: rect.midX - 6, y: rect.maxY + 10, width: 12, height: 12))
+                NSColor.white.setFill()
+                rotate.fill()
+                rotate.stroke()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
+    private func handleRects(in rect: CGRect) -> [CGRect] {
+        let points = [
+            CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+            CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY),
+            CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)
+        ]
+        return points.map { CGRect(x: $0.x - 5, y: $0.y - 5, width: 10, height: 10) }
+    }
+
+    private func beginImageDrag(at point: CGPoint) -> Bool {
+        guard let session else { return false }
+        for placed in session.placedImages.reversed() {
+            guard let page = document?.page(at: placed.pageIndex) else { continue }
+            let rect = convert(placed.item.frame, from: page)
+            let rotate = CGRect(x: rect.midX - 8, y: rect.maxY + 8, width: 16, height: 16)
+            if session.selectedImageID == placed.id, rotate.contains(point) {
+                imageDrag = ImageDrag(id: placed.id, start: placed.item, mode: .rotate, startPoint: point)
+                return true
+            }
+            if session.selectedImageID == placed.id, let edge = hitEdge(point, in: rect) {
+                imageDrag = ImageDrag(id: placed.id, start: placed.item, mode: .resize(edge), startPoint: point)
+                return true
+            }
+            if rect.contains(point) {
+                session.selectedImageID = placed.id
+                imageDrag = ImageDrag(id: placed.id, start: placed.item, mode: .move, startPoint: point)
+                needsDisplay = true
+                return true
+            }
+        }
+        return false
+    }
+
+    private func hitEdge(_ point: CGPoint, in rect: CGRect) -> ResizeEdge? {
+        let handles: [(ResizeEdge, CGPoint)] = [
+            (.bottomLeading, CGPoint(x: rect.minX, y: rect.minY)),
+            (.bottom, CGPoint(x: rect.midX, y: rect.minY)),
+            (.bottomTrailing, CGPoint(x: rect.maxX, y: rect.minY)),
+            (.leading, CGPoint(x: rect.minX, y: rect.midY)),
+            (.trailing, CGPoint(x: rect.maxX, y: rect.midY)),
+            (.topLeading, CGPoint(x: rect.minX, y: rect.maxY)),
+            (.top, CGPoint(x: rect.midX, y: rect.maxY)),
+            (.topTrailing, CGPoint(x: rect.maxX, y: rect.maxY))
+        ]
+        return handles.first { hypot(point.x - $0.1.x, point.y - $0.1.y) <= 8 }?.0
+    }
+
+    private func continueImageDrag(at point: CGPoint) {
+        guard let session, let drag = imageDrag,
+              let index = session.placedImages.firstIndex(where: { $0.id == drag.id }),
+              let page = document?.page(at: session.placedImages[index].pageIndex) else { return }
+        let startView = convert(drag.start.frame, from: page)
+        let dx = point.x - drag.startPoint.x
+        let dy = point.y - drag.startPoint.y
+        var frame = startView
+        switch drag.mode {
+        case .move:
+            frame.origin.x += dx
+            frame.origin.y += dy
+        case .rotate:
+            let center = CGPoint(x: startView.midX, y: startView.midY)
+            session.placedImages[index].item.rotation = atan2(point.x - center.x, point.y - center.y) * 180 / .pi
+            needsDisplay = true
+            return
+        case .resize(let edge):
+            frame = resized(startView, edge: edge, dx: dx, dy: dy)
+        }
+        let pageRect = convert(frame, to: page)
+        session.placedImages[index].item.x = pageRect.origin.x
+        session.placedImages[index].item.y = pageRect.origin.y
+        session.placedImages[index].item.width = pageRect.width
+        session.placedImages[index].item.height = pageRect.height
+        needsDisplay = true
+    }
+
+    private func resized(_ rect: CGRect, edge: ResizeEdge, dx: CGFloat, dy: CGFloat) -> CGRect {
+        var next = rect
+        switch edge {
+        case .leading, .topLeading, .bottomLeading:
+            next.origin.x += dx
+            next.size.width -= dx
+        case .trailing, .topTrailing, .bottomTrailing:
+            next.size.width += dx
+        default:
+            break
+        }
+        switch edge {
+        case .bottom, .bottomLeading, .bottomTrailing:
+            next.origin.y += dy
+            next.size.height -= dy
+        case .top, .topLeading, .topTrailing:
+            next.size.height += dy
+        default:
+            break
+        }
+        next.size.width = max(28, next.size.width)
+        next.size.height = max(28, next.size.height)
+        return next
     }
 }
 
