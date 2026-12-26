@@ -63,6 +63,13 @@ struct AltirraView: View {
                         .controlSize(.small)
                 }
 
+                Button(session.crtEnabled ? "CRT On" : "CRT") {
+                    session.setCRTEnabled(!session.crtEnabled)
+                }
+                .buttonStyle(.borderless)
+                .disabled(session.pageURL == nil)
+                .help(session.crtEnabled ? "Turn off the rounded CRT look" : "Turn on the rounded CRT look")
+
                 Button("Close Game") {
                     confirmCloseGame = true
                 }
@@ -165,8 +172,10 @@ final class AltirraSession: ObservableObject {
     @Published private(set) var pageURL: URL?
     @Published private(set) var romStatus: String?
     @Published var screenDropTargeted = false
+    @Published private(set) var crtEnabled = UserDefaults.standard.bool(forKey: crtDefaultsKey)
 
     weak var webView: WKWebView?
+    private static let crtDefaultsKey = "dagomail.atari.crt"
     private let server = AltirraLocalServer()
     private var pendingROM: (name: String, data: Data)?
     private var pageReady = false
@@ -191,9 +200,11 @@ final class AltirraSession: ObservableObject {
                     components.queryItems = [
                         URLQueryItem(name: "hardware", value: "800xl"),
                         URLQueryItem(name: "memsize", value: "64K"),
-                        URLQueryItem(name: "crt", value: "0"),
-                        URLQueryItem(name: "filter", value: "point")
+                        URLQueryItem(name: "crt", value: crtEnabled ? "1" : "0")
                     ]
+                    if !crtEnabled {
+                        components.queryItems?.append(URLQueryItem(name: "filter", value: "point"))
+                    }
                     self.pageURL = components.url
                     if let webView = self.webView, let url = self.pageURL {
                         webView.load(URLRequest(url: url))
@@ -204,6 +215,15 @@ final class AltirraSession: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Turns the rounded CRT picture on or off without restarting the game.
+    func setCRTEnabled(_ enabled: Bool) {
+        guard crtEnabled != enabled else { return }
+        crtEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.crtDefaultsKey)
+        refreshPageURLCRT()
+        applyScreenLook()
     }
 
     func reload() {
@@ -253,6 +273,7 @@ final class AltirraSession: ObservableObject {
         pageReady = false
         installROMBridge { [weak self] in
             guard let self else { return }
+            self.applyScreenLook()
             self.pageReady = true
             if let pendingROM = self.pendingROM {
                 self.pendingROM = nil
@@ -355,7 +376,8 @@ final class AltirraSession: ObservableObject {
             return
         }
         webView.evaluateJavaScript(Self.leftMarginScript) { _, _ in
-            webView.evaluateJavaScript(Self.flatScreenScript) { _, _ in
+            webView.evaluateJavaScript(Self.screenLookScript) { _, _ in
+                self.applyScreenLook()
                 webView.evaluateJavaScript(Self.romBridgeScript) { _, _ in
                     webView.evaluateJavaScript(Self.closeGameScript) { _, _ in
                         webView.evaluateJavaScript(Self.consoleKeysScript) { _, _ in
@@ -550,28 +572,51 @@ final class AltirraSession: ObservableObject {
     })();
     """
 
-    /// Keeps the Atari picture flat, without the rounded CRT screen effects.
-    private static let flatScreenScript = """
+    /// Applies the saved Atari screen look: flat by default, or the rounded CRT look when CRT is on.
+    private static let screenLookScript = """
     (function() {
-      if (window.dagoMailAltirraFlatScreen) return;
-      window.dagoMailAltirraFlatScreen = true;
-      function flatten() {
+      if (window.dagoMailAltirraSetCRT) return;
+      window.dagoMailAltirraCRT = false;
+      function apply() {
         if (!window.Module || !Module._ATWasmSetCRTEnabled) return false;
-        try { Module._ATWasmSetCRTEnabled(0); } catch (e) {}
-        if (Module._ATWasmSetDisplayFilter) {
+        var on = !!window.dagoMailAltirraCRT;
+        try { Module._ATWasmSetCRTEnabled(on ? 1 : 0); } catch (e) {}
+        if (!on && Module._ATWasmSetDisplayFilter) {
           try { Module._ATWasmSetDisplayFilter(0); } catch (e) {}
         }
         return true;
       }
+      window.dagoMailAltirraSetCRT = function(on) {
+        window.dagoMailAltirraCRT = !!on;
+        apply();
+      };
       var tries = 0;
       var readyTries = 0;
       var timer = setInterval(function() {
         tries += 1;
-        if (flatten()) readyTries += 1;
+        if (apply()) readyTries += 1;
         if (readyTries > 16 || tries > 80) clearInterval(timer);
       }, 250);
     })();
     """
+
+    private func applyScreenLook() {
+        guard let webView else { return }
+        let enabled = crtEnabled ? "true" : "false"
+        webView.evaluateJavaScript("window.dagoMailAltirraSetCRT && window.dagoMailAltirraSetCRT(\(enabled))")
+    }
+
+    private func refreshPageURLCRT() {
+        guard let pageURL, var components = URLComponents(url: pageURL, resolvingAgainstBaseURL: false) else { return }
+        var items = components.queryItems ?? []
+        items.removeAll { $0.name == "crt" || $0.name == "filter" }
+        items.append(URLQueryItem(name: "crt", value: crtEnabled ? "1" : "0"))
+        if !crtEnabled {
+            items.append(URLQueryItem(name: "filter", value: "point"))
+        }
+        components.queryItems = items
+        self.pageURL = components.url
+    }
 
     /// Keeps the emulator page off the left edge of the window.
     /// The bundled Altirra page fills the web view, so the margin is added after load.
