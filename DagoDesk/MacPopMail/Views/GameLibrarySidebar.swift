@@ -197,6 +197,16 @@ struct GameLibrarySidebar: View {
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @Environment(\.windowContentWidth) private var windowContentWidth
+    @State private var search = ""
+
+    private var visibleGames: [GameLibraryStore.Game] {
+        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return library.games }
+        return library.games.filter { game in
+            game.name.localizedCaseInsensitiveContains(trimmed)
+                || game.detail.localizedCaseInsensitiveContains(trimmed)
+        }
+    }
 
     private var displayedWidth: CGFloat {
         ColumnFit.cappedWidth(
@@ -239,7 +249,15 @@ struct GameLibrarySidebar: View {
                 .padding(.top, 6)
                 .help(library.folderURL?.path ?? "Choose a folder that holds your games")
 
-            if let status = library.status {
+            TextField("Search games", text: $search)
+                .textFieldStyle(.roundedBorder)
+                .font(appearance.uiFont)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .disabled(library.games.isEmpty)
+                .help("Search the games in this folder")
+
+            if let status = listStatus {
                 Text(status)
                     .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
@@ -250,10 +268,10 @@ struct GameLibrarySidebar: View {
             Divider()
                 .padding(.top, 8)
 
-            if library.games.isEmpty {
+            if visibleGames.isEmpty {
                 Spacer(minLength: 0)
             } else {
-                List(library.games) { game in
+                List(visibleGames) { game in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(game.name)
                             .font(appearance.uiFont)
@@ -288,5 +306,13 @@ struct GameLibrarySidebar: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(width: 1)
         }
+    }
+
+    private var listStatus: String? {
+        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !library.games.isEmpty else { return library.status }
+        let count = visibleGames.count
+        if count == 0 { return "No matching games." }
+        return "\(count) game\(count == 1 ? "" : "s")"
     }
 }
