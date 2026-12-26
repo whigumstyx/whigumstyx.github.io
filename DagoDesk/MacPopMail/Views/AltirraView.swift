@@ -200,9 +200,9 @@ final class AltirraSession: ObservableObject {
                     components.queryItems = [
                         URLQueryItem(name: "hardware", value: "800xl"),
                         URLQueryItem(name: "memsize", value: "64K"),
-                        URLQueryItem(name: "crt", value: crtEnabled ? "1" : "0")
+                        URLQueryItem(name: "crt", value: self.crtEnabled ? "1" : "0")
                     ]
-                    if !crtEnabled {
+                    if !self.crtEnabled {
                         components.queryItems?.append(URLQueryItem(name: "filter", value: "point"))
                     }
                     self.pageURL = components.url
