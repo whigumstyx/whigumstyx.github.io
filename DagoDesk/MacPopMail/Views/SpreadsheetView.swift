@@ -48,8 +48,11 @@ struct SpreadsheetView: View {
             OfficeSaveFolder.shared.restore()
             openPendingSheet()
             focusCellEditor()
+            SpreadsheetRowDeleteMonitor.isActive = isWorkspaceVisible
+            SpreadsheetRowDeleteMonitor.install()
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
+            SpreadsheetRowDeleteMonitor.isActive = visible
             if visible {
                 focusCellEditor()
             } else {
@@ -63,6 +66,10 @@ struct SpreadsheetView: View {
             if openPendingSheet() { return }
             guard let path = note.userInfo?["path"] as? String else { return }
             OfficeDocumentStore.shared.openSheet(URL(fileURLWithPath: path))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailDeleteSheetRow)) { _ in
+            guard isWorkspaceVisible, session.selectionKind == .row else { return }
+            session.deleteRow()
         }
     }
 
@@ -419,6 +426,7 @@ struct SpreadsheetView: View {
                     session.selectRow(row)
                     cellEditorFocused = false
                     formulaBarFocused = false
+                    NSApp.keyWindow?.makeFirstResponder(nil)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -1194,7 +1202,9 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     func deleteRow() {
-        commitFormula()
+        if selectionKind != .row {
+            commitFormula()
+        }
         guard rowCount > 1 else { return }
         recordUndo()
         clearRow(selectedRow)
@@ -2417,5 +2427,39 @@ enum OfficeSpreadsheetText {
         return (1...maxRow).map { row in
             (1...maxColumn).map { column in cells["\(row),\(column)"] ?? "" }
         }
+    }
+}
+
+/// Delete or Forward Delete removes the selected spreadsheet row.
+/// Typing in a cell keeps the key so the cell text can be edited.
+private enum SpreadsheetRowDeleteMonitor {
+    static var isActive = false
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard isActive else { return event }
+            guard event.keyCode == 51 || event.keyCode == 117, !event.isARepeat else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                .subtracting([.capsLock, .numericPad, .function])
+            guard flags.isEmpty else { return event }
+            guard NSApp.modalWindow == nil else { return event }
+            guard OfficeDocumentStore.shared.activeSheet.selectionKind == .row else { return event }
+            if textInputHasFocus() { return event }
+            NotificationCenter.default.post(name: .dagoMailDeleteSheetRow, object: nil)
+            return nil
+        }
+    }
+
+    private static func textInputHasFocus() -> Bool {
+        var responder: NSResponder? = NSApp.keyWindow?.firstResponder
+        while let current = responder {
+            if current is NSTextView || current is NSTextField {
+                return true
+            }
+            responder = current.nextResponder
+        }
+        return false
     }
 }

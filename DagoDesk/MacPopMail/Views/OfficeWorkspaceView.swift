@@ -614,6 +614,7 @@ extension Notification.Name {
     static let dagoMailOpenOfficeFile = Notification.Name("com.whigumstyx.MacPopMail.openOfficeFile")
     static let dagoMailOpenWordFile = Notification.Name("com.whigumstyx.MacPopMail.openWordFile")
     static let dagoMailOpenSheetFile = Notification.Name("com.whigumstyx.MacPopMail.openSheetFile")
+    static let dagoMailDeleteSheetRow = Notification.Name("com.whigumstyx.MacPopMail.deleteSheetRow")
     static let dagoMailOfficeFilesChanged = Notification.Name("com.whigumstyx.MacPopMail.officeFilesChanged")
 }
 
