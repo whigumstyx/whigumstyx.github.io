@@ -13,7 +13,7 @@ struct OfficeWorkspaceView: View {
     @ObservedObject private var documents = OfficeDocumentStore.shared
     @AppStorage("dagomail.office.selectedEditor") private var selectedRaw = OfficeEditor.word.rawValue
     @AppStorage("dagomail.office.filesColumnExpanded") private var filesExpanded = true
-    @State private var columnWidth: CGFloat = 240
+    @State private var columnWidth: CGFloat = 340
 
     private var selected: OfficeEditor {
         OfficeEditor(rawValue: selectedRaw) ?? .word
@@ -188,7 +188,7 @@ struct OfficeWorkspaceView: View {
             ColumnResizeHandle(
                 width: $columnWidth,
                 minWidth: 180,
-                maxWidth: 360,
+                maxWidth: 560,
                 growsWithPositiveTranslation: false,
                 hairline: appearance.themeTemplate.hairline,
                 helpText: "Drag to resize file search"
@@ -325,7 +325,7 @@ private struct OfficeFileRow: View {
         .onDrag {
             NSItemProvider(contentsOf: file.url) ?? NSItemProvider()
         }
-        .help("Double-click to open, or drag the file")
+        .help("\(file.detail). Double-click to open, or drag the file")
     }
 }
 
@@ -666,7 +666,10 @@ final class OfficeFileLibrary: ObservableObject {
 
     /// Lists compatible files directly in the chosen folder. Subfolders are left out.
     nonisolated private static func scan(root: URL) -> [OfficeLibraryFile] {
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isPackageKey]
+        let keys: [URLResourceKey] = [
+            .isRegularFileKey, .isPackageKey, .fileSizeKey,
+            .creationDateKey, .contentModificationDateKey
+        ]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: root,
             includingPropertiesForKeys: keys,
@@ -681,12 +684,37 @@ final class OfficeFileLibrary: ObservableObject {
                 OfficeLibraryFile(
                     url: url,
                     name: url.lastPathComponent,
-                    detail: url.pathExtension.uppercased(),
+                    detail: fileDetail(
+                        type: url.pathExtension.uppercased(),
+                        size: values?.fileSize,
+                        created: values?.creationDate,
+                        updated: values?.contentModificationDate
+                    ),
                     editor: OfficeFileKind.editor(for: url)
                 )
             )
         }
         return found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Type, size, created date, and updated date, on one line under the file name.
+    nonisolated private static func fileDetail(type: String, size: Int?, created: Date?, updated: Date?) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        let dates = DateFormatter()
+        dates.dateStyle = .short
+        dates.timeStyle = .none
+        var parts = [type]
+        if let size {
+            parts.append(formatter.string(fromByteCount: Int64(size)))
+        }
+        if let created {
+            parts.append("Created \(dates.string(from: created))")
+        }
+        if let updated {
+            parts.append("Updated \(dates.string(from: updated))")
+        }
+        return parts.joined(separator: "  ")
     }
 }
 
