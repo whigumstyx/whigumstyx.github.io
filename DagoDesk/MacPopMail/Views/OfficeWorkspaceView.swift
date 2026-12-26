@@ -238,7 +238,9 @@ struct OfficeWorkspaceView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(library.visibleFiles) { file in
-                            fileRow(file)
+                            OfficeFileRow(file: file) {
+                                openFile(file.url)
+                            }
                         }
                     }
                     .padding(.vertical, 6)
@@ -288,8 +290,17 @@ struct OfficeWorkspaceView: View {
         .help("Open file search")
         .background(appearance.themeTemplate.chromeBackground)
     }
+}
 
-    private func fileRow(_ file: OfficeLibraryFile) -> some View {
+/// One file in the Documents Files column. The row highlights while the pointer is over it.
+private struct OfficeFileRow: View {
+    let file: OfficeLibraryFile
+    var onOpen: () -> Void
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @State private var hovering = false
+
+    var body: some View {
         HStack(spacing: 6) {
             Image(systemName: file.editor.systemImage)
                 .foregroundStyle(appearance.mailboxIconColor)
@@ -306,16 +317,20 @@ struct OfficeWorkspaceView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
+        .background(hovering ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         .contentShape(Rectangle())
+        .onHover { hovering = $0 }
         .onTapGesture(count: 2) {
-            openFile(file.url)
+            onOpen()
         }
         .onDrag {
             NSItemProvider(contentsOf: file.url) ?? NSItemProvider()
         }
         .help("Double-click to open, or drag the file")
     }
+}
 
+extension OfficeWorkspaceView {
     private func openFile(_ url: URL) {
         let editor = OfficeFileKind.editor(for: url)
         selectedRaw = editor.rawValue
