@@ -15,6 +15,11 @@ struct SpreadsheetView: View {
     @FocusState private var cellEditorFocused: Bool
     @State private var formulaBarFocused = false
     @State private var formulaFocusToken = 0
+    @State private var isEditingCell = false
+    @State private var rowDragAnchor: Int?
+    @State private var movingSelection = false
+    @State private var dropRow: Int?
+    @State private var dropColumn: Int?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -47,20 +52,27 @@ struct SpreadsheetView: View {
         .onAppear {
             OfficeSaveFolder.shared.restore()
             openPendingSheet()
-            focusCellEditor()
+            leaveCellEditing()
             SpreadsheetRowDeleteMonitor.isActive = isWorkspaceVisible
             SpreadsheetRowDeleteMonitor.install()
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             SpreadsheetRowDeleteMonitor.isActive = visible
             if visible {
-                focusCellEditor()
+                leaveCellEditing()
             } else {
+                isEditingCell = false
                 cellEditorFocused = false
+                SpreadsheetRowDeleteMonitor.isEditingCell = false
             }
         }
         .onChange(of: session.selectedAddress) { _, _ in
-            focusCellEditor()
+            if isEditingCell {
+                focusCellEditor()
+            }
+        }
+        .onChange(of: isEditingCell) { _, editing in
+            SpreadsheetRowDeleteMonitor.isEditingCell = editing && isWorkspaceVisible
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSheetFile)) { note in
             if openPendingSheet() { return }
@@ -71,6 +83,32 @@ struct SpreadsheetView: View {
             guard isWorkspaceVisible, session.selectionKind == .row else { return }
             session.deleteRow()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearSheetCells)) { _ in
+            guard isWorkspaceVisible, !isEditingCell else { return }
+            guard session.selectionKind == .cell || session.selectionKind == .column || session.selectionKind == .range else { return }
+            session.clearCell()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailMoveSheetSelection)) { note in
+            guard isWorkspaceVisible, !isEditingCell, session.selectionKind == .cell else { return }
+            let rowDelta = Self.noteInt(note, "row")
+            let columnDelta = Self.noteInt(note, "column")
+            session.moveSelection(rowDelta: rowDelta, columnDelta: columnDelta)
+            leaveCellEditing()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailBeginSheetEdit)) { note in
+            guard isWorkspaceVisible, session.selectionKind == .cell else { return }
+            if let text = note.userInfo?["text"] as? String {
+                session.formulaText = text
+            }
+            isEditingCell = true
+            focusCellEditor()
+        }
+    }
+
+    private static func noteInt(_ note: Notification, _ key: String) -> Int {
+        if let value = note.userInfo?[key] as? Int { return value }
+        if let value = note.userInfo?[key] as? NSNumber { return value.intValue }
+        return 0
     }
 
     @discardableResult
@@ -314,6 +352,8 @@ struct SpreadsheetView: View {
                 ForEach(SpreadsheetSession.formulaChoices, id: \.name) { choice in
                     Button(choice.title) {
                         session.insertFunction(choice.name)
+                        isEditingCell = true
+                        focusCellEditor()
                     }
                 }
             } label: {
@@ -368,6 +408,7 @@ struct SpreadsheetView: View {
                     }
                 }
             }
+            .coordinateSpace(name: "sheetGrid")
         }
         .background(Color.white)
     }
@@ -391,8 +432,7 @@ struct SpreadsheetView: View {
                     refocusFormulaEditor()
                 } else {
                     session.selectColumn(column)
-                    cellEditorFocused = false
-                    formulaBarFocused = false
+                    leaveCellEditing()
                 }
             }
             .overlay(alignment: .trailing) {
@@ -415,7 +455,7 @@ struct SpreadsheetView: View {
     }
 
     private func rowHeader(_ row: Int) -> some View {
-        let selected = session.selectionKind == .row && session.selectedRow == row
+        let selected = session.containsSelectedRow(row)
         return headerCell("\(row + 1)", width: 42, height: session.rowHeight(row), selected: selected)
             .contentShape(Rectangle())
             .onTapGesture {
@@ -424,11 +464,24 @@ struct SpreadsheetView: View {
                     refocusFormulaEditor()
                 } else {
                     session.selectRow(row)
-                    cellEditorFocused = false
-                    formulaBarFocused = false
-                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    leaveCellEditing()
                 }
             }
+            .gesture(
+                DragGesture(minimumDistance: 3, coordinateSpace: .named("sheetGrid"))
+                    .onChanged { value in
+                        guard !session.isCreatingFormula else { return }
+                        if rowDragAnchor == nil {
+                            rowDragAnchor = row
+                            session.selectRow(row)
+                            leaveCellEditing()
+                        }
+                        session.extendRowSelection(to: session.rowIndex(atY: value.location.y))
+                    }
+                    .onEnded { _ in
+                        rowDragAnchor = nil
+                    }
+            )
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(Color.clear)
@@ -451,7 +504,8 @@ struct SpreadsheetView: View {
     private func cell(row: Int, column: Int) -> some View {
         let active = session.selectedRow == row && session.selectedColumn == column
         let selected = session.containsSelection(row: row, column: column)
-        let editing = active && session.selectionKind == .cell
+        let dropping = isDropTarget(row: row, column: column)
+        let editing = active && session.selectionKind == .cell && isEditingCell
         let style = session.style(row: row, column: column)
         let fill = SpreadsheetCellStyle.color(from: style.fillColorHex)
         let textColor = SpreadsheetCellStyle.color(from: style.textColorHex)
@@ -464,17 +518,23 @@ struct SpreadsheetView: View {
                     .foregroundStyle(textColor ?? Color.black)
                     .focused($cellEditorFocused)
                     .id(session.selectedAddress)
-                    .onSubmit { session.moveSelection(rowDelta: 1, columnDelta: 0) }
+                    .onSubmit {
+                        session.moveSelection(rowDelta: 1, columnDelta: 0)
+                        leaveCellEditing()
+                    }
                     .onKeyPress(.tab) {
                         session.moveSelection(rowDelta: 0, columnDelta: 1)
+                        leaveCellEditing()
                         return .handled
                     }
                     .onKeyPress(.upArrow) {
                         session.moveSelection(rowDelta: -1, columnDelta: 0)
+                        leaveCellEditing()
                         return .handled
                     }
                     .onKeyPress(.downArrow) {
                         session.moveSelection(rowDelta: 1, columnDelta: 0)
+                        leaveCellEditing()
                         return .handled
                     }
             } else {
@@ -490,24 +550,61 @@ struct SpreadsheetView: View {
         }
             .frame(width: session.columnWidth(column), height: session.rowHeight(row), alignment: style.alignment)
             .padding(.horizontal, 4)
-            .background(cellFill(selected: selected, fill: fill, formulaColor: formulaColor))
+            .background(cellFill(selected: selected || dropping, fill: fill, formulaColor: formulaColor))
             .overlay(
                 Rectangle().strokeBorder(
-                    formulaColor ?? (selected ? appearance.mailboxIconColor : (style.bordered ? Color.black.opacity(0.7) : Color.black.opacity(0.16))),
-                    lineWidth: formulaColor != nil || selected || style.bordered ? 2 : 0.5
+                    formulaColor ?? (dropping ? Color.orange : (selected ? appearance.mailboxIconColor : (style.bordered ? Color.black.opacity(0.7) : Color.black.opacity(0.16)))),
+                    lineWidth: formulaColor != nil || selected || dropping || style.bordered ? 2 : 0.5
                 )
             )
             .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                guard !(session.isCreatingFormula && !(session.selectedRow == row && session.selectedColumn == column)) else { return }
+                formulaBarFocused = false
+                session.select(row: row, column: column)
+                isEditingCell = true
+                focusCellEditor()
+            }
             .onTapGesture {
                 if session.isCreatingFormula, !(session.selectedRow == row && session.selectedColumn == column) {
                     session.insertCellReference(row: row, column: column)
                     refocusFormulaEditor()
+                } else if session.selectedRow == row, session.selectedColumn == column, isEditingCell {
+                    return
                 } else {
                     formulaBarFocused = false
                     session.select(row: row, column: column)
-                    focusCellEditor()
+                    leaveCellEditing()
                 }
             }
+            .gesture(
+                DragGesture(minimumDistance: 4, coordinateSpace: .named("sheetGrid"))
+                    .onChanged { value in
+                        guard session.canMoveSelection, session.containsSelection(row: row, column: column), !session.isCreatingFormula else { return }
+                        movingSelection = true
+                        if let index = session.cellIndex(at: value.location) {
+                            dropRow = index.row
+                            dropColumn = index.column
+                        }
+                    }
+                    .onEnded { value in
+                        defer {
+                            movingSelection = false
+                            dropRow = nil
+                            dropColumn = nil
+                        }
+                        guard movingSelection, let index = session.cellIndex(at: value.location) else { return }
+                        session.moveSelection(startingAtRow: index.row, column: index.column)
+                    }
+            )
+    }
+
+    private func isDropTarget(row: Int, column: Int) -> Bool {
+        guard movingSelection, let dropRow, let dropColumn else { return false }
+        let bounds = session.selectionBounds
+        let height = bounds.maxRow - bounds.minRow + 1
+        let width = bounds.maxColumn - bounds.minColumn + 1
+        return row >= dropRow && row < dropRow + height && column >= dropColumn && column < dropColumn + width
     }
 
     private func cellFill(selected: Bool, fill: Color?, formulaColor: Color?) -> Color {
@@ -524,14 +621,23 @@ struct SpreadsheetView: View {
         cellEditorFocused = false
         if formulaBarFocused {
             formulaFocusToken += 1
-        } else {
+        } else if isEditingCell {
             focusCellEditor()
         }
     }
 
-    /// The selected cell gets a new editor after an arrow move, so focus has to be set again.
+    /// A selected cell stays ready for typing. Delete clears it until editing starts.
+    private func leaveCellEditing() {
+        isEditingCell = false
+        cellEditorFocused = false
+        formulaBarFocused = false
+        SpreadsheetRowDeleteMonitor.isEditingCell = false
+        NSApp.keyWindow?.makeFirstResponder(nil)
+    }
+
+    /// The selected cell gets a new editor after editing starts, so focus has to be set again.
     private func focusCellEditor() {
-        guard isWorkspaceVisible, session.selectionKind == .cell else { return }
+        guard isWorkspaceVisible, session.selectionKind == .cell, isEditingCell else { return }
         cellEditorFocused = false
         DispatchQueue.main.async {
             cellEditorFocused = true
@@ -672,6 +778,8 @@ final class SpreadsheetSession: ObservableObject {
     @Published var columnCount = 12
     @Published var selectedRow = 0
     @Published var selectedColumn = 0
+    @Published var selectionEndRow = 0
+    @Published var selectionEndColumn = 0
     @Published var selectionKind = SheetSelection.cell
     @Published var formulaText = ""
     @Published var zoom: CGFloat = 1
@@ -733,15 +841,64 @@ final class SpreadsheetSession: ObservableObject {
         return (wraps ? 40 : 24) * zoom
     }
 
-    func containsSelection(row: Int, column: Int) -> Bool {
+    var selectionBounds: (minRow: Int, maxRow: Int, minColumn: Int, maxColumn: Int) {
         switch selectionKind {
         case .cell:
-            return selectedRow == row && selectedColumn == column
+            return (selectedRow, selectedRow, selectedColumn, selectedColumn)
         case .row:
-            return selectedRow == row
+            return (min(selectedRow, selectionEndRow), max(selectedRow, selectionEndRow), 0, max(columnCount - 1, 0))
         case .column:
-            return selectedColumn == column
+            return (0, max(rowCount - 1, 0), selectedColumn, selectedColumn)
+        case .range:
+            return (
+                min(selectedRow, selectionEndRow),
+                max(selectedRow, selectionEndRow),
+                min(selectedColumn, selectionEndColumn),
+                max(selectedColumn, selectionEndColumn)
+            )
         }
+    }
+
+    var canMoveSelection: Bool {
+        selectionKind == .row || selectionKind == .range
+    }
+
+    func containsSelectedRow(_ row: Int) -> Bool {
+        guard selectionKind == .row else { return false }
+        let bounds = selectionBounds
+        return row >= bounds.minRow && row <= bounds.maxRow
+    }
+
+    func containsSelection(row: Int, column: Int) -> Bool {
+        let bounds = selectionBounds
+        return row >= bounds.minRow && row <= bounds.maxRow && column >= bounds.minColumn && column <= bounds.maxColumn
+    }
+
+    func rowIndex(atY y: CGFloat) -> Int {
+        var cursor = y - 24
+        if cursor <= 0 { return 0 }
+        var row = 0
+        while row < rowCount - 1 {
+            let height = rowHeight(row)
+            if cursor < height { return row }
+            cursor -= height
+            row += 1
+        }
+        return max(rowCount - 1, 0)
+    }
+
+    func cellIndex(at point: CGPoint) -> (row: Int, column: Int)? {
+        guard point.y >= 24 else { return nil }
+        var cursor = point.x - 42
+        guard cursor >= 0 else { return nil }
+        var column = 0
+        while column < columnCount - 1 {
+            let width = columnWidth(column)
+            if cursor < width { break }
+            cursor -= width
+            column += 1
+        }
+        return (rowIndex(atY: point.y), column)
     }
 
     func select(row: Int, column: Int) {
@@ -749,6 +906,8 @@ final class SpreadsheetSession: ObservableObject {
         selectionKind = .cell
         selectedRow = row
         selectedColumn = column
+        selectionEndRow = row
+        selectionEndColumn = column
         formulaText = values[Self.address(row: row, column: column)] ?? ""
         applyCopiedFormatIfNeeded()
     }
@@ -757,14 +916,25 @@ final class SpreadsheetSession: ObservableObject {
         commitFormula()
         selectionKind = .row
         selectedRow = row
+        selectionEndRow = row
+        selectedColumn = 0
+        selectionEndColumn = max(columnCount - 1, 0)
         formulaText = values[selectedAddress] ?? ""
         applyCopiedFormatIfNeeded()
+    }
+
+    func extendRowSelection(to row: Int) {
+        selectionKind = .row
+        selectionEndRow = min(max(row, 0), max(rowCount - 1, 0))
+        formulaText = values[selectedAddress] ?? ""
     }
 
     func selectColumn(_ column: Int) {
         commitFormula()
         selectionKind = .column
         selectedColumn = column
+        selectionEndColumn = column
+        selectionEndRow = max(rowCount - 1, 0)
         formulaText = values[selectedAddress] ?? ""
         applyCopiedFormatIfNeeded()
     }
@@ -811,20 +981,22 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     private func selectedAddresses() -> [String] {
-        switch selectionKind {
-        case .cell:
-            return [selectedAddress]
-        case .row:
-            return (0..<columnCount).map { Self.address(row: selectedRow, column: $0) }
-        case .column:
-            return (0..<rowCount).map { Self.address(row: $0, column: selectedColumn) }
+        let bounds = selectionBounds
+        var addresses: [String] = []
+        for row in bounds.minRow...bounds.maxRow {
+            for column in bounds.minColumn...bounds.maxColumn {
+                addresses.append(Self.address(row: row, column: column))
+            }
         }
+        return addresses
     }
 
     func insertFunction(_ name: String) {
         commitFormula()
         let range = suggestedFunctionRange()
         selectionKind = .cell
+        selectionEndRow = selectedRow
+        selectionEndColumn = selectedColumn
         formulaText = range.isEmpty ? "=\(name)()" : "=\(name)(\(range))"
     }
 
@@ -838,10 +1010,19 @@ final class SpreadsheetSession: ObservableObject {
             let column = Self.columnName(selectedColumn)
             return "\(column)2:\(column)\(max(rowCount, 2))"
         case .row:
+            let bounds = selectionBounds
+            if bounds.minRow != bounds.maxRow {
+                return "A\(bounds.minRow + 1):\(Self.columnName(max(columnCount - 1, 0)))\(bounds.maxRow + 1)"
+            }
             if selectedColumn > 0 {
                 return "A\(selectedRow + 1):\(Self.columnName(selectedColumn - 1))\(selectedRow + 1)"
             }
             return "B\(selectedRow + 1):\(Self.columnName(max(columnCount - 1, 1)))\(selectedRow + 1)"
+        case .range:
+            let bounds = selectionBounds
+            let start = "\(Self.columnName(bounds.minColumn))\(bounds.minRow + 1)"
+            let end = "\(Self.columnName(bounds.maxColumn))\(bounds.maxRow + 1)"
+            return start == end ? start : "\(start):\(end)"
         case .cell:
             if let above = contiguousNumberRange(vertical: true) { return above }
             if let left = contiguousNumberRange(vertical: false) { return left }
@@ -1007,7 +1188,73 @@ final class SpreadsheetSession: ObservableObject {
         selectionKind = .cell
         selectedRow = row
         selectedColumn = column
+        selectionEndRow = row
+        selectionEndColumn = column
         formulaText = values[selectedAddress] ?? ""
+    }
+
+    func moveSelection(startingAtRow destRow: Int, column destColumn: Int) {
+        guard canMoveSelection else { return }
+        commitFormula()
+        let bounds = selectionBounds
+        let height = bounds.maxRow - bounds.minRow + 1
+        let width = bounds.maxColumn - bounds.minColumn + 1
+        let rowDelta = destRow - bounds.minRow
+        let columnDelta = destColumn - bounds.minColumn
+        guard rowDelta != 0 || columnDelta != 0 else { return }
+        recordUndo()
+        var movingValues: [(Int, Int, String)] = []
+        var movingStyles: [(Int, Int, SpreadsheetCellStyle)] = []
+        for row in bounds.minRow...bounds.maxRow {
+            for column in bounds.minColumn...bounds.maxColumn {
+                let key = Self.address(row: row, column: column)
+                if let value = values[key] {
+                    movingValues.append((row, column, value))
+                }
+                if let style = styles[key] {
+                    movingStyles.append((row, column, style))
+                }
+            }
+        }
+        var movingHeights: [Int: CGFloat] = [:]
+        if selectionKind == .row, columnDelta == 0 {
+            for row in bounds.minRow...bounds.maxRow {
+                if let heightValue = rowHeights[row] {
+                    movingHeights[row] = heightValue
+                }
+                rowHeights.removeValue(forKey: row)
+            }
+        }
+        for row in bounds.minRow...bounds.maxRow {
+            for column in bounds.minColumn...bounds.maxColumn {
+                let key = Self.address(row: row, column: column)
+                values.removeValue(forKey: key)
+                styles.removeValue(forKey: key)
+            }
+        }
+        rowCount = max(rowCount, destRow + height)
+        columnCount = max(columnCount, destColumn + width)
+        for item in movingValues {
+            values[Self.address(row: item.0 + rowDelta, column: item.1 + columnDelta)] = item.2
+        }
+        for item in movingStyles {
+            styles[Self.address(row: item.0 + rowDelta, column: item.1 + columnDelta)] = item.2
+        }
+        for (row, heightValue) in movingHeights {
+            rowHeights[row + rowDelta] = heightValue
+        }
+        selectedRow = destRow
+        selectedColumn = destColumn
+        selectionEndRow = destRow + height - 1
+        selectionEndColumn = destColumn + width - 1
+        if destColumn == 0, width == columnCount {
+            selectionKind = .row
+        } else {
+            selectionKind = .range
+        }
+        formulaText = values[selectedAddress] ?? ""
+        isDirty = true
+        setStatus("Moved the selection.", error: false)
     }
     func setNumberFormat(_ format: String) { updateStyle { $0.numberFormat = format } }
 
@@ -1051,13 +1298,15 @@ final class SpreadsheetSession: ObservableObject {
     func copySelection() {
         commitFormula()
         let text: String
-        switch selectionKind {
-        case .cell:
+        let bounds = selectionBounds
+        if bounds.minRow == bounds.maxRow, bounds.minColumn == bounds.maxColumn {
             text = values[selectedAddress] ?? ""
-        case .row:
-            text = (0..<columnCount).map { values[Self.address(row: selectedRow, column: $0)] ?? "" }.joined(separator: "\t")
-        case .column:
-            text = (0..<rowCount).map { values[Self.address(row: $0, column: selectedColumn)] ?? "" }.joined(separator: "\n")
+        } else {
+            text = (bounds.minRow...bounds.maxRow).map { row in
+                (bounds.minColumn...bounds.maxColumn).map { column in
+                    values[Self.address(row: row, column: column)] ?? ""
+                }.joined(separator: "\t")
+            }.joined(separator: "\n")
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -1076,11 +1325,20 @@ final class SpreadsheetSession: ObservableObject {
         }
         commitFormula()
         recordUndo()
-        if selectionKind == .row, text.contains("\t") {
-            let parts = text.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            for (column, part) in parts.enumerated() where column < columnCount {
-                let key = Self.address(row: selectedRow, column: column)
-                if part.isEmpty { values.removeValue(forKey: key) } else { values[key] = part }
+        if text.contains("\t") || text.contains("\n"), selectionKind != .cell {
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            let startRow = selectionBounds.minRow
+            let startColumn = selectionKind == .column ? selectedColumn : selectionBounds.minColumn
+            for (rowOffset, line) in lines.enumerated() {
+                let row = startRow + rowOffset
+                guard row < rowCount else { break }
+                let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                for (columnOffset, part) in parts.enumerated() {
+                    let column = startColumn + columnOffset
+                    guard column < columnCount else { break }
+                    let key = Self.address(row: row, column: column)
+                    if part.isEmpty { values.removeValue(forKey: key) } else { values[key] = part }
+                }
             }
         } else if selectionKind == .column, text.contains("\n") {
             let parts = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -1205,13 +1463,18 @@ final class SpreadsheetSession: ObservableObject {
         if selectionKind != .row {
             commitFormula()
         }
-        guard rowCount > 1 else { return }
+        let bounds = selectionKind == .row ? selectionBounds : (minRow: selectedRow, maxRow: selectedRow, minColumn: 0, maxColumn: 0)
+        let count = bounds.maxRow - bounds.minRow + 1
+        guard rowCount > count else { return }
         recordUndo()
-        clearRow(selectedRow)
-        rowHeights.removeValue(forKey: selectedRow)
-        shiftRows(startingAt: selectedRow + 1, by: -1)
-        rowCount -= 1
-        selectedRow = min(selectedRow, rowCount - 1)
+        for row in stride(from: bounds.maxRow, through: bounds.minRow, by: -1) {
+            clearRow(row)
+            rowHeights.removeValue(forKey: row)
+            shiftRows(startingAt: row + 1, by: -1)
+            rowCount -= 1
+        }
+        selectedRow = min(bounds.minRow, rowCount - 1)
+        selectionEndRow = selectedRow
         formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
@@ -1262,6 +1525,8 @@ final class SpreadsheetSession: ObservableObject {
         columnCount = 12
         selectedRow = 0
         selectedColumn = 0
+        selectionEndRow = 0
+        selectionEndColumn = 0
         selectionKind = .cell
         formulaText = ""
         fileURL = nil
@@ -1306,6 +1571,8 @@ final class SpreadsheetSession: ObservableObject {
             OfficeSaveFolder.shared.rememberFile(url)
             selectedRow = 0
             selectedColumn = 0
+            selectionEndRow = 0
+            selectionEndColumn = 0
             selectionKind = .cell
             formulaText = values[selectedAddress] ?? ""
             isDirty = false
@@ -1764,6 +2031,8 @@ final class SpreadsheetSession: ObservableObject {
             columnCount: columnCount,
             selectedRow: selectedRow,
             selectedColumn: selectedColumn,
+            selectionEndRow: selectionEndRow,
+            selectionEndColumn: selectionEndColumn,
             selectionKind: selectionKind,
             columnWidths: columnWidths,
             rowHeights: rowHeights
@@ -1777,6 +2046,8 @@ final class SpreadsheetSession: ObservableObject {
         columnCount = snapshot.columnCount
         selectedRow = min(snapshot.selectedRow, rowCount - 1)
         selectedColumn = min(snapshot.selectedColumn, columnCount - 1)
+        selectionEndRow = min(snapshot.selectionEndRow, rowCount - 1)
+        selectionEndColumn = min(snapshot.selectionEndColumn, columnCount - 1)
         selectionKind = snapshot.selectionKind
         columnWidths = snapshot.columnWidths
         rowHeights = snapshot.rowHeights
@@ -1900,6 +2171,7 @@ enum SheetSelection: String {
     case cell
     case row
     case column
+    case range
 }
 
 struct FormulaChoice: Hashable {
@@ -2023,6 +2295,8 @@ private struct SheetSnapshot {
     var columnCount: Int
     var selectedRow: Int
     var selectedColumn: Int
+    var selectionEndRow: Int
+    var selectionEndColumn: Int
     var selectionKind: SheetSelection
     var columnWidths: [Int: CGFloat]
     var rowHeights: [Int: CGFloat]
@@ -2430,26 +2704,88 @@ enum OfficeSpreadsheetText {
     }
 }
 
-/// Delete or Forward Delete removes the selected spreadsheet row.
+/// Delete or Forward Delete removes selected rows, or clears selected cells.
 /// Typing in a cell keeps the key so the cell text can be edited.
 private enum SpreadsheetRowDeleteMonitor {
     static var isActive = false
+    static var isEditingCell = false
     private static var monitor: Any?
 
     static func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard isActive else { return event }
-            guard event.keyCode == 51 || event.keyCode == 117, !event.isARepeat else { return event }
+            guard NSApp.modalWindow == nil else { return event }
+            if isEditingCell || textInputHasFocus() { return event }
+            let sheet = OfficeDocumentStore.shared.activeSheet
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 .subtracting([.capsLock, .numericPad, .function])
-            guard flags.isEmpty else { return event }
-            guard NSApp.modalWindow == nil else { return event }
-            guard OfficeDocumentStore.shared.activeSheet.selectionKind == .row else { return event }
-            if textInputHasFocus() { return event }
-            NotificationCenter.default.post(name: .dagoMailDeleteSheetRow, object: nil)
+            if event.keyCode == 51 || event.keyCode == 117, !event.isARepeat, flags.isEmpty {
+                if sheet.selectionKind == .row {
+                    NotificationCenter.default.post(name: .dagoMailDeleteSheetRow, object: nil)
+                    return nil
+                }
+                if sheet.selectionKind == .cell || sheet.selectionKind == .column || sheet.selectionKind == .range {
+                    NotificationCenter.default.post(name: .dagoMailClearSheetCells, object: nil)
+                    return nil
+                }
+            }
+            guard sheet.selectionKind == .cell else { return event }
+            if event.keyCode == 120, flags.isEmpty {
+                NotificationCenter.default.post(name: .dagoMailBeginSheetEdit, object: nil)
+                return nil
+            }
+            if let move = arrowMove(event.keyCode), flags.subtracting(.shift).isEmpty {
+                NotificationCenter.default.post(
+                    name: .dagoMailMoveSheetSelection,
+                    object: nil,
+                    userInfo: ["row": move.row, "column": move.column]
+                )
+                return nil
+            }
+            if event.keyCode == 48, flags.subtracting(.shift).isEmpty {
+                let column = flags.contains(.shift) ? -1 : 1
+                NotificationCenter.default.post(
+                    name: .dagoMailMoveSheetSelection,
+                    object: nil,
+                    userInfo: ["row": 0, "column": column]
+                )
+                return nil
+            }
+            if event.keyCode == 36 || event.keyCode == 76, flags.isEmpty {
+                NotificationCenter.default.post(
+                    name: .dagoMailMoveSheetSelection,
+                    object: nil,
+                    userInfo: ["row": 1, "column": 0]
+                )
+                return nil
+            }
+            let typingFlags = flags.subtracting([.shift, .option])
+            guard typingFlags.isEmpty, !event.isARepeat, let typed = typedText(event) else { return event }
+            NotificationCenter.default.post(
+                name: .dagoMailBeginSheetEdit,
+                object: nil,
+                userInfo: ["text": typed]
+            )
             return nil
         }
+    }
+
+    private static func arrowMove(_ keyCode: UInt16) -> (row: Int, column: Int)? {
+        switch keyCode {
+        case 123: return (0, -1)
+        case 124: return (0, 1)
+        case 125: return (1, 0)
+        case 126: return (-1, 0)
+        default: return nil
+        }
+    }
+
+    private static func typedText(_ event: NSEvent) -> String? {
+        guard let characters = event.characters, let scalar = characters.unicodeScalars.first else { return nil }
+        if CharacterSet.controlCharacters.contains(scalar) { return nil }
+        if scalar.value >= 0xF700 && scalar.value <= 0xF8FF { return nil }
+        return characters
     }
 
     private static func textInputHasFocus() -> Bool {
