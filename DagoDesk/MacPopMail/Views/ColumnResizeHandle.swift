@@ -11,6 +11,8 @@ struct ColumnResizeHandle: View {
     var growsWithPositiveTranslation: Bool = true
     var hairline: Color
     var helpText: String = "Drag to resize"
+    /// Width of the drag strip. The drawn line stays one point wide.
+    var hitWidth: CGFloat = 5
 
     @State private var dragOrigin: CGFloat?
 
@@ -18,8 +20,8 @@ struct ColumnResizeHandle: View {
         Rectangle()
             .fill(hairline)
             .frame(width: 1)
+            .frame(width: max(hitWidth, 5))
             .frame(maxHeight: .infinity)
-            .padding(.horizontal, 2)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1)
