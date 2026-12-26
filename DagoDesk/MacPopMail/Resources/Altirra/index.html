@@ -1958,6 +1958,42 @@
     //  everything.
     // ───────────────────────────────────────────────────────────────────
     const ROOT = '/home/web_user';
+    const MENU_FONT_BUMP_KEY = 'dagodesk.altirra.menuFontBump.v1';
+
+    /// Raises the Altirra menu font by two points, once, before settings.ini is read.
+    function bumpAltirraMenuFont() {
+      let already = false;
+      try { already = localStorage.getItem(MENU_FONT_BUMP_KEY) === '1'; } catch (e) {}
+      if (already) return;
+      const path = ROOT + '/.config/altirra/settings.ini';
+      let text = '';
+      try {
+        if (Module.FS.analyzePath(path).exists) {
+          text = Module.FS.readFile(path, { encoding: 'utf8' });
+        }
+      } catch (e) {
+        text = '';
+      }
+      const key = '"UI: Font point size tenths"';
+      const section = '[User\\AltirraSDL\\Settings]';
+      const pattern = /"UI: Font point size tenths"\s*=\s*(-?\d+)/;
+      const match = text.match(pattern);
+      const current = match ? parseInt(match[1], 10) : 110;
+      const base = Number.isFinite(current) && current > 0 ? current : 110;
+      const next = Math.min(320, Math.max(80, base + 20));
+      const line = key + ' = ' + next;
+      if (match) {
+        text = text.replace(pattern, line);
+      } else if (text.indexOf(section) >= 0) {
+        text = text.replace(section, section + '\n' + line);
+      } else {
+        if (text.length && !text.endsWith('\n')) text += '\n';
+        text += '\n' + section + '\n' + line + '\n';
+      }
+      Module.FS.writeFile(path, text);
+      try { localStorage.setItem(MENU_FONT_BUMP_KEY, '1'); } catch (e) {}
+      try { Module.FS.syncfs(false, () => {}); } catch (e) {}
+    }
 
     // Each category has:
     //   dir   – absolute VFS directory it owns
@@ -7434,6 +7470,11 @@
           // the sidebar counts are accurate and the emulator has a
           // writable settings location.
           try { Module.FS.mkdirTree(ROOT + '/.config/altirra'); } catch (e) {}
+          // The menu bar is drawn by Altirra at the UI font size. Raise that
+          // size by two points once, before the emulator reads settings.ini.
+          try { bumpAltirraMenuFont(); } catch (e) {
+            appendLog('[fs] menu font bump failed: ' + e);
+          }
           for (const c of CATEGORIES) {
             try { Module.FS.mkdirTree(c.dir); } catch (e) {}
           }

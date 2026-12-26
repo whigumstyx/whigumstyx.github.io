@@ -20,6 +20,8 @@ struct SpreadsheetView: View {
     @State private var movingSelection = false
     @State private var dropRow: Int?
     @State private var dropColumn: Int?
+    @State private var renamingSheetID: UUID?
+    @State private var sheetNameDraft = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,6 +51,8 @@ struct SpreadsheetView: View {
                         .allowsHitTesting(false)
                 }
             }
+            Divider().overlay(appearance.themeTemplate.hairline)
+            sheetTabBar
         }
         .opacity(isWorkspaceVisible ? 1 : 1)
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
@@ -78,6 +82,33 @@ struct SpreadsheetView: View {
         }
         .onChange(of: isEditingCell) { _, editing in
             SpreadsheetRowDeleteMonitor.isEditingCell = editing && isWorkspaceVisible
+        }
+        .onChange(of: session.selectedSheetID) { _, _ in
+            leaveCellEditing()
+        }
+        .sheet(isPresented: Binding(
+            get: { renamingSheetID != nil },
+            set: { if !$0 { renamingSheetID = nil } }
+        )) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Rename Sheet")
+                    .font(.headline)
+                TextField("Sheet name", text: $sheetNameDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 240)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { renamingSheetID = nil }
+                    Button("Rename") {
+                        if let id = renamingSheetID {
+                            session.renameSheet(id, to: sheetNameDraft)
+                        }
+                        renamingSheetID = nil
+                    }
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(20)
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSheetFile)) { note in
             if openPendingSheet() { return }
@@ -139,6 +170,137 @@ struct SpreadsheetView: View {
             }
         }
         return true
+    }
+
+    /// Sheet tabs under the grid, in the same folder shape and white outline as the Word and Spreadsheet tabs.
+    private var sheetTabBar: some View {
+        let fontSize = min(appearance.browserTabFontSize + 2, max(11, appearance.workspaceTabFontSize - 2))
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
+                    ForEach(Array(session.sheetTabs.enumerated()), id: \.element.id) { index, sheet in
+                        sheetTab(sheet, index: index, fontSize: fontSize)
+                            .zIndex(Double(session.sheetTabs.count - index))
+                    }
+                    addSheetTab(fontSize: fontSize)
+                        .zIndex(0.5)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 10)
+            .padding(.top, 8)
+        }
+        .frame(height: max(46, CGFloat(fontSize) + 32))
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private func sheetTab(_ sheet: SpreadsheetSheetTab, index: Int, fontSize: Double) -> some View {
+        let active = sheet.id == session.selectedSheetID
+        let shape = FolderTabShape()
+        let darkChrome = appearance.preferredColorScheme == .dark
+            || appearance.themeTemplate == .italian
+            || appearance.themeTemplate == .tron
+        let outline = Color.white
+        let fill: Color = active
+            ? Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
+            : Color.primary.opacity(0.1 / 3)
+        return HStack(spacing: 6) {
+            Button {
+                session.selectSheet(sheet.id)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "tablecells")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(active ? appearance.mailboxIconColor : Color.secondary)
+                    Text(sheet.name)
+                        .font(appearance.font(named: appearance.browserTabFontName, size: fontSize, weight: active ? .semibold : .regular))
+                        .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
+                        .lineLimit(1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if session.sheetTabs.count > 1 {
+                Button {
+                    session.deleteSheet(sheet.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Delete sheet")
+            }
+        }
+        .padding(.leading, FolderTabShape.defaultFlare + 8)
+        .padding(.trailing, FolderTabShape.defaultFlare + 12)
+        .padding(.vertical, 9)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(fill)
+                FolderTabOutline()
+                    .stroke(
+                        active ? outline : outline.opacity(0.82),
+                        style: StrokeStyle(lineWidth: active ? 2.25 : 1.5, lineCap: .round, lineJoin: .round)
+                    )
+            }
+        }
+        .folderTabRightShadow()
+        .help(sheet.name)
+        .contextMenu {
+            Button("Rename…") {
+                sheetNameDraft = sheet.name
+                renamingSheetID = sheet.id
+            }
+            if session.sheetTabs.count > 1 {
+                Button("Delete Sheet", role: .destructive) {
+                    session.deleteSheet(sheet.id)
+                }
+            }
+        }
+        .accessibilityLabel(sheet.name)
+        .overlay {
+            ImmediateTabClick(stackOrder: Double(session.sheetTabs.count - index)) {
+                session.selectSheet(sheet.id)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func addSheetTab(fontSize: Double) -> some View {
+        let shape = FolderTabShape()
+        return Button {
+            session.addSheet()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.secondary)
+                Text("Add Sheet")
+                    .font(appearance.font(named: appearance.browserTabFontName, size: fontSize))
+                    .lineLimit(1)
+                    .foregroundStyle(Color.primary.opacity(0.85))
+            }
+            .padding(.leading, FolderTabShape.defaultFlare + 8)
+            .padding(.trailing, FolderTabShape.defaultFlare + 12)
+            .padding(.vertical, 9)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(Color.primary.opacity(0.08 / 3))
+                FolderTabOutline()
+                    .stroke(Color.white.opacity(0.82), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .folderTabRightShadow()
+        .help("Add a sheet")
     }
 
     private var fileBar: some View {
@@ -820,8 +982,11 @@ final class SpreadsheetSession: ObservableObject {
     @Published private var rowHeights: [Int: CGFloat] = [:]
     @Published private var values: [String: String] = [:]
     @Published private var styles: [String: SpreadsheetCellStyle] = [:]
+    @Published var sheetTabs: [SpreadsheetSheetTab] = []
+    @Published var selectedSheetID = UUID()
 
     private var accessedURL: URL?
+    private var storedSheets: [UUID: StoredSpreadsheetSheet] = [:]
     private var undoStack: [SheetSnapshot] = []
     private var redoStack: [SheetSnapshot] = []
     private var copiedFormat: SpreadsheetCellStyle?
@@ -829,6 +994,12 @@ final class SpreadsheetSession: ObservableObject {
     private var lastFind = ""
     private var resizeAnchor: CGFloat?
     private var resizeRecorded = false
+
+    init() {
+        let id = UUID()
+        sheetTabs = [SpreadsheetSheetTab(id: id, name: "Sheet1")]
+        selectedSheetID = id
+    }
 
     var selectedAddress: String {
         Self.address(row: selectedRow, column: selectedColumn)
@@ -1583,7 +1754,66 @@ final class SpreadsheetSession: ObservableObject {
         undoStack = []
         redoStack = []
         formatPainterActive = false
+        resetSheets()
         setStatus("New spreadsheet.", error: false)
+    }
+
+    func selectSheet(_ id: UUID) {
+        guard id != selectedSheetID, sheetTabs.contains(where: { $0.id == id }) else { return }
+        commitFormula()
+        storedSheets[selectedSheetID] = captureCurrentSheet()
+        guard let stored = storedSheets[id] else { return }
+        apply(stored)
+        selectedSheetID = id
+        selectedImageID = stored.selectedImageID
+    }
+
+    func addSheet() {
+        commitFormula()
+        storedSheets[selectedSheetID] = captureCurrentSheet()
+        let id = UUID()
+        let name = nextSheetName()
+        sheetTabs.append(SpreadsheetSheetTab(id: id, name: name))
+        storedSheets[id] = StoredSpreadsheetSheet.blank()
+        apply(StoredSpreadsheetSheet.blank())
+        selectedSheetID = id
+        selectedImageID = nil
+        isDirty = true
+        setStatus("Added \(name).", error: false)
+    }
+
+    func renameSheet(_ id: UUID, to rawName: String) {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = sheetTabs.firstIndex(where: { $0.id == id }) else { return }
+        let taken = sheetTabs.contains { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        guard !taken else {
+            setStatus("Another sheet already uses that name.", error: true)
+            return
+        }
+        sheetTabs[index].name = name
+        isDirty = true
+        setStatus("Renamed the sheet to \(name).", error: false)
+    }
+
+    func deleteSheet(_ id: UUID) {
+        guard sheetTabs.count > 1, let index = sheetTabs.firstIndex(where: { $0.id == id }) else { return }
+        commitFormula()
+        if id != selectedSheetID {
+            storedSheets[selectedSheetID] = captureCurrentSheet()
+        }
+        let name = sheetTabs[index].name
+        sheetTabs.remove(at: index)
+        storedSheets[id] = nil
+        if selectedSheetID == id {
+            let next = sheetTabs[min(index, sheetTabs.count - 1)]
+            if let stored = storedSheets[next.id] {
+                apply(stored)
+                selectedImageID = stored.selectedImageID
+            }
+            selectedSheetID = next.id
+        }
+        isDirty = true
+        setStatus("Deleted \(name).", error: false)
     }
 
     func openFromPanel() {
@@ -1763,14 +1993,18 @@ final class SpreadsheetSession: ObservableObject {
                 guard let data = xlsxData() else { throw CocoaError(.fileWriteUnknown) }
                 try data.write(to: url, options: .atomic)
             } else {
+                let pages = savedPages()
+                let active = pages.first(where: { $0.name == currentSheetName() }) ?? pages[0]
                 let saved = SavedSheet(
-                    rowCount: rowCount,
-                    columnCount: columnCount,
-                    values: values,
-                    styles: styles,
-                    columnWidths: Dictionary(uniqueKeysWithValues: columnWidths.map { (String($0.key), Double($0.value)) }),
-                    rowHeights: Dictionary(uniqueKeysWithValues: rowHeights.map { (String($0.key), Double($0.value)) }),
-                    images: placedImages
+                    rowCount: active.rowCount,
+                    columnCount: active.columnCount,
+                    values: active.values,
+                    styles: active.styles,
+                    columnWidths: active.columnWidths,
+                    rowHeights: active.rowHeights,
+                    images: active.images,
+                    sheets: pages,
+                    activeSheet: sheetTabs.firstIndex(where: { $0.id == selectedSheetID })
                 )
                 let data = try JSONEncoder().encode(saved)
                 try data.write(to: url, options: .atomic)
@@ -1790,33 +2024,43 @@ final class SpreadsheetSession: ObservableObject {
         let data = try Data(contentsOf: url)
         if ext == "dagosheet" {
             let saved = try JSONDecoder().decode(SavedSheet.self, from: data)
-            values = saved.values
-            styles = saved.styles
-            rowCount = max(saved.rowCount, 1)
-            columnCount = max(saved.columnCount, 1)
-            columnWidths = Self.sizeMap(saved.columnWidths)
-            rowHeights = Self.sizeMap(saved.rowHeights)
-            placedImages = saved.images ?? []
+            if let pages = saved.sheets, !pages.isEmpty {
+                installSavedPages(pages, active: saved.activeSheet ?? 0)
+            } else {
+                resetSheets()
+                values = saved.values ?? [:]
+                styles = saved.styles ?? [:]
+                rowCount = max(saved.rowCount ?? 40, 1)
+                columnCount = max(saved.columnCount ?? 12, 1)
+                columnWidths = Self.sizeMap(saved.columnWidths)
+                rowHeights = Self.sizeMap(saved.rowHeights)
+                placedImages = saved.images ?? []
+            }
             return
         }
         placedImages = []
         if ["xlsx", "xlsm", "xltx", "xltm"].contains(ext) || data.starts(with: [0x50, 0x4B]) && ext == "xls" {
-            guard let rows = OfficeSpreadsheetXLSX.rows(from: data) else { throw CocoaError(.fileReadCorruptFile) }
-            loadRows(rows)
+            guard let sheets = OfficeSpreadsheetXLSX.namedSheets(from: data), !sheets.isEmpty else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            installLoadedSheets(sheets)
             return
         }
         if ["ods", "ots"].contains(ext) {
-            guard let rows = OfficeSpreadsheetODS.rows(fromPackage: data) else { throw CocoaError(.fileReadCorruptFile) }
-            loadRows(rows)
+            guard let sheets = OfficeSpreadsheetODS.namedSheets(fromPackage: data), !sheets.isEmpty else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            installLoadedSheets(sheets)
             return
         }
         if ext == "fods" {
-            guard let xml = Self.readText(data), let rows = OfficeSpreadsheetODS.rows(fromXML: xml) else {
+            guard let xml = Self.readText(data), let sheets = OfficeSpreadsheetODS.namedSheets(fromXML: xml), !sheets.isEmpty else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            loadRows(rows)
+            installLoadedSheets(sheets)
             return
         }
+        resetSheets()
         if ext == "slk" {
             guard let text = Self.readText(data) else { throw CocoaError(.fileReadCorruptFile) }
             loadRows(OfficeSpreadsheetText.sylkRows(text))
@@ -1873,23 +2117,51 @@ final class SpreadsheetSession: ObservableObject {
         columnCount = max(widest, 12)
     }
 
-    /// Excel workbook of the visible sheet. Formulas stay formulas, and other cells keep their text or number.
+    /// Excel workbook of every sheet. Formulas stay formulas, and other cells keep their text or number.
     private func xlsxData() -> Data? {
-        var lastRow = 1
-        var lastColumn = 1
-        for row in 0..<rowCount {
-            for column in 0..<columnCount {
-                let raw = values[Self.address(row: row, column: column)] ?? ""
-                if !raw.isEmpty {
-                    lastRow = max(lastRow, row + 1)
-                    lastColumn = max(lastColumn, column + 1)
+        commitFormula()
+        let wasDirty = isDirty
+        let originalID = selectedSheetID
+        let originalUndo = undoStack
+        let originalRedo = redoStack
+        storedSheets[selectedSheetID] = captureCurrentSheet()
+        var packed: [OfficeSpreadsheetXLSX.PackedSheet] = []
+        var usedNames = Set<String>()
+        for tab in sheetTabs {
+            guard let stored = storedSheets[tab.id] else { continue }
+            values = stored.values
+            var lastRow = 1
+            var lastColumn = 1
+            for row in 0..<stored.rowCount {
+                for column in 0..<stored.columnCount {
+                    let raw = stored.values[Self.address(row: row, column: column)] ?? ""
+                    if !raw.isEmpty {
+                        lastRow = max(lastRow, row + 1)
+                        lastColumn = max(lastColumn, column + 1)
+                    }
                 }
             }
+            packed.append(OfficeSpreadsheetXLSX.PackedSheet(
+                name: Self.xlsxSheetName(tab.name, used: &usedNames),
+                rowCount: lastRow,
+                columnCount: lastColumn,
+                cells: stored.values
+            ))
         }
-        return OfficeSpreadsheetXLSX.package(rowCount: lastRow, columnCount: lastColumn) { row, column in
-            let raw = values[Self.address(row: row, column: column)] ?? ""
+        if let stored = storedSheets[originalID] {
+            apply(stored)
+        }
+        selectedSheetID = originalID
+        undoStack = originalUndo
+        redoStack = originalRedo
+        isDirty = wasDirty
+        return OfficeSpreadsheetXLSX.package(sheets: packed) { sheet, row, column in
+            let raw = sheet.cells[Self.address(row: row, column: column)] ?? ""
             if raw.hasPrefix("=") {
-                let result = evaluate(String(raw.dropFirst()), visiting: [])
+                let previous = self.values
+                self.values = sheet.cells
+                let result = self.evaluate(String(raw.dropFirst()), visiting: [])
+                self.values = previous
                 return .formula(String(raw.dropFirst()), cached: result)
             }
             if let number = Double(raw), raw.rangeOfCharacter(from: CharacterSet.letters) == nil {
@@ -2235,6 +2507,156 @@ final class SpreadsheetSession: ObservableObject {
         statusIsError = error
     }
 
+    private func currentSheetName() -> String {
+        sheetTabs.first(where: { $0.id == selectedSheetID })?.name ?? "Sheet1"
+    }
+
+    private func nextSheetName() -> String {
+        var number = sheetTabs.count + 1
+        var name = "Sheet\(number)"
+        let used = Set(sheetTabs.map { $0.name.lowercased() })
+        while used.contains(name.lowercased()) {
+            number += 1
+            name = "Sheet\(number)"
+        }
+        return name
+    }
+
+    private func resetSheets() {
+        let id = UUID()
+        sheetTabs = [SpreadsheetSheetTab(id: id, name: "Sheet1")]
+        selectedSheetID = id
+        storedSheets = [:]
+        undoStack = []
+        redoStack = []
+    }
+
+    private func captureCurrentSheet() -> StoredSpreadsheetSheet {
+        StoredSpreadsheetSheet(
+            values: values,
+            styles: styles,
+            rowCount: rowCount,
+            columnCount: columnCount,
+            columnWidths: columnWidths,
+            rowHeights: rowHeights,
+            selectedRow: selectedRow,
+            selectedColumn: selectedColumn,
+            selectionEndRow: selectionEndRow,
+            selectionEndColumn: selectionEndColumn,
+            selectionKind: selectionKind,
+            formulaText: formulaText,
+            images: placedImages,
+            selectedImageID: selectedImageID,
+            undoStack: undoStack,
+            redoStack: redoStack
+        )
+    }
+
+    private func apply(_ stored: StoredSpreadsheetSheet) {
+        values = stored.values
+        styles = stored.styles
+        rowCount = max(stored.rowCount, 1)
+        columnCount = max(stored.columnCount, 1)
+        columnWidths = stored.columnWidths
+        rowHeights = stored.rowHeights
+        selectedRow = min(stored.selectedRow, rowCount - 1)
+        selectedColumn = min(stored.selectedColumn, columnCount - 1)
+        selectionEndRow = min(stored.selectionEndRow, rowCount - 1)
+        selectionEndColumn = min(stored.selectionEndColumn, columnCount - 1)
+        selectionKind = stored.selectionKind
+        formulaText = stored.formulaText
+        placedImages = stored.images
+        selectedImageID = stored.selectedImageID
+        undoStack = stored.undoStack
+        redoStack = stored.redoStack
+    }
+
+    private func savedPages() -> [SavedSheetPage] {
+        commitFormula()
+        storedSheets[selectedSheetID] = captureCurrentSheet()
+        return sheetTabs.compactMap { tab in
+            guard let stored = storedSheets[tab.id] else { return nil }
+            return SavedSheetPage(
+                name: tab.name,
+                rowCount: stored.rowCount,
+                columnCount: stored.columnCount,
+                values: stored.values,
+                styles: stored.styles,
+                columnWidths: Dictionary(uniqueKeysWithValues: stored.columnWidths.map { (String($0.key), Double($0.value)) }),
+                rowHeights: Dictionary(uniqueKeysWithValues: stored.rowHeights.map { (String($0.key), Double($0.value)) }),
+                images: stored.images
+            )
+        }
+    }
+
+    private func installSavedPages(_ pages: [SavedSheetPage], active: Int) {
+        var tabs: [SpreadsheetSheetTab] = []
+        var stored: [UUID: StoredSpreadsheetSheet] = [:]
+        for page in pages {
+            let id = UUID()
+            let name = page.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            tabs.append(SpreadsheetSheetTab(id: id, name: name.isEmpty ? "Sheet\(tabs.count + 1)" : name))
+            stored[id] = StoredSpreadsheetSheet(
+                values: page.values,
+                styles: page.styles,
+                rowCount: max(page.rowCount, 1),
+                columnCount: max(page.columnCount, 1),
+                columnWidths: Self.sizeMap(page.columnWidths),
+                rowHeights: Self.sizeMap(page.rowHeights),
+                selectedRow: 0,
+                selectedColumn: 0,
+                selectionEndRow: 0,
+                selectionEndColumn: 0,
+                selectionKind: .cell,
+                formulaText: page.values[Self.address(row: 0, column: 0)] ?? "",
+                images: page.images ?? [],
+                selectedImageID: nil,
+                undoStack: [],
+                redoStack: []
+            )
+        }
+        sheetTabs = tabs
+        storedSheets = stored
+        let index = min(max(active, 0), tabs.count - 1)
+        selectedSheetID = tabs[index].id
+        apply(stored[tabs[index].id] ?? StoredSpreadsheetSheet.blank())
+    }
+
+    private func installLoadedSheets(_ sheets: [(name: String, rows: [[String]])]) {
+        var pages: [SavedSheetPage] = []
+        for sheet in sheets {
+            loadRows(sheet.rows)
+            pages.append(SavedSheetPage(
+                name: sheet.name,
+                rowCount: rowCount,
+                columnCount: columnCount,
+                values: values,
+                styles: [:],
+                columnWidths: nil,
+                rowHeights: nil,
+                images: nil
+            ))
+        }
+        installSavedPages(pages, active: 0)
+        placedImages = []
+    }
+
+    private static func xlsxSheetName(_ raw: String, used: inout Set<String>) -> String {
+        let invalid = CharacterSet(charactersIn: ":\\/?*[]")
+        var name = raw.components(separatedBy: invalid).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { name = "Sheet" }
+        if name.count > 31 { name = String(name.prefix(31)) }
+        var candidate = name
+        var suffix = 2
+        while used.contains(candidate.lowercased()) {
+            let tail = " \(suffix)"
+            candidate = String(name.prefix(max(1, 31 - tail.count))) + tail
+            suffix += 1
+        }
+        used.insert(candidate.lowercased())
+        return candidate
+    }
+
     private static func sizeMap(_ saved: [String: Double]?) -> [Int: CGFloat] {
         guard let saved else { return [:] }
         var result: [Int: CGFloat] = [:]
@@ -2393,7 +2815,53 @@ private struct SheetSnapshot {
     var rowHeights: [Int: CGFloat]
 }
 
-private struct SavedSheet: Codable {
+struct SpreadsheetSheetTab: Identifiable, Equatable {
+    var id: UUID
+    var name: String
+}
+
+private struct StoredSpreadsheetSheet {
+    var values: [String: String]
+    var styles: [String: SpreadsheetCellStyle]
+    var rowCount: Int
+    var columnCount: Int
+    var columnWidths: [Int: CGFloat]
+    var rowHeights: [Int: CGFloat]
+    var selectedRow: Int
+    var selectedColumn: Int
+    var selectionEndRow: Int
+    var selectionEndColumn: Int
+    var selectionKind: SheetSelection
+    var formulaText: String
+    var images: [PlacedImageItem]
+    var selectedImageID: UUID?
+    var undoStack: [SheetSnapshot]
+    var redoStack: [SheetSnapshot]
+
+    static func blank() -> StoredSpreadsheetSheet {
+        StoredSpreadsheetSheet(
+            values: [:],
+            styles: [:],
+            rowCount: 40,
+            columnCount: 12,
+            columnWidths: [:],
+            rowHeights: [:],
+            selectedRow: 0,
+            selectedColumn: 0,
+            selectionEndRow: 0,
+            selectionEndColumn: 0,
+            selectionKind: .cell,
+            formulaText: "",
+            images: [],
+            selectedImageID: nil,
+            undoStack: [],
+            redoStack: []
+        )
+    }
+}
+
+private struct SavedSheetPage: Codable {
+    var name: String
     var rowCount: Int
     var columnCount: Int
     var values: [String: String]
@@ -2403,12 +2871,44 @@ private struct SavedSheet: Codable {
     var images: [PlacedImageItem]?
 }
 
-/// Reads the first worksheet of an .xlsx file into rows of cell text.
+private struct SavedSheet: Codable {
+    var rowCount: Int?
+    var columnCount: Int?
+    var values: [String: String]?
+    var styles: [String: SpreadsheetCellStyle]?
+    var columnWidths: [String: Double]?
+    var rowHeights: [String: Double]?
+    var images: [PlacedImageItem]?
+    var sheets: [SavedSheetPage]?
+    var activeSheet: Int?
+}
+
+/// Reads the worksheets of an .xlsx file into rows of cell text.
 enum OfficeSpreadsheetXLSX {
+    struct PackedSheet {
+        var name: String
+        var rowCount: Int
+        var columnCount: Int
+        var cells: [String: String]
+    }
+
     static func rows(from data: Data) -> [[String]]? {
-        guard let sheetXML = firstSheet(in: data) else { return nil }
+        namedSheets(from: data)?.first?.rows
+    }
+
+    static func namedSheets(from data: Data) -> [(name: String, rows: [[String]])]? {
         let shared = zipEntry(named: "xl/sharedStrings.xml", in: data).map(sharedStrings(from:)) ?? []
-        return sheetRows(from: sheetXML, shared: shared)
+        let listed = workbookSheets(in: data)
+        if !listed.isEmpty {
+            var sheets: [(name: String, rows: [[String]])] = []
+            for sheet in listed {
+                guard let xml = zipEntry(named: sheet.path, in: data) else { continue }
+                sheets.append((sheet.name, sheetRows(from: xml, shared: shared) ?? []))
+            }
+            if !sheets.isEmpty { return sheets }
+        }
+        guard let sheetXML = firstSheet(in: data) else { return nil }
+        return [("Sheet1", sheetRows(from: sheetXML, shared: shared) ?? [])]
     }
 
     static func packageFile(named name: String, in data: Data) -> Data? {
@@ -2421,28 +2921,51 @@ enum OfficeSpreadsheetXLSX {
         case formula(String, cached: String)
     }
 
-    /// Writes a one-sheet Excel workbook. The zip entries are stored, which Excel and Numbers open.
-    static func package(rowCount: Int, columnCount: Int, cell: (Int, Int) -> SavedCell) -> Data? {
-        let sheet = sheetXML(rowCount: rowCount, columnCount: columnCount, cell: cell)
-        let files: [(String, Data)] = [
-            ("[Content_Types].xml", Data(contentTypesXML.utf8)),
+    /// Writes an Excel workbook. The zip entries are stored, which Excel and Numbers open.
+    static func package(sheets: [PackedSheet], cell: (PackedSheet, Int, Int) -> SavedCell) -> Data? {
+        guard !sheets.isEmpty else { return nil }
+        var files: [(String, Data)] = [
             ("_rels/.rels", Data(rootRelsXML.utf8)),
-            ("xl/workbook.xml", Data(workbookXML.utf8)),
-            ("xl/_rels/workbook.xml.rels", Data(workbookRelsXML.utf8)),
-            ("xl/worksheets/sheet1.xml", Data(sheet.utf8)),
         ]
+        var overrides = """
+        <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+        """
+        var workbookSheets = ""
+        var workbookRels = ""
+        for (index, sheet) in sheets.enumerated() {
+            let number = index + 1
+            let path = "xl/worksheets/sheet\(number).xml"
+            overrides += "<Override PartName=\"/\(path)\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>\n"
+            workbookSheets += "<sheet name=\"\(escapeXML(sheet.name))\" sheetId=\"\(number)\" r:id=\"rId\(number)\"/>"
+            workbookRels += "<Relationship Id=\"rId\(number)\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet\(number).xml\"/>\n"
+            let xml = sheetXML(rowCount: sheet.rowCount, columnCount: sheet.columnCount) { row, column in
+                cell(sheet, row, column)
+            }
+            files.append((path, Data(xml.utf8)))
+        }
+        let contentTypes = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+        <Default Extension="xml" ContentType="application/xml"/>
+        \(overrides)</Types>
+        """
+        let workbook = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <sheets>\(workbookSheets)</sheets>
+        </workbook>
+        """
+        let rels = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        \(workbookRels)</Relationships>
+        """
+        files.insert(("[Content_Types].xml", Data(contentTypes.utf8)), at: 0)
+        files.append(("xl/workbook.xml", Data(workbook.utf8)))
+        files.append(("xl/_rels/workbook.xml.rels", Data(rels.utf8)))
         return zipStore(files)
     }
-
-    private static let contentTypesXML = """
-    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-    <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-    <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-    <Default Extension="xml" ContentType="application/xml"/>
-    <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-    <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-    </Types>
-    """
 
     private static let rootRelsXML = """
     <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2451,19 +2974,37 @@ enum OfficeSpreadsheetXLSX {
     </Relationships>
     """
 
-    private static let workbookXML = """
-    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-    <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-    <sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>
-    </workbook>
-    """
-
-    private static let workbookRelsXML = """
-    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-    </Relationships>
-    """
+    private static func workbookSheets(in data: Data) -> [(name: String, path: String)] {
+        guard let workbookData = zipEntry(named: "xl/workbook.xml", in: data),
+              let workbook = String(data: workbookData, encoding: .utf8),
+              let relsData = zipEntry(named: "xl/_rels/workbook.xml.rels", in: data),
+              let rels = String(data: relsData, encoding: .utf8) else { return [] }
+        var targets: [String: String] = [:]
+        var relSearch = rels.startIndex
+        while let start = rels.range(of: "<Relationship ", range: relSearch..<rels.endIndex) {
+            let tail = rels[start.lowerBound...]
+            guard let end = tail.range(of: ">") else { break }
+            let block = String(rels[start.lowerBound..<end.upperBound])
+            if let id = attribute("Id", in: block), let target = attribute("Target", in: block) {
+                let path = target.hasPrefix("/") ? String(target.dropFirst()) : "xl/" + target.replacingOccurrences(of: "../", with: "")
+                targets[id] = path
+            }
+            relSearch = end.upperBound
+        }
+        var sheets: [(name: String, path: String)] = []
+        var search = workbook.startIndex
+        while let start = workbook.range(of: "<sheet ", range: search..<workbook.endIndex) {
+            let tail = workbook[start.lowerBound...]
+            guard let end = tail.range(of: ">") else { break }
+            let block = String(workbook[start.lowerBound..<end.upperBound])
+            let name = decode(attribute("name", in: block) ?? "Sheet\(sheets.count + 1)")
+            if let id = attribute("r:id", in: block), let path = targets[id] {
+                sheets.append((name, path))
+            }
+            search = end.upperBound
+        }
+        return sheets
+    }
 
     private static func sheetXML(rowCount: Int, columnCount: Int, cell: (Int, Int) -> SavedCell) -> String {
         var xml = """
@@ -2785,18 +3326,49 @@ enum OfficeSpreadsheetXLSX {
     }
 }
 
-/// Reads the first sheet of an OpenDocument spreadsheet.
+/// Reads the sheets of an OpenDocument spreadsheet.
 enum OfficeSpreadsheetODS {
     static func rows(fromPackage data: Data) -> [[String]]? {
+        namedSheets(fromPackage: data)?.first?.rows
+    }
+
+    static func namedSheets(fromPackage data: Data) -> [(name: String, rows: [[String]])]? {
         guard let xmlData = OfficeSpreadsheetXLSX.packageFile(named: "content.xml", in: data),
               let xml = String(data: xmlData, encoding: .utf8) else { return nil }
-        return rows(fromXML: xml)
+        return namedSheets(fromXML: xml)
     }
 
     static func rows(fromXML xml: String) -> [[String]]? {
-        guard let tableStart = xml.range(of: "<table:table") else { return nil }
-        let tableEnd = xml.range(of: "</table:table>", range: tableStart.upperBound..<xml.endIndex)?.lowerBound ?? xml.endIndex
-        let table = String(xml[tableStart.lowerBound..<tableEnd])
+        namedSheets(fromXML: xml)?.first?.rows
+    }
+
+    static func namedSheets(fromXML xml: String) -> [(name: String, rows: [[String]])]? {
+        var sheets: [(name: String, rows: [[String]])] = []
+        var search = xml.startIndex
+        while let tableStart = nextTable(in: xml, from: search) {
+            let tableEnd = xml.range(of: "</table:table>", range: tableStart.upperBound..<xml.endIndex)?.lowerBound ?? xml.endIndex
+            let table = String(xml[tableStart.lowerBound..<tableEnd])
+            let name = attribute("table:name", in: table) ?? "Sheet\(sheets.count + 1)"
+            sheets.append((decode(name), rows(inTable: table)))
+            search = xml.range(of: "</table:table>", range: tableStart.upperBound..<xml.endIndex)?.upperBound ?? xml.endIndex
+            if sheets.count >= 64 { break }
+        }
+        return sheets.isEmpty ? nil : sheets
+    }
+
+    private static func nextTable(in xml: String, from search: String.Index) -> Range<String.Index>? {
+        var cursor = search
+        while let found = xml.range(of: "<table:table", range: cursor..<xml.endIndex) {
+            let next = found.upperBound
+            if next == xml.endIndex || xml[next] == " " || xml[next] == ">" || xml[next] == "/" {
+                return found
+            }
+            cursor = next
+        }
+        return nil
+    }
+
+    private static func rows(inTable table: String) -> [[String]] {
         var rows: [[String]] = []
         var search = table.startIndex
         while let rowStart = table.range(of: "<table:table-row", range: search..<table.endIndex) {
