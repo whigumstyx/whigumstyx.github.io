@@ -2,6 +2,7 @@ import AppKit
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
+import WebKit
 
 /// Markup tools for the PDF tab. Select leaves the page ready for reading and form fields.
 enum PDFEditTool: String, CaseIterable, Identifiable {
