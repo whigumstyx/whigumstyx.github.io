@@ -11,11 +11,15 @@ struct NESView: View {
     @StateObject private var library = GameLibraryStore(system: .nintendo)
     @State private var uploadDropTargeted = false
     @State private var confirmCloseGame = false
+    @State private var fillsScreen = false
+    @State private var enteredWindowFullScreen = false
 
     var body: some View {
         HStack(spacing: 0) {
-            GameLibrarySidebar(library: library) { url in
-                session.openROM(at: url)
+            if !fillsScreen {
+                GameLibrarySidebar(library: library) { url in
+                    session.openROM(at: url)
+                }
             }
             emulatorColumn
         }
@@ -26,7 +30,17 @@ struct NESView: View {
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             session.setPaused(!visible)
-            if visible { library.refresh() }
+            if visible {
+                library.refresh()
+            } else if fillsScreen {
+                leaveFullScreen()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
+            if fillsScreen {
+                fillsScreen = false
+                enteredWindowFullScreen = false
+            }
         }
         .confirmationDialog("Close the current game?", isPresented: $confirmCloseGame, titleVisibility: .visible) {
             Button("Close Game", role: .destructive) {
@@ -40,6 +54,7 @@ struct NESView: View {
 
     private var emulatorColumn: some View {
         VStack(spacing: 0) {
+            if !fillsScreen {
             HStack(spacing: 10) {
                 Image(systemName: "gamecontroller")
                     .font(.system(size: 17, weight: .semibold))
@@ -69,7 +84,7 @@ struct NESView: View {
                     confirmCloseGame = true
                 }
                 .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(!session.hasGame || session.isLoading)
+                .disabled(session.pageURL == nil || session.isLoading)
                 .help("Close the current game and return to the Nintendo start screen")
 
                 Button {
@@ -80,6 +95,12 @@ struct NESView: View {
                 .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.pageURL == nil)
                 .help("Reload the Nintendo emulator")
+
+                Button("Full Screen") {
+                    enterFullScreen()
+                }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .help("Fill the screen with the Nintendo emulator")
             }
             .padding(.leading, 28)
             .padding(.trailing, 14)
@@ -91,7 +112,11 @@ struct NESView: View {
                     .frame(height: 1)
             }
 
-            romUploadArea
+            }
+
+            if !fillsScreen {
+                romUploadArea
+            }
 
             if let message = session.errorMessage {
                 Text(message)
@@ -102,7 +127,7 @@ struct NESView: View {
             } else {
                 NESWebView(session: session, isActive: isWorkspaceVisible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.leading, 36)
+                    .padding(.leading, fillsScreen ? 0 : 36)
                     .overlay {
                         NESFileDropCatcher(
                             onTargeted: { session.screenDropTargeted = $0 },
@@ -130,6 +155,29 @@ struct NESView: View {
             }
         }
         .background(appearance.windowBackground)
+        .overlay(alignment: .topTrailing) {
+            if fillsScreen {
+                Button("Exit Full Screen") {
+                    leaveFullScreen()
+                }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .padding(12)
+                .help("Leave full screen")
+            }
+        }
+    }
+
+    private func enterFullScreen() {
+        fillsScreen = true
+        enteredWindowFullScreen = EmulatorFullScreen.enterWindow()
+    }
+
+    private func leaveFullScreen() {
+        fillsScreen = false
+        if enteredWindowFullScreen {
+            EmulatorFullScreen.leaveWindow()
+        }
+        enteredWindowFullScreen = false
     }
 
     private var romUploadArea: some View {
@@ -246,15 +294,25 @@ private final class NESFileDropView: NSView {
     }
 
     private var acceptsCurrentDrag: Bool {
-        guard NSEvent.pressedMouseButtons & 1 != 0 else { return false }
-        guard let type = NSApp.currentEvent?.type else { return false }
-        switch type {
-        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            break
-        default:
-            return false
+        NESFileDrag.isActive
+    }
+}
+
+/// A Finder or games-list drag is underway. Ordinary clicks and keys are left for the emulator.
+private enum NESFileDrag {
+    static var isActive: Bool {
+        guard NESLocalFileDrop.canAccept(NSPasteboard(name: .drag)) else { return false }
+        guard let type = NSApp.currentEvent?.type else {
+            return NSEvent.pressedMouseButtons != 0
         }
-        return NESLocalFileDrop.canAccept(NSPasteboard(name: .drag))
+        switch type {
+        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+             .otherMouseDown, .otherMouseUp, .mouseMoved, .scrollWheel,
+             .keyDown, .keyUp, .flagsChanged:
+            return false
+        default:
+            return true
+        }
     }
 }
 
@@ -310,6 +368,7 @@ final class NESSession: ObservableObject {
         webView.load(URLRequest(url: pageURL))
     }
 
+    /// Stops the current ROM and returns to the Nintendo start screen.
     func closeGame() {
         guard pageReady, let webView else {
             romStatus = "The emulator is not ready yet."
@@ -328,8 +387,14 @@ final class NESSession: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 switch result {
-                case .success:
-                    self.romStatus = "Closed the game. Drop or upload a Nintendo ROM to play."
+                case .success(let value):
+                    let text = (value as? String) ?? ""
+                    if text == "Closed" {
+                        self.reload()
+                        self.romStatus = "Closed the game. Drop or upload a Nintendo ROM to play."
+                    } else {
+                        self.romStatus = text.isEmpty ? "Could not close the game." : text
+                    }
                 case .failure(let error):
                     self.romStatus = "Could not close the game. \(error.localizedDescription)"
                 }
@@ -578,9 +643,76 @@ private final class NESDropWebView: WKWebView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if NESFileDrag.isActive { return nil }
+        return super.hitTest(point)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         registerForDraggedTypes(NESLocalFileDrop.draggedTypes)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepted = NESLocalFileDrop.canAccept(sender.draggingPasteboard)
+        onDropTargeted?(accepted)
+        return accepted ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        NESLocalFileDrop.canAccept(sender.draggingPasteboard) ? .copy : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onDropTargeted?(false)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onDropTargeted?(false)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        NESLocalFileDrop.canAccept(sender.draggingPasteboard)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onDropTargeted?(false)
+        let urls = NESLocalFileDrop.fileURLs(from: sender.draggingPasteboard)
+        guard !urls.isEmpty else { return false }
+        onDropROMs?(urls)
+        return true
+    }
+}
+
+/// Holds the emulator screen. During a file drag, this view takes the drop so the web view cannot swallow it.
+private final class NESDropHostView: NSView {
+    let webView: NESDropWebView
+    var onDropROMs: (([URL]) -> Void)?
+    var onDropTargeted: ((Bool) -> Void)?
+
+    init(webView: NESDropWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+        webView.frame = bounds
+        webView.autoresizingMask = [.width, .height]
+        addSubview(webView)
+        registerForDraggedTypes(NESLocalFileDrop.draggedTypes)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func layout() {
+        super.layout()
+        webView.frame = bounds
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        if NESFileDrag.isActive { return self }
+        return super.hitTest(point)
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -618,13 +750,21 @@ private struct NESWebView: NSViewRepresentable {
     @ObservedObject var session: NESSession
     var isActive: Bool = true
 
-    func makeNSView(context: Context) -> NESDropWebView {
+    func makeNSView(context: Context) -> NESDropHostView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
 
         let webView = NESDropWebView(frame: .zero, configuration: config)
+        let host = NESDropHostView(webView: webView)
+        host.onDropROMs = { [weak session] urls in
+            guard let url = urls.first else { return }
+            session?.openROM(at: url)
+        }
+        host.onDropTargeted = { [weak session] targeted in
+            session?.screenDropTargeted = targeted
+        }
         webView.onDropROMs = { [weak session] urls in
             guard let url = urls.first else { return }
             session?.openROM(at: url)
@@ -634,6 +774,7 @@ private struct NESWebView: NSViewRepresentable {
         }
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
+        host.isHidden = !isActive
         webView.isHidden = !isActive
         session.webView = webView
         context.coordinator.session = session
@@ -641,12 +782,20 @@ private struct NESWebView: NSViewRepresentable {
             session.isLoading = true
             webView.load(URLRequest(url: url))
         }
-        return webView
+        return host
     }
 
-    func updateNSView(_ webView: NESDropWebView, context: Context) {
+    func updateNSView(_ host: NESDropHostView, context: Context) {
+        let webView = host.webView
         session.webView = webView
         context.coordinator.session = session
+        host.onDropROMs = { [weak session] urls in
+            guard let url = urls.first else { return }
+            session?.openROM(at: url)
+        }
+        host.onDropTargeted = { [weak session] targeted in
+            session?.screenDropTargeted = targeted
+        }
         webView.onDropROMs = { [weak session] urls in
             guard let url = urls.first else { return }
             session?.openROM(at: url)
@@ -654,7 +803,8 @@ private struct NESWebView: NSViewRepresentable {
         webView.onDropTargeted = { [weak session] targeted in
             session?.screenDropTargeted = targeted
         }
-        if webView.isHidden == isActive {
+        if host.isHidden == isActive {
+            host.isHidden = !isActive
             webView.isHidden = !isActive
             session.setPaused(!isActive)
             if isActive {

@@ -12,11 +12,15 @@ struct AltirraView: View {
     @StateObject private var library = GameLibraryStore(system: .atari)
     @State private var uploadDropTargeted = false
     @State private var confirmCloseGame = false
+    @State private var fillsScreen = false
+    @State private var enteredWindowFullScreen = false
 
     var body: some View {
         HStack(spacing: 0) {
-            GameLibrarySidebar(library: library) { url in
-                session.openROM(at: url)
+            if !fillsScreen {
+                GameLibrarySidebar(library: library) { url in
+                    session.openROM(at: url)
+                }
             }
             emulatorColumn
         }
@@ -26,7 +30,17 @@ struct AltirraView: View {
             library.refresh()
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
-            if visible { library.refresh() }
+            if visible {
+                library.refresh()
+            } else if fillsScreen {
+                leaveFullScreen()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
+            if fillsScreen {
+                fillsScreen = false
+                enteredWindowFullScreen = false
+            }
         }
         .confirmationDialog("Close the current game?", isPresented: $confirmCloseGame, titleVisibility: .visible) {
             Button("Close Game", role: .destructive) {
@@ -40,6 +54,7 @@ struct AltirraView: View {
 
     private var emulatorColumn: some View {
         VStack(spacing: 0) {
+            if !fillsScreen {
             HStack(spacing: 10) {
                 Image(systemName: "desktopcomputer")
                     .font(.system(size: 17, weight: .semibold))
@@ -85,6 +100,12 @@ struct AltirraView: View {
                 .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.pageURL == nil)
                 .help("Reload the Atari 800XL")
+
+                Button("Full Screen") {
+                    enterFullScreen()
+                }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .help("Fill the screen with the Atari emulator")
             }
             .padding(.leading, 28)
             .padding(.trailing, 14)
@@ -96,7 +117,11 @@ struct AltirraView: View {
                     .frame(height: 1)
             }
 
-            romUploadArea
+            }
+
+            if !fillsScreen {
+                romUploadArea
+            }
 
             if let message = session.errorMessage {
                 Text(message)
@@ -107,7 +132,7 @@ struct AltirraView: View {
             } else {
                 AltirraWebView(session: session, isActive: isWorkspaceVisible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.leading, 36)
+                    .padding(.leading, fillsScreen ? 0 : 36)
                     .overlay {
                         if session.screenDropTargeted {
                             dropHighlight("Drop the ROM to open it")
@@ -116,6 +141,29 @@ struct AltirraView: View {
             }
         }
         .background(appearance.windowBackground)
+        .overlay(alignment: .topTrailing) {
+            if fillsScreen {
+                Button("Exit Full Screen") {
+                    leaveFullScreen()
+                }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .padding(12)
+                .help("Leave full screen")
+            }
+        }
+    }
+
+    private func enterFullScreen() {
+        fillsScreen = true
+        enteredWindowFullScreen = EmulatorFullScreen.enterWindow()
+    }
+
+    private func leaveFullScreen() {
+        fillsScreen = false
+        if enteredWindowFullScreen {
+            EmulatorFullScreen.leaveWindow()
+        }
+        enteredWindowFullScreen = false
     }
 
     private var romUploadArea: some View {

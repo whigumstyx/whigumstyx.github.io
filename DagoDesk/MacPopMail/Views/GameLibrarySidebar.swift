@@ -190,6 +190,28 @@ final class GameLibraryStore: ObservableObject {
     }
 }
 
+/// Full screen for the Atari and Nintendo emulators. The window enters full screen, and the emulator fills it.
+enum EmulatorFullScreen {
+    static func window() -> NSWindow? {
+        NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible)
+    }
+
+    static func isWindowFullScreen() -> Bool {
+        window()?.styleMask.contains(.fullScreen) == true
+    }
+
+    static func enterWindow() -> Bool {
+        guard let window = window(), !window.styleMask.contains(.fullScreen) else { return false }
+        window.toggleFullScreen(nil)
+        return true
+    }
+
+    static func leaveWindow() {
+        guard let window = window(), window.styleMask.contains(.fullScreen) else { return }
+        window.toggleFullScreen(nil)
+    }
+}
+
 /// Blue emulator-bar button. The border is thicker than a plain text button, and the pointer adds a light fill.
 struct EmulatorBarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
