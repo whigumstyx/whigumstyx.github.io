@@ -565,10 +565,9 @@ final class OfficeFileLibrary: ObservableObject {
     }
 
     var visibleFiles: [OfficeLibraryFile] {
-        let compatible = files.filter { $0.editor == editor }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return compatible }
-        return compatible.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+        guard !trimmed.isEmpty else { return files }
+        return files.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
     }
 
     func restoreFolder() {
@@ -645,8 +644,7 @@ final class OfficeFileLibrary: ObservableObject {
                 status = "No matching files."
                 return
             }
-            let kind = editor == .word ? "Word documents" : "spreadsheets"
-            status = "No \(kind) in \(folderURL.lastPathComponent)."
+            status = "No documents or spreadsheets in \(folderURL.lastPathComponent)."
             return
         }
         status = "\(count) file\(count == 1 ? "" : "s")"
