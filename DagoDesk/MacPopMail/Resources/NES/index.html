@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Nintendo</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #111;
+      color: #ddd;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    #nes {
+      width: 100%;
+      height: 100%;
+    }
+    #nes canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    #prompt {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      font-size: 18px;
+      line-height: 1.4;
+      pointer-events: none;
+    }
+    #prompt.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="nes"></div>
+    <div id="prompt">Drop a Nintendo ROM onto the screen, or upload one above.</div>
+  </div>
+  <script src="jsnes.min.js"></script>
+  <script>
+    (function () {
+      var browser = null;
+      var paused = false;
+      var prompt = document.getElementById("prompt");
+
+      function showPrompt(text) {
+        prompt.textContent = text;
+        prompt.classList.remove("hidden");
+      }
+
+      function hidePrompt() {
+        prompt.classList.add("hidden");
+      }
+
+      function bytesFromBase64(base64) {
+        var binary = atob(base64);
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+      }
+
+      function ensureBrowser() {
+        if (browser) return browser;
+        browser = new jsnes.Browser({
+          container: document.getElementById("nes"),
+          onError: function (error) {
+            showPrompt(error && error.message ? error.message : "The Nintendo emulator stopped.");
+          }
+        });
+        browser.stop();
+        return browser;
+      }
+
+      window.dagoMailOpenNES = function (name, base64) {
+        try {
+          var rom = bytesFromBase64(base64);
+          if (rom.length < 4 || rom[0] !== 0x4e || rom[1] !== 0x45 || rom[2] !== 0x53 || rom[3] !== 0x1a) {
+            return name + " is not a Nintendo ROM.";
+          }
+          var emu = ensureBrowser();
+          emu.loadROM(rom);
+          paused = false;
+          hidePrompt();
+          window.dagoMailFitNES();
+          return "Opened " + name;
+        } catch (error) {
+          showPrompt(error && error.message ? error.message : "Could not open that Nintendo ROM.");
+          return "Could not open " + name + ". " + (error && error.message ? error.message : "");
+        }
+      };
+
+      window.dagoMailCloseNES = function () {
+        if (browser) {
+          browser.destroy();
+          browser = null;
+        }
+        paused = false;
+        var stage = document.getElementById("stage");
+        var screen = document.getElementById("nes");
+        if (!screen) {
+          screen = document.createElement("div");
+          screen.id = "nes";
+          stage.insertBefore(screen, prompt);
+        }
+        showPrompt("Drop a Nintendo ROM onto the screen, or upload one above.");
+        return "Closed";
+      };
+
+      window.dagoMailSetNESPaused = function (shouldPause) {
+        if (!browser) return "idle";
+        if (shouldPause && !paused) {
+          browser.stop();
+          paused = true;
+        } else if (!shouldPause && paused) {
+          browser.start();
+          paused = false;
+        }
+        return paused ? "paused" : "running";
+      };
+
+      function fillScreen() {
+        var canvas = document.querySelector("#nes canvas");
+        if (!canvas) return;
+        canvas.style.width = "100%";
+        canvas.style.height = "100%";
+      }
+
+      window.dagoMailFitNES = function () {
+        if (browser) browser.fitInParent();
+        fillScreen();
+      };
+
+      window.addEventListener("resize", function () {
+        window.dagoMailFitNES();
+      });
+
+      document.addEventListener("keydown", function (event) {
+        if (event.code !== "KeyP" || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (!browser) return;
+        event.preventDefault();
+        window.dagoMailSetNESPaused(!paused);
+      }, true);
+    })();
+  </script>
+</body>
+</html>

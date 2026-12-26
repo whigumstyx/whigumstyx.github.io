@@ -1,0 +1,10 @@
+JSNES 3.1.0, bundled for the DagoDesk Nintendo tab.
+
+JSNES is a JavaScript NES emulator by Ben Firshman.
+Project: https://github.com/bfirsh/jsnes
+License: Apache License 2.0. See LICENSE in this folder.
+
+The bundled file is the unmodified browser build jsnes.min.js from the jsnes 3.1.0 package.
+
+DagoDesk serves this file from a local loopback address and shows it in the Nintendo sub tab on the Altirra page.
+Original Nintendo ROM images are not included.

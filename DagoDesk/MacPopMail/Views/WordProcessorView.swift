@@ -1,0 +1,1098 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Rich-text word processor with a standard editing toolbar.
+struct WordProcessorView: View {
+    var isWorkspaceVisible: Bool = true
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @ObservedObject var session: WordProcessorSession
+    @State private var dropTargeted = false
+    @State private var highlightColor = Color.yellow
+
+    var body: some View {
+        VStack(spacing: 0) {
+            fileBar
+            Divider().overlay(appearance.themeTemplate.hairline)
+            OfficeSaveArea(usesDocumentsFolder: true, save: { session.save() }, saveAs: { session.saveAs() })
+            Divider().overlay(appearance.themeTemplate.hairline)
+            formatBar
+            Divider().overlay(appearance.themeTemplate.hairline)
+            ZStack {
+                Color.white
+                WordTextView(session: session, isActive: isWorkspaceVisible)
+                PlacedImageBoard(
+                    images: $session.placedImages,
+                    selectedID: $session.selectedImageID,
+                    onChange: {
+                        session.isDirty = true
+                        session.applyImageWrap()
+                    }
+                )
+                if dropTargeted {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
+                        .padding(10)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            placeOrOpenDropped(providers)
+        }
+        .onAppear {
+            OfficeSaveFolder.shared.restore()
+            openPendingWord()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenWordFile)) { note in
+            if openPendingWord() { return }
+            guard let path = note.userInfo?["path"] as? String else { return }
+            OfficeDocumentStore.shared.openWord(URL(fileURLWithPath: path))
+        }
+    }
+
+    private func placeOrOpenDropped(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+            guard let url else { return }
+            DispatchQueue.main.async {
+                if PlacedImageItem.isImageFile(url) {
+                    session.placeImage(at: url)
+                } else {
+                    OfficeDocumentStore.shared.openDropped(providers)
+                }
+            }
+        }
+        return true
+    }
+
+    private var fileBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "doc.text")
+                .foregroundStyle(appearance.mailboxIconColor)
+            Text(session.fileName)
+                .font(appearance.uiFontHeadline)
+                .lineLimit(1)
+            if session.isDirty {
+                Text("Edited")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("New") { OfficeDocumentStore.shared.addWord() }
+                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
+            Button("Open…") { OfficeDocumentStore.shared.openWordFromPanel() }
+            Button("Save") { session.save() }
+                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
+            Button("Save As…") { session.saveAs() }
+            Button("Save as PDF") { session.saveAsPDF() }
+            Menu("Export") {
+                Button("Export to PDF") { session.saveAsPDF() }
+                Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
+            }
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
+            if let status = session.status {
+                Text(status)
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(session.statusIsError ? Color.red : Color.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(EmulatorBarButtonStyle())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var formatBar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            standardToolRow
+            Divider().overlay(appearance.themeTemplate.hairline)
+            formatToolRow
+        }
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var standardToolRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addWord() }
+                toolButton("folder", "Open") { OfficeDocumentStore.shared.openWordFromPanel() }
+                toolButton("square.and.arrow.down", "Save") { session.save() }
+                toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
+                toolButton("printer", "Print") { session.printDocument() }
+                toolDivider
+                toolButton("scissors", "Cut") { session.cut() }
+                toolButton("doc.on.doc", "Copy") { session.copy() }
+                toolButton("clipboard", "Paste") { session.paste() }
+                toolButton("paintbrush", "Copy format") { session.copyFormat() }
+                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+                toolDivider
+                toolButton("arrow.uturn.backward", "Undo") { session.undo() }
+                toolButton("arrow.uturn.forward", "Redo") { session.redo() }
+                toolDivider
+                toolButton("magnifyingglass", "Find") { session.showFind() }
+                toolButton("text.badge.checkmark", "Spelling") { session.checkSpelling() }
+                toolButton("checkmark.circle", "Spell check as you type", active: session.spellChecking) { session.toggleSpellChecking() }
+                toolDivider
+                toolButton("tablecells", "Insert table") { session.insertTable() }
+                toolButton("photo", "Insert image") { session.insertImage() }
+                toolButton("square.and.arrow.up", "Export to Spreadsheet") { session.exportToSpreadsheet() }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var formatToolRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                Picker("Style", selection: $session.styleName) {
+                    ForEach(WordProcessorSession.styleChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 120)
+                .onChange(of: session.styleName) { _, name in
+                    session.applyStyle(name)
+                }
+                .help("Paragraph style")
+                Picker("Font", selection: $session.fontName) {
+                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 140)
+                .onChange(of: session.fontName) { _, name in
+                    session.applyFont(name)
+                }
+                .help("Font")
+                Picker("Size", selection: $session.fontSize) {
+                    ForEach([9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36], id: \.self) { size in
+                        Text("\(size) pt").tag(CGFloat(size))
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 72)
+                .onChange(of: session.fontSize) { _, size in
+                    session.applyFontSize(size)
+                }
+                .help("Font size")
+                toolDivider
+                toolButton("bold", "Bold") { session.toggleTrait(.boldFontMask) }
+                toolButton("italic", "Italic") { session.toggleTrait(.italicFontMask) }
+                toolButton("underline", "Underline") { session.toggleUnderline() }
+                toolButton("strikethrough", "Strikethrough") { session.toggleStrike() }
+                toolButton("textformat.superscript", "Superscript") { session.toggleSuperscript() }
+                toolButton("textformat.subscript", "Subscript") { session.toggleSubscript() }
+                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+                colorMenu(
+                    title: "Text color",
+                    systemImage: "pencil.tip",
+                    selection: $session.textColor,
+                    swatches: [
+                        ("Black", .black), ("Red", .red), ("Blue", .blue), ("Green", .green), ("Orange", .orange), ("Purple", .purple), ("White", .white)
+                    ]
+                ) { color in
+                    guard let color else { return }
+                    session.textColor = color
+                    session.applyTextColor(NSColor(color))
+                }
+                colorMenu(
+                    title: "Highlight",
+                    systemImage: "highlighter",
+                    selection: $highlightColor,
+                    swatches: [
+                        ("Yellow", .yellow), ("Green", .green), ("Blue", .blue), ("Pink", .pink), ("Orange", .orange)
+                    ],
+                    clearTitle: "No highlight"
+                ) { color in
+                    if let color {
+                        highlightColor = color
+                        session.applyHighlight(NSColor(color))
+                    } else {
+                        session.applyHighlight(.clear)
+                    }
+                }
+                toolDivider
+                toolButton("text.alignleft", "Align left") { session.align(.left) }
+                toolButton("text.aligncenter", "Align center") { session.align(.center) }
+                toolButton("text.alignright", "Align right") { session.align(.right) }
+                toolButton("text.justify", "Justify") { session.align(.justified) }
+                toolDivider
+                toolButton("list.bullet", "Bulleted list") { session.toggleList(ordered: false) }
+                toolButton("list.number", "Numbered list") { session.toggleList(ordered: true) }
+                toolButton("decrease.indent", "Decrease indent") { session.changeIndent(-18) }
+                toolButton("increase.indent", "Increase indent") { session.changeIndent(18) }
+                Picker("Line spacing", selection: $session.lineSpacing) {
+                    Text("1.0").tag(1.0)
+                    Text("1.15").tag(1.15)
+                    Text("1.5").tag(1.5)
+                    Text("2.0").tag(2.0)
+                }
+                .labelsHidden()
+                .frame(width: 64)
+                .onChange(of: session.lineSpacing) { _, spacing in
+                    session.applyLineSpacing(spacing)
+                }
+                .help("Line spacing")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var toolDivider: some View {
+        Divider().frame(height: 18)
+    }
+
+    @discardableResult
+    private func openPendingWord() -> Bool {
+        guard let url = OfficeOpenRequest.shared.take(for: .word) else { return false }
+        OfficeDocumentStore.shared.openWord(url)
+        return true
+    }
+
+    private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: image)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 24)
+                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
+        }
+        .buttonStyle(OfficeToolbarButtonStyle())
+        .help(help)
+    }
+
+    private func colorMenu(
+        title: String,
+        systemImage: String,
+        selection: Binding<Color>,
+        swatches: [(String, Color)],
+        clearTitle: String? = nil,
+        apply: @escaping (Color?) -> Void
+    ) -> some View {
+        Menu {
+            ForEach(swatches, id: \.0) { name, color in
+                Button(name) { apply(color) }
+            }
+            if let clearTitle {
+                Button(clearTitle) { apply(nil) }
+            }
+            Divider()
+            ColorPicker("Custom", selection: selection, supportsOpacity: false)
+                .onChange(of: selection.wrappedValue) { _, color in
+                    apply(color)
+                }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                Text(title)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 6)
+            .frame(height: 24)
+        }
+        .menuStyle(.button)
+        .buttonStyle(OfficeToolbarButtonStyle())
+        .help(title)
+    }
+}
+
+@MainActor
+final class WordProcessorSession: ObservableObject {
+    @Published var fileName = "Untitled"
+    @Published var placedImages: [PlacedImageItem] = []
+    @Published var selectedImageID: UUID?
+    @Published var fileURL: URL?
+    @Published var isDirty = false
+    @Published var status: String?
+    @Published var statusIsError = false
+    @Published var fontName = "System"
+    @Published var fontSize: CGFloat = 14
+    @Published var textColor = Color.primary
+    @Published var styleName = "Body"
+    @Published var lineSpacing = 1.0
+    @Published var spellChecking = true
+    @Published var revision = 0
+
+    static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
+
+    weak var textView: NSTextView?
+    private var accessedURL: URL?
+    private var applying = false
+    private var pendingText: NSAttributedString?
+    private var copiedFormat: [NSAttributedString.Key: Any]?
+    private var formatPainterActive = false
+
+    func stashText() {
+        guard let textView else { return }
+        pendingText = textView.attributedString()
+        self.textView = nil
+    }
+
+    func attach(_ textView: NSTextView) {
+        self.textView = textView
+        applyImageWrap()
+        if let pendingText {
+            applying = true
+            textView.textStorage?.setAttributedString(pendingText)
+            applying = false
+            self.pendingText = nil
+        } else if textView.string.isEmpty {
+            textView.font = NSFont.systemFont(ofSize: 14)
+            textView.textColor = .black
+            textView.typingAttributes[.foregroundColor] = NSColor.black
+        }
+    }
+
+    func noteEdit() {
+        guard !applying else { return }
+        isDirty = true
+    }
+
+    func newDocument() {
+        if isDirty {
+            save()
+            if isDirty { return }
+        }
+        stopAccessing()
+        applying = true
+        pendingText = nil
+        textView?.string = ""
+        placedImages = []
+        selectedImageID = nil
+        textView?.font = NSFont.systemFont(ofSize: 14)
+        textView?.textColor = .black
+        textView?.typingAttributes[.foregroundColor] = NSColor.black
+        applying = false
+        fileURL = nil
+        fileName = "Untitled"
+        isDirty = false
+        revision += 1
+        setStatus("New document.", error: false)
+        if let textView {
+            textView.window?.makeFirstResponder(textView)
+        }
+    }
+
+    func openFromPanel() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Choose a document"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        open(url: url)
+    }
+
+    func openDropped(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url: URL?
+            if let data = item as? Data {
+                url = URL(dataRepresentation: data, relativeTo: nil)
+            } else {
+                url = item as? URL
+            }
+            guard let url else { return }
+            DispatchQueue.main.async { self.open(url: url) }
+        }
+        return true
+    }
+
+    func open(url: URL) {
+        if isDirty { save() }
+        stopAccessing()
+        let accessed = url.startAccessingSecurityScopedResource()
+        do {
+            let attributed = try Self.readDocument(url)
+            let extracted = Self.extractImages(from: attributed)
+            applying = true
+            if let textView {
+                textView.textStorage?.setAttributedString(extracted.text)
+                pendingText = nil
+            } else {
+                pendingText = extracted.text
+            }
+            placedImages = extracted.images
+            selectedImageID = nil
+            applyImageWrap()
+            applying = false
+            if accessed { accessedURL = url }
+            fileURL = url
+            fileName = url.lastPathComponent
+            OfficeSaveFolder.shared.rememberFile(url)
+            isDirty = false
+            setStatus("Opened \(url.lastPathComponent).", error: false)
+            revision += 1
+        } catch {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+            setStatus("Could not open \(url.lastPathComponent).", error: true)
+        }
+    }
+
+    func save() {
+        let suggested = saveName()
+        guard let url = OfficeSaveFolder.shared.saveURL(fileURL: fileURL, suggestedName: suggested, documents: true) else {
+            guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
+            save()
+            return
+        }
+        guard write(to: url) else { return }
+        adopt(url)
+    }
+
+    func saveAs() {
+        let panel = NSSavePanel()
+        let types = OfficeFileKind.wordSaveTypes
+        panel.allowedContentTypes = types
+        panel.allowsOtherFileTypes = false
+        panel.canSelectHiddenExtension = true
+        panel.isExtensionHidden = false
+        let suggested = saveName()
+        panel.nameFieldStringValue = suggested
+        if let current = OfficeFileKind.saveType(for: URL(fileURLWithPath: suggested), in: types) {
+            panel.allowedContentTypes = [current] + types.filter { $0 != current }
+        }
+        panel.message = "Choose a file type and a place to save"
+        panel.canCreateDirectories = true
+        OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard write(to: url) else { return }
+        adopt(url)
+    }
+
+    private func saveName() -> String {
+        if let fileURL { return fileURL.lastPathComponent }
+        if fileName.isEmpty || fileName == "Untitled" { return "Document.rtf" }
+        return fileName
+    }
+
+    private func adopt(_ url: URL) {
+        if fileURL != url {
+            stopAccessing()
+            if url.startAccessingSecurityScopedResource() {
+                accessedURL = url
+            }
+            fileURL = url
+            fileName = url.lastPathComponent
+        }
+        OfficeSaveFolder.shared.noteSaved(url)
+    }
+
+    /// Saves the document as a PDF and opens that PDF in the PDF viewer.
+    func saveAsPDF() {
+        let stem = (fileName as NSString).deletingPathExtension
+        let suggested = (stem.isEmpty ? "Document" : stem) + ".pdf"
+        let text = textView?.attributedString() ?? NSAttributedString(string: "")
+        OfficePDFExport.saveAndOpen(suggestedName: suggested) { url in
+            let wrote = OfficePDFExport.writeWordPDF(text, to: url)
+            setStatus(wrote ? "Saved \(url.lastPathComponent)." : "Could not save \(url.lastPathComponent).", error: !wrote)
+            return wrote
+        }
+    }
+
+    /// Saves the document as a spreadsheet and opens it in Spreadsheet.
+    func exportToSpreadsheet() {
+        let stem = (fileName as NSString).deletingPathExtension
+        let suggested = (stem.isEmpty ? "Document" : stem) + ".csv"
+        let text = textView?.string ?? pendingText?.string ?? ""
+        OfficeExport.saveAndOpen(
+            suggestedName: suggested,
+            contentType: .commaSeparatedText,
+            message: "Export this document to a spreadsheet"
+        ) { url in
+            let csv = OfficeExport.csv(from: OfficeExport.rows(fromText: text))
+            do {
+                try csv.write(to: url, atomically: true, encoding: .utf8)
+                setStatus("Exported \(url.lastPathComponent).", error: false)
+                return true
+            } catch {
+                setStatus("Could not export \(url.lastPathComponent).", error: true)
+                return false
+            }
+        }
+    }
+
+    func undo() { textView?.undoManager?.undo() }
+    func redo() { textView?.undoManager?.redo() }
+
+    func cut() { textView?.cut(nil) }
+    func copy() { textView?.copy(nil) }
+    func paste() { textView?.paste(nil) }
+
+    func printDocument() {
+        guard let textView else { return }
+        let printInfo = NSPrintInfo.shared
+        printInfo.horizontalPagination = .fit
+        printInfo.verticalPagination = .automatic
+        let operation = NSPrintOperation(view: textView, printInfo: printInfo)
+        operation.showsPrintPanel = true
+        operation.run()
+    }
+
+    func showFind() {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        textView.performTextFinderAction(item)
+    }
+
+    func checkSpelling() {
+        textView?.checkSpelling(nil)
+    }
+
+    func toggleSpellChecking() {
+        guard let textView else { return }
+        spellChecking.toggle()
+        textView.isContinuousSpellCheckingEnabled = spellChecking
+    }
+
+    func toggleSuperscript() {
+        toggleScript(1)
+    }
+
+    func toggleSubscript() {
+        toggleScript(-1)
+    }
+
+    func clearFormatting() {
+        guard let textView else { return }
+        let range = formattingRange(in: textView)
+        let font = NSFont.systemFont(ofSize: 14)
+        if range.length == 0 {
+            textView.typingAttributes = [.font: font, .foregroundColor: NSColor.black]
+        } else if let storage = textView.textStorage {
+            storage.addAttributes([
+                .font: font,
+                .foregroundColor: NSColor.black,
+                .underlineStyle: 0,
+                .strikethroughStyle: 0,
+                .superscript: 0,
+                .backgroundColor: NSColor.clear
+            ], range: range)
+        }
+        fontName = "System"
+        fontSize = 14
+        isDirty = true
+    }
+
+    func copyFormat() {
+        guard let textView else { return }
+        let range = textView.selectedRange()
+        if range.length > 0, let storage = textView.textStorage {
+            copiedFormat = storage.attributes(at: range.location, effectiveRange: nil)
+        } else {
+            copiedFormat = textView.typingAttributes
+        }
+        formatPainterActive = true
+        setStatus("Select text to apply the copied format.", error: false)
+    }
+
+    func noteSelectionChange() {
+        guard formatPainterActive, let copiedFormat, let textView else { return }
+        let range = textView.selectedRange()
+        guard range.length > 0 else { return }
+        textView.textStorage?.addAttributes(copiedFormat, range: range)
+        formatPainterActive = false
+        isDirty = true
+    }
+
+    func applyHighlight(_ color: NSColor) {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+        let range = textView.selectedRange()
+        if color == .clear {
+            if range.length == 0 {
+                textView.typingAttributes.removeValue(forKey: .backgroundColor)
+            } else {
+                textView.textStorage?.removeAttribute(.backgroundColor, range: range)
+            }
+        } else if range.length == 0 {
+            textView.typingAttributes[.backgroundColor] = color
+        } else {
+            textView.textStorage?.addAttribute(.backgroundColor, value: color, range: range)
+        }
+        isDirty = true
+    }
+
+    func applyStyle(_ name: String) {
+        guard !applying else { return }
+        switch name {
+        case "Title":
+            applyFontSize(28)
+            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
+        case "Heading 1":
+            applyFontSize(22)
+            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
+        case "Heading 2":
+            applyFontSize(18)
+            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
+        case "Heading 3":
+            applyFontSize(16)
+            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
+        default:
+            applyFontSize(14)
+        }
+    }
+
+    func changeIndent(_ delta: CGFloat) {
+        updateParagraph { style in
+            style.headIndent = max(0, style.headIndent + delta)
+            style.firstLineHeadIndent = max(0, style.firstLineHeadIndent + delta)
+        }
+    }
+
+    func applyLineSpacing(_ multiple: Double) {
+        guard !applying else { return }
+        updateParagraph { style in
+            style.lineHeightMultiple = CGFloat(multiple)
+        }
+    }
+
+    func insertImage() {
+        guard let textView else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .gif, .heic]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose an image"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        placeImage(at: url)
+    }
+
+    func placeImage(at url: URL) {
+        let origin = CGPoint(x: 36 + CGFloat(placedImages.count * 16), y: 36 + CGFloat(placedImages.count * 16))
+        guard let item = PlacedImageItem.load(url: url, at: origin) else { return }
+        placedImages.append(item)
+        selectedImageID = item.id
+        isDirty = true
+        applyImageWrap()
+    }
+
+    /// Moves Word text around images according to each picture's Wrap choice.
+    func applyImageWrap() {
+        guard let textView, let container = textView.textContainer else { return }
+        let inset = textView.textContainerInset
+        let scrollY = textView.visibleRect.minY
+        var paths: [NSBezierPath] = []
+        for image in placedImages {
+            let rect = CGRect(
+                x: image.x - inset.width,
+                y: image.y - inset.height + scrollY,
+                width: image.width,
+                height: image.height
+            )
+            switch image.wrap {
+            case "None", "Through", "In Background":
+                continue
+            case "Before":
+                paths.append(NSBezierPath(rect: CGRect(x: rect.minX, y: rect.minY, width: max(rect.width, container.size.width - rect.minX), height: rect.height)))
+            case "After":
+                paths.append(NSBezierPath(rect: CGRect(x: 0, y: rect.minY, width: rect.maxX, height: rect.height)))
+            default:
+                paths.append(NSBezierPath(rect: rect.insetBy(dx: -6, dy: -4)))
+            }
+        }
+        container.exclusionPaths = paths
+    }
+
+    /// Pulls image attachments out of the document so they can be moved, rotated, and resized.
+    private static func extractImages(from attributed: NSAttributedString) -> (text: NSAttributedString, images: [PlacedImageItem]) {
+        let text = NSMutableAttributedString(attributedString: attributed)
+        var images: [PlacedImageItem] = []
+        var index = 0
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            guard let attachment = value as? NSTextAttachment else { return }
+            let image = attachment.image ?? attachment.fileWrapper?.regularFileContents.flatMap { NSImage(data: $0) }
+            guard let image, let item = PlacedImageItem.make(from: image, at: CGPoint(x: 36 + index * 16, y: 36 + index * 16)) else { return }
+            images.append(item)
+            index += 1
+            _ = range
+        }
+        if !images.isEmpty {
+            var ranges: [NSRange] = []
+            text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+                guard let attachment = value as? NSTextAttachment else { return }
+                let image = attachment.image ?? attachment.fileWrapper?.regularFileContents.flatMap { NSImage(data: $0) }
+                guard image != nil else { return }
+                ranges.append(range)
+            }
+            for range in ranges.reversed() {
+                text.deleteCharacters(in: range)
+            }
+        }
+        return (text, images)
+    }
+
+    func insertTable() {
+        guard let textView else { return }
+        let table = NSTextTable()
+        table.numberOfColumns = 3
+        let result = NSMutableAttributedString()
+        let font = currentFont() ?? NSFont.systemFont(ofSize: fontSize)
+        for row in 0..<3 {
+            for column in 0..<3 {
+                let block = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
+                block.setBorderColor(.separatorColor)
+                block.setWidth(1, type: .absoluteValueType, for: .border)
+                block.setWidth(4, type: .absoluteValueType, for: .padding)
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.textBlocks = [block]
+                result.append(NSAttributedString(string: "\n", attributes: [
+                    .font: font,
+                    .paragraphStyle: paragraph
+                ]))
+            }
+        }
+        textView.insertText(result, replacementRange: textView.selectedRange())
+        isDirty = true
+    }
+
+    func applyFont(_ name: String) {
+        guard let textView else { return }
+        let size = currentFont()?.pointSize ?? fontSize
+        let font: NSFont
+        if name == "System" {
+            font = NSFont.systemFont(ofSize: size)
+        } else if name == "System Rounded" {
+            font = NSFont.systemFont(ofSize: size)
+        } else {
+            font = NSFont(name: name, size: size) ?? NSFont.systemFont(ofSize: size)
+        }
+        applyFont(font, in: textView)
+    }
+
+    func applyFontSize(_ size: CGFloat) {
+        guard let textView else { return }
+        let current = currentFont() ?? NSFont.systemFont(ofSize: size)
+        let resized = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
+        applyFont(resized, in: textView)
+    }
+
+    func toggleTrait(_ trait: NSFontTraitMask) {
+        guard let textView else { return }
+        let range = textView.selectedRange()
+        let font = currentFont() ?? NSFont.systemFont(ofSize: fontSize)
+        let manager = NSFontManager.shared
+        let next = manager.traits(of: font).contains(trait)
+            ? manager.convert(font, toNotHaveTrait: trait)
+            : manager.convert(font, toHaveTrait: trait)
+        applyFont(next, in: textView, range: range)
+    }
+
+    func toggleUnderline() {
+        toggleAttribute(.underlineStyle, onValue: NSUnderlineStyle.single.rawValue)
+    }
+
+    func toggleStrike() {
+        toggleAttribute(.strikethroughStyle, onValue: NSUnderlineStyle.single.rawValue)
+    }
+
+    func align(_ alignment: NSTextAlignment) {
+        guard let textView else { return }
+        textView.alignLeft(nil)
+        switch alignment {
+        case .center: textView.alignCenter(nil)
+        case .right: textView.alignRight(nil)
+        case .justified: textView.alignJustified(nil)
+        default: textView.alignLeft(nil)
+        }
+        isDirty = true
+    }
+
+    func toggleList(ordered: Bool) {
+        guard let textView else { return }
+        let marker = ordered ? "1.\t" : "•\t"
+        let range = textView.selectedRange()
+        let ns = textView.string as NSString
+        let lineRange = ns.lineRange(for: range)
+        let line = ns.substring(with: lineRange)
+        if line.hasPrefix(marker) || line.hasPrefix("• ") || line.hasPrefix("•\t") {
+            let stripped = line
+                .replacingOccurrences(of: "•\t", with: "")
+                .replacingOccurrences(of: "• ", with: "")
+            textView.insertText(stripped, replacementRange: lineRange)
+        } else {
+            textView.insertText(marker + line, replacementRange: lineRange)
+        }
+        isDirty = true
+    }
+
+    func applyTextColor(_ color: NSColor) {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+        let range = textView.selectedRange()
+        if range.length == 0 {
+            textView.typingAttributes[.foregroundColor] = color
+        } else {
+            textView.textStorage?.addAttribute(.foregroundColor, value: color, range: range)
+        }
+        isDirty = true
+    }
+
+    private func toggleAttribute(_ key: NSAttributedString.Key, onValue: Int) {
+        guard let textView else { return }
+        let range = textView.selectedRange()
+        guard range.length > 0 else {
+            let current = textView.typingAttributes[key] as? Int ?? 0
+            textView.typingAttributes[key] = current == 0 ? onValue : 0
+            isDirty = true
+            return
+        }
+        let current = textView.textStorage?.attribute(key, at: range.location, effectiveRange: nil) as? Int ?? 0
+        textView.textStorage?.addAttribute(key, value: current == 0 ? onValue : 0, range: range)
+        isDirty = true
+    }
+
+    private func applyFont(_ font: NSFont, in textView: NSTextView, range: NSRange? = nil) {
+        let target = range ?? textView.selectedRange()
+        if target.length == 0 {
+            textView.typingAttributes[.font] = font
+            textView.font = font
+        } else {
+            textView.textStorage?.addAttribute(.font, value: font, range: target)
+        }
+        isDirty = true
+    }
+
+    private func currentFont() -> NSFont? {
+        guard let textView else { return nil }
+        let range = textView.selectedRange()
+        if range.length > 0 {
+            return textView.textStorage?.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+        }
+        return textView.typingAttributes[.font] as? NSFont ?? textView.font
+    }
+
+    private func currentFontTraits() -> NSFontTraitMask {
+        guard let font = currentFont() else { return [] }
+        return NSFontManager.shared.traits(of: font)
+    }
+
+    private func formattingRange(in textView: NSTextView) -> NSRange {
+        let range = textView.selectedRange()
+        if range.length > 0 { return range }
+        return (textView.string as NSString).lineRange(for: range)
+    }
+
+    private func toggleScript(_ direction: Int) {
+        guard let textView else { return }
+        let range = textView.selectedRange()
+        let current: Int
+        if range.length > 0 {
+            current = textView.textStorage?.attribute(.superscript, at: range.location, effectiveRange: nil) as? Int ?? 0
+        } else {
+            current = textView.typingAttributes[.superscript] as? Int ?? 0
+        }
+        if current == direction {
+            textView.unscript(nil)
+        } else if direction > 0 {
+            if current < 0 { textView.unscript(nil) }
+            textView.superscript(nil)
+        } else {
+            if current > 0 { textView.unscript(nil) }
+            textView.subscript(nil)
+        }
+        isDirty = true
+    }
+
+    private func updateParagraph(_ change: (NSMutableParagraphStyle) -> Void) {
+        guard let textView else { return }
+        let range = formattingRange(in: textView)
+        let existing = (range.length > 0
+            ? textView.textStorage?.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
+            : textView.typingAttributes[.paragraphStyle]) as? NSParagraphStyle
+        let style = (existing?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+        change(style)
+        if range.length == 0 {
+            textView.typingAttributes[.paragraphStyle] = style
+        } else {
+            textView.textStorage?.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        isDirty = true
+    }
+
+    @discardableResult
+    private func write(to url: URL) -> Bool {
+        let storage = NSMutableAttributedString(attributedString: textView?.textStorage ?? pendingText ?? NSAttributedString(string: ""))
+        for item in placedImages {
+            guard let rendered = item.renderedImage() else { continue }
+            let attachment = NSTextAttachment()
+            attachment.image = rendered
+            attachment.bounds = CGRect(x: 0, y: 0, width: item.width, height: item.height)
+            storage.append(NSAttributedString(string: "\n"))
+            storage.append(NSAttributedString(attachment: attachment))
+        }
+        let type = Self.documentType(for: url)
+        do {
+            let data = try storage.data(
+                from: NSRange(location: 0, length: storage.length),
+                documentAttributes: [.documentType: type]
+            )
+            let started = accessedURL?.standardizedFileURL == url.standardizedFileURL
+                ? false
+                : url.startAccessingSecurityScopedResource()
+            try data.write(to: url, options: .atomic)
+            if started { url.stopAccessingSecurityScopedResource() }
+            isDirty = false
+            setStatus("Saved \(url.lastPathComponent).", error: false)
+            return true
+        } catch {
+            setStatus("Could not save \(url.lastPathComponent).", error: true)
+            return false
+        }
+    }
+
+    private static func documentType(for url: URL) -> NSAttributedString.DocumentType {
+        switch url.pathExtension.lowercased() {
+        case "rtf": return .rtf
+        case "rtfd": return .rtfd
+        case "html", "htm", "xhtml", "shtml": return .html
+        case "doc", "dot": return .docFormat
+        case "docx", "docm", "dotx", "dotm": return .officeOpenXML
+        case "odt", "ott": return .openDocument
+        case "webarchive": return .webArchive
+        case "wordml": return .wordML
+        default: return .plain
+        }
+    }
+
+    /// Tries the matching document type, then the other word-processor types, then plain text.
+    private static func readDocument(_ url: URL) throws -> NSAttributedString {
+        let preferred = documentType(for: url)
+        var types: [NSAttributedString.DocumentType] = [preferred]
+        for type: NSAttributedString.DocumentType in [.rtf, .rtfd, .html, .docFormat, .officeOpenXML, .openDocument, .wordML, .webArchive, .plain] where !types.contains(type) {
+            types.append(type)
+        }
+        var lastError: Error?
+        for type in types {
+            do {
+                let text = try NSAttributedString(url: url, options: [.documentType: type], documentAttributes: nil)
+                if type == .plain || !text.string.isEmpty || preferred == type {
+                    if type != preferred && type != .plain && text.string.isEmpty { continue }
+                    if type == .plain && preferred != .plain && !looksLikeText(url) { continue }
+                    return text
+                }
+            } catch {
+                lastError = error
+            }
+        }
+        if let plain = readPlainText(url) {
+            return NSAttributedString(string: plain, attributes: [.font: NSFont.systemFont(ofSize: 14)])
+        }
+        throw lastError ?? CocoaError(.fileReadCorruptFile)
+    }
+
+    private static func looksLikeText(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else { return false }
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) || data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            return true
+        }
+        return !data.prefix(4096).contains(0)
+    }
+
+    private static func readPlainText(_ url: URL) -> String? {
+        guard looksLikeText(url), let data = try? Data(contentsOf: url) else { return nil }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        if let text = String(data: data, encoding: .utf16) { return text }
+        if let text = String(data: data, encoding: .isoLatin1) { return text }
+        return nil
+    }
+
+    private func stopAccessing() {
+        accessedURL?.stopAccessingSecurityScopedResource()
+        accessedURL = nil
+    }
+
+    private func setStatus(_ message: String?, error: Bool) {
+        status = message
+        statusIsError = error
+    }
+}
+
+private struct WordTextView: NSViewRepresentable {
+    @ObservedObject var session: WordProcessorSession
+    var isActive: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(session: session)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = true
+        scroll.backgroundColor = .white
+        let textView = NSTextView()
+        textView.isRichText = true
+        textView.allowsUndo = true
+        textView.isEditable = true
+        textView.isSelectable = true
+        textView.usesFindBar = true
+        textView.isContinuousSpellCheckingEnabled = true
+        textView.font = NSFont.systemFont(ofSize: 14)
+        textView.backgroundColor = .white
+        textView.textColor = .black
+        textView.insertionPointColor = .black
+        textView.drawsBackground = true
+        textView.textContainerInset = NSSize(width: 18, height: 16)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.delegate = context.coordinator
+        scroll.documentView = textView
+        session.attach(textView)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.session = session
+        scroll.backgroundColor = .white
+        scroll.isHidden = !isActive
+        if let textView = scroll.documentView as? NSTextView {
+            session.attach(textView)
+            textView.backgroundColor = .white
+            textView.textColor = .black
+            textView.insertionPointColor = .black
+            textView.isHidden = !isActive
+            if !isActive, textView.window?.firstResponder === textView {
+                textView.window?.makeFirstResponder(nil)
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var session: WordProcessorSession
+
+        init(session: WordProcessorSession) {
+            self.session = session
+        }
+
+        func textDidChange(_ notification: Notification) {
+            Task { @MainActor in
+                session.noteEdit()
+            }
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            Task { @MainActor in
+                session.noteSelectionChange()
+            }
+        }
+    }
+}
