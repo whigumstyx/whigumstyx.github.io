@@ -23,6 +23,9 @@
       height: 100%;
     }
     #nes canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
     }
@@ -93,7 +96,7 @@
           emu.loadROM(rom);
           paused = false;
           hidePrompt();
-          emu.fitInParent();
+          window.dagoMailFitNES();
           return "Opened " + name;
         } catch (error) {
           showPrompt(error && error.message ? error.message : "Could not open that Nintendo ROM.");
@@ -130,12 +133,20 @@
         return paused ? "paused" : "running";
       };
 
+      function fillScreen() {
+        var canvas = document.querySelector("#nes canvas");
+        if (!canvas) return;
+        canvas.style.width = "100%";
+        canvas.style.height = "100%";
+      }
+
       window.dagoMailFitNES = function () {
         if (browser) browser.fitInParent();
+        fillScreen();
       };
 
       window.addEventListener("resize", function () {
-        if (browser) browser.fitInParent();
+        window.dagoMailFitNES();
       });
 
       document.addEventListener("keydown", function (event) {

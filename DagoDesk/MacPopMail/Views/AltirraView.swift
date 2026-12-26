@@ -190,7 +190,9 @@ final class AltirraSession: ObservableObject {
                     components.path = "/index.html"
                     components.queryItems = [
                         URLQueryItem(name: "hardware", value: "800xl"),
-                        URLQueryItem(name: "memsize", value: "64K")
+                        URLQueryItem(name: "memsize", value: "64K"),
+                        URLQueryItem(name: "crt", value: "0"),
+                        URLQueryItem(name: "filter", value: "point")
                     ]
                     self.pageURL = components.url
                     if let webView = self.webView, let url = self.pageURL {
@@ -353,12 +355,14 @@ final class AltirraSession: ObservableObject {
             return
         }
         webView.evaluateJavaScript(Self.leftMarginScript) { _, _ in
-            webView.evaluateJavaScript(Self.romBridgeScript) { _, _ in
-                webView.evaluateJavaScript(Self.closeGameScript) { _, _ in
-                    webView.evaluateJavaScript(Self.consoleKeysScript) { _, _ in
-                        webView.evaluateJavaScript(Self.playKeysScript) { _, _ in
-                            Task { @MainActor in
-                                completion()
+            webView.evaluateJavaScript(Self.flatScreenScript) { _, _ in
+                webView.evaluateJavaScript(Self.romBridgeScript) { _, _ in
+                    webView.evaluateJavaScript(Self.closeGameScript) { _, _ in
+                        webView.evaluateJavaScript(Self.consoleKeysScript) { _, _ in
+                            webView.evaluateJavaScript(Self.playKeysScript) { _, _ in
+                                Task { @MainActor in
+                                    completion()
+                                }
                             }
                         }
                     }
@@ -543,6 +547,29 @@ final class AltirraSession: ObservableObject {
         setSwitch(2, false);
         setSwitch(4, false);
       });
+    })();
+    """
+
+    /// Keeps the Atari picture flat, without the rounded CRT screen effects.
+    private static let flatScreenScript = """
+    (function() {
+      if (window.dagoMailAltirraFlatScreen) return;
+      window.dagoMailAltirraFlatScreen = true;
+      function flatten() {
+        if (!window.Module || !Module._ATWasmSetCRTEnabled) return false;
+        try { Module._ATWasmSetCRTEnabled(0); } catch (e) {}
+        if (Module._ATWasmSetDisplayFilter) {
+          try { Module._ATWasmSetDisplayFilter(0); } catch (e) {}
+        }
+        return true;
+      }
+      var tries = 0;
+      var readyTries = 0;
+      var timer = setInterval(function() {
+        tries += 1;
+        if (flatten()) readyTries += 1;
+        if (readyTries > 16 || tries > 80) clearInterval(timer);
+      }, 250);
     })();
     """
 
