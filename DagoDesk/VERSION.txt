@@ -1,1 +1,1 @@
-DagoDesk build stamp: 2026-12-25-dagodesk-v361-desk
+DagoDesk build stamp: 2026-12-25-dagodesk-v362-desk
