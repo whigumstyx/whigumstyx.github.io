@@ -184,13 +184,33 @@ struct MessagesRailView: View {
                         bubbleRow(bubble)
                             .id(bubble.id)
                     }
+                    Color.clear
+                        .frame(height: 1)
+                        .id(Self.threadBottomID)
                 }
                 .padding(8)
             }
-            .onChange(of: store.bubbles.last?.id) { _, id in
-                guard let id else { return }
-                proxy.scrollTo(id, anchor: .bottom)
+            .defaultScrollAnchor(.bottom)
+            .onAppear { scrollToLatest(proxy) }
+            .onChange(of: store.selectedChatID) { _, _ in
+                scrollToLatest(proxy)
             }
+            .onChange(of: store.bubbles.last?.id) { _, _ in
+                scrollToLatest(proxy)
+            }
+        }
+    }
+
+    private static let threadBottomID = "messages-thread-bottom"
+
+    /// Opens the thread on the newest message, including when the conversation is first selected.
+    private func scrollToLatest(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo(Self.threadBottomID, anchor: .bottom)
+        DispatchQueue.main.async {
+            proxy.scrollTo(Self.threadBottomID, anchor: .bottom)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            proxy.scrollTo(Self.threadBottomID, anchor: .bottom)
         }
     }
 

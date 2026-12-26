@@ -37,7 +37,6 @@ struct MessagesEditorView: View {
     @State private var giphyQuery = ""
     @State private var giphyBusy = false
     @State private var dropTargeted = false
-    @State private var stripWidth: CGFloat = 240
 
     private var tabOverlap: CGFloat { FolderTabShape.defaultFlare * 2 }
     private let outlineBlue = Color(red: 0, green: 122 / 255, blue: 1)
@@ -75,64 +74,17 @@ struct MessagesEditorView: View {
     }
 
     private var tabStrip: some View {
-        let rows = tabRows(fitting: stripWidth)
-        return VStack(alignment: .leading, spacing: -8) {
-            if !rows.back.isEmpty {
-                tabRow(rows.back, front: false)
-                    .padding(.leading, 22)
-                    .zIndex(0)
-            }
-            tabRow(rows.front, front: true)
-                .zIndex(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .bottomLeading)
-        .frame(height: tabStripHeight(hasBackRow: !rows.back.isEmpty))
-        .padding(.horizontal, 4)
-        .padding(.top, 4)
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { stripWidth = geo.size.width }
-                    .onChange(of: geo.size.width) { _, width in
-                        stripWidth = width
-                    }
-            }
-        }
-    }
-
-    private func tabStripHeight(hasBackRow: Bool) -> CGFloat {
-        let row = max(32, CGFloat(appearance.browserTabFontSize) + 18)
-        return hasBackRow ? row * 2 - 8 : row
-    }
-
-    private func tabRows(fitting width: CGFloat) -> (back: [MessageEditorTab], front: [MessageEditorTab]) {
-        let tabs = MessageEditorTab.allCases
-        var front: [MessageEditorTab] = []
-        var used: CGFloat = 4
-        for tab in tabs {
-            let next = front.isEmpty ? used + tabWidth(tab) : used + tabWidth(tab) - tabOverlap
-            if !front.isEmpty, next > width - 4 {
-                break
-            }
-            front.append(tab)
-            used = next
-        }
-        let back = Array(tabs.dropFirst(front.count))
-        return (back, front)
-    }
-
-    private func tabWidth(_ tab: MessageEditorTab) -> CGFloat {
-        let title = CGFloat(tab.rawValue.count) * CGFloat(appearance.browserTabFontSize) * 0.62
-        return title + 34 + FolderTabShape.defaultFlare * 2
-    }
-
-    private func tabRow(_ tabs: [MessageEditorTab], front: Bool) -> some View {
-        OverlappingTabLayout(overlap: tabOverlap) {
+        let tabs = Array(MessageEditorTab.allCases)
+        return OverlappingTabLayout(overlap: tabOverlap, fillsWidth: true) {
             ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                 tabChip(tab)
-                    .zIndex(Double(tabs.count - index) + (front ? 20 : 0))
+                    .zIndex(Double(tabs.count - index))
             }
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: max(32, CGFloat(appearance.browserTabFontSize) + 18))
+        .padding(.horizontal, 4)
+        .padding(.top, 4)
     }
 
     private func tabChip(_ tab: MessageEditorTab) -> some View {
@@ -152,10 +104,12 @@ struct MessagesEditorView: View {
                     .font(appearance.browserTabFont(weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
             .padding(.leading, FolderTabShape.defaultFlare + 4)
             .padding(.trailing, FolderTabShape.defaultFlare + 6)
             .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
             .contentShape(shape)
         }
         .buttonStyle(.plain)

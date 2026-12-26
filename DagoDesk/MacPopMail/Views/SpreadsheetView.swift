@@ -1588,7 +1588,7 @@ final class SpreadsheetSession: ObservableObject {
 
     func save() {
         commitFormula()
-        let writable: Set<String> = ["csv", "tsv", "tab", "dagosheet"]
+        let writable: Set<String> = ["csv", "tsv", "tab", "dagosheet", "xlsx"]
         let existingWritable = fileURL.map { writable.contains($0.pathExtension.lowercased()) } ?? false
         let suggested = existingWritable ? (fileURL?.lastPathComponent ?? "Sheet.dagosheet") : sheetSaveName()
         guard let url = OfficeSaveFolder.shared.saveURL(fileURL: existingWritable ? fileURL : nil, suggestedName: suggested, documents: true) else {
@@ -1604,7 +1604,17 @@ final class SpreadsheetSession: ObservableObject {
     func saveAs() {
         commitFormula()
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = sheetSaveName()
+        let types = OfficeFileKind.sheetSaveTypes
+        panel.allowedContentTypes = types
+        panel.allowsOtherFileTypes = false
+        panel.canSelectHiddenExtension = true
+        panel.isExtensionHidden = false
+        let suggested = sheetSaveName()
+        panel.nameFieldStringValue = suggested
+        if let current = OfficeFileKind.saveType(for: URL(fileURLWithPath: suggested), in: types) {
+            panel.allowedContentTypes = [current] + types.filter { $0 != current }
+        }
+        panel.message = "Choose a file type and a place to save"
         panel.canCreateDirectories = true
         OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -1615,7 +1625,7 @@ final class SpreadsheetSession: ObservableObject {
     private func sheetSaveName() -> String {
         if let fileURL {
             let ext = fileURL.pathExtension.lowercased()
-            if ["csv", "tsv", "tab", "dagosheet"].contains(ext) {
+            if ["csv", "tsv", "tab", "dagosheet", "xlsx"].contains(ext) {
                 return fileURL.lastPathComponent
             }
             return fileURL.deletingPathExtension().lastPathComponent + ".dagosheet"
@@ -1700,6 +1710,9 @@ final class SpreadsheetSession: ObservableObject {
             if ext == "csv" || ext == "tsv" || ext == "tab" {
                 let separator = (ext == "tsv" || ext == "tab") ? "\t" : ","
                 try csvText(separator: separator).write(to: url, atomically: true, encoding: .utf8)
+            } else if ext == "xlsx" {
+                guard let data = xlsxData() else { throw CocoaError(.fileWriteUnknown) }
+                try data.write(to: url, options: .atomic)
             } else {
                 let saved = SavedSheet(
                     rowCount: rowCount,
@@ -1806,6 +1819,32 @@ final class SpreadsheetSession: ObservableObject {
             }
         }
         columnCount = max(widest, 12)
+    }
+
+    /// Excel workbook of the visible sheet. Formulas stay formulas, and other cells keep their text or number.
+    private func xlsxData() -> Data? {
+        var lastRow = 1
+        var lastColumn = 1
+        for row in 0..<rowCount {
+            for column in 0..<columnCount {
+                let raw = values[Self.address(row: row, column: column)] ?? ""
+                if !raw.isEmpty {
+                    lastRow = max(lastRow, row + 1)
+                    lastColumn = max(lastColumn, column + 1)
+                }
+            }
+        }
+        return OfficeSpreadsheetXLSX.package(rowCount: lastRow, columnCount: lastColumn) { row, column in
+            let raw = values[Self.address(row: row, column: column)] ?? ""
+            if raw.hasPrefix("=") {
+                let result = evaluate(String(raw.dropFirst()), visiting: [])
+                return .formula(String(raw.dropFirst()), cached: result)
+            }
+            if let number = Double(raw), raw.rangeOfCharacter(from: CharacterSet.letters) == nil {
+                return .number(raw)
+            }
+            return .text(raw)
+        }
     }
 
     private func csvText(separator: String) -> String {
@@ -2321,6 +2360,177 @@ enum OfficeSpreadsheetXLSX {
 
     static func packageFile(named name: String, in data: Data) -> Data? {
         zipEntry(named: name, in: data)
+    }
+
+    enum SavedCell {
+        case text(String)
+        case number(String)
+        case formula(String, cached: String)
+    }
+
+    /// Writes a one-sheet Excel workbook. The zip entries are stored, which Excel and Numbers open.
+    static func package(rowCount: Int, columnCount: Int, cell: (Int, Int) -> SavedCell) -> Data? {
+        let sheet = sheetXML(rowCount: rowCount, columnCount: columnCount, cell: cell)
+        let files: [(String, Data)] = [
+            ("[Content_Types].xml", Data(contentTypesXML.utf8)),
+            ("_rels/.rels", Data(rootRelsXML.utf8)),
+            ("xl/workbook.xml", Data(workbookXML.utf8)),
+            ("xl/_rels/workbook.xml.rels", Data(workbookRelsXML.utf8)),
+            ("xl/worksheets/sheet1.xml", Data(sheet.utf8)),
+        ]
+        return zipStore(files)
+    }
+
+    private static let contentTypesXML = """
+    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+    <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+    <Default Extension="xml" ContentType="application/xml"/>
+    <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+    <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+    </Types>
+    """
+
+    private static let rootRelsXML = """
+    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+    </Relationships>
+    """
+
+    private static let workbookXML = """
+    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+    <sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>
+    </workbook>
+    """
+
+    private static let workbookRelsXML = """
+    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+    </Relationships>
+    """
+
+    private static func sheetXML(rowCount: Int, columnCount: Int, cell: (Int, Int) -> SavedCell) -> String {
+        var xml = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+        """
+        for row in 0..<max(rowCount, 1) {
+            xml += "<row r=\"\(row + 1)\">"
+            for column in 0..<max(columnCount, 1) {
+                let address = columnName(column + 1) + String(row + 1)
+                switch cell(row, column) {
+                case .text(let text):
+                    guard !text.isEmpty else { continue }
+                    xml += "<c r=\"\(address)\" t=\"inlineStr\"><is><t>\(escapeXML(text))</t></is></c>"
+                case .number(let raw):
+                    xml += "<c r=\"\(address)\"><v>\(escapeXML(raw))</v></c>"
+                case .formula(let formula, let cached):
+                    let body = "<f>\(escapeXML(formula))</f>"
+                    if Double(cached) != nil {
+                        xml += "<c r=\"\(address)\">\(body)<v>\(escapeXML(cached))</v></c>"
+                    } else if cached.isEmpty {
+                        xml += "<c r=\"\(address)\">\(body)</c>"
+                    } else {
+                        xml += "<c r=\"\(address)\" t=\"str\">\(body)<v>\(escapeXML(cached))</v></c>"
+                    }
+                }
+            }
+            xml += "</row>"
+        }
+        xml += "</sheetData></worksheet>"
+        return xml
+    }
+
+    private static func escapeXML(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    private static func zipStore(_ files: [(String, Data)]) -> Data? {
+        var output = Data()
+        var central = Data()
+        let dosTime: UInt16 = 0
+        let dosDate: UInt16 = UInt16((2026 - 1980) << 9 | (12 << 5) | 25)
+        for (name, payload) in files {
+            let nameData = Data(name.utf8)
+            guard nameData.count <= Int(UInt16.max), payload.count <= Int(UInt32.max) else { return nil }
+            let offset = UInt32(output.count)
+            let crc = crc32(payload)
+            let size = UInt32(payload.count)
+            appendUInt32(&output, 0x04034b50)
+            appendUInt16(&output, 20)
+            appendUInt16(&output, 0)
+            appendUInt16(&output, 0)
+            appendUInt16(&output, dosTime)
+            appendUInt16(&output, dosDate)
+            appendUInt32(&output, crc)
+            appendUInt32(&output, size)
+            appendUInt32(&output, size)
+            appendUInt16(&output, UInt16(nameData.count))
+            appendUInt16(&output, 0)
+            output.append(nameData)
+            output.append(payload)
+
+            appendUInt32(&central, 0x02014b50)
+            appendUInt16(&central, 20)
+            appendUInt16(&central, 20)
+            appendUInt16(&central, 0)
+            appendUInt16(&central, 0)
+            appendUInt16(&central, dosTime)
+            appendUInt16(&central, dosDate)
+            appendUInt32(&central, crc)
+            appendUInt32(&central, size)
+            appendUInt32(&central, size)
+            appendUInt16(&central, UInt16(nameData.count))
+            appendUInt16(&central, 0)
+            appendUInt16(&central, 0)
+            appendUInt16(&central, 0)
+            appendUInt16(&central, 0)
+            appendUInt32(&central, 0)
+            appendUInt32(&central, offset)
+            central.append(nameData)
+        }
+        let centralOffset = UInt32(output.count)
+        output.append(central)
+        appendUInt32(&output, 0x06054b50)
+        appendUInt16(&output, 0)
+        appendUInt16(&output, 0)
+        appendUInt16(&output, UInt16(files.count))
+        appendUInt16(&output, UInt16(files.count))
+        appendUInt32(&output, UInt32(central.count))
+        appendUInt32(&output, centralOffset)
+        appendUInt16(&output, 0)
+        return output
+    }
+
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 {
+                let mask = UInt32(0) &- (crc & 1)
+                crc = (crc >> 1) ^ (0xEDB8_8320 & mask)
+            }
+        }
+        return crc ^ 0xFFFF_FFFF
+    }
+
+    private static func appendUInt16(_ data: inout Data, _ value: UInt16) {
+        data.append(UInt8(value & 0xFF))
+        data.append(UInt8(value >> 8))
+    }
+
+    private static func appendUInt32(_ data: inout Data, _ value: UInt32) {
+        data.append(UInt8(value & 0xFF))
+        data.append(UInt8((value >> 8) & 0xFF))
+        data.append(UInt8((value >> 16) & 0xFF))
+        data.append(UInt8((value >> 24) & 0xFF))
     }
 
     private static func firstSheet(in data: Data) -> Data? {

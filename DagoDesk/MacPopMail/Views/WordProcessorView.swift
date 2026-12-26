@@ -416,8 +416,17 @@ final class WordProcessorSession: ObservableObject {
 
     func saveAs() {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.rtf, .plainText]
-        panel.nameFieldStringValue = saveName()
+        let types = OfficeFileKind.wordSaveTypes
+        panel.allowedContentTypes = types
+        panel.allowsOtherFileTypes = false
+        panel.canSelectHiddenExtension = true
+        panel.isExtensionHidden = false
+        let suggested = saveName()
+        panel.nameFieldStringValue = suggested
+        if let current = OfficeFileKind.saveType(for: URL(fileURLWithPath: suggested), in: types) {
+            panel.allowedContentTypes = [current] + types.filter { $0 != current }
+        }
+        panel.message = "Choose a file type and a place to save"
         panel.canCreateDirectories = true
         OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }

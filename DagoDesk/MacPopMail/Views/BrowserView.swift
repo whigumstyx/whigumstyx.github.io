@@ -2420,6 +2420,8 @@ private final class BrowserWindowFrameView: NSView {
 /// even when the tab on its right is active.
 struct OverlappingTabLayout: Layout {
     var overlap: CGFloat
+    /// When true, the tabs share the proposed width so the row reaches both edges.
+    var fillsWidth: Bool = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
@@ -2429,6 +2431,9 @@ struct OverlappingTabLayout: Layout {
             width -= overlap * CGFloat(sizes.count - 1)
         }
         let ideal = max(0, width)
+        if fillsWidth, let proposed = proposal.width, proposed.isFinite, proposed > 0 {
+            return CGSize(width: proposed, height: height)
+        }
         // A horizontal scroll view asks with no width. Any other parent gets a width that fits the window.
         if let proposed = proposal.width, proposed.isFinite, proposed > 0 {
             return CGSize(width: min(ideal, proposed), height: height)
@@ -2437,16 +2442,29 @@ struct OverlappingTabLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let widths = fittedWidths(sizes.map(\.width), in: bounds.width)
         var x = bounds.minX
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+        for (index, subview) in subviews.enumerated() {
+            let size = sizes[index]
+            let width = widths[index]
             subview.place(
                 at: CGPoint(x: x, y: bounds.maxY),
                 anchor: .bottomLeading,
-                proposal: ProposedViewSize(width: size.width, height: size.height)
+                proposal: ProposedViewSize(width: width, height: size.height)
             )
-            x += size.width - overlap
+            x += width - overlap
         }
+    }
+
+    private func fittedWidths(_ sizes: [CGFloat], in available: CGFloat) -> [CGFloat] {
+        guard fillsWidth, !sizes.isEmpty, available > 0 else { return sizes }
+        let gaps = overlap * CGFloat(max(sizes.count - 1, 0))
+        let current = sizes.reduce(0, +)
+        let target = available + gaps
+        guard current > 0 else { return sizes }
+        let scale = target / current
+        return sizes.map { max(24, $0 * scale) }
     }
 }
 

@@ -386,6 +386,38 @@ enum OfficeFileKind {
         sheetExtensions.contains(url.pathExtension.lowercased()) ? .spreadsheet : .word
     }
 
+    /// File types the Word Save As panel can write.
+    static var wordSaveTypes: [UTType] {
+        [
+            .rtf,
+            UTType(filenameExtension: "rtfd"),
+            .plainText,
+            UTType(filenameExtension: "md"),
+            .html,
+            UTType(filenameExtension: "docx"),
+            UTType(filenameExtension: "doc"),
+            UTType(filenameExtension: "odt"),
+        ].compactMap { $0 }
+    }
+
+    /// File types the Spreadsheet Save As panel can write.
+    static var sheetSaveTypes: [UTType] {
+        [
+            UTType(filenameExtension: "dagosheet"),
+            .commaSeparatedText,
+            .tabSeparatedText,
+            UTType(filenameExtension: "xlsx"),
+        ].compactMap { $0 }
+    }
+
+    static func saveType(for url: URL, in types: [UTType]) -> UTType? {
+        let ext = url.pathExtension.lowercased()
+        return types.first { type in
+            type.preferredFilenameExtension?.lowercased() == ext
+                || type.tags[.filenameExtension]?.contains(where: { $0.lowercased() == ext }) == true
+        }
+    }
+
     static func isOfficeFile(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
         return wordExtensions.contains(ext) || sheetExtensions.contains(ext)
