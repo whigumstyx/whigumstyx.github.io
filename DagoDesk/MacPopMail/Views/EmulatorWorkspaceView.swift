@@ -58,15 +58,16 @@ struct EmulatorWorkspaceView: View {
             return Color.primary.opacity(0.1 / 3)
         }()
 
+        let tabFontSize = appearance.browserTabFontSize + 2
         return Button {
             selectedRaw = system.rawValue
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: system.systemImage)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(active ? appearance.mailboxIconColor : Color.secondary)
                 Text(system.title)
-                    .font(appearance.browserTabFont(weight: active ? .semibold : .regular))
+                    .font(appearance.font(named: appearance.browserTabFontName, size: tabFontSize, weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
             }
