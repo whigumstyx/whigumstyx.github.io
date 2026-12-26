@@ -112,9 +112,7 @@ struct BrowserView: View {
             VStack(spacing: 0) {
                 navigationBar
                     .zIndex(showAddressSuggestions ? 30 : 0)
-                favoritesEdgeLine(shadowAbove: true)
                 favoritesBar
-                favoritesEdgeLine(shadowAbove: false)
                 pageTabBar
                 webStack
             }
@@ -306,59 +304,56 @@ struct BrowserView: View {
 
     // MARK: - Favorites bar
 
-    /// Hairline above or below Favorites, with the same shaded overlap as the tabs.
-    /// The top line casts its shadow upward. The bottom line casts its shadow downward.
-    private func favoritesEdgeLine(shadowAbove: Bool) -> some View {
-        Rectangle()
-            .fill(appearance.themeTemplate.hairline)
-            .frame(height: 1)
-            .shadow(
-                color: Color.black.opacity(0.78),
-                radius: 3.6,
-                x: 0,
-                y: shadowAbove ? -2 : 2
-            )
-            .zIndex(2)
-            .allowsHitTesting(false)
+    /// Folder tabs need room for the favorite font, with the same height as the Word and Spreadsheet tabs.
+    private var favoritesBarHeight: CGFloat {
+        max(46, CGFloat(appearance.browserFavoriteFontSize) + 32)
     }
 
     private var favoritesBar: some View {
         HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                Group {
                     if favorites.favorites.isEmpty {
                         Text("Drop a URL here — or drag favorites to rearrange")
                             .font(appearance.browserFavoriteFont)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     } else {
-                        ForEach(favorites.favorites) { favorite in
-                            favoriteChip(favorite)
-                        }
-                        // Drop zone at end → move favorite to the end / add new URL.
-                        Color.clear
-                            .frame(width: 28, height: 24)
-                            .contentShape(Rectangle())
-                            .background(
-                                favoriteReorderDropAtEnd
-                                    ? Color.accentColor.opacity(0.2)
-                                    : Color.clear
-                            )
-                            .onDrop(
-                                of: [.plainText, .text, .utf8PlainText, .url],
-                                isTargeted: Binding(
-                                    get: { favoriteReorderDropAtEnd },
-                                    set: { favoriteReorderDropAtEnd = $0 }
-                                )
-                            ) { providers in
-                                handleFavoriteBarDrop(providers: providers, before: nil)
+                        OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
+                            ForEach(Array(favorites.favorites.enumerated()), id: \.element.id) { index, favorite in
+                                favoriteChip(favorite, index: index)
+                                    .zIndex(Double(favorites.favorites.count - index))
                             }
+                            // Drop zone at end → move favorite to the end / add new URL.
+                            Color.clear
+                                .frame(width: 28, height: 24)
+                                .contentShape(Rectangle())
+                                .background(
+                                    favoriteReorderDropAtEnd
+                                        ? Color.accentColor.opacity(0.2)
+                                        : Color.clear
+                                )
+                                .onDrop(
+                                    of: [.plainText, .text, .utf8PlainText, .url],
+                                    isTargeted: Binding(
+                                        get: { favoriteReorderDropAtEnd },
+                                        set: { favoriteReorderDropAtEnd = $0 }
+                                    )
+                                ) { providers in
+                                    handleFavoriteBarDrop(providers: providers, before: nil)
+                                }
+                                .zIndex(0.4)
+                        }
+                        .padding(.leading, 8)
+                        .padding(.trailing, 14)
+                        .padding(.top, 8)
+                        .padding(.bottom, 0)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .frame(minHeight: 28, alignment: .leading)
             }
+            .scrollClipDisabled()
 
             Button {
                 showFavoritesManager = true
@@ -375,7 +370,7 @@ struct BrowserView: View {
         .background(
             favoritesDropTargeted
                 ? Color.accentColor.opacity(0.16)
-                : appearance.themeTemplate.chromeBackground.opacity(0.85)
+                : appearance.themeTemplate.chromeBackground
         )
         .overlay {
             if favoritesDropTargeted {
@@ -396,7 +391,7 @@ struct BrowserView: View {
         .contextMenu {
             favoritesContextMenu
         }
-        .frame(height: max(34, CGFloat(appearance.browserFavoriteFontSize) + 22))
+        .frame(height: favoritesBarHeight)
         .fixedSize(horizontal: false, vertical: true)
         .help("Drop a web address to save it. Drag favorites to rearrange.")
     }
@@ -427,40 +422,73 @@ struct BrowserView: View {
         }
     }
 
-    private func favoriteChip(_ favorite: BrowserFavorite) -> some View {
+    private func favoriteChip(_ favorite: BrowserFavorite, index: Int) -> some View {
+        let active = favorites.favorite(matchingURL: activePageURL)?.id == favorite.id
         let reorderTargeted = favoriteReorderDropID == favorite.id
-        let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 5
+        let shape = FolderTabShape()
+        let darkChrome = appearance.preferredColorScheme == .dark
+            || appearance.themeTemplate == .italian
+            || appearance.themeTemplate == .tron
+        let outline = Color.white
+        let fill: Color = {
+            if reorderTargeted {
+                return Color.accentColor.opacity(0.22)
+            }
+            if active {
+                return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
+            }
+            return Color.primary.opacity(0.1 / 3)
+        }()
         return Button {
             navigate(to: favorite.urlString)
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 7) {
                 Image(systemName: "star.fill")
-                    .font(.system(size: max(9, appearance.browserFavoriteFontSize - 4), weight: .semibold))
-                    .foregroundStyle(Color.accentColor.opacity(0.85))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(active || reorderTargeted ? appearance.mailboxIconColor : Color.secondary)
                 Text(favorite.displayTitle)
-                    .font(appearance.browserFavoriteFont)
+                    .font(appearance.font(
+                        named: appearance.browserFavoriteFontName,
+                        size: appearance.browserFavoriteFontSize,
+                        weight: active ? .semibold : .regular
+                    ))
+                    .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
+                    .frame(maxWidth: 180, alignment: .leading)
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .fill(
-                        reorderTargeted
-                            ? Color.accentColor.opacity(0.22)
-                            : Color.primary.opacity(0.06)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(
-                        reorderTargeted ? Color.accentColor.opacity(0.9) : Color.clear,
-                        lineWidth: 1.5
-                    )
-            )
-            .contentShape(Rectangle())
+            .padding(.leading, FolderTabShape.defaultFlare + 8)
+            .padding(.trailing, FolderTabShape.defaultFlare + 12)
+            .padding(.vertical, 9)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(fill)
+                FolderTabOutline()
+                    .stroke(
+                        reorderTargeted
+                            ? Color.accentColor
+                            : (active ? outline : outline.opacity(0.82)),
+                        style: StrokeStyle(
+                            lineWidth: (active || reorderTargeted) ? 2.25 : 1.5,
+                            lineCap: .round,
+                            lineJoin: .round
+                        )
+                    )
+            }
+        }
+        .folderTabRightShadow()
+        .overlay {
+            ImmediateTabClick(
+                stackOrder: Double(favorites.favorites.count - index),
+                isEnabled: isWorkspaceVisible
+            ) {
+                navigate(to: favorite.urlString)
+            }
+            .allowsHitTesting(false)
+        }
         .help("\(favorite.urlString) — drag to rearrange")
         .onDrag {
             makeFavoriteDragProvider(for: favorite)
