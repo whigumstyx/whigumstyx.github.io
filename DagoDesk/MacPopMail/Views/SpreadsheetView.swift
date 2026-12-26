@@ -548,8 +548,8 @@ struct SpreadsheetView: View {
                     .lineLimit(style.wrap ? 3 : 1)
             }
         }
-            .frame(width: session.columnWidth(column), height: session.rowHeight(row), alignment: style.alignment)
             .padding(.horizontal, 4)
+            .frame(width: session.columnWidth(column), height: session.rowHeight(row), alignment: style.alignment)
             .background(cellFill(selected: selected || dropping, fill: fill, formulaColor: formulaColor))
             .overlay(
                 Rectangle().strokeBorder(
