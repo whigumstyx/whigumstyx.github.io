@@ -69,6 +69,7 @@ struct OfficeWorkspaceView: View {
         .background(appearance.windowBackground)
         .onAppear {
             library.query = searchText
+            library.editor = selected
             library.restoreFolder()
             OfficeSaveFolder.shared.restore()
             if let folder = library.folderURL {
@@ -84,6 +85,9 @@ struct OfficeWorkspaceView: View {
         }
         .onChange(of: searchText) { _, newValue in
             library.query = newValue
+        }
+        .onChange(of: selectedRaw) { _, _ in
+            library.editor = selected
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenOfficeFile)) { note in
             guard let raw = note.userInfo?["path"] as? String else { return }
@@ -540,10 +544,15 @@ struct OfficeLibraryFile: Identifiable, Hashable {
     let editor: OfficeEditor
 }
 
-/// Remembers a folder and lists word-processor and spreadsheet files inside it.
+/// Remembers a folder and lists the compatible documents sitting in that folder.
 @MainActor
 final class OfficeFileLibrary: ObservableObject {
-    @Published var query = ""
+    @Published var query = "" {
+        didSet { updateStatus() }
+    }
+    @Published var editor: OfficeEditor = .word {
+        didSet { updateStatus() }
+    }
     @Published private(set) var folderURL: URL?
     @Published private(set) var files: [OfficeLibraryFile] = []
     @Published private(set) var status: String?
@@ -556,9 +565,10 @@ final class OfficeFileLibrary: ObservableObject {
     }
 
     var visibleFiles: [OfficeLibraryFile] {
+        let compatible = files.filter { $0.editor == editor }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return files }
-        return files.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+        guard !trimmed.isEmpty else { return compatible }
+        return compatible.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
     }
 
     func restoreFolder() {
@@ -618,29 +628,48 @@ final class OfficeFileLibrary: ObservableObject {
             await MainActor.run {
                 guard self.folderURL == root else { return }
                 self.files = found
-                self.status = found.isEmpty
-                    ? "No documents found in \(root.lastPathComponent)."
-                    : "\(found.count) file\(found.count == 1 ? "" : "s")"
+                self.updateStatus()
             }
         }
     }
 
+    private func updateStatus() {
+        guard let folderURL else {
+            status = "Choose a folder to search for documents."
+            return
+        }
+        let count = visibleFiles.count
+        if count == 0 {
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                status = "No matching files."
+                return
+            }
+            let kind = editor == .word ? "Word documents" : "spreadsheets"
+            status = "No \(kind) in \(folderURL.lastPathComponent)."
+            return
+        }
+        status = "\(count) file\(count == 1 ? "" : "s")"
+    }
+
+    /// Lists compatible files directly in the chosen folder. Subfolders are left out.
     nonisolated private static func scan(root: URL) -> [OfficeLibraryFile] {
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey]
-        guard let enumerator = FileManager.default.enumerator(
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isPackageKey]
+        guard let urls = try? FileManager.default.contentsOfDirectory(
             at: root,
             includingPropertiesForKeys: keys,
             options: [.skipsHiddenFiles]
         ) else { return [] }
         var found: [OfficeLibraryFile] = []
-        for case let url as URL in enumerator {
-            guard OfficeFileKind.isOfficeFile(url) else { continue }
-            let relative = url.path.replacingOccurrences(of: root.path, with: "")
+        for url in urls {
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            let isFile = values?.isRegularFile == true || values?.isPackage == true
+            guard isFile, OfficeFileKind.isOfficeFile(url) else { continue }
             found.append(
                 OfficeLibraryFile(
                     url: url,
                     name: url.lastPathComponent,
-                    detail: relative,
+                    detail: url.pathExtension.uppercased(),
                     editor: OfficeFileKind.editor(for: url)
                 )
             )
