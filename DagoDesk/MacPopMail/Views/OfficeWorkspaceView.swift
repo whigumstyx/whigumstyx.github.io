@@ -44,16 +44,16 @@ struct OfficeWorkspaceView: View {
                     .id(documents.selectedWordID.uuidString + documents.selectedSheetID.uuidString + documents.activeWord.fileName + documents.activeSheet.fileName)
                 ZStack {
                     WordProcessorView(
-                        session: documents.activeWord,
-                        isWorkspaceVisible: isWorkspaceVisible && selected == .word
+                        isWorkspaceVisible: isWorkspaceVisible && selected == .word,
+                        session: documents.activeWord
                     )
                     .id(documents.selectedWordID)
                     .opacity(selected == .word ? 1 : 0)
                     .allowsHitTesting(selected == .word)
                     .accessibilityHidden(selected != .word)
                     SpreadsheetView(
-                        session: documents.activeSheet,
-                        isWorkspaceVisible: isWorkspaceVisible && selected == .spreadsheet
+                        isWorkspaceVisible: isWorkspaceVisible && selected == .spreadsheet,
+                        session: documents.activeSheet
                     )
                     .id(documents.selectedSheetID)
                     .opacity(selected == .spreadsheet ? 1 : 0)

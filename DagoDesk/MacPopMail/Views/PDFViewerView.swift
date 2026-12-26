@@ -50,7 +50,7 @@ struct PDFViewerView: View {
     var body: some View {
         VStack(spacing: 0) {
             PDFDocumentTabBar(tabs: tabs)
-            PDFViewerPane(session: tabs.active, isWorkspaceVisible: isWorkspaceVisible)
+            PDFViewerPane(isWorkspaceVisible: isWorkspaceVisible, session: tabs.active)
                 .id(tabs.selectedID)
         }
     }
@@ -731,6 +731,7 @@ enum PDFOpening {
     }
 }
 
+@MainActor
 final class PDFViewerSession: ObservableObject {
     static var shared: PDFViewerSession { PDFTabStore.shared.active }
 
@@ -1492,6 +1493,7 @@ private struct PDFKitView: NSViewRepresentable {
 }
 
 /// PDF view that applies the current markup tool to clicks, selections, and drags.
+@MainActor
 private final class EditingPDFView: PDFView {
     weak var session: PDFViewerSession?
     private var inkPage: PDFPage?
@@ -1582,6 +1584,7 @@ private final class EditingPDFView: PDFView {
 
 /// Delete or Forward Delete asks the open PDF tab to delete the current page.
 /// Typing in a text field keeps the key.
+@MainActor
 private enum PDFPageDeleteMonitor {
     private static var monitor: Any?
 

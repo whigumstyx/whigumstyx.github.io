@@ -364,7 +364,7 @@ struct SpreadsheetView: View {
             .fixedSize()
             .help("Insert a function")
             Text("=")
-                .font(appearance.uiFontBody)
+                .font(appearance.uiFont)
                 .foregroundStyle(Color.black)
             Text(session.selectedAddress)
                 .font(appearance.uiFontCaption.monospaced())
@@ -2706,6 +2706,7 @@ enum OfficeSpreadsheetText {
 
 /// Delete or Forward Delete removes selected rows, or clears selected cells.
 /// Typing in a cell keeps the key so the cell text can be edited.
+@MainActor
 private enum SpreadsheetRowDeleteMonitor {
     static var isActive = false
     static var isEditingCell = false
