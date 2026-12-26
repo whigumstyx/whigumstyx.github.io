@@ -15,6 +15,8 @@ struct WordProcessorView: View {
         VStack(spacing: 0) {
             fileBar
             Divider().overlay(appearance.themeTemplate.hairline)
+            OfficeSaveArea(usesDocumentsFolder: true, save: { session.save() }, saveAs: { session.saveAs() })
+            Divider().overlay(appearance.themeTemplate.hairline)
             formatBar
             Divider().overlay(appearance.themeTemplate.hairline)
             ZStack {
@@ -31,7 +33,10 @@ struct WordProcessorView: View {
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             session.openDropped(providers)
         }
-        .onAppear { openPendingWord() }
+        .onAppear {
+            OfficeSaveFolder.shared.restore()
+            openPendingWord()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenWordFile)) { note in
             if openPendingWord() { return }
             guard let path = note.userInfo?["path"] as? String else { return }
@@ -383,6 +388,7 @@ final class WordProcessorSession: ObservableObject {
             if accessed { accessedURL = url }
             fileURL = url
             fileName = url.lastPathComponent
+            OfficeSaveFolder.shared.rememberFile(url)
             isDirty = false
             setStatus("Opened \(url.lastPathComponent).", error: false)
             revision += 1
@@ -393,26 +399,43 @@ final class WordProcessorSession: ObservableObject {
     }
 
     func save() {
-        guard let fileURL else {
-            saveAs()
+        let suggested = saveName()
+        guard let url = OfficeSaveFolder.shared.saveURL(fileURL: fileURL, suggestedName: suggested, documents: true) else {
+            guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
+            save()
             return
         }
-        write(to: fileURL)
+        guard write(to: url) else { return }
+        adopt(url)
     }
 
     func saveAs() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.rtf, .plainText]
-        panel.nameFieldStringValue = fileURL?.lastPathComponent ?? "Document.rtf"
+        panel.nameFieldStringValue = saveName()
         panel.canCreateDirectories = true
+        OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard write(to: url) else { return }
-        stopAccessing()
-        if url.startAccessingSecurityScopedResource() {
-            accessedURL = url
+        adopt(url)
+    }
+
+    private func saveName() -> String {
+        if let fileURL { return fileURL.lastPathComponent }
+        if fileName.isEmpty || fileName == "Untitled" { return "Document.rtf" }
+        return fileName
+    }
+
+    private func adopt(_ url: URL) {
+        if fileURL != url {
+            stopAccessing()
+            if url.startAccessingSecurityScopedResource() {
+                accessedURL = url
+            }
+            fileURL = url
+            fileName = url.lastPathComponent
         }
-        fileURL = url
-        fileName = url.lastPathComponent
+        OfficeSaveFolder.shared.noteSaved(url)
     }
 
     /// Saves the document as a PDF and opens that PDF in the PDF viewer.

@@ -59,7 +59,14 @@ struct OfficeWorkspaceView: View {
         .onAppear {
             library.query = searchText
             library.restoreFolder()
+            OfficeSaveFolder.shared.restore()
+            if let folder = library.folderURL {
+                OfficeSaveFolder.shared.rememberDocumentsFolder(folder)
+            }
             openPendingFile()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailOfficeFilesChanged)) { _ in
+            library.refresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenDocuments)) { _ in
             openPendingFile()
@@ -535,6 +542,7 @@ final class OfficeFileLibrary: ObservableObject {
             UserDefaults.standard.set(data, forKey: bookmarkKey)
         }
         openFolder(url)
+        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
     }
 
     private func openFolder(_ url: URL) {
@@ -543,6 +551,7 @@ final class OfficeFileLibrary: ObservableObject {
             accessedURL = url
         }
         folderURL = url
+        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
         refresh()
     }
 
@@ -594,6 +603,171 @@ extension Notification.Name {
     static let dagoMailOpenOfficeFile = Notification.Name("com.whigumstyx.MacPopMail.openOfficeFile")
     static let dagoMailOpenWordFile = Notification.Name("com.whigumstyx.MacPopMail.openWordFile")
     static let dagoMailOpenSheetFile = Notification.Name("com.whigumstyx.MacPopMail.openSheetFile")
+    static let dagoMailOfficeFilesChanged = Notification.Name("com.whigumstyx.MacPopMail.officeFilesChanged")
+}
+
+/// Folder Save writes into for PDF, Word, and Spreadsheet.
+@MainActor
+final class OfficeSaveFolder: ObservableObject {
+    static let shared = OfficeSaveFolder()
+
+    @Published private(set) var folderURL: URL?
+    @Published private(set) var documentsFolderURL: URL?
+
+    private var accessedURL: URL?
+    private var documentsAccessedURL: URL?
+    private let bookmarkKey = "dagomail.office.saveFolderBookmark"
+
+    var folderName: String {
+        folderURL?.lastPathComponent ?? "No folder chosen"
+    }
+
+    var documentsFolderName: String {
+        documentsFolderURL?.lastPathComponent ?? folderName
+    }
+
+    func restore() {
+        guard folderURL == nil else { return }
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
+        var stale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        ) else { return }
+        rememberFolder(url)
+    }
+
+    func rememberFolder(_ url: URL) {
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+        let folder = (exists && isDirectory.boolValue) || url.hasDirectoryPath ? url : url.deletingLastPathComponent()
+        if folderURL?.standardizedFileURL == folder.standardizedFileURL { return }
+        accessedURL?.stopAccessingSecurityScopedResource()
+        if folder.startAccessingSecurityScopedResource() {
+            accessedURL = folder
+        } else {
+            accessedURL = nil
+        }
+        folderURL = folder
+        if let data = try? folder.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: bookmarkKey)
+        }
+    }
+
+    func rememberFile(_ url: URL) {
+        rememberFolder(url.deletingLastPathComponent())
+    }
+
+    func rememberDocumentsFolder(_ url: URL) {
+        rememberFolder(url)
+        if documentsFolderURL?.standardizedFileURL == url.standardizedFileURL { return }
+        documentsAccessedURL?.stopAccessingSecurityScopedResource()
+        if url.startAccessingSecurityScopedResource() {
+            documentsAccessedURL = url
+        } else {
+            documentsAccessedURL = nil
+        }
+        documentsFolderURL = url
+    }
+
+    @discardableResult
+    func chooseFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder Save should use"
+        if let folderURL {
+            panel.directoryURL = folderURL
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        rememberFolder(url)
+        rememberDocumentsFolder(url)
+        return url
+    }
+
+    /// Keeps an open file when it already lives in the current folder. Otherwise makes a new file there.
+    func saveURL(fileURL: URL?, suggestedName: String, documents: Bool = false) -> URL? {
+        let preferred = documents ? (documentsFolderURL ?? folderURL) : folderURL
+        guard let folder = preferred ?? fileURL?.deletingLastPathComponent() else { return nil }
+        if folderURL == nil {
+            rememberFolder(folder)
+        }
+        if let fileURL, contains(fileURL, in: folder) {
+            return fileURL
+        }
+        return uniqueURL(folder: folder, name: suggestedName)
+    }
+
+    func prepareSavePanel(_ panel: NSSavePanel, documents: Bool = false) {
+        let folder = documents ? (documentsFolderURL ?? folderURL) : folderURL
+        if let folder {
+            panel.directoryURL = folder
+        }
+    }
+
+    func noteSaved(_ url: URL) {
+        NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
+    }
+
+    private func contains(_ file: URL, in folder: URL) -> Bool {
+        let folderPath = folder.standardizedFileURL.path
+        let filePath = file.standardizedFileURL.path
+        let prefix = folderPath.hasSuffix("/") ? folderPath : folderPath + "/"
+        return filePath == folderPath || filePath.hasPrefix(prefix)
+    }
+
+    private func uniqueURL(folder: URL, name: String) -> URL {
+        let ext = (name as NSString).pathExtension
+        let stem = (name as NSString).deletingPathExtension
+        var candidate = folder.appendingPathComponent(name)
+        var index = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            let next = ext.isEmpty ? "\(stem) \(index)" : "\(stem) \(index).\(ext)"
+            candidate = folder.appendingPathComponent(next)
+            index += 1
+        }
+        return candidate
+    }
+}
+
+/// Save and Save As controls. Save writes into the folder named here.
+struct OfficeSaveArea: View {
+    var canSave: Bool = true
+    var usesDocumentsFolder: Bool = false
+    var save: () -> Void
+    var saveAs: () -> Void
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @ObservedObject private var folder = OfficeSaveFolder.shared
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("Save")
+                .font(appearance.uiFontCaption.weight(.semibold))
+            Text(usesDocumentsFolder ? folder.documentsFolderName : folder.folderName)
+                .font(appearance.uiFontCaption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help((usesDocumentsFolder ? folder.documentsFolderURL : folder.folderURL)?.path ?? "Choose the folder Save should use")
+            Button("Folder…") { folder.chooseFolder() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            Spacer(minLength: 8)
+            Button("Save", action: save)
+                .buttonStyle(.borderedProminent)
+                .disabled(!canSave)
+            Button("Save As…", action: saveAs)
+                .buttonStyle(.bordered)
+                .disabled(!canSave)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(appearance.themeTemplate.chromeBackground)
+    }
 }
 
 /// Writes a PDF and opens it in the DagoDesk PDF viewer.

@@ -90,6 +90,12 @@ struct PDFViewerView: View {
         VStack(spacing: 0) {
             chromeBar
             Divider().overlay(appearance.themeTemplate.hairline)
+            OfficeSaveArea(
+                canSave: session.document != nil,
+                save: { session.save() },
+                saveAs: { session.saveAs() }
+            )
+            Divider().overlay(appearance.themeTemplate.hairline)
             toolBar
             Divider().overlay(appearance.themeTemplate.hairline)
             HStack(spacing: 0) {
@@ -127,7 +133,11 @@ struct PDFViewerView: View {
         }
         .background(appearance.windowBackground)
         .onAppear {
+            OfficeSaveFolder.shared.restore()
             session.restoreLastDocumentIfNeeded()
+            if let url = session.fileURL {
+                OfficeSaveFolder.shared.rememberFile(url)
+            }
             PDFPageDeleteMonitor.install()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailPDFDeletePage)) { _ in
@@ -193,7 +203,7 @@ struct PDFViewerView: View {
 
             Button("Save") { session.save() }
                 .buttonStyle(.borderless)
-                .disabled(session.document == nil || session.fileURL == nil)
+                .disabled(session.document == nil)
 
             Button("Save As…") { session.saveAs() }
                 .buttonStyle(.borderless)
@@ -855,6 +865,7 @@ final class PDFViewerSession: ObservableObject {
         document = loaded
         fileURL = url
         fileName = url.lastPathComponent
+        OfficeSaveFolder.shared.rememberFile(url)
         pageCount = loaded.pageCount
         pageIndex = 0
         pageRevision += 1
@@ -869,11 +880,24 @@ final class PDFViewerSession: ObservableObject {
     }
 
     func save() {
-        guard let document, let fileURL else {
-            saveAs()
+        guard let document else { return }
+        let suggested = fileName.isEmpty ? "Document.pdf" : (fileName.lowercased().hasSuffix(".pdf") ? fileName : fileName + ".pdf")
+        guard let url = OfficeSaveFolder.shared.saveURL(fileURL: fileURL, suggestedName: suggested) else {
+            guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
+            save()
             return
         }
-        write(document, to: fileURL)
+        write(document, to: url)
+        if fileURL != url {
+            stopAccessing()
+            if url.startAccessingSecurityScopedResource() {
+                accessedURL = url
+            }
+            fileURL = url
+            fileName = url.lastPathComponent
+            rememberBookmark(for: url)
+        }
+        OfficeSaveFolder.shared.noteSaved(url)
     }
 
     /// Saves the PDF text as a Word document and opens it in Word.
@@ -943,6 +967,7 @@ final class PDFViewerSession: ObservableObject {
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = fileName.isEmpty ? "Document.pdf" : fileName
         panel.canCreateDirectories = true
+        OfficeSaveFolder.shared.prepareSavePanel(panel)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         write(document, to: url)
         if fileURL != url {
@@ -954,6 +979,7 @@ final class PDFViewerSession: ObservableObject {
             fileName = url.lastPathComponent
             rememberBookmark(for: url)
         }
+        OfficeSaveFolder.shared.noteSaved(url)
     }
 
     func find(_ query: String) {

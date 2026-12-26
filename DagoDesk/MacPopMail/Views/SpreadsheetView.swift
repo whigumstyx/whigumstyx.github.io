@@ -13,10 +13,14 @@ struct SpreadsheetView: View {
     @State private var showFind = false
     @State private var findText = ""
     @FocusState private var cellEditorFocused: Bool
+    @State private var formulaBarFocused = false
+    @State private var formulaFocusToken = 0
 
     var body: some View {
         VStack(spacing: 0) {
             fileBar
+            Divider().overlay(appearance.themeTemplate.hairline)
+            OfficeSaveArea(usesDocumentsFolder: true, save: { session.save() }, saveAs: { session.saveAs() })
             Divider().overlay(appearance.themeTemplate.hairline)
             toolBar
             if showFind {
@@ -41,6 +45,7 @@ struct SpreadsheetView: View {
             session.openDropped(providers)
         }
         .onAppear {
+            OfficeSaveFolder.shared.restore()
             openPendingSheet()
             focusCellEditor()
         }
@@ -296,12 +301,41 @@ struct SpreadsheetView: View {
 
     private var formulaBar: some View {
         HStack(spacing: 8) {
+            Text("f(x)")
+                .font(appearance.uiFontCaption.weight(.semibold))
+                .foregroundStyle(Color.black)
+            Menu {
+                ForEach(SpreadsheetSession.formulaChoices, id: \.name) { choice in
+                    Button(choice.title) {
+                        session.insertFunction(choice.name)
+                    }
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(appearance.uiFontCaption.weight(.semibold))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Insert a function")
+            Text("=")
+                .font(appearance.uiFontBody)
+                .foregroundStyle(Color.black)
             Text(session.selectedAddress)
                 .font(appearance.uiFontCaption.monospaced())
                 .frame(width: 48, alignment: .leading)
-            TextField("Formula or value", text: $session.formulaText)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { session.moveSelection(rowDelta: 1, columnDelta: 0) }
+            FormulaTextView(
+                text: $session.formulaText,
+                highlights: session.formulaHighlights(),
+                focusToken: formulaFocusToken,
+                onSubmit: { session.moveSelection(rowDelta: 1, columnDelta: 0) },
+                onFocus: { formulaBarFocused = true }
+            )
+            .frame(height: 24)
+            .background(Color.white)
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.22), lineWidth: 1)
+            )
             Button("Enter") { session.commitFormula() }
                 .buttonStyle(.bordered)
         }
@@ -314,14 +348,14 @@ struct SpreadsheetView: View {
         ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
-                    headerCell("", width: 42)
+                    headerCell("", width: 42, selected: false)
                     ForEach(0..<session.columnCount, id: \.self) { column in
-                        headerCell(SpreadsheetSession.columnName(column), width: session.cellWidth)
+                        columnHeader(column)
                     }
                 }
                 ForEach(0..<session.rowCount, id: \.self) { row in
                     HStack(spacing: 0) {
-                        headerCell("\(row + 1)", width: 42, height: session.rowHeight(row))
+                        rowHeader(row)
                         ForEach(0..<session.columnCount, id: \.self) { column in
                             cell(row: row, column: column)
                         }
@@ -332,22 +366,91 @@ struct SpreadsheetView: View {
         .background(Color.white)
     }
 
-    private func headerCell(_ title: String, width: CGFloat, height: CGFloat = 24) -> some View {
+    private func headerCell(_ title: String, width: CGFloat, height: CGFloat = 24, selected: Bool = false) -> some View {
         Text(title)
             .font(appearance.uiFontCaption.weight(.semibold))
             .foregroundStyle(Color.black)
             .frame(width: width, height: height)
-            .background(Color(white: 0.94))
+            .background(selected ? appearance.mailboxIconColor.opacity(0.35) : Color(white: 0.94))
             .overlay(Rectangle().strokeBorder(Color.black.opacity(0.16), lineWidth: 0.5))
     }
 
+    private func columnHeader(_ column: Int) -> some View {
+        let selected = session.selectionKind == .column && session.selectedColumn == column
+        return headerCell(SpreadsheetSession.columnName(column), width: session.columnWidth(column), selected: selected)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if session.isCreatingFormula {
+                    session.insertColumnReference(column)
+                    refocusFormulaEditor()
+                } else {
+                    session.selectColumn(column)
+                    cellEditorFocused = false
+                    formulaBarFocused = false
+                }
+            }
+            .overlay(alignment: .trailing) {
+                Rectangle()
+                    .fill(Color.clear)
+                    .frame(width: 8)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { value in
+                                session.resizeColumn(column, translation: value.translation.width)
+                            }
+                            .onEnded { _ in
+                                session.finishResize()
+                            }
+                    )
+                    .help("Drag to change the column width")
+            }
+            .help("Select column \(SpreadsheetSession.columnName(column))")
+    }
+
+    private func rowHeader(_ row: Int) -> some View {
+        let selected = session.selectionKind == .row && session.selectedRow == row
+        return headerCell("\(row + 1)", width: 42, height: session.rowHeight(row), selected: selected)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if session.isCreatingFormula {
+                    session.insertRowReference(row)
+                    refocusFormulaEditor()
+                } else {
+                    session.selectRow(row)
+                    cellEditorFocused = false
+                    formulaBarFocused = false
+                }
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.clear)
+                    .frame(height: 6)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { value in
+                                session.resizeRow(row, translation: value.translation.height)
+                            }
+                            .onEnded { _ in
+                                session.finishResize()
+                            }
+                    )
+                    .help("Drag to change the row height")
+            }
+            .help("Select row \(row + 1)")
+    }
+
     private func cell(row: Int, column: Int) -> some View {
-        let selected = session.selectedRow == row && session.selectedColumn == column
+        let active = session.selectedRow == row && session.selectedColumn == column
+        let selected = session.containsSelection(row: row, column: column)
+        let editing = active && session.selectionKind == .cell
         let style = session.style(row: row, column: column)
         let fill = SpreadsheetCellStyle.color(from: style.fillColorHex)
         let textColor = SpreadsheetCellStyle.color(from: style.textColorHex)
+        let formulaColor = session.formulaColor(row: row, column: column)
         return Group {
-            if selected {
+            if editing {
                 TextField("", text: $session.formulaText)
                     .textFieldStyle(.plain)
                     .font(cellFont(style))
@@ -378,25 +481,50 @@ struct SpreadsheetView: View {
                     .lineLimit(style.wrap ? 3 : 1)
             }
         }
-            .frame(width: session.cellWidth, height: session.rowHeight(row), alignment: style.alignment)
+            .frame(width: session.columnWidth(column), height: session.rowHeight(row), alignment: style.alignment)
             .padding(.horizontal, 4)
-            .background(selected ? appearance.mailboxIconColor.opacity(0.18) : (fill ?? Color.white))
+            .background(cellFill(selected: selected, fill: fill, formulaColor: formulaColor))
             .overlay(
                 Rectangle().strokeBorder(
-                    selected ? appearance.mailboxIconColor : (style.bordered ? Color.black.opacity(0.7) : Color.black.opacity(0.16)),
-                    lineWidth: selected || style.bordered ? 1.5 : 0.5
+                    formulaColor ?? (selected ? appearance.mailboxIconColor : (style.bordered ? Color.black.opacity(0.7) : Color.black.opacity(0.16))),
+                    lineWidth: formulaColor != nil || selected || style.bordered ? 2 : 0.5
                 )
             )
             .contentShape(Rectangle())
             .onTapGesture {
-                session.select(row: row, column: column)
-                focusCellEditor()
+                if session.isCreatingFormula, !(session.selectedRow == row && session.selectedColumn == column) {
+                    session.insertCellReference(row: row, column: column)
+                    refocusFormulaEditor()
+                } else {
+                    formulaBarFocused = false
+                    session.select(row: row, column: column)
+                    focusCellEditor()
+                }
             }
+    }
+
+    private func cellFill(selected: Bool, fill: Color?, formulaColor: Color?) -> Color {
+        if let formulaColor {
+            return formulaColor.opacity(0.16)
+        }
+        if selected {
+            return appearance.mailboxIconColor.opacity(0.18)
+        }
+        return fill ?? Color.white
+    }
+
+    private func refocusFormulaEditor() {
+        cellEditorFocused = false
+        if formulaBarFocused {
+            formulaFocusToken += 1
+        } else {
+            focusCellEditor()
+        }
     }
 
     /// The selected cell gets a new editor after an arrow move, so focus has to be set again.
     private func focusCellEditor() {
-        guard isWorkspaceVisible else { return }
+        guard isWorkspaceVisible, session.selectionKind == .cell else { return }
         cellEditorFocused = false
         DispatchQueue.main.async {
             cellEditorFocused = true
@@ -537,8 +665,11 @@ final class SpreadsheetSession: ObservableObject {
     @Published var columnCount = 12
     @Published var selectedRow = 0
     @Published var selectedColumn = 0
+    @Published var selectionKind = SheetSelection.cell
     @Published var formulaText = ""
     @Published var zoom: CGFloat = 1
+    @Published private var columnWidths: [Int: CGFloat] = [:]
+    @Published private var rowHeights: [Int: CGFloat] = [:]
     @Published private var values: [String: String] = [:]
     @Published private var styles: [String: SpreadsheetCellStyle] = [:]
 
@@ -548,12 +679,27 @@ final class SpreadsheetSession: ObservableObject {
     private var copiedFormat: SpreadsheetCellStyle?
     private var formatPainterActive = false
     private var lastFind = ""
+    private var resizeAnchor: CGFloat?
+    private var resizeRecorded = false
 
     var selectedAddress: String {
         Self.address(row: selectedRow, column: selectedColumn)
     }
 
     static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
+    static let formulaChoices = [
+        FormulaChoice(title: "Sum", name: "SUM"),
+        FormulaChoice(title: "Average", name: "AVERAGE"),
+        FormulaChoice(title: "Min", name: "MIN"),
+        FormulaChoice(title: "Max", name: "MAX"),
+        FormulaChoice(title: "Count", name: "COUNT"),
+        FormulaChoice(title: "CountA", name: "COUNTA"),
+        FormulaChoice(title: "Product", name: "PRODUCT"),
+        FormulaChoice(title: "Stdev", name: "STDEV"),
+        FormulaChoice(title: "StdevP", name: "STDEVP"),
+        FormulaChoice(title: "Var", name: "VAR"),
+        FormulaChoice(title: "VarP", name: "VARP")
+    ]
 
     var selectedStyle: SpreadsheetCellStyle {
         style(row: selectedRow, column: selectedColumn)
@@ -568,24 +714,206 @@ final class SpreadsheetSession: ObservableObject {
         return "Body"
     }
 
-    var cellWidth: CGFloat { 88 * zoom }
+    func columnWidth(_ column: Int) -> CGFloat {
+        (columnWidths[column] ?? 88) * zoom
+    }
 
     func rowHeight(_ row: Int) -> CGFloat {
+        if let custom = rowHeights[row] {
+            return custom * zoom
+        }
         let wraps = (0..<columnCount).contains { style(row: row, column: $0).wrap }
         return (wraps ? 40 : 24) * zoom
     }
 
+    func containsSelection(row: Int, column: Int) -> Bool {
+        switch selectionKind {
+        case .cell:
+            return selectedRow == row && selectedColumn == column
+        case .row:
+            return selectedRow == row
+        case .column:
+            return selectedColumn == column
+        }
+    }
+
     func select(row: Int, column: Int) {
         commitFormula()
+        selectionKind = .cell
         selectedRow = row
         selectedColumn = column
         formulaText = values[Self.address(row: row, column: column)] ?? ""
-        if formatPainterActive, let copiedFormat {
-            recordUndo()
-            styles[selectedAddress] = copiedFormat
-            formatPainterActive = false
-            isDirty = true
+        applyCopiedFormatIfNeeded()
+    }
+
+    func selectRow(_ row: Int) {
+        commitFormula()
+        selectionKind = .row
+        selectedRow = row
+        formulaText = values[selectedAddress] ?? ""
+        applyCopiedFormatIfNeeded()
+    }
+
+    func selectColumn(_ column: Int) {
+        commitFormula()
+        selectionKind = .column
+        selectedColumn = column
+        formulaText = values[selectedAddress] ?? ""
+        applyCopiedFormatIfNeeded()
+    }
+
+    func resizeColumn(_ column: Int, translation: CGFloat) {
+        if resizeAnchor == nil {
+            resizeAnchor = columnWidths[column] ?? 88
+            if !resizeRecorded {
+                recordUndo()
+                resizeRecorded = true
+            }
         }
+        let next = max(36, (resizeAnchor ?? 88) + translation / max(zoom, 0.1))
+        columnWidths[column] = next
+        isDirty = true
+    }
+
+    func resizeRow(_ row: Int, translation: CGFloat) {
+        if resizeAnchor == nil {
+            resizeAnchor = rowHeights[row] ?? (rowHeight(row) / max(zoom, 0.1))
+            if !resizeRecorded {
+                recordUndo()
+                resizeRecorded = true
+            }
+        }
+        let next = max(16, (resizeAnchor ?? 24) + translation / max(zoom, 0.1))
+        rowHeights[row] = next
+        isDirty = true
+    }
+
+    func finishResize() {
+        resizeAnchor = nil
+        resizeRecorded = false
+    }
+
+    private func applyCopiedFormatIfNeeded() {
+        guard formatPainterActive, let copiedFormat else { return }
+        recordUndo()
+        for address in selectedAddresses() {
+            styles[address] = copiedFormat
+        }
+        formatPainterActive = false
+        isDirty = true
+    }
+
+    private func selectedAddresses() -> [String] {
+        switch selectionKind {
+        case .cell:
+            return [selectedAddress]
+        case .row:
+            return (0..<columnCount).map { Self.address(row: selectedRow, column: $0) }
+        case .column:
+            return (0..<rowCount).map { Self.address(row: $0, column: selectedColumn) }
+        }
+    }
+
+    func insertFunction(_ name: String) {
+        commitFormula()
+        let range = suggestedFunctionRange()
+        selectionKind = .cell
+        formulaText = range.isEmpty ? "=\(name)()" : "=\(name)(\(range))"
+    }
+
+    private func suggestedFunctionRange() -> String {
+        switch selectionKind {
+        case .column:
+            if selectedRow > 0 {
+                let column = Self.columnName(selectedColumn)
+                return "\(column)1:\(column)\(selectedRow)"
+            }
+            let column = Self.columnName(selectedColumn)
+            return "\(column)2:\(column)\(max(rowCount, 2))"
+        case .row:
+            if selectedColumn > 0 {
+                return "A\(selectedRow + 1):\(Self.columnName(selectedColumn - 1))\(selectedRow + 1)"
+            }
+            return "B\(selectedRow + 1):\(Self.columnName(max(columnCount - 1, 1)))\(selectedRow + 1)"
+        case .cell:
+            if let above = contiguousNumberRange(vertical: true) { return above }
+            if let left = contiguousNumberRange(vertical: false) { return left }
+            return ""
+        }
+    }
+
+    private func contiguousNumberRange(vertical: Bool) -> String? {
+        if vertical {
+            guard selectedRow > 0, hasNumber(row: selectedRow - 1, column: selectedColumn) else { return nil }
+            var start = selectedRow - 1
+            while start > 0, hasNumber(row: start - 1, column: selectedColumn) {
+                start -= 1
+            }
+            let column = Self.columnName(selectedColumn)
+            return "\(column)\(start + 1):\(column)\(selectedRow)"
+        }
+        guard selectedColumn > 0, hasNumber(row: selectedRow, column: selectedColumn - 1) else { return nil }
+        var start = selectedColumn - 1
+        while start > 0, hasNumber(row: selectedRow, column: start - 1) {
+            start -= 1
+        }
+        return "\(Self.columnName(start))\(selectedRow + 1):\(Self.columnName(selectedColumn - 1))\(selectedRow + 1)"
+    }
+
+    private func hasNumber(row: Int, column: Int) -> Bool {
+        numericValue(of: Self.address(row: row, column: column), visiting: []) != nil
+    }
+
+    var isCreatingFormula: Bool {
+        guard formulaText.hasPrefix("=") else { return false }
+        if formulaText != (values[selectedAddress] ?? "") { return true }
+        let trimmed = formulaText.trimmingCharacters(in: .whitespaces)
+        guard let last = trimmed.last else { return false }
+        return "=+-*/(, :".contains(last)
+    }
+
+    func formulaHighlights() -> [FormulaHighlight] {
+        guard formulaText.hasPrefix("=") else { return [] }
+        return Self.formulaReferences(in: formulaText).enumerated().map { index, reference in
+            FormulaHighlight(range: reference.range, colorIndex: index % Self.formulaColorCount)
+        }
+    }
+
+    func formulaColor(row: Int, column: Int) -> Color? {
+        guard formulaText.hasPrefix("=") else { return nil }
+        for (index, reference) in Self.formulaReferences(in: formulaText).enumerated() {
+            if reference.contains(row: row, column: column) {
+                return Self.formulaColor(index % Self.formulaColorCount)
+            }
+        }
+        return nil
+    }
+
+    func insertCellReference(row: Int, column: Int) {
+        insertReference(Self.address(row: row, column: column))
+    }
+
+    func insertColumnReference(_ column: Int) {
+        let name = Self.columnName(column)
+        insertReference("\(name)1:\(name)\(max(rowCount, 1))")
+    }
+
+    func insertRowReference(_ row: Int) {
+        insertReference("A\(row + 1):\(Self.columnName(max(columnCount - 1, 0)))\(row + 1)")
+    }
+
+    private func insertReference(_ reference: String) {
+        var text = formulaText
+        if text.isEmpty { text = "=" }
+        guard text.hasPrefix("=") else { return }
+        if let last = text.last, "=+-*/(, :".contains(last) {
+            text += reference
+        } else if let span = Self.lastReferenceRange(in: text) {
+            text.replaceSubrange(span, with: reference)
+        } else {
+            text += reference
+        }
+        formulaText = text
     }
 
     func commitFormula() {
@@ -669,6 +997,7 @@ final class SpreadsheetSession: ObservableObject {
         if column < 0 { column = 0 }
         if row >= rowCount { rowCount = row + 1 }
         if column >= columnCount { columnCount = column + 1 }
+        selectionKind = .cell
         selectedRow = row
         selectedColumn = column
         formulaText = values[selectedAddress] ?? ""
@@ -699,7 +1028,9 @@ final class SpreadsheetSession: ObservableObject {
     func clearCell() {
         commitFormula()
         recordUndo()
-        values.removeValue(forKey: selectedAddress)
+        for address in selectedAddresses() {
+            values.removeValue(forKey: address)
+        }
         formulaText = ""
         isDirty = true
     }
@@ -712,9 +1043,18 @@ final class SpreadsheetSession: ObservableObject {
 
     func copySelection() {
         commitFormula()
+        let text: String
+        switch selectionKind {
+        case .cell:
+            text = values[selectedAddress] ?? ""
+        case .row:
+            text = (0..<columnCount).map { values[Self.address(row: selectedRow, column: $0)] ?? "" }.joined(separator: "\t")
+        case .column:
+            text = (0..<rowCount).map { values[Self.address(row: $0, column: selectedColumn)] ?? "" }.joined(separator: "\n")
+        }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(values[selectedAddress] ?? "", forType: .string)
-        setStatus("Copied \(selectedAddress).", error: false)
+        NSPasteboard.general.setString(text, forType: .string)
+        setStatus("Copied the selection.", error: false)
     }
 
     func cutSelection() {
@@ -729,12 +1069,24 @@ final class SpreadsheetSession: ObservableObject {
         }
         commitFormula()
         recordUndo()
-        if text.isEmpty {
+        if selectionKind == .row, text.contains("\t") {
+            let parts = text.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            for (column, part) in parts.enumerated() where column < columnCount {
+                let key = Self.address(row: selectedRow, column: column)
+                if part.isEmpty { values.removeValue(forKey: key) } else { values[key] = part }
+            }
+        } else if selectionKind == .column, text.contains("\n") {
+            let parts = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            for (row, part) in parts.enumerated() where row < rowCount {
+                let key = Self.address(row: row, column: selectedColumn)
+                if part.isEmpty { values.removeValue(forKey: key) } else { values[key] = part }
+            }
+        } else if text.isEmpty {
             values.removeValue(forKey: selectedAddress)
         } else {
             values[selectedAddress] = text
         }
-        formulaText = text
+        formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
 
@@ -813,6 +1165,13 @@ final class SpreadsheetSession: ObservableObject {
         }
         values = nextValues
         styles = nextStyles
+        var nextHeights: [Int: CGFloat] = [:]
+        for (newRow, oldRow) in order.enumerated() {
+            if let height = rowHeights[oldRow] {
+                nextHeights[newRow] = height
+            }
+        }
+        rowHeights = nextHeights
         formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
@@ -840,6 +1199,7 @@ final class SpreadsheetSession: ObservableObject {
         guard rowCount > 1 else { return }
         recordUndo()
         clearRow(selectedRow)
+        rowHeights.removeValue(forKey: selectedRow)
         shiftRows(startingAt: selectedRow + 1, by: -1)
         rowCount -= 1
         selectedRow = min(selectedRow, rowCount - 1)
@@ -852,6 +1212,7 @@ final class SpreadsheetSession: ObservableObject {
         guard columnCount > 1 else { return }
         recordUndo()
         clearColumn(selectedColumn)
+        columnWidths.removeValue(forKey: selectedColumn)
         shiftColumns(startingAt: selectedColumn + 1, by: -1)
         columnCount -= 1
         selectedColumn = min(selectedColumn, columnCount - 1)
@@ -886,10 +1247,13 @@ final class SpreadsheetSession: ObservableObject {
         stopAccessing()
         values = [:]
         styles = [:]
+        columnWidths = [:]
+        rowHeights = [:]
         rowCount = 40
         columnCount = 12
         selectedRow = 0
         selectedColumn = 0
+        selectionKind = .cell
         formulaText = ""
         fileURL = nil
         fileName = "Untitled"
@@ -930,8 +1294,10 @@ final class SpreadsheetSession: ObservableObject {
             if accessed { accessedURL = url }
             fileURL = url
             fileName = url.lastPathComponent
+            OfficeSaveFolder.shared.rememberFile(url)
             selectedRow = 0
             selectedColumn = 0
+            selectionKind = .cell
             formulaText = values[selectedAddress] ?? ""
             isDirty = false
             undoStack = []
@@ -946,32 +1312,51 @@ final class SpreadsheetSession: ObservableObject {
 
     func save() {
         commitFormula()
-        guard let fileURL else {
-            saveAs()
-            return
-        }
-        let ext = fileURL.pathExtension.lowercased()
         let writable: Set<String> = ["csv", "tsv", "tab", "dagosheet"]
-        guard writable.contains(ext) else {
-            saveAs()
+        let existingWritable = fileURL.map { writable.contains($0.pathExtension.lowercased()) } ?? false
+        let suggested = existingWritable ? (fileURL?.lastPathComponent ?? "Sheet.dagosheet") : sheetSaveName()
+        guard let url = OfficeSaveFolder.shared.saveURL(fileURL: existingWritable ? fileURL : nil, suggestedName: suggested, documents: true) else {
+            guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
+            save()
             return
         }
-        write(to: fileURL)
+        let destination = writable.contains(url.pathExtension.lowercased()) ? url : url.deletingPathExtension().appendingPathExtension("dagosheet")
+        guard write(to: destination) else { return }
+        adopt(destination)
     }
 
     func saveAs() {
         commitFormula()
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = fileURL?.deletingPathExtension().lastPathComponent.appending(".dagosheet") ?? "Sheet.dagosheet"
+        panel.nameFieldStringValue = sheetSaveName()
         panel.canCreateDirectories = true
+        OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard write(to: url) else { return }
-        stopAccessing()
-        if url.startAccessingSecurityScopedResource() {
-            accessedURL = url
+        adopt(url)
+    }
+
+    private func sheetSaveName() -> String {
+        if let fileURL {
+            let ext = fileURL.pathExtension.lowercased()
+            if ["csv", "tsv", "tab", "dagosheet"].contains(ext) {
+                return fileURL.lastPathComponent
+            }
+            return fileURL.deletingPathExtension().lastPathComponent + ".dagosheet"
         }
-        fileURL = url
-        fileName = url.lastPathComponent
+        return "Sheet.dagosheet"
+    }
+
+    private func adopt(_ url: URL) {
+        if fileURL != url {
+            stopAccessing()
+            if url.startAccessingSecurityScopedResource() {
+                accessedURL = url
+            }
+            fileURL = url
+            fileName = url.lastPathComponent
+        }
+        OfficeSaveFolder.shared.noteSaved(url)
     }
 
     /// Saves the sheet as a PDF and opens that PDF in the PDF viewer.
@@ -1040,7 +1425,14 @@ final class SpreadsheetSession: ObservableObject {
                 let separator = (ext == "tsv" || ext == "tab") ? "\t" : ","
                 try csvText(separator: separator).write(to: url, atomically: true, encoding: .utf8)
             } else {
-                let saved = SavedSheet(rowCount: rowCount, columnCount: columnCount, values: values, styles: styles)
+                let saved = SavedSheet(
+                    rowCount: rowCount,
+                    columnCount: columnCount,
+                    values: values,
+                    styles: styles,
+                    columnWidths: Dictionary(uniqueKeysWithValues: columnWidths.map { (String($0.key), Double($0.value)) }),
+                    rowHeights: Dictionary(uniqueKeysWithValues: rowHeights.map { (String($0.key), Double($0.value)) })
+                )
                 let data = try JSONEncoder().encode(saved)
                 try data.write(to: url, options: .atomic)
             }
@@ -1063,6 +1455,8 @@ final class SpreadsheetSession: ObservableObject {
             styles = saved.styles
             rowCount = max(saved.rowCount, 1)
             columnCount = max(saved.columnCount, 1)
+            columnWidths = Self.sizeMap(saved.columnWidths)
+            rowHeights = Self.sizeMap(saved.rowHeights)
             return
         }
         if ["xlsx", "xlsm", "xltx", "xltm"].contains(ext) || data.starts(with: [0x50, 0x4B]) && ext == "xls" {
@@ -1123,6 +1517,8 @@ final class SpreadsheetSession: ObservableObject {
     private func loadRows(_ rows: [[String]]) {
         values = [:]
         styles = [:]
+        columnWidths = [:]
+        rowHeights = [:]
         rowCount = max(rows.count, 40)
         var widest = 1
         for (row, cells) in rows.enumerated() {
@@ -1147,13 +1543,34 @@ final class SpreadsheetSession: ObservableObject {
     private func evaluate(_ expression: String, visiting: Set<String>) -> String {
         let trimmed = expression.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
-        if let range = Self.functionRange(upper) {
+        if let range = Self.functionRange(upper), let name = Self.functionName(upper) {
             let numbers = range.compactMap { numericValue(of: $0, visiting: visiting) }
-            if upper.hasPrefix("SUM") { return Self.format(numbers.reduce(0, +)) }
-            if upper.hasPrefix("AVERAGE") { return numbers.isEmpty ? "0" : Self.format(numbers.reduce(0, +) / Double(numbers.count)) }
-            if upper.hasPrefix("MIN") { return Self.format(numbers.min() ?? 0) }
-            if upper.hasPrefix("MAX") { return Self.format(numbers.max() ?? 0) }
-            if upper.hasPrefix("COUNT") { return "\(numbers.count)" }
+            switch name {
+            case "SUM":
+                return Self.format(numbers.reduce(0, +))
+            case "AVERAGE":
+                return numbers.isEmpty ? "0" : Self.format(numbers.reduce(0, +) / Double(numbers.count))
+            case "MIN":
+                return Self.format(numbers.min() ?? 0)
+            case "MAX":
+                return Self.format(numbers.max() ?? 0)
+            case "COUNT":
+                return "\(numbers.count)"
+            case "COUNTA":
+                return "\(range.filter { !(values[$0] ?? "").isEmpty }.count)"
+            case "PRODUCT":
+                return numbers.isEmpty ? "0" : Self.format(numbers.reduce(1, *))
+            case "STDEV":
+                return Self.spread(numbers, sample: true, root: true)
+            case "STDEVP":
+                return Self.spread(numbers, sample: false, root: true)
+            case "VAR":
+                return Self.spread(numbers, sample: true, root: false)
+            case "VARP":
+                return Self.spread(numbers, sample: false, root: false)
+            default:
+                break
+            }
         }
         if let value = arithmetic(trimmed, visiting: visiting) {
             return Self.format(value)
@@ -1220,6 +1637,59 @@ final class SpreadsheetSession: ObservableObject {
         return Double(raw)
     }
 
+    static let formulaColorCount = 6
+
+    static func formulaColor(_ index: Int) -> Color {
+        switch index % formulaColorCount {
+        case 0: return Color(red: 0.05, green: 0.42, blue: 0.86)
+        case 1: return Color(red: 0.78, green: 0.16, blue: 0.16)
+        case 2: return Color(red: 0.08, green: 0.52, blue: 0.24)
+        case 3: return Color(red: 0.52, green: 0.22, blue: 0.70)
+        case 4: return Color(red: 0.82, green: 0.42, blue: 0.02)
+        default: return Color(red: 0.00, green: 0.50, blue: 0.55)
+        }
+    }
+
+    static func formulaReferences(in text: String) -> [FormulaReference] {
+        guard let regex = try? NSRegularExpression(pattern: "[A-Za-z]+[0-9]+(?::[A-Za-z]+[0-9]+)?") else { return [] }
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        return matches.compactMap { match in
+            let raw = ns.substring(with: match.range)
+            let parts = raw.split(separator: ":")
+            guard let start = parseAddress(String(parts[0])) else { return nil }
+            let end = parts.count == 2 ? parseAddress(String(parts[1])) : start
+            guard let end else { return nil }
+            return FormulaReference(range: match.range, start: start, end: end)
+        }
+    }
+
+    static func lastReferenceRange(in text: String) -> Range<String.Index>? {
+        guard let regex = try? NSRegularExpression(pattern: "[A-Za-z]+[0-9]+(?::[A-Za-z]+[0-9]+)?$") else { return nil }
+        let ns = text as NSString
+        guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+              let range = Range(match.range, in: text) else { return nil }
+        return range
+    }
+
+    private static func functionName(_ expression: String) -> String? {
+        guard let open = expression.firstIndex(of: "(") else { return nil }
+        let name = String(expression[..<open])
+        return name.isEmpty ? nil : name
+    }
+
+    private static func spread(_ numbers: [Double], sample: Bool, root: Bool) -> String {
+        let count = Double(numbers.count)
+        guard numbers.count >= (sample ? 2 : 1) else { return "#ERR" }
+        let mean = numbers.reduce(0, +) / count
+        let sum = numbers.reduce(0.0) { partial, number in
+            let delta = number - mean
+            return partial + delta * delta
+        }
+        let variance = sum / (sample ? count - 1 : count)
+        return Self.format(root ? variance.squareRoot() : variance)
+    }
+
     private static func functionRange(_ expression: String) -> [String]? {
         guard let open = expression.firstIndex(of: "("), expression.hasSuffix(")") else { return nil }
         let inside = expression[expression.index(after: open)..<expression.index(before: expression.endIndex)]
@@ -1261,9 +1731,11 @@ final class SpreadsheetSession: ObservableObject {
     private func updateStyle(_ change: (inout SpreadsheetCellStyle) -> Void) {
         commitFormula()
         recordUndo()
-        var style = selectedStyle
-        change(&style)
-        styles[selectedAddress] = style
+        for address in selectedAddresses() {
+            var style = styles[address] ?? SpreadsheetCellStyle()
+            change(&style)
+            styles[address] = style
+        }
         isDirty = true
     }
 
@@ -1282,7 +1754,10 @@ final class SpreadsheetSession: ObservableObject {
             rowCount: rowCount,
             columnCount: columnCount,
             selectedRow: selectedRow,
-            selectedColumn: selectedColumn
+            selectedColumn: selectedColumn,
+            selectionKind: selectionKind,
+            columnWidths: columnWidths,
+            rowHeights: rowHeights
         )
     }
 
@@ -1293,12 +1768,16 @@ final class SpreadsheetSession: ObservableObject {
         columnCount = snapshot.columnCount
         selectedRow = min(snapshot.selectedRow, rowCount - 1)
         selectedColumn = min(snapshot.selectedColumn, columnCount - 1)
+        selectionKind = snapshot.selectionKind
+        columnWidths = snapshot.columnWidths
+        rowHeights = snapshot.rowHeights
         formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
 
     private func shiftRows(startingAt start: Int, by delta: Int) {
         guard delta != 0 else { return }
+        rowHeights = Self.shiftedSizes(rowHeights, startingAt: start, by: delta)
         var nextValues: [String: String] = [:]
         var nextStyles: [String: SpreadsheetCellStyle] = [:]
         for row in 0..<rowCount {
@@ -1317,6 +1796,7 @@ final class SpreadsheetSession: ObservableObject {
 
     private func shiftColumns(startingAt start: Int, by delta: Int) {
         guard delta != 0 else { return }
+        columnWidths = Self.shiftedSizes(columnWidths, startingAt: start, by: delta)
         var nextValues: [String: String] = [:]
         var nextStyles: [String: SpreadsheetCellStyle] = [:]
         for column in 0..<columnCount {
@@ -1383,6 +1863,148 @@ final class SpreadsheetSession: ObservableObject {
         status = message
         statusIsError = error
     }
+
+    private static func sizeMap(_ saved: [String: Double]?) -> [Int: CGFloat] {
+        guard let saved else { return [:] }
+        var result: [Int: CGFloat] = [:]
+        for (key, value) in saved {
+            if let index = Int(key) {
+                result[index] = CGFloat(value)
+            }
+        }
+        return result
+    }
+
+    private static func shiftedSizes(_ sizes: [Int: CGFloat], startingAt start: Int, by delta: Int) -> [Int: CGFloat] {
+        var next: [Int: CGFloat] = [:]
+        for (index, size) in sizes {
+            let destination = index >= start ? index + delta : index
+            if destination >= 0 {
+                next[destination] = size
+            }
+        }
+        return next
+    }
+}
+
+enum SheetSelection: String {
+    case cell
+    case row
+    case column
+}
+
+struct FormulaChoice: Hashable {
+    var title: String
+    var name: String
+}
+
+struct FormulaHighlight {
+    var range: NSRange
+    var colorIndex: Int
+}
+
+struct FormulaReference {
+    var range: NSRange
+    var start: (row: Int, column: Int)
+    var end: (row: Int, column: Int)
+
+    func contains(row: Int, column: Int) -> Bool {
+        row >= min(start.row, end.row) && row <= max(start.row, end.row)
+            && column >= min(start.column, end.column) && column <= max(start.column, end.column)
+    }
+}
+
+/// Formula bar field that colors each cell reference to match the outlined cells.
+private struct FormulaTextView: NSViewRepresentable {
+    @Binding var text: String
+    var highlights: [FormulaHighlight]
+    var focusToken: Int
+    var onSubmit: () -> Void
+    var onFocus: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
+        scroll.hasHorizontalScroller = false
+        scroll.borderType = .noBorder
+        let textView = NSTextView()
+        textView.delegate = context.coordinator
+        textView.isRichText = true
+        textView.drawsBackground = true
+        textView.backgroundColor = .white
+        textView.font = NSFont.systemFont(ofSize: 13)
+        textView.textColor = .black
+        textView.isHorizontallyResizable = true
+        textView.isVerticallyResizable = false
+        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 24)
+        textView.textContainerInset = NSSize(width: 4, height: 3)
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        scroll.documentView = textView
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let textView = scroll.documentView as? NSTextView else { return }
+        let signature = text + highlights.map { "\($0.range.location):\($0.range.length):\($0.colorIndex)" }.joined(separator: ",")
+        if context.coordinator.lastSignature != signature {
+            context.coordinator.lastSignature = signature
+            let selected = textView.selectedRange()
+            let attributed = NSMutableAttributedString(string: text, attributes: [
+                .font: NSFont.systemFont(ofSize: 13),
+                .foregroundColor: NSColor.black
+            ])
+            for highlight in highlights where NSMaxRange(highlight.range) <= attributed.length {
+                attributed.addAttribute(
+                    .foregroundColor,
+                    value: NSColor(SpreadsheetSession.formulaColor(highlight.colorIndex)),
+                    range: highlight.range
+                )
+            }
+            textView.textStorage?.setAttributedString(attributed)
+            let limit = (text as NSString).length
+            let location = min(selected.location, limit)
+            let length = min(selected.length, limit - location)
+            textView.setSelectedRange(NSRange(location: location, length: length))
+        }
+        if context.coordinator.lastFocusToken != focusToken {
+            context.coordinator.lastFocusToken = focusToken
+            textView.window?.makeFirstResponder(textView)
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: FormulaTextView
+        var lastFocusToken = 0
+        var lastSignature = ""
+
+        init(_ parent: FormulaTextView) {
+            self.parent = parent
+        }
+
+        func textDidBeginEditing(_ notification: Notification) {
+            parent.onFocus()
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else { return }
+            parent.text = textView.string
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                parent.onSubmit()
+                return true
+            }
+            return false
+        }
+    }
 }
 
 private struct SheetSnapshot {
@@ -1392,6 +2014,9 @@ private struct SheetSnapshot {
     var columnCount: Int
     var selectedRow: Int
     var selectedColumn: Int
+    var selectionKind: SheetSelection
+    var columnWidths: [Int: CGFloat]
+    var rowHeights: [Int: CGFloat]
 }
 
 private struct SavedSheet: Codable {
@@ -1399,6 +2024,8 @@ private struct SavedSheet: Codable {
     var columnCount: Int
     var values: [String: String]
     var styles: [String: SpreadsheetCellStyle]
+    var columnWidths: [String: Double]?
+    var rowHeights: [String: Double]?
 }
 
 /// Reads the first worksheet of an .xlsx file into rows of cell text.
