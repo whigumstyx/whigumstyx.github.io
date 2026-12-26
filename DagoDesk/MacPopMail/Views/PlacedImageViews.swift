@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// An image placed on a page, sheet, or message. Position is the unrotated frame.
-struct PlacedImageItem: Identifiable, Equatable, Codable {
+struct PlacedImageItem: Identifiable, Equatable, Hashable, Codable {
     var id: UUID
     var imageData: Data
     var x: Double

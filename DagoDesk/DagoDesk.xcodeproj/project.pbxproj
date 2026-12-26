@@ -94,7 +94,7 @@
 		2C2A683A04E04111AF31E6DE /* OfficeWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */; };
 		2C2A683A04E04111AF31E6DF /* WordProcessorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */; };
 		2C2A683A04E04111AF31E6E0 /* SpreadsheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC60 /* SpreadsheetView.swift */; };
-		2C2A683A04E04111AF31E6E1 /* PlacedImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC61 /* PlacedImageViews.swift */; };
+		2C2A683A04E04111AF31E6E2 /* PlacedImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC61 /* PlacedImageViews.swift */; };
 		2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */; };
 		2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */; };
 		2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */; };
@@ -557,7 +557,7 @@
 				2C2A683A04E04111AF31E6DE /* OfficeWorkspaceView.swift in Sources */,
 				2C2A683A04E04111AF31E6DF /* WordProcessorView.swift in Sources */,
 				2C2A683A04E04111AF31E6E0 /* SpreadsheetView.swift in Sources */,
-				2C2A683A04E04111AF31E6E1 /* PlacedImageViews.swift in Sources */,
+				2C2A683A04E04111AF31E6E2 /* PlacedImageViews.swift in Sources */,
 				2C2A683A04E04111AF31E6C5 /* WebsiteWorkspaceView.swift in Sources */,
 				2C2A683A04E04111AF31E6C6 /* VideoEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,
