@@ -1582,7 +1582,7 @@ struct BrowserView: View {
 
     /// Trailing pop-out listing websites copied into the local save folder.
     private var savedWebsitesPopOutColumn: some View {
-        let collapsedWidth = max(36, appearance.rightSidebarFontSize + 22)
+        let collapsedWidth = max(48, appearance.rightSidebarFontSize + 34)
         // Resize handle is 1pt plus 2pt of padding on each side.
         let expandedWidth = displayedSavedWebsitesWidth + 5
         return RightSidebarSlide(
@@ -1624,9 +1624,8 @@ struct BrowserView: View {
                                 savedWebsitesColumnExpanded = false
                             }
                         } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .frame(width: 28, height: 28)
+                            ColumnChevron(pointsLeft: false)
+                                .frame(width: 32, height: 32)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
@@ -1707,10 +1706,8 @@ struct BrowserView: View {
                 }
             } label: {
                 VStack(spacing: 12) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
+                    ColumnChevron(pointsLeft: true)
+                        .frame(width: 32, height: 32)
                         .padding(.top, 10)
                     EmbeddedSidebarName(
                         text: RightSidebarTitles.savedCollapsedName(savedWebsitesBarTitle),
@@ -1723,7 +1720,7 @@ struct BrowserView: View {
                         .foregroundStyle(localTabGreen)
                     Spacer(minLength: 0)
                 }
-                .frame(width: max(36, appearance.rightSidebarFontSize + 22))
+                .frame(width: max(48, appearance.rightSidebarFontSize + 34))
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
                 .overlay {

@@ -87,7 +87,7 @@ struct PDFViewerPane: View {
         )
     }
 
-    private var collapsedPageSidebarWidth: CGFloat { 36 }
+    private var collapsedPageSidebarWidth: CGFloat { 48 }
 
     private var pdfSidebarWidth: CGFloat {
         guard pageSidebarExpanded else { return collapsedPageSidebarWidth }
@@ -448,10 +448,8 @@ struct PDFViewerPane: View {
             pageSidebarExpanded = true
         } label: {
             VStack(spacing: 12) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
+                ColumnChevron(pointsLeft: false)
+                    .frame(width: 32, height: 32)
                     .padding(.top, 10)
                 Text("Pages")
                     .font(appearance.uiFontCaption.weight(.semibold))
@@ -490,10 +488,8 @@ struct PDFViewerPane: View {
                 Button {
                     pageSidebarExpanded = false
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
+                    ColumnChevron(pointsLeft: true)
+                        .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

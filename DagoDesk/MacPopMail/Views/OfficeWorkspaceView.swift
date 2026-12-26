@@ -266,7 +266,7 @@ struct OfficeWorkspaceView: View {
     }
 
     private var filesColumn: some View {
-        let collapsed = max(36, appearance.rightSidebarFontSize + 22)
+        let collapsed = max(48, appearance.rightSidebarFontSize + 34)
         return RightSidebarSlide(
             isExpanded: filesExpanded,
             collapsedWidth: collapsed,
@@ -300,10 +300,8 @@ struct OfficeWorkspaceView: View {
                             filesExpanded = false
                         }
                     } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
+                        ColumnChevron(pointsLeft: false)
+                            .frame(width: 32, height: 32)
                     }
                     .buttonStyle(.plain)
                     .help("Close file search")
@@ -363,10 +361,8 @@ struct OfficeWorkspaceView: View {
             }
         } label: {
             VStack(spacing: 12) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
+                ColumnChevron(pointsLeft: true)
+                    .frame(width: 32, height: 32)
                     .padding(.top, 10)
                 EmbeddedSidebarName(
                     text: "Files",
@@ -376,7 +372,7 @@ struct OfficeWorkspaceView: View {
                 .frame(height: 140, alignment: .top)
                 Spacer(minLength: 0)
             }
-            .frame(width: max(36, appearance.rightSidebarFontSize + 22))
+            .frame(width: max(48, appearance.rightSidebarFontSize + 34))
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
         }

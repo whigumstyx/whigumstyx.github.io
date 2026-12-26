@@ -7,7 +7,7 @@ struct GameWeaverGamesRail: View {
     var embedded: Bool = false
 
     private let iconSize: CGFloat = 74
-    private let collapsedWidth: CGFloat = 36
+    private let collapsedWidth: CGFloat = 48
     private let expandedWidth: CGFloat = 196
     private let games = GameWeaverGame.atariCatalog
 
@@ -44,9 +44,10 @@ struct GameWeaverGamesRail: View {
             }
         } label: {
             VStack(spacing: 10) {
-                Image(systemName: "chevron.left")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
+                ColumnChevron(
+                    pointsLeft: true,
+                    color: isTron ? ForecastPalette.cyanSoft : Color.secondary
+                )
                     .padding(.top, 14)
 
                 Text("Links")
@@ -80,10 +81,11 @@ struct GameWeaverGamesRail: View {
                         isExpanded = false
                     }
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
-                        .frame(width: 24, height: 24)
+                    ColumnChevron(
+                        pointsLeft: false,
+                        color: isTron ? ForecastPalette.cyanSoft : Color.secondary
+                    )
+                        .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

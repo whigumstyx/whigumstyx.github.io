@@ -10,6 +10,25 @@ enum RightSidebarMotion {
     static let animation = Animation.easeInOut(duration: 0.34)
 }
 
+/// Twice the earlier column chevron. The artwork points left; flip it when the column opens the other way.
+struct ColumnChevron: View {
+    var pointsLeft: Bool
+    var size: CGFloat = 26
+    var color: Color = Color.secondary
+
+    var body: some View {
+        Image("ColumnChevron")
+            .renderingMode(.template)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .scaleEffect(x: pointsLeft ? 1 : -1, y: 1)
+            .foregroundStyle(color)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Keeps the narrow bar and the open column in place and slides the width
 /// between them, so the column eases open and closed.
 struct RightSidebarSlide<Expanded: View, Collapsed: View>: View {

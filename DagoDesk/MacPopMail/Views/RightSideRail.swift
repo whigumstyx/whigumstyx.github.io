@@ -22,7 +22,7 @@ struct RightSideRail: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @Environment(\.windowContentWidth) private var windowContentWidth
 
-    private let collapsedWidth: CGFloat = 36
+    private let collapsedWidth: CGFloat = 48
 
     @AppStorage("dagomail.linksColumnExpanded") private var isExpanded = true
     @AppStorage("dagomail.rightRailTab") private var tabRaw = RightRailTab.weather.rawValue
@@ -51,7 +51,7 @@ struct RightSideRail: View {
     }
 
     private var collapsedStripWidth: CGFloat {
-        max(collapsedWidth, appearance.rightSidebarFontSize + 22)
+        max(collapsedWidth, appearance.rightSidebarFontSize + 34)
     }
 
     /// Width shown in the window. The stored width returns when the window is wide enough.
@@ -107,10 +107,11 @@ struct RightSideRail: View {
                 }
             } label: {
                 VStack(spacing: 12) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
-                        .frame(width: 28, height: 28)
+                    ColumnChevron(
+                        pointsLeft: true,
+                        color: isTron ? ForecastPalette.cyanSoft : Color.secondary
+                    )
+                        .frame(width: 32, height: 32)
                         .padding(.top, 10)
 
                     EmbeddedSidebarName(
@@ -122,7 +123,7 @@ struct RightSideRail: View {
 
                     Spacer(minLength: 0)
                 }
-                .frame(width: max(collapsedWidth, appearance.rightSidebarFontSize + 22))
+                .frame(width: collapsedStripWidth)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
@@ -166,10 +167,11 @@ struct RightSideRail: View {
                             isExpanded = false
                         }
                     } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(isTron ? ForecastPalette.cyanSoft : .secondary)
-                            .frame(width: 28, height: 28)
+                        ColumnChevron(
+                            pointsLeft: false,
+                            color: isTron ? ForecastPalette.cyanSoft : Color.secondary
+                        )
+                            .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
