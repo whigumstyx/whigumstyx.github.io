@@ -13,7 +13,10 @@ struct OfficeWorkspaceView: View {
     @ObservedObject private var documents = OfficeDocumentStore.shared
     @AppStorage("dagomail.office.selectedEditor") private var selectedRaw = OfficeEditor.word.rawValue
     @AppStorage("dagomail.office.filesColumnExpanded") private var filesExpanded = true
+    @AppStorage("dagomail.office.editorTabTitles") private var editorTabTitlesRaw = "{}"
     @State private var columnWidth: CGFloat = 340
+    @State private var renameEditor: OfficeEditor?
+    @State private var renameEditorText = ""
 
     private var selected: OfficeEditor {
         OfficeEditor(rawValue: selectedRaw) ?? .word
@@ -33,6 +36,9 @@ struct OfficeWorkspaceView: View {
     var body: some View {
         WorkspacePaneReader {
             officeColumns
+        }
+        .sheet(item: $renameEditor) { editor in
+            editorTabRenameSheet(for: editor)
         }
     }
 
@@ -139,7 +145,7 @@ struct OfficeWorkspaceView: View {
                 Image(systemName: editor.systemImage)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(active ? appearance.mailboxIconColor : Color.secondary)
-                Text(editor.title)
+                Text(editorTabTitle(editor))
                     .font(appearance.font(named: appearance.browserTabFontName, size: editorTabFontSize, weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
@@ -167,7 +173,96 @@ struct OfficeWorkspaceView: View {
                 selectedRaw = editor.rawValue
             }
         }
-        .help(editor.title)
+        .help("\(editorTabTitle(editor)). Right-click to rename.")
+        .contextMenu {
+            Button("Rename…") {
+                beginRenameEditorTab(editor)
+            }
+            if editorTabHasCustomTitle(editor) {
+                Button("Reset Name") {
+                    resetEditorTabTitle(editor)
+                }
+            }
+        }
+    }
+
+    private var storedEditorTabTitles: [String: String] {
+        get {
+            guard let data = editorTabTitlesRaw.data(using: .utf8),
+                  let decoded = try? JSONDecoder().decode([String: String].self, from: data)
+            else { return [:] }
+            return decoded
+        }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue),
+               let raw = String(data: data, encoding: .utf8) {
+                editorTabTitlesRaw = raw
+            }
+        }
+    }
+
+    private func editorTabTitle(_ editor: OfficeEditor) -> String {
+        let custom = storedEditorTabTitles[editor.rawValue]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return custom.isEmpty ? editor.title : custom
+    }
+
+    private func editorTabHasCustomTitle(_ editor: OfficeEditor) -> Bool {
+        let custom = storedEditorTabTitles[editor.rawValue]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !custom.isEmpty && custom != editor.title
+    }
+
+    private func beginRenameEditorTab(_ editor: OfficeEditor) {
+        renameEditorText = editorTabTitle(editor)
+        renameEditor = editor
+    }
+
+    private func applyEditorTabRename() {
+        guard let editor = renameEditor else { return }
+        let trimmed = renameEditorText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var titles = storedEditorTabTitles
+        if trimmed == editor.title {
+            titles.removeValue(forKey: editor.rawValue)
+        } else {
+            titles[editor.rawValue] = trimmed
+        }
+        storedEditorTabTitles = titles
+        renameEditor = nil
+    }
+
+    private func resetEditorTabTitle(_ editor: OfficeEditor) {
+        var titles = storedEditorTabTitles
+        titles.removeValue(forKey: editor.rawValue)
+        storedEditorTabTitles = titles
+    }
+
+    private func editorTabRenameSheet(for editor: OfficeEditor) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Rename Tab")
+                .font(.headline)
+            TextField("Tab name", text: $renameEditorText)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(applyEditorTabRename)
+            HStack {
+                Spacer()
+                Button("Cancel") { renameEditor = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save", action: applyEditorTabRename)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(appearance.accentColor)
+                    .disabled(renameEditorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
+        .onAppear {
+            if renameEditorText.isEmpty {
+                renameEditorText = editorTabTitle(editor)
+            }
+        }
     }
 
     private var filesColumn: some View {
