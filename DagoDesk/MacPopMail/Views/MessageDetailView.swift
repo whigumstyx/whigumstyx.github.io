@@ -7,6 +7,8 @@ struct MessageDetailView: View {
     @EnvironmentObject private var store: MailStore
 
     let message: MailMessage?
+    /// Hidden mail web views stay out of compositing while another tab is showing.
+    var isWorkspaceVisible: Bool = true
     var onReply: (MailMessage) -> Void
     var onReplyAll: (MailMessage) -> Void
     var onForward: (MailMessage) -> Void
@@ -40,7 +42,8 @@ struct MessageDetailView: View {
                         HTMLMailView(
                             html: html,
                             fontFamilyCSS: appearance.bodyCSSFamily,
-                            fontSize: appearance.bodyFontSize
+                            fontSize: appearance.bodyFontSize,
+                            isActive: isWorkspaceVisible
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.horizontal, 16)

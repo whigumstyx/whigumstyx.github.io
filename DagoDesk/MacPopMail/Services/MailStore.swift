@@ -2,12 +2,21 @@ import Foundation
 
 @MainActor
 final class MailStore: ObservableObject {
-    @Published private(set) var messages: [MailMessage] = []
+    @Published private(set) var messages: [MailMessage] = [] {
+        didSet { clearFolderCaches() }
+    }
+    private var didLoadMailbox = false
+    private var folderMessageCache: [MailFolder: [MailMessage]] = [:]
+    private var cachedUnreadCounts: [MailFolder: Int]?
     @Published private(set) var customFolders: [CustomMailFolder] = []
     /// All configured mail accounts. Get Mail checks every configured account.
-    @Published private(set) var accounts: [AccountSettings] = []
+    @Published private(set) var accounts: [AccountSettings] = [] {
+        didSet { clearFolderCaches() }
+    }
     /// Account used for new compose / send when a message has no `accountID`.
-    @Published private(set) var defaultAccountID: UUID?
+    @Published private(set) var defaultAccountID: UUID? {
+        didSet { clearFolderCaches() }
+    }
     /// Shared with the Folder menu and sidebar.
     @Published var selectedFolder: MailFolder = .inbox
     /// Multi-select in the message list (⌘/⇧ click).
@@ -102,7 +111,14 @@ final class MailStore: ObservableObject {
         return accounts.first { $0.id == id }
     }
 
+    func loadIfNeeded() {
+        guard !didLoadMailbox else { return }
+        didLoadMailbox = true
+        load()
+    }
+
     func load() {
+        didLoadMailbox = true
         try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: messagesURL),
            let decoded = try? decoder.decode([MailMessage].self, from: data) {
@@ -175,14 +191,25 @@ final class MailStore: ObservableObject {
     }
 
     func messages(in folder: MailFolder) -> [MailMessage] {
+        if let cached = folderMessageCache[folder] { return cached }
         let resolved = accountScopedFolder(folder)
         let box = resolved.storageFolder
+        let matched: [MailMessage]
         if let accountID = resolved.scopedAccountID {
-            return messages.filter { message in
+            matched = messages.filter { message in
                 message.folder == box && ownerAccountID(for: message) == accountID
-            }.sorted { $0.date > $1.date }
+            }
+        } else {
+            matched = messages.filter { $0.folder == box }
         }
-        return messages.filter { $0.folder == box }.sorted { $0.date > $1.date }
+        let ordered = matched.sorted { $0.date > $1.date }
+        folderMessageCache[folder] = ordered
+        return ordered
+    }
+
+    private func clearFolderCaches() {
+        folderMessageCache.removeAll(keepingCapacity: true)
+        cachedUnreadCounts = nil
     }
 
     /// A system mailbox with no account belongs to the default account once accounts exist.
@@ -229,6 +256,7 @@ final class MailStore: ObservableObject {
     /// Unread counts for sidebar badges. One pass — selecting a message used to
     /// filter and sort the whole mailbox once per folder.
     func unreadCounts() -> [MailFolder: Int] {
+        if let cachedUnreadCounts { return cachedUnreadCounts }
         var counts: [MailFolder: Int] = [:]
         let untaggedAccount = defaultAccountID
         for message in messages where !message.isRead {
@@ -240,6 +268,7 @@ final class MailStore: ObservableObject {
                 counts[.account(owner), default: 0] += 1
             }
         }
+        cachedUnreadCounts = counts
         return counts
     }
 

@@ -78,21 +78,6 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     }
 }
 
-/// Search stays on the window toolbar for every tab except Mail, which has its own left bar.
-private struct WorkspaceToolbarSearch: ViewModifier {
-    var enabled: Bool
-    @Binding var text: String
-    var prompt: String
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.searchable(text: $text, placement: .toolbar, prompt: prompt)
-        } else {
-            content
-        }
-    }
-}
-
 /// Holds a visited workspace in place and skips updates while that workspace is hidden.
 private struct KeptAliveWorkspace<Content: View>: View, Equatable {
     let visible: Bool
@@ -379,11 +364,7 @@ struct ContentView: View {
             .preferredColorScheme(appearance.preferredColorScheme)
             // Title omitted — workspace name already appears in the leading tab switcher.
             .navigationTitle("")
-            .modifier(WorkspaceToolbarSearch(
-                enabled: !isShowingBuiltin(.email),
-                text: $searchText,
-                prompt: chromeSearchPrompt
-            ))
+            .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
             .safeAreaInset(edge: .bottom) {
                 if activeBuiltinWorkspace == .email {
                     statusBar
@@ -498,6 +479,7 @@ struct ContentView: View {
     }
 
     private func handleAppear() {
+        store.loadIfNeeded()
         Self.restoreChromeIfNeeded(workspaceRaw: $workspaceRaw)
         if store.selectedMessageIDs.isEmpty,
            let first = store.messages(in: folder).first?.id {
@@ -608,9 +590,6 @@ struct ContentView: View {
             }
 
             HStack(spacing: 0) {
-                if isShowingBuiltin(.email) {
-                    MailSideToolbar(model: toolbarModel, searchText: $searchText)
-                }
                 workspaceCanvas
                 if showsRightSideRail {
                     linksRail
@@ -645,8 +624,11 @@ struct ContentView: View {
 
     private var emailWorkspace: some View {
         workspaceLayer(.email) {
-            mainSplit
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                MailTopToolbar(model: toolbarModel)
+                mainSplit
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -1552,6 +1534,7 @@ struct ContentView: View {
 
             MessageDetailView(
                 message: selectedMessage,
+                isWorkspaceVisible: isShowingBuiltin(.email),
                 onReply: { _ in startReply() },
                 onReplyAll: { _ in startReplyAll() },
                 onForward: { _ in startForward() },

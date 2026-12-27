@@ -7,6 +7,8 @@ struct HTMLMailView: NSViewRepresentable {
     let html: String
     var fontFamilyCSS: String = #"-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif"#
     var fontSize: Double = 15
+    /// AppKit hiding keeps a covered mail page from compositing on every tab switch.
+    var isActive: Bool = true
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -19,11 +21,13 @@ struct HTMLMailView: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsBackForwardNavigationGestures = false
+        webView.isHidden = !isActive
         // Selection is cached for the right-click menu only — do not auto-open Map.
         return webView
     }
 
     func updateNSView(_ webView: MailHTMLWebView, context: Context) {
+        webView.isHidden = !isActive
         // Prefer page zoom for size so inline HTML font-size styles still scale.
         let zoom = max(0.7, min(2.0, fontSize / 15.0))
         if abs(webView.pageZoom - zoom) > 0.01 {

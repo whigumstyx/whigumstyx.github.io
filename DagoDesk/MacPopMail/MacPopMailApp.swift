@@ -42,7 +42,6 @@ struct MacPopMailApp: App {
 
     init() {
         let store = MailStore()
-        store.load()
         _store = StateObject(wrappedValue: store)
         _mailService = StateObject(wrappedValue: MailService(store: store))
     }
@@ -69,7 +68,8 @@ struct MacPopMailApp: App {
                 .tint(AppearanceSettings.shared.accentColor)
                 .frame(minWidth: 720, minHeight: 480)
                 .onAppear {
-                    // Defer off the first frame so the window can open before contact seeding.
+                    // Open the window first, then read the saved mailbox.
+                    store.loadIfNeeded()
                     let messages = store.messages
                     DockUnreadBadge.update(unreadInboxCount: store.unreadInboxCount)
                     Task { @MainActor in

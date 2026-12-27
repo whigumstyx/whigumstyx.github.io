@@ -16,6 +16,7 @@ final class MailService: ObservableObject {
 
     /// Checks every configured account and merges new mail into the shared mailbox.
     func checkMail() async {
+        store.loadIfNeeded()
         if isBusy {
             checkMailAgain = true
             return
