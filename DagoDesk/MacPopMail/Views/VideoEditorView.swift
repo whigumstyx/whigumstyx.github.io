@@ -99,23 +99,11 @@ struct VideoEditorView: View {
             fadeEffectChip(title: "Fade In", payload: FadeDrag.fadeIn)
             fadeEffectChip(title: "Fade Out", payload: FadeDrag.fadeOut)
 
-            Button {
-                session.importMedia()
-            } label: {
-                Label("Import…", systemImage: "plus")
+            ButtonBarItems(bar: "video.file", entries: Self.videoFileEntries, spacing: 8) { id in
+                videoFileButton(id)
             }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .help("Add video or audio clips to the project bin")
-
-            Button {
-                session.exportMovie()
-            } label: {
-                Label("Export…", systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.timeline.isEmpty || session.isExporting)
-            .help("Render the timeline to a movie file")
         }
+        .customizableButtonBar("video.file", title: "Video File Buttons", entries: Self.videoFileEntries)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
@@ -270,21 +258,58 @@ struct VideoEditorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var transportBar: some View {
-        HStack(spacing: 16) {
-            Button {
-                session.seekToStart()
-            } label: {
+    private static let videoFileEntries = [
+        ButtonBarEntry(id: "import", title: "Import…"),
+        ButtonBarEntry(id: "export", title: "Export…")
+    ]
+
+    private static let videoTransportEntries = [
+        ButtonBarEntry(id: "start", title: "Go to start"),
+        ButtonBarEntry(id: "play", title: "Play"),
+        ButtonBarEntry(id: "end", title: "Go to end")
+    ]
+
+    private static let videoEditEntries = [
+        ButtonBarEntry(id: "split", title: "Split"),
+        ButtonBarEntry(id: "delete", title: "Delete"),
+        ButtonBarEntry(id: "up", title: "Move channel up"),
+        ButtonBarEntry(id: "down", title: "Move channel down")
+    ]
+
+    @ViewBuilder
+    private func videoFileButton(_ id: String) -> some View {
+        switch id {
+        case "import":
+            Button { session.importMedia() } label: {
+                Label("Import…", systemImage: "plus")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .help("Add video or audio clips to the project bin")
+        case "export":
+            Button { session.exportMovie() } label: {
+                Label("Export…", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.timeline.isEmpty || session.isExporting)
+            .help("Render the timeline to a movie file")
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func videoTransportButton(_ id: String) -> some View {
+        switch id {
+        case "start":
+            Button { session.seekToStart() } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(EmulatorBarButtonStyle())
             .help("Go to start")
-
-            Button {
-                session.togglePlay()
-            } label: {
+        case "play":
+            Button { session.togglePlay() } label: {
                 Image(systemName: session.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 32, weight: .semibold))
                     .frame(width: 56, height: 56)
@@ -292,16 +317,60 @@ struct VideoEditorView: View {
             .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.timeline.isEmpty)
             .help(session.isPlaying ? "Pause (Space)" : "Play (Space)")
-
-            Button {
-                session.seekToEnd()
-            } label: {
+        case "end":
+            Button { session.seekToEnd() } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(EmulatorBarButtonStyle())
             .help("Go to end")
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func videoEditButton(_ id: String) -> some View {
+        switch id {
+        case "split":
+            Button { session.splitAtPlayhead() } label: {
+                Label("Split", systemImage: "scissors")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.timeline.isEmpty)
+            .help("Split the clip under the playhead")
+        case "delete":
+            Button { session.deleteSelectedTimelineClip() } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.selectedTimelineID == nil)
+            .help("Remove the selected timeline clip")
+        case "up":
+            Button { session.moveSelectedTimelineClip(by: -1) } label: {
+                Image(systemName: "arrow.up")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.selectedTimelineID == nil)
+            .help("Move this channel up")
+        case "down":
+            Button { session.moveSelectedTimelineClip(by: 1) } label: {
+                Image(systemName: "arrow.down")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.selectedTimelineID == nil)
+            .help("Move this channel down")
+        default:
+            EmptyView()
+        }
+    }
+
+    private var transportBar: some View {
+        HStack(spacing: 16) {
+            ButtonBarItems(bar: "video.transport", entries: Self.videoTransportEntries, spacing: 16) { id in
+                videoTransportButton(id)
+            }
 
             EditorDigitalTimeText(text: VideoEditorSession.formatTime(session.playhead))
 
@@ -314,45 +383,15 @@ struct VideoEditorView: View {
 
             Spacer(minLength: 0)
 
-            Button {
-                session.splitAtPlayhead()
-            } label: {
-                Label("Split", systemImage: "scissors")
+            ButtonBarItems(bar: "video.edit", entries: Self.videoEditEntries, spacing: 16) { id in
+                videoEditButton(id)
             }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.timeline.isEmpty)
-            .help("Split the clip under the playhead")
-
-            Button {
-                session.deleteSelectedTimelineClip()
-            } label: {
-                Label("Delete", systemImage: "trash")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.selectedTimelineID == nil)
-            .help("Remove the selected timeline clip")
-
-            Button {
-                session.moveSelectedTimelineClip(by: -1)
-            } label: {
-                Image(systemName: "arrow.up")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.selectedTimelineID == nil)
-            .help("Move this channel up")
-
-            Button {
-                session.moveSelectedTimelineClip(by: 1)
-            } label: {
-                Image(systemName: "arrow.down")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.selectedTimelineID == nil)
-            .help("Move this channel down")
+            .customizableButtonBar("video.edit", title: "Video Edit Buttons", entries: Self.videoEditEntries)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(appearance.themeTemplate.chromeBackground)
+        .customizableButtonBar("video.transport", title: "Video Playback Buttons", entries: Self.videoTransportEntries)
     }
 
     private var timelinePane: some View {

@@ -76,23 +76,11 @@ struct AudioEditorView: View {
 
             Spacer(minLength: 0)
 
-            Button {
-                session.importAudio()
-            } label: {
-                Label("Import…", systemImage: "plus")
+            ButtonBarItems(bar: "audio.file", entries: Self.audioFileEntries, spacing: 8) { id in
+                audioFileButton(id)
             }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .help("Add audio files, or the audio track from a video, as tracks")
-
-            Button {
-                session.exportAudio()
-            } label: {
-                Label("Export…", systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.tracks.isEmpty || session.isExporting)
-            .help("Export the mix to an audio file, with an option to send a copy to the Video Editor")
         }
+        .customizableButtonBar("audio.file", title: "Audio File Buttons", entries: Self.audioFileEntries)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
@@ -103,21 +91,57 @@ struct AudioEditorView: View {
         }
     }
 
-    private var transportBar: some View {
-        HStack(spacing: 16) {
-            Button {
-                session.seekToStart()
-            } label: {
+    private static let audioFileEntries = [
+        ButtonBarEntry(id: "import", title: "Import…"),
+        ButtonBarEntry(id: "export", title: "Export…")
+    ]
+
+    private static let audioTransportEntries = [
+        ButtonBarEntry(id: "start", title: "Go to start"),
+        ButtonBarEntry(id: "stop", title: "Stop"),
+        ButtonBarEntry(id: "play", title: "Play"),
+        ButtonBarEntry(id: "end", title: "Go to end")
+    ]
+
+    private static let audioEditEntries = [
+        ButtonBarEntry(id: "split", title: "Split"),
+        ButtonBarEntry(id: "delete", title: "Delete")
+    ]
+
+    @ViewBuilder
+    private func audioFileButton(_ id: String) -> some View {
+        switch id {
+        case "import":
+            Button { session.importAudio() } label: {
+                Label("Import…", systemImage: "plus")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .help("Add audio files, or the audio track from a video, as tracks")
+        case "export":
+            Button { session.exportAudio() } label: {
+                Label("Export…", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.tracks.isEmpty || session.isExporting)
+            .help("Export the mix to an audio file, with an option to send a copy to the Video Editor")
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func audioTransportButton(_ id: String) -> some View {
+        switch id {
+        case "start":
+            Button { session.seekToStart() } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(EmulatorBarButtonStyle())
             .help("Go to start")
-
-            Button {
-                session.stop()
-            } label: {
+        case "stop":
+            Button { session.stop() } label: {
                 Image(systemName: "stop.fill")
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
@@ -125,10 +149,8 @@ struct AudioEditorView: View {
             .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.tracks.isEmpty)
             .help("Stop")
-
-            Button {
-                session.togglePlay()
-            } label: {
+        case "play":
+            Button { session.togglePlay() } label: {
                 Image(systemName: session.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 32, weight: .semibold))
                     .frame(width: 56, height: 56)
@@ -136,16 +158,46 @@ struct AudioEditorView: View {
             .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.tracks.isEmpty)
             .help(session.isPlaying ? "Pause (Space)" : "Play (Space)")
-
-            Button {
-                session.seekToEnd()
-            } label: {
+        case "end":
+            Button { session.seekToEnd() } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 26, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(EmulatorBarButtonStyle())
             .help("Go to end")
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func audioEditButton(_ id: String) -> some View {
+        switch id {
+        case "split":
+            Button { session.splitSelectedAtPlayhead() } label: {
+                Label("Split", systemImage: "scissors")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.selectedTrackID == nil)
+            .help("Split the selected waveform at the playhead")
+        case "delete":
+            Button { session.deleteSelectedTrack() } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.selectedTrackID == nil)
+            .help("Remove the selected track")
+        default:
+            EmptyView()
+        }
+    }
+
+    private var transportBar: some View {
+        HStack(spacing: 16) {
+            ButtonBarItems(bar: "audio.transport", entries: Self.audioTransportEntries, spacing: 16) { id in
+                audioTransportButton(id)
+            }
 
             EditorDigitalTimeText(text: AudioEditorSession.formatTime(session.playhead))
 
@@ -179,27 +231,15 @@ struct AudioEditorView: View {
             }
             .help("Master volume for the whole mix")
 
-            Button {
-                session.splitSelectedAtPlayhead()
-            } label: {
-                Label("Split", systemImage: "scissors")
+            ButtonBarItems(bar: "audio.edit", entries: Self.audioEditEntries, spacing: 16) { id in
+                audioEditButton(id)
             }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.selectedTrackID == nil)
-            .help("Split the selected waveform at the playhead")
-
-            Button {
-                session.deleteSelectedTrack()
-            } label: {
-                Label("Delete", systemImage: "trash")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.selectedTrackID == nil)
-            .help("Remove the selected track")
+            .customizableButtonBar("audio.edit", title: "Audio Edit Buttons", entries: Self.audioEditEntries)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(appearance.themeTemplate.chromeBackground)
+        .customizableButtonBar("audio.transport", title: "Audio Playback Buttons", entries: Self.audioTransportEntries)
     }
 
     private func fadeEffectChip(title: String, payload: String) -> some View {

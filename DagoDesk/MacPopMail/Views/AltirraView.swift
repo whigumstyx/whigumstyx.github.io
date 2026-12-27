@@ -78,35 +78,11 @@ struct AltirraView: View {
                         .controlSize(.small)
                 }
 
-                Button(session.crtEnabled ? "CRT On" : "CRT") {
-                    session.setCRTEnabled(!session.crtEnabled)
+                ButtonBarItems(bar: "atari.buttons", entries: Self.atariButtonEntries, spacing: 8) { id in
+                    atariBarButton(id)
                 }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.pageURL == nil)
-                .help(session.crtEnabled ? "Turn off the rounded CRT look" : "Turn on the rounded CRT look")
-
-                Button("Close Game") {
-                    confirmCloseGame = true
-                }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.pageURL == nil || session.isLoading)
-                .help("Close the current game and return to the Atari start screen")
-
-                Button {
-                    session.reload()
-                } label: {
-                    Label("Reload", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.pageURL == nil)
-                .help("Reload the Atari 800XL")
-
-                Button("Full Screen") {
-                    enterFullScreen()
-                }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .help("Fill the screen with the Atari emulator")
             }
+            .customizableButtonBar("atari.buttons", title: "Atari Buttons", entries: Self.atariButtonEntries)
             .padding(.leading, 28)
             .padding(.trailing, 14)
             .padding(.vertical, 8)
@@ -150,6 +126,44 @@ struct AltirraView: View {
                 .padding(12)
                 .help("Leave full screen")
             }
+        }
+    }
+
+    private static let atariButtonEntries = [
+        ButtonBarEntry(id: "crt", title: "CRT"),
+        ButtonBarEntry(id: "close", title: "Close Game"),
+        ButtonBarEntry(id: "reload", title: "Reload"),
+        ButtonBarEntry(id: "fullScreen", title: "Full Screen")
+    ]
+
+    @ViewBuilder
+    private func atariBarButton(_ id: String) -> some View {
+        switch id {
+        case "crt":
+            Button(session.crtEnabled ? "CRT On" : "CRT") {
+                session.setCRTEnabled(!session.crtEnabled)
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.pageURL == nil)
+            .help(session.crtEnabled ? "Turn off the rounded CRT look" : "Turn on the rounded CRT look")
+        case "close":
+            Button("Close Game") { confirmCloseGame = true }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .disabled(session.pageURL == nil || session.isLoading)
+                .help("Close the current game and return to the Atari start screen")
+        case "reload":
+            Button { session.reload() } label: {
+                Label("Reload", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.pageURL == nil)
+            .help("Reload the Atari 800XL")
+        case "fullScreen":
+            Button("Full Screen") { enterFullScreen() }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .help("Fill the screen with the Atari emulator")
+        default:
+            EmptyView()
         }
     }
 

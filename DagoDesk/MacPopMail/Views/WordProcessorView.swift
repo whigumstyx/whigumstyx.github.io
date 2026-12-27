@@ -70,6 +70,15 @@ struct WordProcessorView: View {
         return true
     }
 
+    private static let fileBarEntries = [
+        ButtonBarEntry(id: "new", title: "New"),
+        ButtonBarEntry(id: "open", title: "Open…"),
+        ButtonBarEntry(id: "save", title: "Save"),
+        ButtonBarEntry(id: "saveAs", title: "Save As…"),
+        ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
+        ButtonBarEntry(id: "export", title: "Export")
+    ]
+
     private var fileBar: some View {
         HStack(spacing: 10) {
             Image(systemName: "doc.text")
@@ -83,19 +92,9 @@ struct WordProcessorView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button("New") { OfficeDocumentStore.shared.addWord() }
-                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
-            Button("Open…") { OfficeDocumentStore.shared.openWordFromPanel() }
-            Button("Save") { session.save() }
-                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
-            Button("Save As…") { session.saveAs() }
-            Button("Save as PDF") { session.saveAsPDF() }
-            Menu("Export") {
-                Button("Export to PDF") { session.saveAsPDF() }
-                Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
+            ButtonBarItems(bar: "word.file", entries: Self.fileBarEntries, spacing: 10) { id in
+                wordFileButton(id)
             }
-            .menuStyle(.button)
-            .buttonStyle(EmulatorBarButtonStyle())
             if let status = session.status {
                 Text(status)
                     .font(appearance.uiFontCaption)
@@ -107,6 +106,37 @@ struct WordProcessorView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
+        .customizableButtonBar("word.file", title: "Word File Buttons", entries: Self.fileBarEntries)
+        .background {
+            Group {
+                Button("New") { OfficeDocumentStore.shared.addWord() }
+                    .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
+                Button("Save") { session.save() }
+                    .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
+            }
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func wordFileButton(_ id: String) -> some View {
+        switch id {
+        case "new": Button("New") { OfficeDocumentStore.shared.addWord() }
+        case "open": Button("Open…") { OfficeDocumentStore.shared.openWordFromPanel() }
+        case "save": Button("Save") { session.save() }
+        case "saveAs": Button("Save As…") { session.saveAs() }
+        case "savePDF": Button("Save as PDF") { session.saveAsPDF() }
+        case "export":
+            Menu("Export") {
+                Button("Export to PDF") { session.saveAsPDF() }
+                Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
+            }
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
+        default: EmptyView()
+        }
     }
 
     private var formatBar: some View {
@@ -118,134 +148,184 @@ struct WordProcessorView: View {
         .background(appearance.themeTemplate.chromeBackground)
     }
 
+    private static let toolBarEntries = [
+        ButtonBarEntry(id: "new", title: "New", group: 0),
+        ButtonBarEntry(id: "open", title: "Open", group: 0),
+        ButtonBarEntry(id: "save", title: "Save", group: 0),
+        ButtonBarEntry(id: "savePDF", title: "Save as PDF", group: 0),
+        ButtonBarEntry(id: "print", title: "Print", group: 0),
+        ButtonBarEntry(id: "cut", title: "Cut", group: 1),
+        ButtonBarEntry(id: "copy", title: "Copy", group: 1),
+        ButtonBarEntry(id: "paste", title: "Paste", group: 1),
+        ButtonBarEntry(id: "copyFormat", title: "Copy format", group: 1),
+        ButtonBarEntry(id: "clearFormat", title: "Clear formatting", group: 1),
+        ButtonBarEntry(id: "undo", title: "Undo", group: 2),
+        ButtonBarEntry(id: "redo", title: "Redo", group: 2),
+        ButtonBarEntry(id: "find", title: "Find", group: 3),
+        ButtonBarEntry(id: "spelling", title: "Spelling", group: 3),
+        ButtonBarEntry(id: "spellAsYouType", title: "Spell check as you type", group: 3),
+        ButtonBarEntry(id: "table", title: "Insert table", group: 4),
+        ButtonBarEntry(id: "image", title: "Insert image", group: 4),
+        ButtonBarEntry(id: "exportSheet", title: "Export to Spreadsheet", group: 4)
+    ]
+
     private var standardToolRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addWord() }
-                toolButton("folder", "Open") { OfficeDocumentStore.shared.openWordFromPanel() }
-                toolButton("square.and.arrow.down", "Save") { session.save() }
-                toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
-                toolButton("printer", "Print") { session.printDocument() }
-                toolDivider
-                toolButton("scissors", "Cut") { session.cut() }
-                toolButton("doc.on.doc", "Copy") { session.copy() }
-                toolButton("clipboard", "Paste") { session.paste() }
-                toolButton("paintbrush", "Copy format") { session.copyFormat() }
-                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
-                toolDivider
-                toolButton("arrow.uturn.backward", "Undo") { session.undo() }
-                toolButton("arrow.uturn.forward", "Redo") { session.redo() }
-                toolDivider
-                toolButton("magnifyingglass", "Find") { session.showFind() }
-                toolButton("text.badge.checkmark", "Spelling") { session.checkSpelling() }
-                toolButton("checkmark.circle", "Spell check as you type", active: session.spellChecking) { session.toggleSpellChecking() }
-                toolDivider
-                toolButton("tablecells", "Insert table") { session.insertTable() }
-                toolButton("photo", "Insert image") { session.insertImage() }
-                toolButton("square.and.arrow.up", "Export to Spreadsheet") { session.exportToSpreadsheet() }
+            ButtonBarItems(bar: "word.tools", entries: Self.toolBarEntries, spacing: 2, showsDividers: true) { id in
+                wordToolButton(id)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
         }
+        .customizableButtonBar("word.tools", title: "Word Toolbar", entries: Self.toolBarEntries)
     }
+
+    @ViewBuilder
+    private func wordToolButton(_ id: String) -> some View {
+        switch id {
+        case "new": toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addWord() }
+        case "open": toolButton("folder", "Open") { OfficeDocumentStore.shared.openWordFromPanel() }
+        case "save": toolButton("square.and.arrow.down", "Save") { session.save() }
+        case "savePDF": toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
+        case "print": toolButton("printer", "Print") { session.printDocument() }
+        case "cut": toolButton("scissors", "Cut") { session.cut() }
+        case "copy": toolButton("doc.on.doc", "Copy") { session.copy() }
+        case "paste": toolButton("clipboard", "Paste") { session.paste() }
+        case "copyFormat": toolButton("paintbrush", "Copy format") { session.copyFormat() }
+        case "clearFormat": toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+        case "undo": toolButton("arrow.uturn.backward", "Undo") { session.undo() }
+        case "redo": toolButton("arrow.uturn.forward", "Redo") { session.redo() }
+        case "find": toolButton("magnifyingglass", "Find") { session.showFind() }
+        case "spelling": toolButton("text.badge.checkmark", "Spelling") { session.checkSpelling() }
+        case "spellAsYouType": toolButton("checkmark.circle", "Spell check as you type", active: session.spellChecking) { session.toggleSpellChecking() }
+        case "table": toolButton("tablecells", "Insert table") { session.insertTable() }
+        case "image": toolButton("photo", "Insert image") { session.insertImage() }
+        case "exportSheet": toolButton("square.and.arrow.up", "Export to Spreadsheet") { session.exportToSpreadsheet() }
+        default: EmptyView()
+        }
+    }
+
+    private static let formatBarEntries = [
+        ButtonBarEntry(id: "style", title: "Style", group: 0),
+        ButtonBarEntry(id: "font", title: "Font", group: 0),
+        ButtonBarEntry(id: "size", title: "Size", group: 0),
+        ButtonBarEntry(id: "bold", title: "Bold", group: 1),
+        ButtonBarEntry(id: "italic", title: "Italic", group: 1),
+        ButtonBarEntry(id: "underline", title: "Underline", group: 1),
+        ButtonBarEntry(id: "strike", title: "Strikethrough", group: 1),
+        ButtonBarEntry(id: "superscript", title: "Superscript", group: 1),
+        ButtonBarEntry(id: "subscript", title: "Subscript", group: 1),
+        ButtonBarEntry(id: "clearFormat", title: "Clear formatting", group: 1),
+        ButtonBarEntry(id: "textColor", title: "Text color", group: 1),
+        ButtonBarEntry(id: "highlight", title: "Highlight", group: 1),
+        ButtonBarEntry(id: "alignLeft", title: "Align left", group: 2),
+        ButtonBarEntry(id: "alignCenter", title: "Align center", group: 2),
+        ButtonBarEntry(id: "alignRight", title: "Align right", group: 2),
+        ButtonBarEntry(id: "justify", title: "Justify", group: 2),
+        ButtonBarEntry(id: "bullets", title: "Bulleted list", group: 3),
+        ButtonBarEntry(id: "numbers", title: "Numbered list", group: 3),
+        ButtonBarEntry(id: "outdent", title: "Decrease indent", group: 3),
+        ButtonBarEntry(id: "indent", title: "Increase indent", group: 3),
+        ButtonBarEntry(id: "lineSpacing", title: "Line spacing", group: 3)
+    ]
 
     private var formatToolRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                Picker("Style", selection: $session.styleName) {
-                    ForEach(WordProcessorSession.styleChoices, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 120)
-                .onChange(of: session.styleName) { _, name in
-                    session.applyStyle(name)
-                }
-                .help("Paragraph style")
-                Picker("Font", selection: $session.fontName) {
-                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 140)
-                .onChange(of: session.fontName) { _, name in
-                    session.applyFont(name)
-                }
-                .help("Font")
-                Picker("Size", selection: $session.fontSize) {
-                    ForEach([9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36], id: \.self) { size in
-                        Text("\(size) pt").tag(CGFloat(size))
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 72)
-                .onChange(of: session.fontSize) { _, size in
-                    session.applyFontSize(size)
-                }
-                .help("Font size")
-                toolDivider
-                toolButton("bold", "Bold") { session.toggleTrait(.boldFontMask) }
-                toolButton("italic", "Italic") { session.toggleTrait(.italicFontMask) }
-                toolButton("underline", "Underline") { session.toggleUnderline() }
-                toolButton("strikethrough", "Strikethrough") { session.toggleStrike() }
-                toolButton("textformat.superscript", "Superscript") { session.toggleSuperscript() }
-                toolButton("textformat.subscript", "Subscript") { session.toggleSubscript() }
-                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
-                colorMenu(
-                    title: "Text color",
-                    systemImage: "pencil.tip",
-                    selection: $session.textColor,
-                    swatches: [
-                        ("Black", .black), ("Red", .red), ("Blue", .blue), ("Green", .green), ("Orange", .orange), ("Purple", .purple), ("White", .white)
-                    ]
-                ) { color in
-                    guard let color else { return }
-                    session.textColor = color
-                    session.applyTextColor(NSColor(color))
-                }
-                colorMenu(
-                    title: "Highlight",
-                    systemImage: "highlighter",
-                    selection: $highlightColor,
-                    swatches: [
-                        ("Yellow", .yellow), ("Green", .green), ("Blue", .blue), ("Pink", .pink), ("Orange", .orange)
-                    ],
-                    clearTitle: "No highlight"
-                ) { color in
-                    if let color {
-                        highlightColor = color
-                        session.applyHighlight(NSColor(color))
-                    } else {
-                        session.applyHighlight(.clear)
-                    }
-                }
-                toolDivider
-                toolButton("text.alignleft", "Align left") { session.align(.left) }
-                toolButton("text.aligncenter", "Align center") { session.align(.center) }
-                toolButton("text.alignright", "Align right") { session.align(.right) }
-                toolButton("text.justify", "Justify") { session.align(.justified) }
-                toolDivider
-                toolButton("list.bullet", "Bulleted list") { session.toggleList(ordered: false) }
-                toolButton("list.number", "Numbered list") { session.toggleList(ordered: true) }
-                toolButton("decrease.indent", "Decrease indent") { session.changeIndent(-18) }
-                toolButton("increase.indent", "Increase indent") { session.changeIndent(18) }
-                Picker("Line spacing", selection: $session.lineSpacing) {
-                    Text("1.0").tag(1.0)
-                    Text("1.15").tag(1.15)
-                    Text("1.5").tag(1.5)
-                    Text("2.0").tag(2.0)
-                }
-                .labelsHidden()
-                .frame(width: 64)
-                .onChange(of: session.lineSpacing) { _, spacing in
-                    session.applyLineSpacing(spacing)
-                }
-                .help("Line spacing")
+            ButtonBarItems(bar: "word.format", entries: Self.formatBarEntries, spacing: 4, showsDividers: true) { id in
+                wordFormatButton(id)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
+        }
+        .customizableButtonBar("word.format", title: "Word Format Buttons", entries: Self.formatBarEntries)
+    }
+
+    @ViewBuilder
+    private func wordFormatButton(_ id: String) -> some View {
+        switch id {
+        case "style":
+            Picker("Style", selection: $session.styleName) {
+                ForEach(WordProcessorSession.styleChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 120)
+            .onChange(of: session.styleName) { _, name in session.applyStyle(name) }
+            .help("Paragraph style")
+        case "font":
+            Picker("Font", selection: $session.fontName) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 140)
+            .onChange(of: session.fontName) { _, name in session.applyFont(name) }
+            .help("Font")
+        case "size":
+            Picker("Size", selection: $session.fontSize) {
+                ForEach([9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36], id: \.self) { size in
+                    Text("\(size) pt").tag(CGFloat(size))
+                }
+            }
+            .labelsHidden()
+            .frame(width: 72)
+            .onChange(of: session.fontSize) { _, size in session.applyFontSize(size) }
+            .help("Font size")
+        case "bold": toolButton("bold", "Bold") { session.toggleTrait(.boldFontMask) }
+        case "italic": toolButton("italic", "Italic") { session.toggleTrait(.italicFontMask) }
+        case "underline": toolButton("underline", "Underline") { session.toggleUnderline() }
+        case "strike": toolButton("strikethrough", "Strikethrough") { session.toggleStrike() }
+        case "superscript": toolButton("textformat.superscript", "Superscript") { session.toggleSuperscript() }
+        case "subscript": toolButton("textformat.subscript", "Subscript") { session.toggleSubscript() }
+        case "clearFormat": toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+        case "textColor":
+            colorMenu(
+                title: "Text color",
+                systemImage: "pencil.tip",
+                selection: $session.textColor,
+                swatches: [("Black", .black), ("Red", .red), ("Blue", .blue), ("Green", .green), ("Orange", .orange), ("Purple", .purple), ("White", .white)]
+            ) { color in
+                guard let color else { return }
+                session.textColor = color
+                session.applyTextColor(NSColor(color))
+            }
+        case "highlight":
+            colorMenu(
+                title: "Highlight",
+                systemImage: "highlighter",
+                selection: $highlightColor,
+                swatches: [("Yellow", .yellow), ("Green", .green), ("Blue", .blue), ("Pink", .pink), ("Orange", .orange)],
+                clearTitle: "No highlight"
+            ) { color in
+                if let color {
+                    highlightColor = color
+                    session.applyHighlight(NSColor(color))
+                } else {
+                    session.applyHighlight(.clear)
+                }
+            }
+        case "alignLeft": toolButton("text.alignleft", "Align left") { session.align(.left) }
+        case "alignCenter": toolButton("text.aligncenter", "Align center") { session.align(.center) }
+        case "alignRight": toolButton("text.alignright", "Align right") { session.align(.right) }
+        case "justify": toolButton("text.justify", "Justify") { session.align(.justified) }
+        case "bullets": toolButton("list.bullet", "Bulleted list") { session.toggleList(ordered: false) }
+        case "numbers": toolButton("list.number", "Numbered list") { session.toggleList(ordered: true) }
+        case "outdent": toolButton("decrease.indent", "Decrease indent") { session.changeIndent(-18) }
+        case "indent": toolButton("increase.indent", "Increase indent") { session.changeIndent(18) }
+        case "lineSpacing":
+            Picker("Line spacing", selection: $session.lineSpacing) {
+                Text("1.0").tag(1.0)
+                Text("1.15").tag(1.15)
+                Text("1.5").tag(1.5)
+                Text("2.0").tag(2.0)
+            }
+            .labelsHidden()
+            .frame(width: 64)
+            .onChange(of: session.lineSpacing) { _, spacing in session.applyLineSpacing(spacing) }
+            .help("Line spacing")
+        default: EmptyView()
         }
     }
 

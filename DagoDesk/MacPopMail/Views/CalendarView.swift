@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct CalendarView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var calendarStore: CalendarStore
+    @ObservedObject private var buttonBars = ButtonBarLayout.shared
 
     @State private var showEditor = false
     @State private var editingEventID: UUID?
@@ -566,23 +567,9 @@ struct CalendarView: View {
 
     private var calendarChromeHeader: some View {
         HStack(spacing: 10) {
-            Button { step(-1) } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: appearance.calendarSelectedDateChevronPointSize, weight: .semibold))
-                    .frame(height: CGFloat(appearance.calendarSelectedDateFontSize))
-                    .contentShape(Rectangle())
+            ButtonBarItems(bar: "calendar.nav", entries: Self.calendarNavEntries, spacing: 10) { id in
+                calendarNavButton(id)
             }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .help("Previous")
-
-            Button { step(1) } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: appearance.calendarSelectedDateChevronPointSize, weight: .semibold))
-                    .frame(height: CGFloat(appearance.calendarSelectedDateFontSize))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .help("Next")
 
             // Always tracks the selected day (Month / Week / Day / Multiweek).
             Text(fullDateTitle(calendarStore.selectedDate))
@@ -616,12 +603,47 @@ struct CalendarView: View {
                 }
             }
 
-            Button("Today") { calendarStore.goToToday() }
-                .buttonStyle(EmulatorBarButtonStyle())
+            if buttonBars.visibleIDs(bar: "calendar.nav", entries: Self.calendarNavEntries).contains("today") {
+                Button("Today") { calendarStore.goToToday() }
+                    .buttonStyle(EmulatorBarButtonStyle())
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
+        .customizableButtonBar("calendar.nav", title: "Calendar Buttons", entries: Self.calendarNavEntries)
+    }
+
+    private static let calendarNavEntries = [
+        ButtonBarEntry(id: "previous", title: "Previous"),
+        ButtonBarEntry(id: "next", title: "Next"),
+        ButtonBarEntry(id: "today", title: "Today")
+    ]
+
+    @ViewBuilder
+    private func calendarNavButton(_ id: String) -> some View {
+        switch id {
+        case "previous":
+            Button { step(-1) } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: appearance.calendarSelectedDateChevronPointSize, weight: .semibold))
+                    .frame(height: CGFloat(appearance.calendarSelectedDateFontSize))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .help("Previous")
+        case "next":
+            Button { step(1) } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: appearance.calendarSelectedDateChevronPointSize, weight: .semibold))
+                    .frame(height: CGFloat(appearance.calendarSelectedDateFontSize))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .help("Next")
+        default:
+            EmptyView()
+        }
     }
 
     // MARK: - Main pane

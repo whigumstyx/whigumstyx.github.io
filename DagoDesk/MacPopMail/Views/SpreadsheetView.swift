@@ -331,6 +331,15 @@ struct SpreadsheetView: View {
         .help("Add a sheet")
     }
 
+    private static let fileBarEntries = [
+        ButtonBarEntry(id: "new", title: "New"),
+        ButtonBarEntry(id: "open", title: "Open…"),
+        ButtonBarEntry(id: "save", title: "Save"),
+        ButtonBarEntry(id: "saveAs", title: "Save As…"),
+        ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
+        ButtonBarEntry(id: "export", title: "Export")
+    ]
+
     private var fileBar: some View {
         HStack(spacing: 10) {
             Image(systemName: "tablecells")
@@ -344,19 +353,9 @@ struct SpreadsheetView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button("New") { OfficeDocumentStore.shared.addSheet() }
-                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
-            Button("Open…") { OfficeDocumentStore.shared.openSheetFromPanel() }
-            Button("Save") { session.save() }
-                .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
-            Button("Save As…") { session.saveAs() }
-            Button("Save as PDF") { session.saveAsPDF() }
-            Menu("Export") {
-                Button("Export to PDF") { session.saveAsPDF() }
-                Button("Export to Word") { session.exportToWord() }
+            ButtonBarItems(bar: "spreadsheet.file", entries: Self.fileBarEntries, spacing: 10) { id in
+                spreadsheetFileButton(id)
             }
-            .menuStyle(.button)
-            .buttonStyle(EmulatorBarButtonStyle())
             if let status = session.status {
                 Text(status)
                     .font(appearance.uiFontCaption)
@@ -368,6 +367,43 @@ struct SpreadsheetView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
+        .customizableButtonBar("spreadsheet.file", title: "Spreadsheet File Buttons", entries: Self.fileBarEntries)
+        .background {
+            Group {
+                Button("New") { OfficeDocumentStore.shared.addSheet() }
+                    .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
+                Button("Save") { session.save() }
+                    .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
+            }
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func spreadsheetFileButton(_ id: String) -> some View {
+        switch id {
+        case "new":
+            Button("New") { OfficeDocumentStore.shared.addSheet() }
+        case "open":
+            Button("Open…") { OfficeDocumentStore.shared.openSheetFromPanel() }
+        case "save":
+            Button("Save") { session.save() }
+        case "saveAs":
+            Button("Save As…") { session.saveAs() }
+        case "savePDF":
+            Button("Save as PDF") { session.saveAsPDF() }
+        case "export":
+            Menu("Export") {
+                Button("Export to PDF") { session.saveAsPDF() }
+                Button("Export to Word") { session.exportToWord() }
+            }
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
+        default:
+            EmptyView()
+        }
     }
 
     private var toolBar: some View {
@@ -379,117 +415,169 @@ struct SpreadsheetView: View {
         .background(appearance.themeTemplate.chromeBackground)
     }
 
+    private static let toolBarEntries = [
+        ButtonBarEntry(id: "new", title: "New", group: 0),
+        ButtonBarEntry(id: "open", title: "Open", group: 0),
+        ButtonBarEntry(id: "save", title: "Save", group: 0),
+        ButtonBarEntry(id: "savePDF", title: "Save as PDF", group: 0),
+        ButtonBarEntry(id: "print", title: "Print", group: 0),
+        ButtonBarEntry(id: "cut", title: "Cut", group: 1),
+        ButtonBarEntry(id: "copy", title: "Copy", group: 1),
+        ButtonBarEntry(id: "paste", title: "Paste", group: 1),
+        ButtonBarEntry(id: "copyFormat", title: "Copy format", group: 1),
+        ButtonBarEntry(id: "clearFormat", title: "Clear formatting", group: 1),
+        ButtonBarEntry(id: "undo", title: "Undo", group: 2),
+        ButtonBarEntry(id: "redo", title: "Redo", group: 2),
+        ButtonBarEntry(id: "find", title: "Find", group: 3),
+        ButtonBarEntry(id: "zoomIn", title: "Zoom in", group: 3),
+        ButtonBarEntry(id: "zoomOut", title: "Zoom out", group: 3),
+        ButtonBarEntry(id: "image", title: "Insert image", group: 3),
+        ButtonBarEntry(id: "insertRow", title: "Insert row", group: 4),
+        ButtonBarEntry(id: "insertColumn", title: "Insert column", group: 4),
+        ButtonBarEntry(id: "deleteRow", title: "Delete row", group: 4),
+        ButtonBarEntry(id: "deleteColumn", title: "Delete column", group: 4),
+        ButtonBarEntry(id: "sortAsc", title: "Sort ascending", group: 5),
+        ButtonBarEntry(id: "sortDesc", title: "Sort descending", group: 5),
+        ButtonBarEntry(id: "exportWord", title: "Export to Word", group: 5)
+    ]
+
     private var standardToolRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addSheet() }
-                toolButton("folder", "Open") { OfficeDocumentStore.shared.openSheetFromPanel() }
-                toolButton("square.and.arrow.down", "Save") { session.save() }
-                toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
-                toolButton("printer", "Print") { session.printSheet() }
-                toolDivider
-                toolButton("scissors", "Cut") { session.cutSelection() }
-                toolButton("doc.on.doc", "Copy") { session.copySelection() }
-                toolButton("clipboard", "Paste") { session.pasteSelection() }
-                toolButton("paintbrush", "Copy format") { session.copyFormat() }
-                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
-                toolDivider
-                toolButton("arrow.uturn.backward", "Undo") { session.undo() }
-                toolButton("arrow.uturn.forward", "Redo") { session.redo() }
-                toolDivider
-                toolButton("magnifyingglass", "Find") { showFind = true }
-                toolButton("plus.magnifyingglass", "Zoom in") { session.zoomIn() }
-                toolButton("minus.magnifyingglass", "Zoom out") { session.zoomOut() }
-                toolButton("photo", "Insert image") { session.insertImage() }
-                toolDivider
-                toolButton("rectangle.split.1x2", "Insert row") { session.insertRow() }
-                toolButton("rectangle.split.2x1", "Insert column") { session.insertColumn() }
-                toolButton("minus.rectangle", "Delete row") { session.deleteRow() }
-                toolButton("rectangle", "Delete column") { session.deleteColumn() }
-                toolDivider
-                toolButton("arrow.up", "Sort ascending") { session.sortSelectedColumn(ascending: true) }
-                toolButton("arrow.down", "Sort descending") { session.sortSelectedColumn(ascending: false) }
-                toolButton("doc.text", "Export to Word") { session.exportToWord() }
+            ButtonBarItems(bar: "spreadsheet.tools", entries: Self.toolBarEntries, spacing: 2, showsDividers: true) { id in
+                spreadsheetToolButton(id)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
         }
+        .customizableButtonBar("spreadsheet.tools", title: "Spreadsheet Toolbar", entries: Self.toolBarEntries)
     }
+
+    @ViewBuilder
+    private func spreadsheetToolButton(_ id: String) -> some View {
+        switch id {
+        case "new": toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addSheet() }
+        case "open": toolButton("folder", "Open") { OfficeDocumentStore.shared.openSheetFromPanel() }
+        case "save": toolButton("square.and.arrow.down", "Save") { session.save() }
+        case "savePDF": toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
+        case "print": toolButton("printer", "Print") { session.printSheet() }
+        case "cut": toolButton("scissors", "Cut") { session.cutSelection() }
+        case "copy": toolButton("doc.on.doc", "Copy") { session.copySelection() }
+        case "paste": toolButton("clipboard", "Paste") { session.pasteSelection() }
+        case "copyFormat": toolButton("paintbrush", "Copy format") { session.copyFormat() }
+        case "clearFormat": toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+        case "undo": toolButton("arrow.uturn.backward", "Undo") { session.undo() }
+        case "redo": toolButton("arrow.uturn.forward", "Redo") { session.redo() }
+        case "find": toolButton("magnifyingglass", "Find") { showFind = true }
+        case "zoomIn": toolButton("plus.magnifyingglass", "Zoom in") { session.zoomIn() }
+        case "zoomOut": toolButton("minus.magnifyingglass", "Zoom out") { session.zoomOut() }
+        case "image": toolButton("photo", "Insert image") { session.insertImage() }
+        case "insertRow": toolButton("rectangle.split.1x2", "Insert row") { session.insertRow() }
+        case "insertColumn": toolButton("rectangle.split.2x1", "Insert column") { session.insertColumn() }
+        case "deleteRow": toolButton("minus.rectangle", "Delete row") { session.deleteRow() }
+        case "deleteColumn": toolButton("rectangle", "Delete column") { session.deleteColumn() }
+        case "sortAsc": toolButton("arrow.up", "Sort ascending") { session.sortSelectedColumn(ascending: true) }
+        case "sortDesc": toolButton("arrow.down", "Sort descending") { session.sortSelectedColumn(ascending: false) }
+        case "exportWord": toolButton("doc.text", "Export to Word") { session.exportToWord() }
+        default: EmptyView()
+        }
+    }
+
+    private static let formatBarEntries = [
+        ButtonBarEntry(id: "style", title: "Style", group: 0),
+        ButtonBarEntry(id: "font", title: "Font", group: 0),
+        ButtonBarEntry(id: "size", title: "Size", group: 0),
+        ButtonBarEntry(id: "bold", title: "Bold", group: 1),
+        ButtonBarEntry(id: "italic", title: "Italic", group: 1),
+        ButtonBarEntry(id: "underline", title: "Underline", group: 1),
+        ButtonBarEntry(id: "strike", title: "Strikethrough", group: 1),
+        ButtonBarEntry(id: "superscript", title: "Superscript", group: 1),
+        ButtonBarEntry(id: "subscript", title: "Subscript", group: 1),
+        ButtonBarEntry(id: "clearFormat", title: "Clear formatting", group: 1),
+        ButtonBarEntry(id: "textColor", title: "Text color", group: 1),
+        ButtonBarEntry(id: "highlight", title: "Highlight", group: 1),
+        ButtonBarEntry(id: "alignLeft", title: "Align left", group: 2),
+        ButtonBarEntry(id: "alignCenter", title: "Align center", group: 2),
+        ButtonBarEntry(id: "alignRight", title: "Align right", group: 2),
+        ButtonBarEntry(id: "wrap", title: "Wrap text", group: 2),
+        ButtonBarEntry(id: "currency", title: "Currency", group: 3),
+        ButtonBarEntry(id: "percent", title: "Percent", group: 3),
+        ButtonBarEntry(id: "number", title: "Number", group: 3),
+        ButtonBarEntry(id: "general", title: "General", group: 3),
+        ButtonBarEntry(id: "moreDecimals", title: "More decimals", group: 3),
+        ButtonBarEntry(id: "fewerDecimals", title: "Fewer decimals", group: 3),
+        ButtonBarEntry(id: "borders", title: "Borders", group: 4),
+        ButtonBarEntry(id: "clearCell", title: "Clear cell", group: 4)
+    ]
 
     private var formatToolRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                Picker("Style", selection: styleNameBinding) {
-                    ForEach(SpreadsheetSession.styleChoices, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 120)
-                .help("Cell style")
-                Picker("Font", selection: fontNameBinding) {
-                    ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 140)
-                .help("Font")
-                Picker("Size", selection: fontSizeBinding) {
-                    ForEach([9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36], id: \.self) { size in
-                        Text("\(size) pt").tag(Double(size))
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 72)
-                .help("Font size")
-                toolDivider
-                toolButton("bold", "Bold", active: session.selectedStyle.bold) { session.toggleBold() }
-                toolButton("italic", "Italic", active: session.selectedStyle.italic) { session.toggleItalic() }
-                toolButton("underline", "Underline", active: session.selectedStyle.underline) { session.toggleUnderline() }
-                toolButton("strikethrough", "Strikethrough", active: session.selectedStyle.strike) { session.toggleStrike() }
-                toolButton("textformat.superscript", "Superscript", active: session.selectedStyle.superscript) { session.toggleSuperscript() }
-                toolButton("textformat.subscript", "Subscript", active: session.selectedStyle.subscripted) { session.toggleSubscript() }
-                toolButton("eraser", "Clear formatting") { session.clearFormatting() }
-                colorMenu(
-                    title: "Text color",
-                    systemImage: "pencil.tip",
-                    selection: textColorBinding,
-                    swatches: Self.textSwatches
-                ) { color in
-                    if let color { session.setTextColor(color) }
-                }
-                colorMenu(
-                    title: "Highlight",
-                    systemImage: "highlighter",
-                    selection: fillColorBinding,
-                    swatches: Self.highlightSwatches,
-                    clearTitle: "No highlight"
-                ) { color in
-                    if let color {
-                        session.setFillColor(color)
-                    } else {
-                        session.clearFill()
-                    }
-                }
-                toolDivider
-                toolButton("text.alignleft", "Align left", active: session.selectedStyle.alignmentRaw == "leading") { session.setAlign(.leading) }
-                toolButton("text.aligncenter", "Align center", active: session.selectedStyle.alignmentRaw == "center") { session.setAlign(.center) }
-                toolButton("text.alignright", "Align right", active: session.selectedStyle.alignmentRaw == "trailing") { session.setAlign(.trailing) }
-                toolButton("text.justify", "Wrap text", active: session.selectedStyle.wrap) { session.toggleWrap() }
-                toolDivider
-                toolButton("dollarsign", "Currency") { session.setNumberFormat("currency") }
-                toolButton("percent", "Percent") { session.setNumberFormat("percent") }
-                toolButton("number", "Number") { session.setNumberFormat("number") }
-                toolButton("textformat.123", "General") { session.setNumberFormat("general") }
-                toolButton("plus.circle", "More decimals") { session.changeDecimals(1) }
-                toolButton("minus.circle", "Fewer decimals") { session.changeDecimals(-1) }
-                toolDivider
-                toolButton("square", "Borders", active: session.selectedStyle.bordered) { session.toggleBorder() }
-                toolButton("xmark.circle", "Clear cell") { session.clearCell() }
+            ButtonBarItems(bar: "spreadsheet.format", entries: Self.formatBarEntries, spacing: 4, showsDividers: true) { id in
+                spreadsheetFormatButton(id)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
+        }
+        .customizableButtonBar("spreadsheet.format", title: "Spreadsheet Format Buttons", entries: Self.formatBarEntries)
+    }
+
+    @ViewBuilder
+    private func spreadsheetFormatButton(_ id: String) -> some View {
+        switch id {
+        case "style":
+            Picker("Style", selection: styleNameBinding) {
+                ForEach(SpreadsheetSession.styleChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 120)
+            .help("Cell style")
+        case "font":
+            Picker("Font", selection: fontNameBinding) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 140)
+            .help("Font")
+        case "size":
+            Picker("Size", selection: fontSizeBinding) {
+                ForEach([9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36], id: \.self) { size in
+                    Text("\(size) pt").tag(Double(size))
+                }
+            }
+            .labelsHidden()
+            .frame(width: 72)
+            .help("Font size")
+        case "bold": toolButton("bold", "Bold", active: session.selectedStyle.bold) { session.toggleBold() }
+        case "italic": toolButton("italic", "Italic", active: session.selectedStyle.italic) { session.toggleItalic() }
+        case "underline": toolButton("underline", "Underline", active: session.selectedStyle.underline) { session.toggleUnderline() }
+        case "strike": toolButton("strikethrough", "Strikethrough", active: session.selectedStyle.strike) { session.toggleStrike() }
+        case "superscript": toolButton("textformat.superscript", "Superscript", active: session.selectedStyle.superscript) { session.toggleSuperscript() }
+        case "subscript": toolButton("textformat.subscript", "Subscript", active: session.selectedStyle.subscripted) { session.toggleSubscript() }
+        case "clearFormat": toolButton("eraser", "Clear formatting") { session.clearFormatting() }
+        case "textColor":
+            colorMenu(title: "Text color", systemImage: "pencil.tip", selection: textColorBinding, swatches: Self.textSwatches) { color in
+                if let color { session.setTextColor(color) }
+            }
+        case "highlight":
+            colorMenu(title: "Highlight", systemImage: "highlighter", selection: fillColorBinding, swatches: Self.highlightSwatches, clearTitle: "No highlight") { color in
+                if let color { session.setFillColor(color) } else { session.clearFill() }
+            }
+        case "alignLeft": toolButton("text.alignleft", "Align left", active: session.selectedStyle.alignmentRaw == "leading") { session.setAlign(.leading) }
+        case "alignCenter": toolButton("text.aligncenter", "Align center", active: session.selectedStyle.alignmentRaw == "center") { session.setAlign(.center) }
+        case "alignRight": toolButton("text.alignright", "Align right", active: session.selectedStyle.alignmentRaw == "trailing") { session.setAlign(.trailing) }
+        case "wrap": toolButton("text.justify", "Wrap text", active: session.selectedStyle.wrap) { session.toggleWrap() }
+        case "currency": toolButton("dollarsign", "Currency") { session.setNumberFormat("currency") }
+        case "percent": toolButton("percent", "Percent") { session.setNumberFormat("percent") }
+        case "number": toolButton("number", "Number") { session.setNumberFormat("number") }
+        case "general": toolButton("textformat.123", "General") { session.setNumberFormat("general") }
+        case "moreDecimals": toolButton("plus.circle", "More decimals") { session.changeDecimals(1) }
+        case "fewerDecimals": toolButton("minus.circle", "Fewer decimals") { session.changeDecimals(-1) }
+        case "borders": toolButton("square", "Borders", active: session.selectedStyle.bordered) { session.toggleBorder() }
+        case "clearCell": toolButton("xmark.circle", "Clear cell") { session.clearCell() }
+        default: EmptyView()
         }
     }
 

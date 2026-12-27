@@ -80,28 +80,11 @@ struct NESView: View {
                         .controlSize(.small)
                 }
 
-                Button("Close Game") {
-                    confirmCloseGame = true
+                ButtonBarItems(bar: "nintendo.buttons", entries: Self.nintendoButtonEntries, spacing: 8) { id in
+                    nintendoBarButton(id)
                 }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.pageURL == nil || session.isLoading)
-                .help("Close the current game and return to the Nintendo start screen")
-
-                Button {
-                    session.reload()
-                } label: {
-                    Label("Reload", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.pageURL == nil)
-                .help("Reload the Nintendo emulator")
-
-                Button("Full Screen") {
-                    enterFullScreen()
-                }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .help("Fill the screen with the Nintendo emulator")
             }
+            .customizableButtonBar("nintendo.buttons", title: "Nintendo Buttons", entries: Self.nintendoButtonEntries)
             .padding(.leading, 28)
             .padding(.trailing, 14)
             .padding(.vertical, 8)
@@ -164,6 +147,36 @@ struct NESView: View {
                 .padding(12)
                 .help("Leave full screen")
             }
+        }
+    }
+
+    private static let nintendoButtonEntries = [
+        ButtonBarEntry(id: "close", title: "Close Game"),
+        ButtonBarEntry(id: "reload", title: "Reload"),
+        ButtonBarEntry(id: "fullScreen", title: "Full Screen")
+    ]
+
+    @ViewBuilder
+    private func nintendoBarButton(_ id: String) -> some View {
+        switch id {
+        case "close":
+            Button("Close Game") { confirmCloseGame = true }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .disabled(session.pageURL == nil || session.isLoading)
+                .help("Close the current game and return to the Nintendo start screen")
+        case "reload":
+            Button { session.reload() } label: {
+                Label("Reload", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(session.pageURL == nil)
+            .help("Reload the Nintendo emulator")
+        case "fullScreen":
+            Button("Full Screen") { enterFullScreen() }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .help("Fill the screen with the Nintendo emulator")
+        default:
+            EmptyView()
         }
     }
 

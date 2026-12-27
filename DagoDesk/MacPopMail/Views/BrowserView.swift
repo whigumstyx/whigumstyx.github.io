@@ -23,6 +23,8 @@ struct BrowserView: View {
     @State private var favoriteReorderDropID: UUID?
     @State private var favoriteReorderDropAtEnd = false
     @State private var confirmClearHistory = false
+    @State private var browserButtonsCustomizing = false
+    @ObservedObject private var buttonBars = ButtonBarLayout.shared
     @State private var confirmClearCache = false
     @State private var confirmClearSiteData = false
     @State private var privacyStatus: String?
@@ -1428,67 +1430,15 @@ struct BrowserView: View {
     private var navigationBar: some View {
         let bridge = activeBridge
         return HStack(alignment: .top, spacing: 8) {
-            Button { bridge.goBack() } label: {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
-                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
-                    .contentShape(Rectangle())
+            ForEach(buttonBars.visibleIDs(bar: "browser.nav", entries: Self.browserNavEntries).filter { Self.browserLeadingIDs.contains($0) }, id: \.self) { id in
+                browserNavButton(id, bridge: bridge)
             }
-            .disabled(!bridge.canGoBack)
-            .help("Back")
-
-            Button { bridge.goForward() } label: {
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
-                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
-                    .contentShape(Rectangle())
-            }
-            .disabled(!bridge.canGoForward)
-            .help("Forward")
-
-            Button { bridge.reload() } label: {
-                Image(systemName: bridge.isLoading ? "xmark" : "arrow.clockwise")
-                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
-                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
-                    .contentShape(Rectangle())
-            }
-            .help(bridge.isLoading ? "Stop" : "Reload")
-
-            Button {
-                navigate(to: BrowserSessionController.homeURL)
-            } label: {
-                Image(systemName: "house")
-                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
-                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
-                    .contentShape(Rectangle())
-            }
-            .help("Home")
 
             addressField(bridge: bridge)
 
-            Button("Go", action: submitAddress)
-            .frame(height: Self.navChromeHitSize)
-            .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .opacity(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
-
-            Menu {
-                BrowserFontMenuContent(appearance: appearance)
-                Divider()
-                Button("Clear History…") {
-                    confirmClearHistory = true
-                }
-                Button("Clear Cache…") {
-                    confirmClearCache = true
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .frame(width: 28, height: 28)
+            ForEach(buttonBars.visibleIDs(bar: "browser.nav", entries: Self.browserNavEntries).filter { Self.browserTrailingIDs.contains($0) }, id: \.self) { id in
+                browserNavButton(id, bridge: bridge)
             }
-            .menuStyle(.button)
-            .buttonStyle(EmulatorBarButtonStyle())
-            .frame(height: Self.navChromeHitSize)
-            .help("Browser menu")
-            .menuIndicator(.hidden)
 
             if bridge.isLoading {
                 ProgressView()
@@ -1501,6 +1451,9 @@ struct BrowserView: View {
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
         .zIndex(showAddressSuggestions ? 30 : 0)
+        .sheet(isPresented: $browserButtonsCustomizing) {
+            ButtonBarCustomizeSheet(bar: "browser.nav", title: "Browser Buttons", entries: Self.browserNavEntries)
+        }
         .contextMenu {
             Button("Add to Favorites") {
                 addCurrentPageToFavorites()
@@ -1519,6 +1472,13 @@ struct BrowserView: View {
             .disabled(activePageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Divider()
+            Button("Customize Buttons…") {
+                browserButtonsCustomizing = true
+            }
+            Button("Reset Buttons") {
+                ButtonBarLayout.shared.reset(bar: "browser.nav")
+            }
+            Divider()
             Button("Clear History…") {
                 confirmClearHistory = true
             }
@@ -1529,6 +1489,82 @@ struct BrowserView: View {
             Button("Manage Favorites…") {
                 showFavoritesManager = true
             }
+        }
+    }
+
+    private static let browserNavEntries = [
+        ButtonBarEntry(id: "back", title: "Back"),
+        ButtonBarEntry(id: "forward", title: "Forward"),
+        ButtonBarEntry(id: "reload", title: "Reload"),
+        ButtonBarEntry(id: "home", title: "Home"),
+        ButtonBarEntry(id: "go", title: "Go"),
+        ButtonBarEntry(id: "menu", title: "Browser menu")
+    ]
+
+    private static let browserLeadingIDs: Set<String> = ["back", "forward", "reload", "home"]
+    private static let browserTrailingIDs: Set<String> = ["go", "menu"]
+
+    @ViewBuilder
+    private func browserNavButton(_ id: String, bridge: BrowserBridge) -> some View {
+        switch id {
+        case "back":
+            Button { bridge.goBack() } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!bridge.canGoBack)
+            .help("Back")
+        case "forward":
+            Button { bridge.goForward() } label: {
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!bridge.canGoForward)
+            .help("Forward")
+        case "reload":
+            Button { bridge.reload() } label: {
+                Image(systemName: bridge.isLoading ? "xmark" : "arrow.clockwise")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .help(bridge.isLoading ? "Stop" : "Reload")
+        case "home":
+            Button {
+                navigate(to: BrowserSessionController.homeURL)
+            } label: {
+                Image(systemName: "house")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .help("Home")
+        case "go":
+            Button("Go", action: submitAddress)
+                .frame(height: Self.navChromeHitSize)
+                .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+        case "menu":
+            Menu {
+                BrowserFontMenuContent(appearance: appearance)
+                Divider()
+                Button("Clear History…") { confirmClearHistory = true }
+                Button("Clear Cache…") { confirmClearCache = true }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 28, height: 28)
+            }
+            .menuStyle(.button)
+            .buttonStyle(EmulatorBarButtonStyle())
+            .frame(height: Self.navChromeHitSize)
+            .help("Browser menu")
+            .menuIndicator(.hidden)
+        default:
+            EmptyView()
         }
     }
 

@@ -236,17 +236,42 @@ struct PDFViewerPane: View {
 
             Spacer(minLength: 8)
 
+            ButtonBarItems(bar: "pdf.file", entries: Self.pdfFileEntries, spacing: 10) { id in
+                pdfFileButton(id)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(appearance.themeTemplate.chromeBackground)
+        .customizableButtonBar("pdf.file", title: "PDF File Buttons", entries: Self.pdfFileEntries)
+    }
+
+    private static let pdfFileEntries = [
+        ButtonBarEntry(id: "open", title: "Open…"),
+        ButtonBarEntry(id: "save", title: "Save"),
+        ButtonBarEntry(id: "saveAs", title: "Save As…"),
+        ButtonBarEntry(id: "export", title: "Export"),
+        ButtonBarEntry(id: "pages", title: "Page buttons"),
+        ButtonBarEntry(id: "zoomOut", title: "Zoom out"),
+        ButtonBarEntry(id: "zoomIn", title: "Zoom in"),
+        ButtonBarEntry(id: "fit", title: "Fit")
+    ]
+
+    @ViewBuilder
+    private func pdfFileButton(_ id: String) -> some View {
+        switch id {
+        case "open":
             Button("Open…") { PDFTabStore.shared.openFromPanel() }
                 .buttonStyle(EmulatorBarButtonStyle())
-
+        case "save":
             Button("Save") { session.save() }
                 .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.document == nil)
-
+        case "saveAs":
             Button("Save As…") { session.saveAs() }
                 .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.document == nil)
-
+        case "export":
             Menu("Export") {
                 Button("Export to Word") { session.exportToWord() }
                 Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
@@ -254,30 +279,30 @@ struct PDFViewerPane: View {
             .menuStyle(.button)
             .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.document == nil)
-
-            Button {
-                session.goToPreviousPage()
-            } label: {
-                Image(systemName: "chevron.up")
+        case "pages":
+            HStack(spacing: 10) {
+                Button {
+                    session.goToPreviousPage()
+                } label: {
+                    Image(systemName: "chevron.up")
+                }
+                .buttonStyle(EmulatorBarButtonStyle(verticalPadding: 12))
+                .disabled(!session.canGoToPreviousPage)
+                .help("Previous page")
+                Text(session.pageLabel)
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 64)
+                Button {
+                    session.goToNextPage()
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .buttonStyle(EmulatorBarButtonStyle(verticalPadding: 12))
+                .disabled(!session.canGoToNextPage)
+                .help("Next page")
             }
-            .buttonStyle(EmulatorBarButtonStyle(verticalPadding: 12))
-            .disabled(!session.canGoToPreviousPage)
-            .help("Previous page")
-
-            Text(session.pageLabel)
-                .font(appearance.uiFontCaption)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 64)
-
-            Button {
-                session.goToNextPage()
-            } label: {
-                Image(systemName: "chevron.down")
-            }
-            .buttonStyle(EmulatorBarButtonStyle(verticalPadding: 12))
-            .disabled(!session.canGoToNextPage)
-            .help("Next page")
-
+        case "zoomOut":
             Button {
                 session.zoomOut()
             } label: {
@@ -286,7 +311,7 @@ struct PDFViewerPane: View {
             .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.document == nil)
             .help("Zoom out")
-
+        case "zoomIn":
             Button {
                 session.zoomIn()
             } label: {
@@ -295,57 +320,36 @@ struct PDFViewerPane: View {
             .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.document == nil)
             .help("Zoom in")
-
+        case "fit":
             Button("Fit") { session.fitPage() }
                 .buttonStyle(EmulatorBarButtonStyle())
                 .disabled(session.document == nil)
                 .help("Fit the page in the window")
+        default:
+            EmptyView()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(appearance.themeTemplate.chromeBackground)
     }
+
+    private static let pdfToolEntries = [
+        ButtonBarEntry(id: "select", title: "Select"),
+        ButtonBarEntry(id: "highlight", title: "Highlight"),
+        ButtonBarEntry(id: "underline", title: "Underline"),
+        ButtonBarEntry(id: "strike", title: "Strike"),
+        ButtonBarEntry(id: "text", title: "Text"),
+        ButtonBarEntry(id: "note", title: "Note"),
+        ButtonBarEntry(id: "draw", title: "Draw"),
+        ButtonBarEntry(id: "image", title: "Image"),
+        ButtonBarEntry(id: "rotate", title: "Rotate"),
+        ButtonBarEntry(id: "deletePage", title: "Delete Page")
+    ]
 
     private var toolBar: some View {
         HStack(spacing: 8) {
-            ForEach(PDFEditTool.allCases) { tool in
-                Button {
-                    if tool == .image {
-                        session.insertImage()
-                    } else {
-                        session.tool = tool
-                    }
-                } label: {
-                    Label(tool.title, systemImage: tool.systemImage)
-                        .font(appearance.uiFontCaption)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            session.tool == tool || (tool == .image && session.selectedImageID != nil)
-                                ? appearance.mailboxIconColor.opacity(0.22)
-                                : Color.primary.opacity(0.06),
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(session.document == nil)
-                .help(toolHelp(tool))
+            ButtonBarItems(bar: "pdf.tools", entries: Self.pdfToolEntries, spacing: 8) { id in
+                pdfToolButton(id)
             }
 
             Spacer(minLength: 8)
-
-            Button("Rotate") { session.rotateCurrentPage() }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.document == nil)
-                .help("Rotate the current page")
-
-            Button("Delete Page") {
-                pendingDeleteIndex = session.pageIndex
-                confirmDeletePage = true
-            }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(!session.canDeletePage)
-                .help("Delete the current page")
 
             if let status = session.statusMessage {
                 Text(status)
@@ -358,6 +362,47 @@ struct PDFViewerPane: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(appearance.themeTemplate.chromeBackground)
+        .customizableButtonBar("pdf.tools", title: "PDF Tool Buttons", entries: Self.pdfToolEntries)
+    }
+
+    @ViewBuilder
+    private func pdfToolButton(_ id: String) -> some View {
+        if let tool = PDFEditTool(rawValue: id) {
+            Button {
+                if tool == .image {
+                    session.insertImage()
+                } else {
+                    session.tool = tool
+                }
+            } label: {
+                Label(tool.title, systemImage: tool.systemImage)
+                    .font(appearance.uiFontCaption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        session.tool == tool || (tool == .image && session.selectedImageID != nil)
+                            ? appearance.mailboxIconColor.opacity(0.22)
+                            : Color.primary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(session.document == nil)
+            .help(toolHelp(tool))
+        } else if id == "rotate" {
+            Button("Rotate") { session.rotateCurrentPage() }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .disabled(session.document == nil)
+                .help("Rotate the current page")
+        } else if id == "deletePage" {
+            Button("Delete Page") {
+                pendingDeleteIndex = session.pageIndex
+                confirmDeletePage = true
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(!session.canDeletePage)
+            .help("Delete the current page")
+        }
     }
 
     private var emptyState: some View {
