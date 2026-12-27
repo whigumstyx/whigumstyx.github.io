@@ -125,7 +125,10 @@ struct SpreadsheetView: View {
             session.clearCell()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailMoveSheetSelection)) { note in
-            guard isWorkspaceVisible, !isEditingCell, session.selectionKind == .cell else { return }
+            guard isWorkspaceVisible else { return }
+            if session.selectionKind != .cell {
+                session.select(row: session.selectedRow, column: session.selectedColumn)
+            }
             let rowDelta = Self.noteInt(note, "row")
             let columnDelta = Self.noteInt(note, "column")
             session.moveSelection(rowDelta: rowDelta, columnDelta: columnDelta)
@@ -729,6 +732,16 @@ struct SpreadsheetView: View {
                         leaveCellEditing()
                         return .handled
                     }
+                    .onKeyPress(.leftArrow) {
+                        session.moveSelection(rowDelta: 0, columnDelta: -1)
+                        leaveCellEditing()
+                        return .handled
+                    }
+                    .onKeyPress(.rightArrow) {
+                        session.moveSelection(rowDelta: 0, columnDelta: 1)
+                        leaveCellEditing()
+                        return .handled
+                    }
             } else {
                 Text(session.display(row: row, column: column))
                     .font(cellFont(style))
@@ -824,6 +837,7 @@ struct SpreadsheetView: View {
         cellEditorFocused = false
         formulaBarFocused = false
         SpreadsheetRowDeleteMonitor.isEditingCell = false
+        SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = false
         NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
@@ -2708,6 +2722,20 @@ struct FormulaReference {
     }
 }
 
+/// Formula field. It takes the keyboard only after a click or an explicit focus request,
+/// so arrow keys can move the selected cell.
+private final class FormulaEditorTextView: NSTextView {
+    override var acceptsFirstResponder: Bool {
+        SpreadsheetRowDeleteMonitor.formulaBarWantsFocus
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = true
+        window?.makeFirstResponder(self)
+        super.mouseDown(with: event)
+    }
+}
+
 /// Formula bar field that colors each cell reference to match the outlined cells.
 private struct FormulaTextView: NSViewRepresentable {
     @Binding var text: String
@@ -2726,7 +2754,7 @@ private struct FormulaTextView: NSViewRepresentable {
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.borderType = .noBorder
-        let textView = NSTextView()
+        let textView = FormulaEditorTextView()
         textView.delegate = context.coordinator
         textView.isRichText = true
         textView.drawsBackground = true
@@ -2769,6 +2797,7 @@ private struct FormulaTextView: NSViewRepresentable {
         }
         if context.coordinator.lastFocusToken != focusToken {
             context.coordinator.lastFocusToken = focusToken
+            SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = true
             textView.window?.makeFirstResponder(textView)
         }
     }
@@ -2783,6 +2812,7 @@ private struct FormulaTextView: NSViewRepresentable {
         }
 
         func textDidBeginEditing(_ notification: Notification) {
+            SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = true
             parent.onFocus()
         }
 
@@ -3545,17 +3575,34 @@ enum OfficeSpreadsheetText {
 private enum SpreadsheetRowDeleteMonitor {
     static var isActive = false
     static var isEditingCell = false
+    /// The formula bar accepts the keyboard only while this is true.
+    static var formulaBarWantsFocus = false
     private static var monitor: Any?
 
     static func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard isActive else { return event }
+            guard spreadsheetIsShowing() else { return event }
             guard NSApp.modalWindow == nil else { return event }
-            if isEditingCell || textInputHasFocus() { return event }
             let sheet = OfficeDocumentStore.shared.activeSheet
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 .subtracting([.capsLock, .numericPad, .function])
+            if let move = arrowMove(event.keyCode), flags.subtracting(.shift).isEmpty {
+                // Arrow keys move the selected cell. The formula bar keeps them only after a click.
+                // Find and search fields keep them unless a cell is being edited.
+                if formulaBarWantsFocus { return event }
+                if !isEditingCell && textInputHasFocus() { return event }
+                if sheet.selectionKind != .cell {
+                    sheet.select(row: sheet.selectedRow, column: sheet.selectedColumn)
+                }
+                NotificationCenter.default.post(
+                    name: .dagoMailMoveSheetSelection,
+                    object: nil,
+                    userInfo: ["row": move.row, "column": move.column]
+                )
+                return nil
+            }
+            if isEditingCell || textInputHasFocus() { return event }
             if event.keyCode == 51 || event.keyCode == 117, !event.isARepeat, flags.isEmpty {
                 if sheet.selectionKind == .row {
                     NotificationCenter.default.post(name: .dagoMailDeleteSheetRow, object: nil)
@@ -3569,14 +3616,6 @@ private enum SpreadsheetRowDeleteMonitor {
             guard sheet.selectionKind == .cell else { return event }
             if event.keyCode == 120, flags.isEmpty {
                 NotificationCenter.default.post(name: .dagoMailBeginSheetEdit, object: nil)
-                return nil
-            }
-            if let move = arrowMove(event.keyCode), flags.subtracting(.shift).isEmpty {
-                NotificationCenter.default.post(
-                    name: .dagoMailMoveSheetSelection,
-                    object: nil,
-                    userInfo: ["row": move.row, "column": move.column]
-                )
                 return nil
             }
             if event.keyCode == 48, flags.subtracting(.shift).isEmpty {
@@ -3624,14 +3663,16 @@ private enum SpreadsheetRowDeleteMonitor {
         return characters
     }
 
+    private static func spreadsheetIsShowing() -> Bool {
+        if isActive { return true }
+        let workspace = UserDefaults.standard.string(forKey: "dagomail.workspace") ?? ""
+        let editor = UserDefaults.standard.string(forKey: "dagomail.office.selectedEditor") ?? ""
+        return workspace == "Documents" && editor == OfficeEditor.spreadsheet.rawValue
+    }
+
     private static func textInputHasFocus() -> Bool {
-        var responder: NSResponder? = NSApp.keyWindow?.firstResponder
-        while let current = responder {
-            if current is NSTextView || current is NSTextField {
-                return true
-            }
-            responder = current.nextResponder
-        }
-        return false
+        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
+        if responder is FormulaEditorTextView { return formulaBarWantsFocus }
+        return responder is NSTextView || responder is NSTextField
     }
 }
