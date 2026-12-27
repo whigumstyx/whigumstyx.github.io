@@ -224,7 +224,8 @@ private struct ButtonBarDragReorderModifier: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .overlay {
+            .background {
+                // Behind the button so the pointer can highlight the button.
                 ButtonBarDragSource(
                     bar: bar,
                     id: id,
