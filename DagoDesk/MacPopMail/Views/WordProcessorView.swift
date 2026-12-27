@@ -20,23 +20,28 @@ struct WordProcessorView: View {
             formatBar
             Divider().overlay(appearance.themeTemplate.hairline)
             ZStack {
-                Color.white
-                WordTextView(session: session, isActive: isWorkspaceVisible)
-                PlacedImageBoard(
-                    images: $session.placedImages,
-                    selectedID: $session.selectedImageID,
-                    cornerResizeOnly: true,
-                    onChange: {
-                        session.isDirty = true
-                        session.applyImageWrap()
+                Color(white: 0.90)
+                ZStack {
+                    Color.white
+                    WordTextView(session: session, isActive: isWorkspaceVisible)
+                    PlacedImageBoard(
+                        images: $session.placedImages,
+                        selectedID: $session.selectedImageID,
+                        cornerResizeOnly: true,
+                        onChange: {
+                            session.isDirty = true
+                            session.applyImageWrap()
+                        }
+                    )
+                    if dropTargeted {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
+                            .padding(10)
+                            .allowsHitTesting(false)
                     }
-                )
-                if dropTargeted {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
-                        .padding(10)
-                        .allowsHitTesting(false)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(8)
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in

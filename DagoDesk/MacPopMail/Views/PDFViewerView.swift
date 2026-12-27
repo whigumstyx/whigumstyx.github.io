@@ -611,8 +611,9 @@ struct PDFViewerPane: View {
                 }
                 .frame(width: pageThumbnailSize.width, height: pageThumbnailSize.height)
                 .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(
                             targeted || selected ? appearance.mailboxIconColor : Color.primary.opacity(0.25),
                             lineWidth: targeted || selected ? 2 : 1
@@ -898,7 +899,7 @@ final class PDFViewerSession: ObservableObject {
         }
         stopAccessing()
         let document = PDFDocument()
-        let page = PDFPage()
+        let page = RoundedPDFPage()
         page.setBounds(CGRect(x: 0, y: 0, width: 612, height: 792), for: .mediaBox)
         document.insert(page, at: 0)
         self.document = document
@@ -1729,6 +1730,7 @@ private struct PDFKitView: NSViewRepresentable {
         view.displayDirection = .vertical
         view.displaysPageBreaks = true
         view.backgroundColor = .windowBackgroundColor
+        view.roundsPageCorners = true
         view.session = session
         session.pdfView = view
         view.document = session.document
@@ -1747,6 +1749,7 @@ private struct PDFKitView: NSViewRepresentable {
             view.isHidden = !isActive
         }
         view.needsDisplay = true
+        view.refreshPageCornerMasks()
     }
 
     static func dismantleNSView(_ view: EditingPDFView, coordinator: Coordinator) {
@@ -1956,10 +1959,42 @@ private final class ImageStampAnnotation: PDFAnnotation {
     }
 }
 
+/// A blank PDF page whose displayed corners are rounded.
+private final class RoundedPDFPage: PDFPage {
+    override func draw(with box: PDFDisplayBox, to context: CGContext) {
+        let pageBounds = bounds(for: box)
+        context.saveGState()
+        context.addPath(CGPath(roundedRect: pageBounds, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        context.clip()
+        NSColor.white.setFill()
+        context.fill(pageBounds)
+        super.draw(with: box, to: context)
+        context.restoreGState()
+    }
+}
+
+/// Covers the square corners of a PDF page so the page looks rounded.
+private final class PageCornerMaskView: NSView {
+    var radius: CGFloat = 8
+    var fill = NSColor.windowBackgroundColor
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(rect: bounds)
+        path.append(NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius))
+        path.windingRule = .evenOdd
+        fill.setFill()
+        path.fill()
+    }
+}
+
 /// PDF view that applies the current markup tool to clicks, selections, and drags.
 @MainActor
 private final class EditingPDFView: PDFView {
     weak var session: PDFViewerSession?
+    var roundsPageCorners = false
+    private var cornerMasks: [PageCornerMaskView] = []
     private var inkPage: PDFPage?
     private var inkPoints: [CGPoint] = []
     private var imageDrag: ImageDrag?
@@ -1984,6 +2019,41 @@ private final class EditingPDFView: PDFView {
         var grabOffset: CGPoint
         var startViewPoint: CGPoint
         var moved = false
+    }
+
+    override func layout() {
+        super.layout()
+        refreshPageCornerMasks()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        refreshPageCornerMasks()
+    }
+
+    func refreshPageCornerMasks() {
+        guard roundsPageCorners, let document else {
+            cornerMasks.forEach { $0.removeFromSuperview() }
+            cornerMasks.removeAll()
+            return
+        }
+        while cornerMasks.count < document.pageCount {
+            let mask = PageCornerMaskView()
+            addSubview(mask)
+            cornerMasks.append(mask)
+        }
+        while cornerMasks.count > document.pageCount {
+            cornerMasks.removeLast().removeFromSuperview()
+        }
+        for index in 0..<document.pageCount {
+            guard let page = document.page(at: index) else { continue }
+            let mask = cornerMasks[index]
+            mask.frame = convert(page.bounds(for: displayBox), from: page)
+            mask.radius = 8
+            mask.fill = backgroundColor
+            mask.needsDisplay = true
+            addSubview(mask, positioned: .above, relativeTo: nil)
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {

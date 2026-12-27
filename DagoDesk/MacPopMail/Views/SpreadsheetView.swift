@@ -40,19 +40,24 @@ struct SpreadsheetView: View {
             formulaBar
             Divider().overlay(appearance.themeTemplate.hairline)
             ZStack(alignment: .topLeading) {
-                Color.white
-                grid
-                PlacedImageBoard(
-                    images: $session.placedImages,
-                    selectedID: $session.selectedImageID,
-                    onChange: { session.isDirty = true }
-                )
-                if dropTargeted {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
-                        .padding(10)
-                        .allowsHitTesting(false)
+                Color(white: 0.90)
+                ZStack(alignment: .topLeading) {
+                    Color.white
+                    grid
+                    PlacedImageBoard(
+                        images: $session.placedImages,
+                        selectedID: $session.selectedImageID,
+                        onChange: { session.isDirty = true }
+                    )
+                    if dropTargeted {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
+                            .padding(10)
+                            .allowsHitTesting(false)
+                    }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(8)
             }
             Divider().overlay(appearance.themeTemplate.hairline)
             sheetTabBar
