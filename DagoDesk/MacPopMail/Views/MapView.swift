@@ -59,6 +59,7 @@ struct MapWorkspaceView: View {
             TextField("Search address", text: $searchText)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { goToSearch() }
+                .searchClearButton($searchText)
 
             Button("Go") { goToSearch() }
                 .buttonStyle(EmulatorBarButtonStyle())

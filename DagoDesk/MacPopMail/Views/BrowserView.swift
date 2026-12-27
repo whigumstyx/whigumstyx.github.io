@@ -1224,6 +1224,7 @@ struct BrowserView: View {
                 .onChange(of: addressText) { _, _ in
                     handleAddressTextChange()
                 }
+                .searchClearButton($addressText)
                 .onChange(of: addressFocused) { _, focused in
                     if focused {
                         addressQueryEdited = false

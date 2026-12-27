@@ -313,6 +313,7 @@ struct OfficeWorkspaceView: View {
                     TextField("Search files", text: $library.query)
                         .textFieldStyle(.roundedBorder)
                         .font(appearance.rightSidebarFont())
+                        .searchClearButton($library.query)
                     Button("Folder…") { library.chooseFolder() }
                         .buttonStyle(EmulatorBarButtonStyle())
                 }

@@ -218,6 +218,7 @@ struct MessagesEditorView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(appearance.rightSidebarFont())
                     .onSubmit { Task { await searchGiphy() } }
+                    .searchClearButton($giphyQuery)
                 if giphyBusy && giphyResults.isEmpty {
                     ProgressView()
                         .controlSize(.small)

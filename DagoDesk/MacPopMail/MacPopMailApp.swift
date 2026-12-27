@@ -10,6 +10,7 @@ final class DagoDeskAppDelegate: NSObject, NSApplicationDelegate {
         // Do not set NSApp.applicationIconImage — that bypasses macOS Dock/Finder
         // squircle masking and shows a raw square. The asset-catalog AppIcon is enough.
         DDTextHighlight.install()
+        DDSearchClear.install()
 
         unreadBadgeObserver = NotificationCenter.default.addObserver(
             forName: .dagoMailUnreadInboxCountDidChange,

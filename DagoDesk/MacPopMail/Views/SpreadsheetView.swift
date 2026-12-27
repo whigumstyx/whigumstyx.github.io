@@ -602,6 +602,7 @@ struct SpreadsheetView: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($findFieldFocused)
                 .onSubmit { session.find(findText) }
+                .searchClearButton($findText)
             Button("Find") { session.find(findText) }
             Button("Done") { showFind = false }
             Spacer(minLength: 0)

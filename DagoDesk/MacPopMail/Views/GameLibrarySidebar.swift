@@ -313,6 +313,7 @@ struct GameLibrarySidebar: View {
             TextField("Search games", text: $search)
                 .textFieldStyle(.roundedBorder)
                 .font(appearance.uiFont)
+                .searchClearButton($search)
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
                 .disabled(library.games.isEmpty)

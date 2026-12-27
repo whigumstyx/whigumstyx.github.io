@@ -470,6 +470,7 @@ struct CalendarView: View {
             TextField("Search events", text: $calendarStore.eventSearch)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 220)
+                .searchClearButton($calendarStore.eventSearch)
 
             Spacer(minLength: 0)
         }

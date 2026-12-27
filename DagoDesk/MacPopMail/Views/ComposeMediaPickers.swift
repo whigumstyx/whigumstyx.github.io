@@ -126,6 +126,7 @@ struct ComposeGiphyPicker: View {
                     TextField("Search Giphy", text: $query)
                         .textFieldStyle(.plain)
                         .onSubmit { Task { await load(query: query) } }
+                    SearchClearButton(text: $query)
                 }
                 .padding(8)
                 .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))

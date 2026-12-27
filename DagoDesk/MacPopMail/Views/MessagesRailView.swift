@@ -440,6 +440,7 @@ extension MessagesRailView {
                 .textSelection(.enabled)
             TextField("Search contacts", text: $contactPickerQuery)
                 .textFieldStyle(.roundedBorder)
+                .searchClearButton($contactPickerQuery)
             if choices.isEmpty {
                 Text(savedAddresses.contacts.isEmpty ? "No contacts yet." : "No matching contacts.")
                     .foregroundStyle(.secondary)
