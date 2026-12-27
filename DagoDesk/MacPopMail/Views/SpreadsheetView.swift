@@ -942,12 +942,16 @@ struct SpreadsheetView: View {
             .padding(.horizontal, 4)
             .frame(width: session.columnWidth(column), height: session.rowHeight(row), alignment: style.alignment)
             .background(cellFill(selected: selected || dropping, fill: fill, formulaColor: formulaColor))
-            .overlay(
-                Rectangle().strokeBorder(
-                    formulaColor ?? (dropping ? Color.orange : (selected ? appearance.mailboxIconColor : (style.bordered ? Color.black.opacity(0.7) : Color.black.opacity(0.16)))),
-                    lineWidth: formulaColor != nil || selected || dropping || style.bordered ? 2 : 0.5
+            .overlay {
+                cellBorder(
+                    row: row,
+                    column: column,
+                    selected: selected,
+                    dropping: dropping,
+                    bordered: style.bordered,
+                    formulaColor: formulaColor
                 )
-            )
+            }
             .overlay(alignment: .topTrailing) {
                 if session.note(row: row, column: column) != nil {
                     Button {
@@ -1059,6 +1063,43 @@ struct SpreadsheetView: View {
         let height = bounds.maxRow - bounds.minRow + 1
         let width = bounds.maxColumn - bounds.minColumn + 1
         return row >= dropRow && row < dropRow + height && column >= dropColumn && column < dropColumn + width
+    }
+
+    /// Draws one line on each cell edge. A shared edge between two highlighted cells is drawn only once.
+    private func cellBorder(row: Int, column: Int, selected: Bool, dropping: Bool, bordered: Bool, formulaColor: Color?) -> some View {
+        let thick = formulaColor != nil || selected || dropping || bordered
+        let color = formulaColor ?? (dropping ? Color.orange : (selected ? appearance.mailboxIconColor : (bordered ? Color.black.opacity(0.7) : Color.black.opacity(0.16))))
+        let width: CGFloat = thick ? 2 : 0.5
+        let drawTop = !thick || !sharesHighlight(row: row - 1, column: column, selected: selected, dropping: dropping, bordered: bordered, formulaColor: formulaColor)
+        let drawLeft = !thick || !sharesHighlight(row: row, column: column - 1, selected: selected, dropping: dropping, bordered: bordered, formulaColor: formulaColor)
+        return ZStack(alignment: .topLeading) {
+            if drawTop {
+                Rectangle().fill(color).frame(height: width).frame(maxWidth: .infinity, alignment: .top)
+            }
+            Rectangle().fill(color).frame(height: width).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            if drawLeft {
+                Rectangle().fill(color).frame(width: width).frame(maxHeight: .infinity, alignment: .leading)
+            }
+            Rectangle().fill(color).frame(width: width).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func sharesHighlight(row: Int, column: Int, selected: Bool, dropping: Bool, bordered: Bool, formulaColor: Color?) -> Bool {
+        guard row >= 0, column >= 0, row < session.rowCount, column < session.columnCount else { return false }
+        if let formulaColor {
+            return session.formulaColor(row: row, column: column) == formulaColor
+        }
+        if dropping {
+            return isDropTarget(row: row, column: column)
+        }
+        if selected {
+            return session.containsSelection(row: row, column: column)
+        }
+        if bordered {
+            return session.style(row: row, column: column).bordered
+        }
+        return false
     }
 
     private func cellFill(selected: Bool, fill: Color?, formulaColor: Color?) -> Color {
