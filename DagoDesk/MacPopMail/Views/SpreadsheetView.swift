@@ -13,6 +13,7 @@ struct SpreadsheetView: View {
     @State private var showFind = false
     @State private var findText = ""
     @FocusState private var cellEditorFocused: Bool
+    @FocusState private var findFieldFocused: Bool
     @State private var formulaBarFocused = false
     @State private var formulaFocusToken = 0
     @State private var isEditingCell = false
@@ -22,6 +23,7 @@ struct SpreadsheetView: View {
     @State private var dropColumn: Int?
     @State private var renamingSheetID: UUID?
     @State private var sheetNameDraft = ""
+    @State private var selectionScrollToken = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -61,12 +63,16 @@ struct SpreadsheetView: View {
         .onAppear {
             OfficeSaveFolder.shared.restore()
             openPendingSheet()
-            leaveCellEditing()
             SpreadsheetRowDeleteMonitor.isActive = isWorkspaceVisible
+            SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = isWorkspaceVisible
             SpreadsheetRowDeleteMonitor.install()
+            if isWorkspaceVisible {
+                leaveCellEditing()
+            }
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             SpreadsheetRowDeleteMonitor.isActive = visible
+            SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = visible
             if visible {
                 leaveCellEditing()
             } else {
@@ -85,6 +91,22 @@ struct SpreadsheetView: View {
         }
         .onChange(of: session.selectedSheetID) { _, _ in
             leaveCellEditing()
+            SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = isWorkspaceVisible
+            selectionScrollToken += 1
+        }
+        .onChange(of: session.rowCount) { _, _ in
+            selectionScrollToken += 1
+        }
+        .onChange(of: session.columnCount) { _, _ in
+            selectionScrollToken += 1
+        }
+        .onChange(of: showFind) { _, showing in
+            if showing {
+                SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = false
+                findFieldFocused = true
+            } else if isWorkspaceVisible {
+                leaveCellEditing()
+            }
         }
         .sheet(isPresented: Binding(
             get: { renamingSheetID != nil },
@@ -132,6 +154,7 @@ struct SpreadsheetView: View {
             let rowDelta = Self.noteInt(note, "row")
             let columnDelta = Self.noteInt(note, "column")
             session.moveSelection(rowDelta: rowDelta, columnDelta: columnDelta)
+            selectionScrollToken += 1
             leaveCellEditing()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailBeginSheetEdit)) { note in
@@ -472,8 +495,15 @@ struct SpreadsheetView: View {
         HStack(spacing: 8) {
             TextField("Find", text: $findText)
                 .textFieldStyle(.roundedBorder)
-                .onSubmit { session.find(findText) }
-            Button("Find") { session.find(findText) }
+                .focused($findFieldFocused)
+                .onSubmit {
+                    session.find(findText)
+                    selectionScrollToken += 1
+                }
+            Button("Find") {
+                session.find(findText)
+                selectionScrollToken += 1
+            }
             Button("Done") { showFind = false }
             Spacer(minLength: 0)
         }
@@ -542,6 +572,9 @@ struct SpreadsheetView: View {
                 ForEach(SpreadsheetSession.formulaChoices, id: \.name) { choice in
                     Button(choice.title) {
                         session.insertFunction(choice.name)
+                        formulaBarFocused = false
+                        SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = false
+                        SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = true
                         isEditingCell = true
                         focusCellEditor()
                     }
@@ -564,7 +597,7 @@ struct SpreadsheetView: View {
                 text: $session.formulaText,
                 highlights: session.formulaHighlights(),
                 focusToken: formulaFocusToken,
-                onSubmit: { session.moveSelection(rowDelta: 1, columnDelta: 0) },
+                onSubmit: { moveEditedSelection(rowDelta: 1, columnDelta: 0) },
                 onFocus: { formulaBarFocused = true }
             )
             .frame(height: 24)
@@ -583,29 +616,46 @@ struct SpreadsheetView: View {
 
     private var grid: some View {
         GeometryReader { geo in
-            ScrollView([.horizontal, .vertical]) {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 0) {
-                        headerCell("", width: 42, selected: false)
-                        ForEach(0..<session.columnCount, id: \.self) { column in
-                            columnHeader(column)
-                        }
-                    }
-                    ForEach(0..<session.rowCount, id: \.self) { row in
+            ScrollViewReader { proxy in
+                ScrollView([.horizontal, .vertical]) {
+                    VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 0) {
-                            rowHeader(row)
+                            headerCell("", width: 42, selected: false)
                             ForEach(0..<session.columnCount, id: \.self) { column in
-                                cell(row: row, column: column)
+                                columnHeader(column)
+                            }
+                        }
+                        ForEach(0..<session.rowCount, id: \.self) { row in
+                            HStack(spacing: 0) {
+                                rowHeader(row)
+                                ForEach(0..<session.columnCount, id: \.self) { column in
+                                    cell(row: row, column: column)
+                                        .id(Self.cellScrollID(row: row, column: column))
+                                }
                             }
                         }
                     }
+                    .coordinateSpace(name: "sheetGrid")
+                    .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
                 }
-                .coordinateSpace(name: "sheetGrid")
-                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
+                .defaultScrollAnchor(.topLeading)
+                .onChange(of: selectionScrollToken) { _, _ in
+                    let id = Self.cellScrollID(row: session.selectedRow, column: session.selectedColumn)
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(id, anchor: .center)
+                        DispatchQueue.main.async {
+                            proxy.scrollTo(id, anchor: .center)
+                        }
+                    }
+                }
             }
-            .defaultScrollAnchor(.topLeading)
         }
         .background(Color.white)
+        .background(SheetGridFrameReader())
+    }
+
+    private static func cellScrollID(row: Int, column: Int) -> String {
+        "sheet-cell-\(row)-\(column)"
     }
 
     private func headerCell(_ title: String, width: CGFloat, height: CGFloat = 24, selected: Bool = false) -> some View {
@@ -714,32 +764,26 @@ struct SpreadsheetView: View {
                     .focused($cellEditorFocused)
                     .id(session.selectedAddress)
                     .onSubmit {
-                        session.moveSelection(rowDelta: 1, columnDelta: 0)
-                        leaveCellEditing()
+                        moveEditedSelection(rowDelta: 1, columnDelta: 0)
                     }
                     .onKeyPress(.tab) {
-                        session.moveSelection(rowDelta: 0, columnDelta: 1)
-                        leaveCellEditing()
+                        moveEditedSelection(rowDelta: 0, columnDelta: 1)
                         return .handled
                     }
                     .onKeyPress(.upArrow) {
-                        session.moveSelection(rowDelta: -1, columnDelta: 0)
-                        leaveCellEditing()
+                        moveEditedSelection(rowDelta: -1, columnDelta: 0)
                         return .handled
                     }
                     .onKeyPress(.downArrow) {
-                        session.moveSelection(rowDelta: 1, columnDelta: 0)
-                        leaveCellEditing()
+                        moveEditedSelection(rowDelta: 1, columnDelta: 0)
                         return .handled
                     }
                     .onKeyPress(.leftArrow) {
-                        session.moveSelection(rowDelta: 0, columnDelta: -1)
-                        leaveCellEditing()
+                        moveEditedSelection(rowDelta: 0, columnDelta: -1)
                         return .handled
                     }
                     .onKeyPress(.rightArrow) {
-                        session.moveSelection(rowDelta: 0, columnDelta: 1)
-                        leaveCellEditing()
+                        moveEditedSelection(rowDelta: 0, columnDelta: 1)
                         return .handled
                     }
             } else {
@@ -778,6 +822,7 @@ struct SpreadsheetView: View {
                     return
                 } else {
                     formulaBarFocused = false
+                    SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = true
                     session.select(row: row, column: column)
                     leaveCellEditing()
                 }
@@ -836,9 +881,18 @@ struct SpreadsheetView: View {
         isEditingCell = false
         cellEditorFocused = false
         formulaBarFocused = false
+        findFieldFocused = false
         SpreadsheetRowDeleteMonitor.isEditingCell = false
         SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = false
+        guard isWorkspaceVisible else { return }
+        SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = true
         NSApp.keyWindow?.makeFirstResponder(nil)
+    }
+
+    private func moveEditedSelection(rowDelta: Int, columnDelta: Int) {
+        session.moveSelection(rowDelta: rowDelta, columnDelta: columnDelta)
+        selectionScrollToken += 1
+        leaveCellEditing()
     }
 
     /// The selected cell gets a new editor after editing starts, so focus has to be set again.
@@ -1534,6 +1588,7 @@ final class SpreadsheetSession: ObservableObject {
     func cutSelection() {
         copySelection()
         clearCell()
+        setStatus("Cut the selection.", error: false)
     }
 
     func pasteSelection() {
@@ -1543,34 +1598,45 @@ final class SpreadsheetSession: ObservableObject {
         }
         commitFormula()
         recordUndo()
-        if text.contains("\t") || text.contains("\n"), selectionKind != .cell {
-            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            let startRow = selectionBounds.minRow
-            let startColumn = selectionKind == .column ? selectedColumn : selectionBounds.minColumn
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        var lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if normalized.hasSuffix("\n"), lines.last == "" {
+            lines.removeLast()
+        }
+        let block = lines.count > 1 || lines.contains(where: { $0.contains("\t") })
+        if block {
+            let startRow = selectionKind == .column ? 0 : selectionBounds.minRow
+            let startColumn = selectionKind == .row ? 0 : (selectionKind == .column ? selectedColumn : selectionBounds.minColumn)
+            var pastedRows = 0
+            var pastedColumns = 1
             for (rowOffset, line) in lines.enumerated() {
-                let row = startRow + rowOffset
-                guard row < rowCount else { break }
                 let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                pastedRows = rowOffset + 1
+                pastedColumns = max(pastedColumns, parts.count)
+                let row = startRow + rowOffset
+                rowCount = max(rowCount, row + 1)
                 for (columnOffset, part) in parts.enumerated() {
                     let column = startColumn + columnOffset
-                    guard column < columnCount else { break }
+                    columnCount = max(columnCount, column + 1)
                     let key = Self.address(row: row, column: column)
                     if part.isEmpty { values.removeValue(forKey: key) } else { values[key] = part }
                 }
             }
-        } else if selectionKind == .column, text.contains("\n") {
-            let parts = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            for (row, part) in parts.enumerated() where row < rowCount {
-                let key = Self.address(row: row, column: selectedColumn)
-                if part.isEmpty { values.removeValue(forKey: key) } else { values[key] = part }
-            }
+            selectionKind = .range
+            selectedRow = startRow
+            selectedColumn = startColumn
+            selectionEndRow = startRow + max(pastedRows - 1, 0)
+            selectionEndColumn = startColumn + max(pastedColumns - 1, 0)
         } else if text.isEmpty {
             values.removeValue(forKey: selectedAddress)
         } else {
-            values[selectedAddress] = text
+            values[selectedAddress] = normalized
         }
         formulaText = values[selectedAddress] ?? ""
         isDirty = true
+        setStatus("Pasted the selection.", error: false)
     }
 
     func undo() {
@@ -2346,14 +2412,23 @@ final class SpreadsheetSession: ObservableObject {
     private static func functionRange(_ expression: String) -> [String]? {
         guard let open = expression.firstIndex(of: "("), expression.hasSuffix(")") else { return nil }
         let inside = expression[expression.index(after: open)..<expression.index(before: expression.endIndex)]
-        let parts = inside.split(separator: ":")
-        guard parts.count == 2,
-              let start = parseAddress(String(parts[0])),
-              let end = parseAddress(String(parts[1])) else { return nil }
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if inside.isEmpty { return [] }
         var addresses: [String] = []
-        for row in min(start.row, end.row)...max(start.row, end.row) {
-            for column in min(start.column, end.column)...max(start.column, end.column) {
-                addresses.append(address(row: row, column: column))
+        for rawPart in inside.split(separator: ",") {
+            let part = rawPart.trimmingCharacters(in: .whitespacesAndNewlines)
+            let ends = part.split(separator: ":")
+            if ends.count == 1, let cell = parseAddress(String(ends[0]).trimmingCharacters(in: .whitespaces)) {
+                addresses.append(address(row: cell.row, column: cell.column))
+                continue
+            }
+            guard ends.count == 2,
+                  let start = parseAddress(String(ends[0]).trimmingCharacters(in: .whitespaces)),
+                  let end = parseAddress(String(ends[1]).trimmingCharacters(in: .whitespaces)) else { return nil }
+            for row in min(start.row, end.row)...max(start.row, end.row) {
+                for column in min(start.column, end.column)...max(start.column, end.column) {
+                    addresses.append(address(row: row, column: column))
+                }
             }
         }
         return addresses
@@ -2719,6 +2794,36 @@ struct FormulaReference {
     func contains(row: Int, column: Int) -> Bool {
         row >= min(start.row, end.row) && row <= max(start.row, end.row)
             && column >= min(start.column, end.column) && column <= max(start.column, end.column)
+    }
+}
+
+/// Reports the spreadsheet grid frame in window coordinates so a click can hand the keyboard to the grid.
+private struct SheetGridFrameReader: NSViewRepresentable {
+    func makeNSView(context: Context) -> SheetGridFrameView {
+        SheetGridFrameView()
+    }
+
+    func updateNSView(_ nsView: SheetGridFrameView, context: Context) {
+        nsView.reportFrame()
+    }
+}
+
+private final class SheetGridFrameView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        reportFrame()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        reportFrame()
+    }
+
+    func reportFrame() {
+        guard window != nil else { return }
+        SpreadsheetRowDeleteMonitor.gridFrameInWindow = convert(bounds, to: nil)
     }
 }
 
@@ -3577,9 +3682,26 @@ private enum SpreadsheetRowDeleteMonitor {
     static var isEditingCell = false
     /// The formula bar accepts the keyboard only while this is true.
     static var formulaBarWantsFocus = false
+    /// True while the grid should receive arrows and typing, even if a search field took focus again.
+    static var gridOwnsKeyboard = false
+    static var gridFrameInWindow = CGRect.null
     private static var monitor: Any?
+    private static var mouseMonitor: Any?
 
     static func install() {
+        if mouseMonitor == nil {
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+                guard spreadsheetIsShowing() else { return event }
+                let point = event.locationInWindow
+                if !gridFrameInWindow.isNull, gridFrameInWindow.contains(point) {
+                    gridOwnsKeyboard = true
+                    formulaBarWantsFocus = false
+                } else {
+                    gridOwnsKeyboard = false
+                }
+                return event
+            }
+        }
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard spreadsheetIsShowing() else { return event }
@@ -3588,13 +3710,15 @@ private enum SpreadsheetRowDeleteMonitor {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 .subtracting([.capsLock, .numericPad, .function])
             if let move = arrowMove(event.keyCode), flags.subtracting(.shift).isEmpty {
-                // Arrow keys move the selected cell. The formula bar keeps them only after a click.
-                // Find and search fields keep them unless a cell is being edited.
+                // Arrow keys move the selected cell. The formula bar, Find field, and search fields
+                // keep the key only while the grid does not own the keyboard.
                 if formulaBarWantsFocus { return event }
-                if !isEditingCell && textInputHasFocus() { return event }
+                if !gridOwnsKeyboard && textInputHasFocus() { return event }
+                if !gridOwnsKeyboard && isEditingCell { return event }
                 if sheet.selectionKind != .cell {
                     sheet.select(row: sheet.selectedRow, column: sheet.selectedColumn)
                 }
+                gridOwnsKeyboard = true
                 NotificationCenter.default.post(
                     name: .dagoMailMoveSheetSelection,
                     object: nil,
@@ -3602,7 +3726,39 @@ private enum SpreadsheetRowDeleteMonitor {
                 )
                 return nil
             }
-            if isEditingCell || textInputHasFocus() { return event }
+            if formulaBarWantsFocus { return event }
+            if flags.contains(.command) {
+                if isEditingCell { return event }
+                if !gridOwnsKeyboard && textInputHasFocus() { return event }
+                let shortcut = flags.subtracting([.command, .shift])
+                guard shortcut.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased() else { return event }
+                if gridOwnsKeyboard && textInputHasFocus() {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                }
+                switch key {
+                case "c":
+                    sheet.copySelection()
+                    return nil
+                case "x":
+                    sheet.cutSelection()
+                    return nil
+                case "v":
+                    sheet.pasteSelection()
+                    return nil
+                case "z":
+                    if flags.contains(.shift) { sheet.redo() } else { sheet.undo() }
+                    return nil
+                default:
+                    return event
+                }
+            }
+            if !gridOwnsKeyboard && (isEditingCell || textInputHasFocus()) { return event }
+            if gridOwnsKeyboard && textInputHasFocus() && !isEditingCell {
+                // A search field can take focus again after a cell click. Typing still starts in the cell.
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            } else if isEditingCell || textInputHasFocus() {
+                return event
+            }
             if event.keyCode == 51 || event.keyCode == 117, !event.isARepeat, flags.isEmpty {
                 if sheet.selectionKind == .row {
                     NotificationCenter.default.post(name: .dagoMailDeleteSheetRow, object: nil)
@@ -3637,6 +3793,7 @@ private enum SpreadsheetRowDeleteMonitor {
             }
             let typingFlags = flags.subtracting([.shift, .option])
             guard typingFlags.isEmpty, !event.isARepeat, let typed = typedText(event) else { return event }
+            gridOwnsKeyboard = true
             NotificationCenter.default.post(
                 name: .dagoMailBeginSheetEdit,
                 object: nil,
