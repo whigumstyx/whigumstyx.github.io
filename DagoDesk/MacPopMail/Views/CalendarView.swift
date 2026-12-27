@@ -303,6 +303,7 @@ struct CalendarView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .contentShape(Rectangle())
+                    .sidebarRowHover()
                 }
                 .buttonStyle(.plain)
             }
@@ -519,6 +520,7 @@ struct CalendarView: View {
                                 }
                                 .frame(height: rowHeight)
                                 .contentShape(Rectangle())
+                                .sidebarRowHover(cornerRadius: 0)
                             }
                             .buttonStyle(.plain)
                             .contextMenu { eventContextMenu(event) }
@@ -1007,6 +1009,7 @@ struct CalendarView: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 2)
+                            .sidebarRowHover()
                             .contextMenu {
                                 Button("Delete", role: .destructive) {
                                     calendarStore.deleteTask(task.id)

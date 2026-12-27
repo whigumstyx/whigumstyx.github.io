@@ -264,6 +264,7 @@ struct AddressBookView: View {
                             .fill(active ? selectionAccent : Color.clear)
                     )
                     .contentShape(Rectangle())
+                    .sidebarRowHover(cornerRadius: 8)
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 8)
@@ -342,6 +343,7 @@ struct AddressBookView: View {
                             ForEach(section.contacts) { contact in
                                 let active = selectedContactID == contact.id
                                 contactRow(contact, active: active)
+                                    .sidebarRowHover(cornerRadius: 8)
                                     .tag(contact.id)
                                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
                                     .listRowSeparator(.hidden)

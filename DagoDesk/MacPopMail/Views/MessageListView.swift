@@ -480,6 +480,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     /// After a swipe settles, keep `.draggable` off briefly so DnD can’t steal the next left-swipe.
     @State private var dragCooldownUntil: Date = .distantPast
+    @State private var hovering = false
 
     private var revealWidth: CGFloat {
         if showComposeActions {
@@ -522,6 +523,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .contentShape(Rectangle())
+        .onHover { hovering = $0 }
         // GeometryReader forces the AppKit swipe monitor to the full row box —
         // without an explicit size it collapses to a thin strip at the top.
         .background {
@@ -618,9 +620,11 @@ private struct SwipeableMessageRow<Preview: View>: View {
             .fill(
                 isSelected
                     ? appearance.themeTemplate.listRowSelection
-                    : (showsActions
-                        ? appearance.themeTemplate.listBackground
-                        : Color.clear)
+                    : (hovering
+                        ? appearance.mailboxIconColor.opacity(0.16)
+                        : (showsActions
+                            ? appearance.themeTemplate.listBackground
+                            : Color.clear))
             )
     }
 

@@ -186,6 +186,7 @@ struct GameWeaverGamesRail: View {
                     .strokeBorder(selectionStroke(isSelected: isSelected), lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: isTron ? 2 : 10, style: .continuous))
+            .sidebarRowHover(cornerRadius: isTron ? 2 : 10)
         }
         .buttonStyle(.plain)
         .help(game.workSummary)

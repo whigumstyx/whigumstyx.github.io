@@ -160,6 +160,7 @@ struct VideoEditorView: View {
                         }
                         .tag(clip.id)
                         .contentShape(Rectangle())
+                        .sidebarRowHover()
                         .help("Drag onto the timeline, or double-click to add")
                         .onDrag {
                             makeBinClipDragProvider(clip)

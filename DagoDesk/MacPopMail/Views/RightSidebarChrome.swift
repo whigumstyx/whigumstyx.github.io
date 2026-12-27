@@ -574,3 +574,25 @@ struct RightSidebarRenameSheet: View {
         .frame(width: 320)
     }
 }
+
+/// A sidebar row lights up while the pointer is over it.
+private struct SidebarRowHover: ViewModifier {
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @State private var hovering = false
+    var cornerRadius: CGFloat = 6
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(hovering ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
+            )
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func sidebarRowHover(cornerRadius: CGFloat = 6) -> some View {
+        modifier(SidebarRowHover(cornerRadius: cornerRadius))
+    }
+}

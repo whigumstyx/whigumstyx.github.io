@@ -53,6 +53,7 @@ struct SidebarView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(appearance.mailboxIconColor)
                     .padding(.leading, 12)
+                    .sidebarRowHover()
                     .selectionDisabled()
                 }
             }
@@ -172,6 +173,7 @@ struct SidebarView: View {
                 Spacer()
             }
             .contentShape(Rectangle())
+            .sidebarRowHover()
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 4, trailing: 8))
@@ -215,6 +217,7 @@ struct SidebarView: View {
             }
         }
         .padding(.leading, CGFloat(row.depth) * 10)
+        .sidebarRowHover()
         .tag(folder)
         .listRowBackground(folderDropBackground(for: folder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
@@ -281,6 +284,7 @@ struct SidebarView: View {
         .padding(.leading, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .sidebarRowHover()
         .onTapGesture(count: 2) {
             NotificationCenter.default.post(
                 name: .dagoMailOpenSettingsTab,
@@ -335,6 +339,7 @@ struct SidebarView: View {
         .padding(.leading, CGFloat(depth) * 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .sidebarRowHover()
         .onTapGesture(count: 2) {
             selection = folder
         }

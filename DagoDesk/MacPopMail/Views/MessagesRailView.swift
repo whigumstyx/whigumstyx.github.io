@@ -107,6 +107,7 @@ struct MessagesRailView: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
+                            .sidebarRowHover()
                             Divider().opacity(0.5)
                         }
                     }

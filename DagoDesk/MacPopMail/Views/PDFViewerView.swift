@@ -618,6 +618,7 @@ struct PDFViewerPane: View {
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
+            .sidebarRowHover()
         }
         .buttonStyle(.plain)
         .help("Page \(index + 1). Drag to move this page, or drag it out of the sidebar.")

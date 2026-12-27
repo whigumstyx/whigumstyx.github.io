@@ -1881,6 +1881,7 @@ struct BrowserView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(localTabGreen.opacity(0.35), lineWidth: 1)
         )
+        .sidebarRowHover(cornerRadius: 8)
     }
 
     private func openSavedWebsite(_ record: SavedWebsiteRecord) {

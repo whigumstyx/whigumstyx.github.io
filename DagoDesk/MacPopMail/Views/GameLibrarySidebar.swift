@@ -349,6 +349,7 @@ struct GameLibrarySidebar: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())
+                            .sidebarRowHover()
                             .onTapGesture(count: 2) {
                                 onOpen(game.url)
                             }
