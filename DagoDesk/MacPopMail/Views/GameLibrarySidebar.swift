@@ -212,7 +212,7 @@ enum EmulatorFullScreen {
     }
 }
 
-/// Blue bar button. The border is thicker than a plain text button, and the pointer adds a light fill.
+/// Blue bar button. The label is a lighter blue than the thick border, and the pointer adds a light fill.
 struct EmulatorBarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         EmulatorBarButtonBody(configuration: configuration)
@@ -225,11 +225,12 @@ private struct EmulatorBarButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
 
     private let blue = Color(red: 52 / 255, green: 120 / 255, blue: 246 / 255)
+    private let labelBlue = Color(red: 118 / 255, green: 174 / 255, blue: 255 / 255)
 
     var body: some View {
         configuration.label
             .font(.body.weight(.medium))
-            .foregroundStyle(blue)
+            .foregroundStyle(labelBlue)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(
