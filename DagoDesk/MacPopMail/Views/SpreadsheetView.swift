@@ -730,6 +730,8 @@ struct SpreadsheetView: View {
                         columnWidths: (0..<session.columnCount).map { session.columnWidth($0) }
                     )
                 }
+                .padding(.trailing, 20)
+                .padding(.bottom, 20)
                 .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
             }
             .defaultScrollAnchor(.topLeading)
