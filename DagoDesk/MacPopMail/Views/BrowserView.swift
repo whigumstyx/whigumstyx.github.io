@@ -25,6 +25,8 @@ struct BrowserView: View {
     @State private var confirmClearHistory = false
     @State private var browserButtonsCustomizing = false
     @ObservedObject private var buttonBars = ButtonBarLayout.shared
+    @State private var renamingTabGroupID: UUID?
+    @State private var tabGroupNameDraft = ""
     @State private var confirmClearCache = false
     @State private var confirmClearSiteData = false
     @State private var privacyStatus: String?
@@ -189,6 +191,24 @@ struct BrowserView: View {
         .sheet(isPresented: $showFavoritesManager) {
             BrowserFavoritesManagerView(favorites: favorites, showsDoneButton: true)
                 .environmentObject(appearance)
+        }
+        .alert(
+            "Rename Tab Group",
+            isPresented: Binding(
+                get: { renamingTabGroupID != nil },
+                set: { if !$0 { renamingTabGroupID = nil } }
+            )
+        ) {
+            TextField("Group name", text: $tabGroupNameDraft)
+            Button("Cancel", role: .cancel) {
+                renamingTabGroupID = nil
+            }
+            Button("Save") {
+                if let id = renamingTabGroupID {
+                    session.renameTabGroup(id, name: tabGroupNameDraft)
+                }
+                renamingTabGroupID = nil
+            }
         }
         .confirmationDialog(
             "Clear browsing history?",
@@ -861,9 +881,8 @@ struct BrowserView: View {
                 GeometryReader { geo in
                     ScrollView(.horizontal, showsIndicators: false) {
                         OverlappingTabLayout(overlap: pageTabOverlap) {
-                            ForEach(Array(localPageTabs.enumerated()), id: \.element.id) { index, tab in
-                                pageTabChip(tab, index: regularPageTabs.count + index)
-                                    .zIndex(tabStackZIndex(for: tab, index: regularPageTabs.count + index))
+                            ForEach(pageTabStripEntries(tabs: localPageTabs, indexBase: regularPageTabs.count)) { entry in
+                                pageTabStripEntry(entry)
                             }
                         }
                         .padding(.leading, 8)
@@ -880,9 +899,8 @@ struct BrowserView: View {
             // Bottom row: normal + pinned tabs grow from the left; Create New Tab stays with them.
             ScrollView(.horizontal, showsIndicators: false) {
                 OverlappingTabLayout(overlap: pageTabOverlap) {
-                    ForEach(Array(regularPageTabs.enumerated()), id: \.element.id) { index, tab in
-                        pageTabChip(tab, index: index)
-                            .zIndex(tabStackZIndex(for: tab, index: index))
+                    ForEach(pageTabStripEntries(tabs: regularPageTabs, indexBase: 0)) { entry in
+                        pageTabStripEntry(entry)
                     }
                     createNewTabChip
                         .zIndex(0.5)
@@ -964,6 +982,157 @@ struct BrowserView: View {
         Double(session.tabs.count - index)
     }
 
+    private enum PageTabStripEntry: Identifiable {
+        case group(BrowserTabGroup)
+        case tab(BrowserTabItem, index: Int)
+
+        var id: String {
+            switch self {
+            case .group(let group):
+                return "group-\(group.id.uuidString)"
+            case .tab(let tab, _):
+                return tab.id.uuidString
+            }
+        }
+    }
+
+    private func pageTabStripEntries(tabs: [BrowserTabItem], indexBase: Int) -> [PageTabStripEntry] {
+        var entries: [PageTabStripEntry] = []
+        var seenGroups = Set<UUID>()
+        var index = indexBase
+        for tab in tabs {
+            if let groupID = tab.groupID, let group = session.tabGroup(groupID) {
+                if seenGroups.insert(groupID).inserted {
+                    entries.append(.group(group))
+                }
+                if group.isCollapsed, tab.id != session.selectedTabID {
+                    continue
+                }
+            }
+            entries.append(.tab(tab, index: index))
+            index += 1
+        }
+        return entries
+    }
+
+    @ViewBuilder
+    private func pageTabStripEntry(_ entry: PageTabStripEntry) -> some View {
+        switch entry {
+        case .group(let group):
+            pageTabGroupChip(group)
+                .zIndex(Double(session.tabs.count) + 1)
+        case .tab(let tab, let index):
+            pageTabChip(tab, index: index)
+                .zIndex(tabStackZIndex(for: tab, index: index))
+        }
+    }
+
+    private func pageTabGroupChip(_ group: BrowserTabGroup) -> some View {
+        let shape = FolderTabShape()
+        let color = BrowserTabGroup.color(group.colorIndex)
+        let memberCount = session.tabs.filter { $0.groupID == group.id }.count
+        return Button {
+            session.setTabGroupCollapsed(group.id, collapsed: !group.isCollapsed)
+        } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(group.displayName)
+                    .font(appearance.browserTabFont(weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 120, alignment: .leading)
+                if group.isCollapsed {
+                    Text("\(memberCount)")
+                        .font(appearance.browserTabFont)
+                        .foregroundStyle(Color.primary.opacity(0.7))
+                }
+            }
+            .padding(.leading, FolderTabShape.defaultFlare + 6)
+            .padding(.trailing, FolderTabShape.defaultFlare + 10)
+            .padding(.vertical, 8)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(color.opacity(0.28))
+                FolderTabOutline()
+                    .stroke(
+                        color,
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                    )
+            }
+        }
+        .contentShape(shape)
+        .folderTabRightShadow()
+        .help(group.isCollapsed ? "\(group.displayName). Click to show the tabs in this group." : "\(group.displayName). Click to hide the tabs in this group.")
+        .onDrop(
+            of: [.plainText, .text, .utf8PlainText],
+            isTargeted: nil
+        ) { providers in
+            handleTabGroupDrop(providers: providers, groupID: group.id)
+        }
+        .contextMenu {
+            Button("Rename Tab Group…") {
+                beginRenamingTabGroup(group.id)
+            }
+            Button(group.isCollapsed ? "Show Tabs" : "Hide Tabs") {
+                session.setTabGroupCollapsed(group.id, collapsed: !group.isCollapsed)
+            }
+            Divider()
+            Button("Ungroup") {
+                session.ungroupTabGroup(group.id)
+            }
+        }
+        .accessibilityLabel("Tab group \(group.displayName)")
+    }
+
+    private func tabGroupsAvailable(for tab: BrowserTabItem) -> [BrowserTabGroup] {
+        session.tabGroups.filter { group in
+            group.id != tab.groupID
+                && session.tabs.contains {
+                    $0.groupID == group.id && $0.isLocal == tab.isLocal && $0.isPinned == tab.isPinned
+                }
+        }
+    }
+
+    private func beginRenamingTabGroup(_ id: UUID) {
+        tabGroupNameDraft = session.tabGroup(id)?.displayName ?? "Tab Group"
+        renamingTabGroupID = id
+    }
+
+    private func handleTabGroupDrop(providers: [NSItemProvider], groupID: UUID) -> Bool {
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+        }) else { return false }
+
+        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+            let raw: String?
+            if let string = item as? String {
+                raw = string
+            } else if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let data = item as? NSData {
+                raw = String(data: data as Data, encoding: .utf8)
+            } else {
+                raw = nil
+            }
+            guard let raw,
+                  let id = Self.tabID(fromDragPayload: raw.trimmingCharacters(in: .whitespacesAndNewlines))
+            else { return }
+            DispatchQueue.main.async {
+                session.addTab(id, toGroup: groupID)
+                tabReorderDropID = nil
+                tabReorderDropAtEnd = false
+            }
+        }
+        return true
+    }
+
     /// Green accent for locally saved page tabs (icon and outline).
     private var localTabGreen: Color {
         Color(red: 0.22, green: 0.62, blue: 0.32)
@@ -994,9 +1163,15 @@ struct BrowserView: View {
             || appearance.themeTemplate == .italian
             || appearance.themeTemplate == .tron
         // Regular tabs outline in blue; saved-page tabs outline in green.
-        let outlineColor: Color = tab.isLocal
-            ? localTabGreen
-            : Color(red: 0, green: 122 / 255, blue: 1)
+        // A tab in a group uses that group's color.
+        let outlineColor: Color = {
+            if let groupID = tab.groupID, let group = session.tabGroup(groupID) {
+                return BrowserTabGroup.color(group.colorIndex)
+            }
+            return tab.isLocal
+                ? localTabGreen
+                : Color(red: 0, green: 122 / 255, blue: 1)
+        }()
         let fillColor: Color = {
             if reorderTargeted {
                 return outlineColor.opacity(0.28)
@@ -1161,6 +1336,36 @@ struct BrowserView: View {
                 Button("Pin Tab") {
                     session.setTabPinned(tab.id, pinned: true)
                 }
+            }
+        }
+
+        Divider()
+
+        Button("Create Tab Group") {
+            if let groupID = session.createTabGroup(containing: tab.id) {
+                beginRenamingTabGroup(groupID)
+            }
+        }
+
+        if !tabGroupsAvailable(for: tab).isEmpty {
+            Menu("Add to Group") {
+                ForEach(tabGroupsAvailable(for: tab)) { group in
+                    Button(group.displayName) {
+                        session.addTab(tab.id, toGroup: group.id)
+                    }
+                }
+            }
+        }
+
+        if let groupID = tab.groupID {
+            Button("Rename Tab Group…") {
+                beginRenamingTabGroup(groupID)
+            }
+            Button("Remove from Group") {
+                session.removeTabFromGroup(tab.id)
+            }
+            Button("Ungroup") {
+                session.ungroupTabGroup(groupID)
             }
         }
 
@@ -2643,6 +2848,57 @@ extension View {
 
 // MARK: - Session / tabs
 
+struct BrowserTabGroup: Identifiable, Codable, Hashable {
+    var id: UUID
+    var name: String
+    var colorIndex: Int
+    var isCollapsed: Bool
+
+    init(
+        id: UUID = UUID(),
+        name: String = "Tab Group",
+        colorIndex: Int = 0,
+        isCollapsed: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.colorIndex = colorIndex
+        self.isCollapsed = isCollapsed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, colorIndex, isCollapsed
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Tab Group"
+        colorIndex = try c.decodeIfPresent(Int.self, forKey: .colorIndex) ?? 0
+        isCollapsed = try c.decodeIfPresent(Bool.self, forKey: .isCollapsed) ?? false
+    }
+
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Tab Group" : trimmed
+    }
+
+    static func color(_ index: Int) -> Color {
+        let palette: [Color] = [
+            Color(red: 0.20, green: 0.48, blue: 0.96),
+            Color(red: 0.55, green: 0.32, blue: 0.90),
+            Color(red: 0.10, green: 0.62, blue: 0.72),
+            Color(red: 0.22, green: 0.62, blue: 0.32),
+            Color(red: 0.90, green: 0.62, blue: 0.12),
+            Color(red: 0.90, green: 0.38, blue: 0.16),
+            Color(red: 0.86, green: 0.24, blue: 0.38),
+            Color(red: 0.42, green: 0.46, blue: 0.54)
+        ]
+        let safe = abs(index) % palette.count
+        return palette[safe]
+    }
+}
+
 struct BrowserTabItem: Identifiable, Codable, Hashable {
     var id: UUID
     var urlString: String
@@ -2651,23 +2907,27 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var isPinned: Bool
     /// Opened from a locally saved website folder — green icon and green outline.
     var isLocal: Bool
+    /// Tab group this page belongs to, if any.
+    var groupID: UUID?
 
     init(
         id: UUID = UUID(),
         urlString: String,
         title: String = "New Tab",
         isPinned: Bool = false,
-        isLocal: Bool = false
+        isLocal: Bool = false,
+        groupID: UUID? = nil
     ) {
         self.id = id
         self.urlString = urlString
         self.title = title
         self.isPinned = isPinned
         self.isLocal = isLocal
+        self.groupID = groupID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, urlString, title, isPinned, isLocal
+        case id, urlString, title, isPinned, isLocal, groupID
     }
 
     init(from decoder: Decoder) throws {
@@ -2677,6 +2937,7 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? "New Tab"
         isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         isLocal = try c.decodeIfPresent(Bool.self, forKey: .isLocal) ?? false
+        groupID = try c.decodeIfPresent(UUID.self, forKey: .groupID)
     }
 
     var displayTitle: String {
@@ -2705,6 +2966,7 @@ final class BrowserSessionController: ObservableObject {
     nonisolated static let blankURL = "about:blank"
 
     @Published var tabs: [BrowserTabItem]
+    @Published var tabGroups: [BrowserTabGroup]
     @Published var selectedTabID: UUID
     /// Tabs that have been shown. Other saved tabs stay in the tab bar and load when selected.
     @Published private(set) var loadedTabIDs: Set<UUID> = []
@@ -2716,6 +2978,7 @@ final class BrowserSessionController: ObservableObject {
 
     private enum Keys {
         static let tabs = "dagomail.browser.tabs"
+        static let tabGroups = "dagomail.browser.tabGroups"
         static let selected = "dagomail.browser.selectedTab"
         /// Migrates the old single-URL AppStorage key.
         static let legacyURL = "dagomail.browser.url"
@@ -2733,20 +2996,37 @@ final class BrowserSessionController: ObservableObject {
             loadedTabs = [BrowserTabItem(urlString: start)]
         }
 
+        let loadedGroups: [BrowserTabGroup]
+        if let data = defaults.data(forKey: Keys.tabGroups),
+           let decoded = try? JSONDecoder().decode([BrowserTabGroup].self, from: data) {
+            loadedGroups = decoded
+        } else {
+            loadedGroups = []
+        }
+        let knownGroupIDs = Set(loadedGroups.map(\.id))
+        var restoredTabs = loadedTabs
+        for index in restoredTabs.indices {
+            if let groupID = restoredTabs[index].groupID, !knownGroupIDs.contains(groupID) {
+                restoredTabs[index].groupID = nil
+            }
+        }
+
         let selected: UUID
         if let raw = defaults.string(forKey: Keys.selected),
            let id = UUID(uuidString: raw),
-           loadedTabs.contains(where: { $0.id == id }) {
+           restoredTabs.contains(where: { $0.id == id }) {
             selected = id
         } else {
-            selected = loadedTabs[0].id
+            selected = restoredTabs[0].id
         }
 
-        tabs = loadedTabs
+        tabs = Self.orderedTabs(restoredTabs)
+        tabGroups = loadedGroups
         selectedTabID = selected
         loadedTabIDs = [selected]
+        pruneEmptyTabGroups()
 
-        for tab in loadedTabs {
+        for tab in tabs {
             _ = bridge(for: tab.id)
         }
     }
@@ -2902,7 +3182,8 @@ final class BrowserSessionController: ObservableObject {
             urlString: source.urlString,
             title: source.title,
             isPinned: false,
-            isLocal: source.isLocal
+            isLocal: source.isLocal,
+            groupID: source.isPinned ? nil : source.groupID
         )
         let insertAt: Int
         if source.isPinned {
@@ -2911,6 +3192,7 @@ final class BrowserSessionController: ObservableObject {
             insertAt = index + 1
         }
         tabs.insert(copy, at: insertAt)
+        tabs = Self.orderedTabs(tabs)
         _ = bridge(for: copy.id)
         if select {
             loadedTabIDs.insert(copy.id)
@@ -2930,8 +3212,11 @@ final class BrowserSessionController: ObservableObject {
         }
         tabs.remove(at: index)
         tab.isPinned = pinned
+        // A group stays on one side of the tab bar, so pinning or unpinning leaves the group.
+        tab.groupID = nil
         tabs.insert(tab, at: 0)
         tabs = Self.orderedTabs(tabs)
+        pruneEmptyTabGroups()
         persist()
     }
 
@@ -2948,10 +3233,13 @@ final class BrowserSessionController: ObservableObject {
             if tab.isLocal {
                 tab.isPinned = false
             }
+            // Dropping onto a tab joins that tab's group, or leaves the group when the target has none.
+            tab.groupID = target.groupID
         } else {
             // Trailing drop (Create New Tab chip) → end of normal (non-local) strip.
             tab.isPinned = false
             tab.isLocal = false
+            tab.groupID = nil
         }
 
         let insertAt: Int
@@ -2964,6 +3252,10 @@ final class BrowserSessionController: ObservableObject {
         }
         tabs.insert(tab, at: min(insertAt, tabs.count))
         tabs = Self.orderedTabs(tabs)
+        if let groupID = tab.groupID, let groupIndex = tabGroups.firstIndex(where: { $0.id == groupID }) {
+            tabGroups[groupIndex].isCollapsed = false
+        }
+        pruneEmptyTabGroups()
         persist()
     }
 
@@ -2978,7 +3270,91 @@ final class BrowserSessionController: ObservableObject {
             selectedTabID = tabs[nextIndex].id
             loadedTabIDs.insert(selectedTabID)
         }
+        pruneEmptyTabGroups()
         persist()
+    }
+
+    func tabGroup(_ id: UUID) -> BrowserTabGroup? {
+        tabGroups.first { $0.id == id }
+    }
+
+    /// Puts `id` in a new tab group and returns that group's id.
+    @discardableResult
+    func createTabGroup(containing id: UUID) -> UUID? {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return nil }
+        let nextNumber = tabGroups.count + 1
+        let name = nextNumber == 1 ? "Tab Group" : "Tab Group \(nextNumber)"
+        let group = BrowserTabGroup(name: name, colorIndex: tabGroups.count)
+        tabGroups.append(group)
+        tabs[index].groupID = group.id
+        pruneEmptyTabGroups()
+        tabs = Self.orderedTabs(tabs)
+        persist()
+        return group.id
+    }
+
+    func addTab(_ id: UUID, toGroup groupID: UUID) {
+        guard tabGroups.contains(where: { $0.id == groupID }),
+              let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let members = tabs.filter { $0.groupID == groupID && $0.id != id }
+        var tab = tabs[index]
+        if let sample = members.first {
+            guard sample.isLocal == tab.isLocal, sample.isPinned == tab.isPinned else { return }
+        }
+        tabs.remove(at: index)
+        tab.groupID = groupID
+        if let last = tabs.lastIndex(where: { $0.groupID == groupID }) {
+            tabs.insert(tab, at: last + 1)
+        } else if let localStart = tabs.firstIndex(where: \.isLocal), !tab.isLocal {
+            tabs.insert(tab, at: localStart)
+        } else {
+            tabs.append(tab)
+        }
+        tabs = Self.orderedTabs(tabs)
+        if let groupIndex = tabGroups.firstIndex(where: { $0.id == groupID }) {
+            tabGroups[groupIndex].isCollapsed = false
+        }
+        pruneEmptyTabGroups()
+        persist()
+    }
+
+    func removeTabFromGroup(_ id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        tabs[index].groupID = nil
+        pruneEmptyTabGroups()
+        tabs = Self.orderedTabs(tabs)
+        persist()
+    }
+
+    func ungroupTabGroup(_ id: UUID) {
+        for index in tabs.indices where tabs[index].groupID == id {
+            tabs[index].groupID = nil
+        }
+        tabGroups.removeAll { $0.id == id }
+        tabs = Self.orderedTabs(tabs)
+        persist()
+    }
+
+    func renameTabGroup(_ id: UUID, name: String) {
+        guard let index = tabGroups.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        tabGroups[index].name = trimmed.isEmpty ? "Tab Group" : trimmed
+        persist()
+    }
+
+    func setTabGroupCollapsed(_ id: UUID, collapsed: Bool) {
+        guard let index = tabGroups.firstIndex(where: { $0.id == id }) else { return }
+        guard tabGroups[index].isCollapsed != collapsed else { return }
+        tabGroups[index].isCollapsed = collapsed
+        persist()
+    }
+
+    private func pruneEmptyTabGroups() {
+        let used = Set(tabs.compactMap(\.groupID))
+        let kept = tabGroups.filter { used.contains($0.id) }
+        if kept.count != tabGroups.count {
+            tabGroups = kept
+        }
     }
 
     /// Pinned (left) → normal → local saved pages (right).
@@ -2990,7 +3366,23 @@ final class BrowserSessionController: ObservableObject {
             copy.isPinned = false
             return copy
         }
-        return pinned + normal + local
+        return clusterGroupedTabs(pinned) + clusterGroupedTabs(normal) + clusterGroupedTabs(local)
+    }
+
+    /// Keeps tabs that share a group next to each other, at the first tab of that group.
+    private static func clusterGroupedTabs(_ tabs: [BrowserTabItem]) -> [BrowserTabItem] {
+        var result: [BrowserTabItem] = []
+        var emitted = Set<UUID>()
+        for tab in tabs {
+            if let groupID = tab.groupID {
+                if emitted.contains(groupID) { continue }
+                emitted.insert(groupID)
+                result.append(contentsOf: tabs.filter { $0.groupID == groupID })
+            } else {
+                result.append(tab)
+            }
+        }
+        return result
     }
 
     /// Backward-compatible name used by init migration.
@@ -3072,6 +3464,9 @@ final class BrowserSessionController: ObservableObject {
         let defaults = UserDefaults.standard
         if let data = try? JSONEncoder().encode(tabs) {
             defaults.set(data, forKey: Keys.tabs)
+        }
+        if let data = try? JSONEncoder().encode(tabGroups) {
+            defaults.set(data, forKey: Keys.tabGroups)
         }
         defaults.set(selectedTabID.uuidString, forKey: Keys.selected)
         if let active = activeTab {
