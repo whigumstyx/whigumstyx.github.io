@@ -226,6 +226,10 @@ struct PlacedImageBoard: View {
 
     private func cut(_ id: UUID) {
         copy(id)
+        delete(id)
+    }
+
+    private func delete(_ id: UUID) {
         images.removeAll { $0.id == id }
         if selectedID == id { selectedID = nil }
         onChange()
@@ -347,6 +351,9 @@ private struct PlacedImageEditor: View {
         Button("Copy", action: onCopy)
         Button("Paste", action: onPaste)
             .disabled(PlacedImageClipboard.item == nil)
+        Button("Delete", role: .destructive) {
+            delete(image.id)
+        }
         Divider()
         Button("Crop") {
             onSelect()

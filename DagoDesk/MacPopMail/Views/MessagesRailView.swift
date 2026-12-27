@@ -297,6 +297,48 @@ private struct MessageImageBoard: View {
             selectedID: $selectedID
         )
         .frame(width: width, height: height, alignment: .topLeading)
+        .onAppear { MessageImageDeleteMonitor.install() }
+        .onChange(of: selectedID) { _, id in
+            MessageImageDeleteMonitor.selectedID = id
+            MessageImageDeleteMonitor.deleteSelected = {
+                guard let id else { return }
+                var next = store.bubbles.first(where: { $0.id == bubbleID })?.images ?? images
+                next.removeAll { $0.id == id }
+                store.replaceBubbleImages(bubbleID: bubbleID, images: next)
+                selectedID = nil
+            }
+        }
+    }
+}
+
+/// Delete or Forward Delete removes the selected Messages image, unless the reply editor has the keyboard.
+@MainActor
+private enum MessageImageDeleteMonitor {
+    static var selectedID: UUID?
+    static var deleteSelected: (() -> Void)?
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 51 || event.keyCode == 117, !event.isARepeat else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                .subtracting([.capsLock, .numericPad, .function])
+            guard flags.isEmpty, NSApp.modalWindow == nil, selectedID != nil else { return event }
+            if textInputHasFocus() { return event }
+            deleteSelected?()
+            selectedID = nil
+            return nil
+        }
+    }
+
+    private static func textInputHasFocus() -> Bool {
+        var responder: NSResponder? = NSApp.keyWindow?.firstResponder
+        while let current = responder {
+            if current is NSTextView || current is NSTextField { return true }
+            responder = current.nextResponder
+        }
+        return false
     }
 }
 

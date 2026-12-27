@@ -45,6 +45,13 @@ struct WordProcessorView: View {
         .onAppear {
             OfficeSaveFolder.shared.restore()
             openPendingWord()
+            WordImageDeleteMonitor.session = session
+            WordImageDeleteMonitor.isActive = isWorkspaceVisible
+            WordImageDeleteMonitor.install()
+        }
+        .onChange(of: isWorkspaceVisible) { _, visible in
+            WordImageDeleteMonitor.session = session
+            WordImageDeleteMonitor.isActive = visible
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenWordFile)) { note in
             if openPendingWord() { return }
@@ -758,6 +765,14 @@ final class WordProcessorSession: ObservableObject {
         placeImage(at: url)
     }
 
+    func deleteSelectedImage() {
+        guard let id = selectedImageID else { return }
+        placedImages.removeAll { $0.id == id }
+        selectedImageID = nil
+        isDirty = true
+        applyImageWrap()
+    }
+
     func placeImage(at url: URL) {
         let origin = CGPoint(x: 36 + CGFloat(placedImages.count * 16), y: 36 + CGFloat(placedImages.count * 16))
         guard let item = PlacedImageItem.load(url: url, at: origin) else { return }
@@ -1121,6 +1136,37 @@ enum TextViewUndoCleanup {
     }
 }
 
+/// Clicking the document text clears the image selection, so Delete edits the text again.
+private final class WordBodyTextView: NSTextView {
+    weak var wordSession: WordProcessorSession?
+
+    override func mouseDown(with event: NSEvent) {
+        wordSession?.selectedImageID = nil
+        super.mouseDown(with: event)
+    }
+}
+
+/// Delete or Forward Delete removes the selected Word image.
+@MainActor
+private enum WordImageDeleteMonitor {
+    static weak var session: WordProcessorSession?
+    static var isActive = false
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard isActive, event.keyCode == 51 || event.keyCode == 117, !event.isARepeat else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                .subtracting([.capsLock, .numericPad, .function])
+            guard flags.isEmpty, NSApp.modalWindow == nil else { return event }
+            guard session?.selectedImageID != nil else { return event }
+            session?.deleteSelectedImage()
+            return nil
+        }
+    }
+}
+
 private struct WordTextView: NSViewRepresentable {
     @ObservedObject var session: WordProcessorSession
     var isActive: Bool
@@ -1136,7 +1182,8 @@ private struct WordTextView: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.drawsBackground = true
         scroll.backgroundColor = .white
-        let textView = NSTextView()
+        let textView = WordBodyTextView()
+        textView.wordSession = session
         textView.isRichText = true
         textView.allowsUndo = true
         textView.delegate = context.coordinator
@@ -1171,6 +1218,7 @@ private struct WordTextView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.session = session
+        (scroll.documentView as? WordBodyTextView)?.wordSession = session
         scroll.backgroundColor = .white
         scroll.isHidden = !isActive
         if let textView = scroll.documentView as? NSTextView {

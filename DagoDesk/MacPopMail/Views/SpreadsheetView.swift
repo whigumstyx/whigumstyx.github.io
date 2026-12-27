@@ -94,6 +94,12 @@ struct SpreadsheetView: View {
             leaveCellEditing()
             SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = isWorkspaceVisible
         }
+        .onChange(of: session.selectedImageID) { _, id in
+            guard id != nil else { return }
+            leaveCellEditing()
+            SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = false
+            SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = isWorkspaceVisible
+        }
         .onChange(of: session.rowCount) { oldCount, newCount in
             if newCount > oldCount {
                 gridGrowthScrollToken += 1
@@ -1376,8 +1382,16 @@ final class SpreadsheetSession: ObservableObject {
         return (rowIndex(atY: point.y), column)
     }
 
+    func deleteSelectedImage() {
+        guard let id = selectedImageID else { return }
+        placedImages.removeAll { $0.id == id }
+        selectedImageID = nil
+        isDirty = true
+    }
+
     func select(row: Int, column: Int) {
         commitFormula()
+        selectedImageID = nil
         selectionKind = .cell
         selectedRow = row
         selectedColumn = column
@@ -1389,6 +1403,7 @@ final class SpreadsheetSession: ObservableObject {
 
     func selectRow(_ row: Int) {
         commitFormula()
+        selectedImageID = nil
         selectionKind = .row
         selectedRow = row
         selectionEndRow = row
@@ -1406,6 +1421,7 @@ final class SpreadsheetSession: ObservableObject {
 
     func selectColumn(_ column: Int) {
         commitFormula()
+        selectedImageID = nil
         selectionKind = .column
         selectedColumn = column
         selectionEndColumn = column
@@ -4120,6 +4136,11 @@ private enum SpreadsheetRowDeleteMonitor {
                 default:
                     return event
                 }
+            }
+            if event.keyCode == 51 || event.keyCode == 117, !event.isARepeat, flags.isEmpty,
+               sheet.selectedImageID != nil, !isEditingCell, !formulaBarHasKeyboard() {
+                sheet.deleteSelectedImage()
+                return nil
             }
             if !gridOwnsKeyboard && (isEditingCell || textInputHasFocus()) { return event }
             if gridOwnsKeyboard && textInputHasFocus() && !isEditingCell {

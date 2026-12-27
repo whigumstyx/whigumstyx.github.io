@@ -179,7 +179,14 @@ struct PDFViewerPane: View {
             PDFPageDeleteMonitor.install()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailPDFDeletePage)) { _ in
-            guard isWorkspaceVisible, session.canDeletePage, !showTextSheet else { return }
+            guard isWorkspaceVisible, !showTextSheet else { return }
+            if let id = session.selectedImageID {
+                session.placedImages.removeAll { $0.id == id }
+                session.selectedImageID = nil
+                session.isDirty = true
+                return
+            }
+            guard session.canDeletePage else { return }
             pendingDeleteIndex = session.pageIndex
             confirmDeletePage = true
         }
@@ -1998,6 +2005,10 @@ private final class EditingPDFView: PDFView {
             return
         }
         if beginImageDrag(at: point) { return }
+        if session?.selectedImageID != nil {
+            session?.selectedImageID = nil
+            needsDisplay = true
+        }
         if beginNoteDrag(at: point) { return }
         switch session?.tool {
         case .text, .note:
@@ -2364,6 +2375,7 @@ private final class EditingPDFView: PDFView {
         addMenuItem(menu, "Cut") { [weak self] in self?.cutImage(id) }
         addMenuItem(menu, "Copy") { [weak self] in self?.copyImage(id) }
         addMenuItem(menu, "Paste", enabled: PlacedImageClipboard.item != nil) { [weak self] in self?.pasteImage() }
+        addMenuItem(menu, "Delete") { [weak self] in self?.deleteImage(id) }
         menu.addItem(.separator())
         addMenuItem(menu, "Crop") { [weak self] in
             self?.croppingImageID = id
@@ -2476,6 +2488,10 @@ private final class EditingPDFView: PDFView {
 
     private func cutImage(_ id: UUID) {
         copyImage(id)
+        deleteImage(id)
+    }
+
+    private func deleteImage(_ id: UUID) {
         session?.placedImages.removeAll { $0.id == id }
         if session?.selectedImageID == id { session?.selectedImageID = nil }
         session?.isDirty = true
