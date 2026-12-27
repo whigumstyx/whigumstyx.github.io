@@ -771,6 +771,7 @@ private struct NESWebView: NSViewRepresentable {
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
+        DDTextHighlight.prepare(config)
 
         let webView = NESDropWebView(frame: .zero, configuration: config)
         let host = NESDropHostView(webView: webView)

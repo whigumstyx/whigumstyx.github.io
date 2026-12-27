@@ -981,6 +981,7 @@ private struct AltirraWebView: NSViewRepresentable {
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
+        DDTextHighlight.prepare(config)
 
         let webView = AltirraDropWebView(frame: .zero, configuration: config)
         webView.onDropROMs = { [weak session] urls in

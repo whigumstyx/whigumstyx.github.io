@@ -3426,6 +3426,7 @@ private struct BrowserWebView: NSViewRepresentable {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.websiteDataStore = .default()
+        DDTextHighlight.prepare(config)
         BrowserPrivacy.applyTrackingRulesSync(to: config)
 
         let webView = WKWebView(frame: .zero, configuration: config)

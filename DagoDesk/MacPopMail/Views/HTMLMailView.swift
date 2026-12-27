@@ -71,6 +71,7 @@ struct HTMLMailView: NSViewRepresentable {
           img, video { max-width: 100%; height: auto; }
           table { max-width: 100%; }
           a { color: #0a84ff; }
+          ::selection { background: #1a6bf2; color: #ffffff; border-radius: 4px; }
         </style>
         </head>
         <body>\(html)</body>

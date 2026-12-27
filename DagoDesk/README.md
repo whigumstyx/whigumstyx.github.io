@@ -1,5 +1,7 @@
 # DagoDesk
 
+Selected text is highlighted in blue, the highlighted letters are white, and the highlight has rounded corners.
+
 A native **macOS** desktop app (Swift / SwiftUI) for mail and the rest of the desk, with:
 
 - **Password** accounts: POP3 or IMAP receive + SMTP send (TLS or STARTTLS)

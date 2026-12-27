@@ -1,5 +1,7 @@
 import AppKit
+import ObjectiveC
 import SwiftUI
+import WebKit
 
 final class DagoDeskAppDelegate: NSObject, NSApplicationDelegate {
     private var unreadBadgeObserver: NSObjectProtocol?
@@ -7,6 +9,7 @@ final class DagoDeskAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Do not set NSApp.applicationIconImage — that bypasses macOS Dock/Finder
         // squircle masking and shows a raw square. The asset-catalog AppIcon is enough.
+        DDTextHighlight.install()
 
         unreadBadgeObserver = NotificationCenter.default.addObserver(
             forName: .dagoMailUnreadInboxCountDidChange,
@@ -224,6 +227,113 @@ private struct DagoDeskViewCommands: Commands {
                 }
             }
             .pickerStyle(.inline)
+        }
+    }
+}
+
+/// Selected text is blue, the letters are white, and the highlight has rounded corners.
+enum DDTextHighlight {
+    static let blue = NSColor(calibratedRed: 0.10, green: 0.42, blue: 0.95, alpha: 1)
+    private static var installed = false
+    private static var styleScheduled = false
+    private static var lastStyle = Date.distantPast
+    private static var styledKey: UInt8 = 0
+
+    static let webSelectionScript = """
+    (function() {
+      if (document.getElementById('dd-text-highlight')) { return; }
+      var style = document.createElement('style');
+      style.id = 'dd-text-highlight';
+      style.textContent = '::selection{background:#1a6bf2;color:#ffffff;border-radius:4px;}';
+      (document.head || document.documentElement).appendChild(style);
+    })();
+    """
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        swizzleSelectionDrawing()
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
+            scheduleStyle()
+        }
+        center.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { _ in
+            scheduleStyle()
+        }
+        center.addObserver(forName: NSText.didBeginEditingNotification, object: nil, queue: .main) { note in
+            if let textView = note.object as? NSTextView {
+                style(textView)
+            } else if let field = note.object as? NSControl,
+                      let editor = field.currentEditor() as? NSTextView {
+                style(editor)
+            }
+            scheduleStyle()
+        }
+        scheduleStyle()
+    }
+
+    static func prepare(_ configuration: WKWebViewConfiguration) {
+        let script = WKUserScript(source: webSelectionScript, injectionTime: .atDocumentEnd, forMainFrameOnly: false)
+        configuration.userContentController.addUserScript(script)
+    }
+
+    private static func scheduleStyle() {
+        guard !styleScheduled else { return }
+        guard Date().timeIntervalSince(lastStyle) > 0.3 else { return }
+        styleScheduled = true
+        DispatchQueue.main.async {
+            styleScheduled = false
+            lastStyle = Date()
+            for window in NSApp.windows {
+                style(window.contentView)
+            }
+        }
+    }
+
+    private static func style(_ view: NSView?) {
+        guard let view else { return }
+        if let textView = view as? NSTextView {
+            style(textView)
+        }
+        if let field = view as? NSTextField, let editor = field.currentEditor() as? NSTextView {
+            style(editor)
+        }
+        for child in view.subviews {
+            style(child)
+        }
+    }
+
+    private static func style(_ textView: NSTextView) {
+        if objc_getAssociatedObject(textView, &styledKey) != nil { return }
+        textView.selectedTextAttributes = [
+            .backgroundColor: blue,
+            .foregroundColor: NSColor.white
+        ]
+        objc_setAssociatedObject(textView, &styledKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func swizzleSelectionDrawing() {
+        let original = #selector(NSLayoutManager.fillBackgroundRectArray(_:count:forCharacterRange:color:))
+        let replacement = #selector(NSLayoutManager.dd_fillBackgroundRectArray(_:count:forCharacterRange:color:))
+        guard let originalMethod = class_getInstanceMethod(NSLayoutManager.self, original),
+              let replacementMethod = class_getInstanceMethod(NSLayoutManager.self, replacement) else { return }
+        method_exchangeImplementations(originalMethod, replacementMethod)
+    }
+}
+
+extension NSLayoutManager {
+    /// Draws text highlight rectangles with rounded corners.
+    @objc func dd_fillBackgroundRectArray(
+        _ rectArray: UnsafePointer<NSRect>,
+        count rectCount: Int,
+        forCharacterRange charRange: NSRange,
+        color: NSColor
+    ) {
+        color.setFill()
+        for index in 0..<rectCount {
+            let rect = rectArray[index].insetBy(dx: -1, dy: 0)
+            let radius = min(4, max(rect.height / 2, 0))
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
         }
     }
 }

@@ -217,6 +217,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.websiteDataStore = .default()
         config.preferences.isElementFullscreenEnabled = true
+        DDTextHighlight.prepare(config)
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
