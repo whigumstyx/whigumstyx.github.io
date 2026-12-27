@@ -692,6 +692,7 @@ struct SpreadsheetView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .strokeBorder(Color.black.opacity(0.22), lineWidth: 1)
+                    .allowsHitTesting(false)
             )
             Button("Enter") { session.commitFormula() }
                 .buttonStyle(EmulatorBarButtonStyle())
@@ -2996,9 +2997,33 @@ private final class FormulaEditorTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = true
-        window?.makeFirstResponder(self)
+        SpreadsheetRowDeleteMonitor.focusFormulaBar()
         super.mouseDown(with: event)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted {
+            SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = true
+            SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = false
+        }
+        return accepted
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        SpreadsheetRowDeleteMonitor.formulaTextView = self
+        reportFormulaBarFrame()
+    }
+
+    override func layout() {
+        super.layout()
+        reportFormulaBarFrame()
+    }
+
+    private func reportFormulaBarFrame() {
+        guard let scroll = enclosingScrollView, scroll.window != nil else { return }
+        SpreadsheetRowDeleteMonitor.formulaBarFrameInWindow = scroll.convert(scroll.bounds, to: nil)
     }
 }
 
@@ -3034,37 +3059,57 @@ private struct FormulaTextView: NSViewRepresentable {
         textView.textContainerInset = NSSize(width: 4, height: 3)
         textView.isAutomaticQuoteSubstitutionEnabled = false
         scroll.documentView = textView
+        SpreadsheetRowDeleteMonitor.formulaTextView = textView
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        if scroll.window != nil {
+            SpreadsheetRowDeleteMonitor.formulaBarFrameInWindow = scroll.convert(scroll.bounds, to: nil)
+        }
         guard let textView = scroll.documentView as? NSTextView else { return }
-        let signature = text + highlights.map { "\($0.range.location):\($0.range.length):\($0.colorIndex)" }.joined(separator: ",")
+        SpreadsheetRowDeleteMonitor.formulaTextView = textView as? FormulaEditorTextView
+        let highlightSignature = highlights.map { "\($0.range.location):\($0.range.length):\($0.colorIndex)" }.joined(separator: ",")
+        let signature = text + highlightSignature
         if context.coordinator.lastSignature != signature {
             context.coordinator.lastSignature = signature
             let selected = textView.selectedRange()
-            let attributed = NSMutableAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: NSColor.black
-            ])
-            for highlight in highlights where NSMaxRange(highlight.range) <= attributed.length {
-                attributed.addAttribute(
-                    .foregroundColor,
-                    value: NSColor(SpreadsheetSession.formulaColor(highlight.colorIndex)),
-                    range: highlight.range
-                )
+            let typingHere = textView.window?.firstResponder === textView && textView.string == text
+            if !typingHere {
+                let attributed = NSMutableAttributedString(string: text, attributes: [
+                    .font: NSFont.systemFont(ofSize: 13),
+                    .foregroundColor: NSColor.black
+                ])
+                for highlight in highlights where NSMaxRange(highlight.range) <= attributed.length {
+                    attributed.addAttribute(
+                        .foregroundColor,
+                        value: NSColor(SpreadsheetSession.formulaColor(highlight.colorIndex)),
+                        range: highlight.range
+                    )
+                }
+                textView.textStorage?.setAttributedString(attributed)
+                let limit = (text as NSString).length
+                let location = min(selected.location, limit)
+                let length = min(selected.length, limit - location)
+                textView.setSelectedRange(NSRange(location: location, length: length))
+            } else if let storage = textView.textStorage {
+                let full = NSRange(location: 0, length: storage.length)
+                storage.beginEditing()
+                storage.addAttribute(.foregroundColor, value: NSColor.black, range: full)
+                for highlight in highlights where NSMaxRange(highlight.range) <= storage.length {
+                    storage.addAttribute(
+                        .foregroundColor,
+                        value: NSColor(SpreadsheetSession.formulaColor(highlight.colorIndex)),
+                        range: highlight.range
+                    )
+                }
+                storage.endEditing()
             }
-            textView.textStorage?.setAttributedString(attributed)
-            let limit = (text as NSString).length
-            let location = min(selected.location, limit)
-            let length = min(selected.length, limit - location)
-            textView.setSelectedRange(NSRange(location: location, length: length))
         }
         if context.coordinator.lastFocusToken != focusToken {
             context.coordinator.lastFocusToken = focusToken
-            SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = true
-            textView.window?.makeFirstResponder(textView)
+            SpreadsheetRowDeleteMonitor.focusFormulaBar()
         }
     }
 
@@ -3846,15 +3891,28 @@ private enum SpreadsheetRowDeleteMonitor {
     /// True while the grid should receive arrows and typing, even if a search field took focus again.
     static var gridOwnsKeyboard = false
     static var gridFrameInWindow = CGRect.null
+    static var formulaBarFrameInWindow = CGRect.null
+    static weak var formulaTextView: FormulaEditorTextView?
     private static var monitor: Any?
     private static var mouseMonitor: Any?
+
+    static func focusFormulaBar() {
+        formulaBarWantsFocus = true
+        gridOwnsKeyboard = false
+        guard let textView = formulaTextView, let window = textView.window else { return }
+        if window.firstResponder !== textView {
+            window.makeFirstResponder(textView)
+        }
+    }
 
     static func install() {
         if mouseMonitor == nil {
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
                 guard spreadsheetIsShowing() else { return event }
                 let point = event.locationInWindow
-                if !gridFrameInWindow.isNull, gridFrameInWindow.contains(point) {
+                if !formulaBarFrameInWindow.isNull, formulaBarFrameInWindow.contains(point) {
+                    focusFormulaBar()
+                } else if !gridFrameInWindow.isNull, gridFrameInWindow.contains(point) {
                     gridOwnsKeyboard = true
                     formulaBarWantsFocus = false
                 } else {
@@ -3873,7 +3931,10 @@ private enum SpreadsheetRowDeleteMonitor {
             if let move = arrowMove(event.keyCode), flags.subtracting(.shift).isEmpty {
                 // Arrow keys move the selected cell. The formula bar, Find field, and search fields
                 // keep the key only while the grid does not own the keyboard.
-                if formulaBarWantsFocus { return event }
+                if formulaBarHasKeyboard() {
+                    focusFormulaBar()
+                    return event
+                }
                 if !gridOwnsKeyboard && textInputHasFocus() { return event }
                 if !gridOwnsKeyboard && isEditingCell { return event }
                 if sheet.selectionKind != .cell {
@@ -3887,7 +3948,10 @@ private enum SpreadsheetRowDeleteMonitor {
                 )
                 return nil
             }
-            if formulaBarWantsFocus { return event }
+            if formulaBarHasKeyboard() {
+                focusFormulaBar()
+                return event
+            }
             if flags.contains(.command) {
                 if isEditingCell { return event }
                 if !gridOwnsKeyboard && textInputHasFocus() { return event }
@@ -3990,7 +4054,12 @@ private enum SpreadsheetRowDeleteMonitor {
 
     private static func textInputHasFocus() -> Bool {
         guard let responder = NSApp.keyWindow?.firstResponder else { return false }
-        if responder is FormulaEditorTextView { return formulaBarWantsFocus }
+        if responder is FormulaEditorTextView { return formulaBarHasKeyboard() }
         return responder is NSTextView || responder is NSTextField
+    }
+
+    private static func formulaBarHasKeyboard() -> Bool {
+        if formulaBarWantsFocus { return true }
+        return NSApp.keyWindow?.firstResponder is FormulaEditorTextView
     }
 }
