@@ -23,7 +23,7 @@ struct SpreadsheetView: View {
     @State private var dropColumn: Int?
     @State private var renamingSheetID: UUID?
     @State private var sheetNameDraft = ""
-    @State private var selectionScrollToken = 0
+    @State private var gridGrowthScrollToken = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,13 +92,16 @@ struct SpreadsheetView: View {
         .onChange(of: session.selectedSheetID) { _, _ in
             leaveCellEditing()
             SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = isWorkspaceVisible
-            selectionScrollToken += 1
         }
-        .onChange(of: session.rowCount) { _, _ in
-            selectionScrollToken += 1
+        .onChange(of: session.rowCount) { oldCount, newCount in
+            if newCount > oldCount {
+                gridGrowthScrollToken += 1
+            }
         }
-        .onChange(of: session.columnCount) { _, _ in
-            selectionScrollToken += 1
+        .onChange(of: session.columnCount) { oldCount, newCount in
+            if newCount > oldCount {
+                gridGrowthScrollToken += 1
+            }
         }
         .onChange(of: showFind) { _, showing in
             if showing {
@@ -154,7 +157,6 @@ struct SpreadsheetView: View {
             let rowDelta = Self.noteInt(note, "row")
             let columnDelta = Self.noteInt(note, "column")
             session.moveSelection(rowDelta: rowDelta, columnDelta: columnDelta)
-            selectionScrollToken += 1
             leaveCellEditing()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailBeginSheetEdit)) { note in
@@ -496,14 +498,8 @@ struct SpreadsheetView: View {
             TextField("Find", text: $findText)
                 .textFieldStyle(.roundedBorder)
                 .focused($findFieldFocused)
-                .onSubmit {
-                    session.find(findText)
-                    selectionScrollToken += 1
-                }
-            Button("Find") {
-                session.find(findText)
-                selectionScrollToken += 1
-            }
+                .onSubmit { session.find(findText) }
+            Button("Find") { session.find(findText) }
             Button("Done") { showFind = false }
             Spacer(minLength: 0)
         }
@@ -616,46 +612,39 @@ struct SpreadsheetView: View {
 
     private var grid: some View {
         GeometryReader { geo in
-            ScrollViewReader { proxy in
-                ScrollView([.horizontal, .vertical]) {
-                    VStack(alignment: .leading, spacing: 0) {
+            ScrollView([.horizontal, .vertical]) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) {
+                        headerCell("", width: 42, selected: false)
+                        ForEach(0..<session.columnCount, id: \.self) { column in
+                            columnHeader(column)
+                        }
+                    }
+                    ForEach(0..<session.rowCount, id: \.self) { row in
                         HStack(spacing: 0) {
-                            headerCell("", width: 42, selected: false)
+                            rowHeader(row)
                             ForEach(0..<session.columnCount, id: \.self) { column in
-                                columnHeader(column)
-                            }
-                        }
-                        ForEach(0..<session.rowCount, id: \.self) { row in
-                            HStack(spacing: 0) {
-                                rowHeader(row)
-                                ForEach(0..<session.columnCount, id: \.self) { column in
-                                    cell(row: row, column: column)
-                                        .id(Self.cellScrollID(row: row, column: column))
-                                }
+                                cell(row: row, column: column)
                             }
                         }
                     }
-                    .coordinateSpace(name: "sheetGrid")
-                    .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
                 }
-                .defaultScrollAnchor(.topLeading)
-                .onChange(of: selectionScrollToken) { _, _ in
-                    let id = Self.cellScrollID(row: session.selectedRow, column: session.selectedColumn)
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(id, anchor: .center)
-                        DispatchQueue.main.async {
-                            proxy.scrollTo(id, anchor: .center)
-                        }
-                    }
+                .coordinateSpace(name: "sheetGrid")
+                .background {
+                    SheetGridGrowthScroller(
+                        token: gridGrowthScrollToken,
+                        row: session.selectedRow,
+                        column: session.selectedColumn,
+                        rowHeights: (0..<session.rowCount).map { session.rowHeight($0) },
+                        columnWidths: (0..<session.columnCount).map { session.columnWidth($0) }
+                    )
                 }
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
             }
+            .defaultScrollAnchor(.topLeading)
         }
         .background(Color.white)
         .background(SheetGridFrameReader())
-    }
-
-    private static func cellScrollID(row: Int, column: Int) -> String {
-        "sheet-cell-\(row)-\(column)"
     }
 
     private func headerCell(_ title: String, width: CGFloat, height: CGFloat = 24, selected: Bool = false) -> some View {
@@ -891,7 +880,6 @@ struct SpreadsheetView: View {
 
     private func moveEditedSelection(rowDelta: Int, columnDelta: Int) {
         session.moveSelection(rowDelta: rowDelta, columnDelta: columnDelta)
-        selectionScrollToken += 1
         leaveCellEditing()
     }
 
@@ -2794,6 +2782,86 @@ struct FormulaReference {
     func contains(row: Int, column: Int) -> Bool {
         row >= min(start.row, end.row) && row <= max(start.row, end.row)
             && column >= min(start.column, end.column) && column <= max(start.column, end.column)
+    }
+}
+
+/// Scrolls the grid so a newly added row or column stays in view.
+private struct SheetGridGrowthScroller: NSViewRepresentable {
+    var token: Int
+    var row: Int
+    var column: Int
+    var rowHeights: [CGFloat]
+    var columnWidths: [CGFloat]
+
+    func makeNSView(context: Context) -> SheetGridGrowthScrollView {
+        let view = SheetGridGrowthScrollView()
+        view.isFlipped = true
+        return view
+    }
+
+    func updateNSView(_ nsView: SheetGridGrowthScrollView, context: Context) {
+        nsView.scrollToken = token
+        nsView.row = row
+        nsView.column = column
+        nsView.rowHeights = rowHeights
+        nsView.columnWidths = columnWidths
+        nsView.scrollIntoViewIfNeeded()
+    }
+}
+
+private final class SheetGridGrowthScrollView: NSView {
+    override var isFlipped: Bool {
+        get { true }
+        set { }
+    }
+
+    var scrollToken = 0
+    var row = 0
+    var column = 0
+    var rowHeights: [CGFloat] = []
+    var columnWidths: [CGFloat] = []
+    private var handledToken = 0
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        scrollIntoViewIfNeeded()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        scrollIntoViewIfNeeded()
+    }
+
+    func scrollIntoViewIfNeeded() {
+        guard scrollToken > handledToken else { return }
+        guard window != nil, enclosingScrollView?.documentView != nil else { return }
+        guard row < rowHeights.count, column < columnWidths.count else { return }
+        handledToken = scrollToken
+        scrollCellIntoView()
+        // The scroll view can learn the taller or wider grid after this pass.
+        DispatchQueue.main.async { [weak self] in
+            self?.scrollCellIntoView()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.scrollCellIntoView()
+        }
+    }
+
+    private func scrollCellIntoView() {
+        guard row < rowHeights.count, column < columnWidths.count else { return }
+        guard let scrollView = enclosingScrollView, let document = scrollView.documentView else { return }
+        var x: CGFloat = 42
+        for index in 0..<column {
+            x += columnWidths[index]
+        }
+        var y: CGFloat = 24
+        for index in 0..<row {
+            y += rowHeights[index]
+        }
+        let cell = CGRect(x: x, y: y, width: columnWidths[column], height: rowHeights[row]).insetBy(dx: -18, dy: -18)
+        document.scrollToVisible(convert(cell, to: document))
     }
 }
 
