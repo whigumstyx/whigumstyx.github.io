@@ -332,31 +332,35 @@ struct GameLibrarySidebar: View {
             if visibleGames.isEmpty {
                 Spacer(minLength: 0)
             } else {
-                List(visibleGames) { game in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(game.name)
-                            .font(appearance.uiFont)
-                            .lineLimit(1)
-                            .help(game.name)
-                        Text(game.detail)
-                            .font(appearance.uiFontCaption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(
-                        TapGesture(count: 2).onEnded {
-                            onOpen(game.url)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(visibleGames) { game in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(game.name)
+                                    .font(appearance.uiFont)
+                                    .lineLimit(1)
+                                    .help(game.name)
+                                Text(game.detail)
+                                    .font(appearance.uiFontCaption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) {
+                                onOpen(game.url)
+                            }
+                            .onDrag {
+                                EmulatorROMDrop.itemProvider(for: game.url)
+                            }
+                            .help("Drag \(game.name) onto the emulator, or double-click to open it")
                         }
-                    )
-                    .onDrag {
-                        NSItemProvider(contentsOf: game.url) ?? NSItemProvider(object: game.url as NSURL)
                     }
-                    .help(game.name)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
                 }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
             }
         }
         .frame(width: displayedWidth)

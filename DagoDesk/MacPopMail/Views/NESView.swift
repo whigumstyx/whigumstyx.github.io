@@ -24,6 +24,30 @@ struct NESView: View {
             emulatorColumn
         }
         .background(appearance.windowBackground)
+        .overlay {
+            EmulatorROMDropCatcher(
+                isEnabled: isWorkspaceVisible,
+                onTargeted: { session.screenDropTargeted = $0 },
+                onDrop: { urls in
+                    guard let url = urls.first else { return }
+                    session.openROM(at: url)
+                }
+            )
+        }
+        .overlay {
+            if session.screenDropTargeted {
+                ZStack {
+                    Color.black.opacity(0.45)
+                    Text("Drop the ROM to open it")
+                        .font(appearance.uiFontHeadline)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.black.opacity(0.55))
+                }
+                .allowsHitTesting(false)
+            }
+        }
         .onAppear {
             session.start()
             library.refresh()
@@ -614,28 +638,7 @@ private enum NESLocalFileDrop {
     }
 
     static func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
-        var urls: [URL] = []
-        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
-        if let read = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] {
-            urls.append(contentsOf: read.filter(\.isFileURL))
-        }
-        if urls.isEmpty,
-           let names = pasteboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] {
-            urls.append(contentsOf: names.map { URL(fileURLWithPath: $0) })
-        }
-        if urls.isEmpty {
-            for item in pasteboard.pasteboardItems ?? [] {
-                let raw = item.string(forType: .fileURL)
-                    ?? item.string(forType: NSPasteboard.PasteboardType("public.file-url"))
-                    ?? item.string(forType: .URL)
-                guard let raw, let url = URL(string: raw), url.isFileURL else { continue }
-                urls.append(url)
-            }
-        }
-        var seen = Set<String>()
-        return urls.filter { url in
-            seen.insert(url.standardizedFileURL.path).inserted
-        }
+        EmulatorROMDrop.fileURLs(from: pasteboard)
     }
 }
 

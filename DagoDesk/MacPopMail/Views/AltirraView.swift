@@ -25,6 +25,21 @@ struct AltirraView: View {
             emulatorColumn
         }
         .background(appearance.windowBackground)
+        .overlay {
+            EmulatorROMDropCatcher(
+                isEnabled: isWorkspaceVisible,
+                onTargeted: { session.screenDropTargeted = $0 },
+                onDrop: { urls in
+                    guard let url = urls.first else { return }
+                    session.openROM(at: url)
+                }
+            )
+        }
+        .overlay {
+            if session.screenDropTargeted {
+                dropHighlight("Drop the ROM to open it")
+            }
+        }
         .onAppear {
             session.start()
             library.refresh()
@@ -903,24 +918,29 @@ private final class AltirraDropWebView: WKWebView {
 
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes(EmulatorROMDrop.draggedTypes)
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes(EmulatorROMDrop.draggedTypes)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        registerForDraggedTypes(EmulatorROMDrop.draggedTypes)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let accepted = !fileURLs(from: sender).isEmpty
+        let accepted = EmulatorROMDrop.canAccept(sender.draggingPasteboard)
         onDropTargeted?(accepted)
         return accepted ? .copy : []
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        fileURLs(from: sender).isEmpty ? [] : .copy
+        EmulatorROMDrop.canAccept(sender.draggingPasteboard) ? .copy : []
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -940,8 +960,7 @@ private final class AltirraDropWebView: WKWebView {
     }
 
     private func fileURLs(from sender: NSDraggingInfo) -> [URL] {
-        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
-        return sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+        EmulatorROMDrop.fileURLs(from: sender.draggingPasteboard)
     }
 }
 
