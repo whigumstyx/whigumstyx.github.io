@@ -1433,12 +1433,14 @@ struct BrowserView: View {
         return HStack(alignment: .top, spacing: 8) {
             ForEach(buttonBars.visibleIDs(bar: "browser.nav", entries: Self.browserNavEntries).filter { Self.browserLeadingIDs.contains($0) }, id: \.self) { id in
                 browserNavButton(id, bridge: bridge)
+                    .buttonBarDragReorder(bar: "browser.nav", id: id, entries: Self.browserNavEntries)
             }
 
             addressField(bridge: bridge)
 
             ForEach(buttonBars.visibleIDs(bar: "browser.nav", entries: Self.browserNavEntries).filter { Self.browserTrailingIDs.contains($0) }, id: \.self) { id in
                 browserNavButton(id, bridge: bridge)
+                    .buttonBarDragReorder(bar: "browser.nav", id: id, entries: Self.browserNavEntries)
             }
 
             if bridge.isLoading {

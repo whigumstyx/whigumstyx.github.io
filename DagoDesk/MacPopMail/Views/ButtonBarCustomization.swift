@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// One button, menu, or picker that can be shown, hidden, or moved on a button bar.
@@ -52,6 +53,28 @@ final class ButtonBarLayout: ObservableObject {
         revision += 1
     }
 
+    /// Moves `id` to the place of `targetID`.
+    func move(id: String, onto targetID: String, bar: String, entries: [ButtonBarEntry]) {
+        guard id != targetID else { return }
+        var ids = orderedIDs(bar: bar, entries: entries)
+        guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: targetID) else { return }
+        ids.remove(at: from)
+        ids.insert(id, at: min(to, ids.count))
+        UserDefaults.standard.set(ids, forKey: orderKey(bar))
+        revision += 1
+    }
+
+    static func dragPayload(bar: String, id: String) -> String {
+        "dagodesk.buttonbar:\(bar):\(id)"
+    }
+
+    static func draggedID(from payload: String, bar: String) -> String? {
+        let prefix = "dagodesk.buttonbar:\(bar):"
+        guard payload.hasPrefix(prefix) else { return nil }
+        let id = String(payload.dropFirst(prefix.count))
+        return id.isEmpty ? nil : id
+    }
+
     func reset(bar: String) {
         UserDefaults.standard.removeObject(forKey: orderKey(bar))
         UserDefaults.standard.removeObject(forKey: hiddenKey(bar))
@@ -94,6 +117,7 @@ struct ButtonBarItems<Content: View>: View {
                     Divider().frame(height: 22)
                 }
                 content(id)
+                    .buttonBarDragReorder(bar: bar, id: id, entries: entries)
             }
         }
     }
@@ -141,7 +165,7 @@ struct ButtonBarCustomizeSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Customize \(title)")
                 .font(.headline)
-            Text("Turn a button off to hide it. Use the arrows to change the order.")
+            Text("Turn a button off to hide it. Drag a button, or use the arrows, to change the order.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             ScrollView {
@@ -166,6 +190,7 @@ struct ButtonBarCustomizeSheet: View {
                             }
                             .help("Move down")
                         }
+                        .buttonBarDragReorder(bar: bar, id: entry.id, entries: entries)
                     }
                 }
             }
@@ -179,5 +204,45 @@ struct ButtonBarCustomizeSheet: View {
         }
         .padding(20)
         .frame(minWidth: 360, minHeight: 420)
+    }
+}
+
+/// Drag a button on its bar, or in the customize list, to change the order.
+private struct ButtonBarDragReorderModifier: ViewModifier {
+    var bar: String
+    var id: String
+    var entries: [ButtonBarEntry]
+
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if targeted {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onDrag {
+                NSItemProvider(object: ButtonBarLayout.dragPayload(bar: bar, id: id) as NSString)
+            }
+            .onDrop(of: [.text], isTargeted: $targeted) { providers in
+                guard let provider = providers.first else { return false }
+                provider.loadObject(ofClass: NSString.self) { object, _ in
+                    guard let payload = object as? String,
+                          let dragged = ButtonBarLayout.draggedID(from: payload, bar: bar) else { return }
+                    DispatchQueue.main.async {
+                        ButtonBarLayout.shared.move(id: dragged, onto: id, bar: bar, entries: entries)
+                    }
+                }
+                return true
+            }
+    }
+}
+
+extension View {
+    func buttonBarDragReorder(bar: String, id: String, entries: [ButtonBarEntry]) -> some View {
+        modifier(ButtonBarDragReorderModifier(bar: bar, id: id, entries: entries))
     }
 }
