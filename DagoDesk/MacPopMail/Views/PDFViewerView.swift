@@ -2029,6 +2029,17 @@ private final class EditingPDFView: PDFView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         refreshPageCornerMasks()
+        drawPlacedImages()
+        guard session?.tool == .draw, inkPoints.count > 1, let inkPage else { return }
+        let path = NSBezierPath()
+        path.lineWidth = 2
+        NSColor.systemBlue.setStroke()
+        let start = convert(inkPoints[0], from: inkPage)
+        path.move(to: start)
+        for point in inkPoints.dropFirst() {
+            path.line(to: convert(point, from: inkPage))
+        }
+        path.stroke()
     }
 
     func refreshPageCornerMasks() {
@@ -2156,21 +2167,6 @@ private final class EditingPDFView: PDFView {
         default:
             super.mouseUp(with: event)
         }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        drawPlacedImages()
-        guard session?.tool == .draw, inkPoints.count > 1, let inkPage else { return }
-        let path = NSBezierPath()
-        path.lineWidth = 2
-        NSColor.systemBlue.setStroke()
-        let start = convert(inkPoints[0], from: inkPage)
-        path.move(to: start)
-        for point in inkPoints.dropFirst() {
-            path.line(to: convert(point, from: inkPage))
-        }
-        path.stroke()
     }
 
     private func finishInk() {
