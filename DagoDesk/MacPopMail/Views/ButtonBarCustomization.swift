@@ -91,7 +91,7 @@ struct ButtonBarItems<Content: View>: View {
         HStack(spacing: spacing) {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 if showsDividers, index > 0, group(of: id) != group(of: ids[index - 1]) {
-                    Divider().frame(height: 18)
+                    Divider().frame(height: 22)
                 }
                 content(id)
             }

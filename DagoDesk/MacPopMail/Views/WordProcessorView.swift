@@ -175,7 +175,7 @@ struct WordProcessorView: View {
                 wordToolButton(id)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.vertical, 6)
         }
         .customizableButtonBar("word.tools", title: "Word Toolbar", entries: Self.toolBarEntries)
     }
@@ -235,7 +235,7 @@ struct WordProcessorView: View {
                 wordFormatButton(id)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.vertical, 6)
         }
         .customizableButtonBar("word.format", title: "Word Format Buttons", entries: Self.formatBarEntries)
     }
@@ -250,7 +250,8 @@ struct WordProcessorView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 120)
+            .frame(width: 132)
+            .controlSize(.large)
             .onChange(of: session.styleName) { _, name in session.applyStyle(name) }
             .help("Paragraph style")
         case "font":
@@ -260,7 +261,8 @@ struct WordProcessorView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 140)
+            .frame(width: 152)
+            .controlSize(.large)
             .onChange(of: session.fontName) { _, name in session.applyFont(name) }
             .help("Font")
         case "size":
@@ -270,7 +272,8 @@ struct WordProcessorView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 72)
+            .frame(width: 80)
+            .controlSize(.large)
             .onChange(of: session.fontSize) { _, size in session.applyFontSize(size) }
             .help("Font size")
         case "bold": toolButton("bold", "Bold") { session.toggleTrait(.boldFontMask) }
@@ -322,7 +325,8 @@ struct WordProcessorView: View {
                 Text("2.0").tag(2.0)
             }
             .labelsHidden()
-            .frame(width: 64)
+            .frame(width: 72)
+            .controlSize(.large)
             .onChange(of: session.lineSpacing) { _, spacing in session.applyLineSpacing(spacing) }
             .help("Line spacing")
         default: EmptyView()
@@ -343,8 +347,8 @@ struct WordProcessorView: View {
     private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: image)
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 26, height: 24)
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 32, height: 30)
                 .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
         .buttonStyle(OfficeToolbarButtonStyle())
@@ -376,9 +380,9 @@ struct WordProcessorView: View {
                 Image(systemName: systemImage)
                 Text(title)
             }
-            .font(.system(size: 11, weight: .semibold))
-            .padding(.horizontal, 6)
-            .frame(height: 24)
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 8)
+            .frame(height: 30)
         }
         .menuStyle(.button)
         .buttonStyle(OfficeToolbarButtonStyle())

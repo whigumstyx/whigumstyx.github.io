@@ -447,7 +447,7 @@ struct SpreadsheetView: View {
                 spreadsheetToolButton(id)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.vertical, 6)
         }
         .customizableButtonBar("spreadsheet.tools", title: "Spreadsheet Toolbar", entries: Self.toolBarEntries)
     }
@@ -515,7 +515,7 @@ struct SpreadsheetView: View {
                 spreadsheetFormatButton(id)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.vertical, 6)
         }
         .customizableButtonBar("spreadsheet.format", title: "Spreadsheet Format Buttons", entries: Self.formatBarEntries)
     }
@@ -530,7 +530,8 @@ struct SpreadsheetView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 120)
+            .frame(width: 132)
+            .controlSize(.large)
             .help("Cell style")
         case "font":
             Picker("Font", selection: fontNameBinding) {
@@ -539,7 +540,8 @@ struct SpreadsheetView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 140)
+            .frame(width: 152)
+            .controlSize(.large)
             .help("Font")
         case "size":
             Picker("Size", selection: fontSizeBinding) {
@@ -548,7 +550,8 @@ struct SpreadsheetView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 72)
+            .frame(width: 80)
+            .controlSize(.large)
             .help("Font size")
         case "bold": toolButton("bold", "Bold", active: session.selectedStyle.bold) { session.toggleBold() }
         case "italic": toolButton("italic", "Italic", active: session.selectedStyle.italic) { session.toggleItalic() }
@@ -604,8 +607,8 @@ struct SpreadsheetView: View {
     private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: image)
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 26, height: 24)
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 32, height: 30)
                 .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
         .buttonStyle(OfficeToolbarButtonStyle())
@@ -1013,9 +1016,9 @@ struct SpreadsheetView: View {
                 Image(systemName: systemImage)
                 Text(title)
             }
-            .font(.system(size: 11, weight: .semibold))
-            .padding(.horizontal, 6)
-            .frame(height: 24)
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 8)
+            .frame(height: 30)
         }
         .menuStyle(.button)
         .buttonStyle(OfficeToolbarButtonStyle())
