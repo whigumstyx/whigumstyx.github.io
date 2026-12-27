@@ -99,11 +99,11 @@ private struct KeptAliveWorkspace<Content: View>: View, Equatable {
 }
 
 /// Built-in workspace or a user-pinned website top tab.
-private enum ChromeTabColorTarget: String, Identifiable {
-    case active
-    case inactive
+private struct ChromeTabColorEdit: Identifiable {
+    var tab: ChromeTabItem
+    var active: Bool
 
-    var id: String { rawValue }
+    var id: String { tab.storageToken + (active ? ".active" : ".inactive") }
 }
 
 private enum ChromeTabItem: Identifiable, Hashable {
@@ -166,7 +166,7 @@ struct ContentView: View {
     @State private var workspaceTabDropAtEnd = false
     @State private var renameChromeTab: ChromeTabItem?
     @State private var renameChromeTabText = ""
-    @State private var chromeTabColorTarget: ChromeTabColorTarget?
+    @State private var chromeTabColorEdit: ChromeTabColorEdit?
     /// Auto Get Mail interval in minutes (`0` = manually only). See Get Mail toolbar menu.
     @AppStorage(GetMailMenuContent.storageKey) private var mailCheckIntervalMinutes = 0
     /// Mailbox / inbox / Weather-Games column widths (restored after relaunch).
@@ -386,8 +386,8 @@ struct ContentView: View {
             .sheet(item: $renameChromeTab) { tab in
                 chromeTabRenameSheet(for: tab)
             }
-            .sheet(item: $chromeTabColorTarget) { target in
-                chromeTabColorSheet(for: target)
+            .sheet(item: $chromeTabColorEdit) { edit in
+                chromeTabColorSheet(for: edit)
             }
     }
 
@@ -480,6 +480,7 @@ struct ContentView: View {
 
     private func handleAppear() {
         store.loadIfNeeded()
+        appearance.adoptSharedWorkspaceTabColors(for: orderedChromeTabs.map(\.storageToken))
         Self.restoreChromeIfNeeded(workspaceRaw: $workspaceRaw)
         if store.selectedMessageIDs.isEmpty,
            let first = store.messages(in: folder).first?.id {
@@ -829,7 +830,7 @@ struct ContentView: View {
                 return appearance.mailboxIconColor.opacity(0.22)
             }
             if active {
-                if let custom = appearance.workspaceTabActiveFill {
+                if let custom = appearance.workspaceTabActiveFill(for: tab.storageToken) {
                     return custom
                 }
                 return appearance.mailboxIconColor.opacity(
@@ -840,7 +841,7 @@ struct ContentView: View {
                         : 0.78
                 )
             }
-            if let custom = appearance.workspaceTabInactiveFill {
+            if let custom = appearance.workspaceTabInactiveFill(for: tab.storageToken) {
                 return custom
             }
             return Color.primary.opacity(0.1)
@@ -898,15 +899,14 @@ struct ContentView: View {
             }
             Divider()
             Button("Active Tab Color…") {
-                chromeTabColorTarget = .active
+                chromeTabColorEdit = ChromeTabColorEdit(tab: tab, active: true)
             }
             Button("Inactive Tab Color…") {
-                chromeTabColorTarget = .inactive
+                chromeTabColorEdit = ChromeTabColorEdit(tab: tab, active: false)
             }
-            if appearance.hasCustomWorkspaceTabColors {
+            if appearance.hasCustomWorkspaceTabColors(for: tab.storageToken) {
                 Button("Reset Tab Colors") {
-                    appearance.workspaceTabActiveColorRGB = -1
-                    appearance.workspaceTabInactiveColorRGB = -1
+                    appearance.resetWorkspaceTabColors(for: tab.storageToken)
                 }
             }
             if case .website(let id) = tab {
@@ -1042,28 +1042,24 @@ struct ContentView: View {
         }
     }
 
-    private func chromeTabColorSheet(for target: ChromeTabColorTarget) -> some View {
-        let selected = target == .active ? appearance.workspaceTabActiveColorRGB : appearance.workspaceTabInactiveColorRGB
+    private func chromeTabColorSheet(for edit: ChromeTabColorEdit) -> some View {
+        let selected = appearance.workspaceTabColorRGB(for: edit.tab.storageToken, active: edit.active)
         return VStack(alignment: .leading, spacing: 16) {
-            Text(target == .active ? "Active Tab Color" : "Inactive Tab Color")
+            Text(edit.active ? "Active Tab Color" : "Inactive Tab Color")
                 .font(.headline)
             Text("Standard")
                 .font(.subheadline.weight(.semibold))
-            chromeTabSwatchRow(AppearanceSettings.workspaceTabStandardColors, selected: selected, target: target)
+            chromeTabSwatchRow(AppearanceSettings.workspaceTabStandardColors, selected: selected, edit: edit)
             Text("Pastel")
                 .font(.subheadline.weight(.semibold))
-            chromeTabSwatchRow(AppearanceSettings.workspaceTabPastelColors, selected: selected, target: target)
+            chromeTabSwatchRow(AppearanceSettings.workspaceTabPastelColors, selected: selected, edit: edit)
             HStack {
                 Button("Default") {
-                    if target == .active {
-                        appearance.workspaceTabActiveColorRGB = -1
-                    } else {
-                        appearance.workspaceTabInactiveColorRGB = -1
-                    }
-                    chromeTabColorTarget = nil
+                    appearance.setWorkspaceTabColor(-1, for: edit.tab.storageToken, active: edit.active)
+                    chromeTabColorEdit = nil
                 }
                 Spacer()
-                Button("Done") { chromeTabColorTarget = nil }
+                Button("Done") { chromeTabColorEdit = nil }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -1074,17 +1070,13 @@ struct ContentView: View {
     private func chromeTabSwatchRow(
         _ colors: [(name: String, rgb: UInt32)],
         selected: Int,
-        target: ChromeTabColorTarget
+        edit: ChromeTabColorEdit
     ) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 10) {
             ForEach(colors, id: \.rgb) { swatch in
                 let isSelected = selected == Int(swatch.rgb)
                 Button {
-                    if target == .active {
-                        appearance.workspaceTabActiveColorRGB = Int(swatch.rgb)
-                    } else {
-                        appearance.workspaceTabInactiveColorRGB = Int(swatch.rgb)
-                    }
+                    appearance.setWorkspaceTabColor(Int(swatch.rgb), for: edit.tab.storageToken, active: edit.active)
                 } label: {
                     VStack(spacing: 4) {
                         Circle()

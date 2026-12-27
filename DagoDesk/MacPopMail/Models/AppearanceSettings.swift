@@ -41,14 +41,24 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(workspaceTabFontSize, forKey: Keys.workspaceTabFontSize) }
     }
 
-    /// Custom fill for the active top tab. `-1` keeps the theme color.
+    /// Earlier shared fill for every active top tab. `-1` keeps the theme color.
     @Published var workspaceTabActiveColorRGB: Int {
         didSet { UserDefaults.standard.set(workspaceTabActiveColorRGB, forKey: Keys.workspaceTabActiveColorRGB) }
     }
 
-    /// Custom fill for inactive top tabs. `-1` keeps the theme color.
+    /// Earlier shared fill for every inactive top tab. `-1` keeps the theme color.
     @Published var workspaceTabInactiveColorRGB: Int {
         didSet { UserDefaults.standard.set(workspaceTabInactiveColorRGB, forKey: Keys.workspaceTabInactiveColorRGB) }
+    }
+
+    /// Active fill for one top tab, keyed by that tab’s storage token.
+    @Published private var workspaceTabActiveColors: [String: Int] {
+        didSet { Self.saveTabColors(workspaceTabActiveColors, key: Keys.workspaceTabActiveColors) }
+    }
+
+    /// Inactive fill for one top tab, keyed by that tab’s storage token.
+    @Published private var workspaceTabInactiveColors: [String: Int] {
+        didSet { Self.saveTabColors(workspaceTabInactiveColors, key: Keys.workspaceTabInactiveColors) }
     }
 
     /// Calendar chrome selected-day title (“Friday, December 25, 2026”).
@@ -159,6 +169,8 @@ final class AppearanceSettings: ObservableObject {
         static let workspaceTabFontSize = "dagomail.workspaceTabFontSize"
         static let workspaceTabActiveColorRGB = "dagomail.workspaceTabActiveColorRGB"
         static let workspaceTabInactiveColorRGB = "dagomail.workspaceTabInactiveColorRGB"
+        static let workspaceTabActiveColors = "dagomail.workspaceTabActiveColors"
+        static let workspaceTabInactiveColors = "dagomail.workspaceTabInactiveColors"
         static let calendarSelectedDateFontName = "dagomail.calendarSelectedDateFontName"
         static let calendarSelectedDateFontSize = "dagomail.calendarSelectedDateFontSize"
         static let calendarSelectedDateColorRGB = "dagomail.calendarSelectedDateColorRGB"
@@ -206,6 +218,9 @@ final class AppearanceSettings: ObservableObject {
         } else {
             workspaceTabInactiveColorRGB = -1
         }
+        workspaceTabActiveColors = Self.loadTabColors(defaults, key: Keys.workspaceTabActiveColors)
+        workspaceTabInactiveColors = Self.loadTabColors(defaults, key: Keys.workspaceTabInactiveColors)
+        adoptSharedWorkspaceTabColors(for: Self.storedChromeTabTokens(defaults))
         calendarSelectedDateFontName = defaults.string(forKey: Keys.calendarSelectedDateFontName)
             ?? "System Rounded"
         let selectedDateSize = defaults.double(forKey: Keys.calendarSelectedDateFontSize)
@@ -462,16 +477,92 @@ final class AppearanceSettings: ObservableObject {
         return .custom(name, size: size).weight(weight)
     }
 
-    var workspaceTabActiveFill: Color? {
-        workspaceTabActiveColorRGB >= 0 ? Self.color(fromRGB: UInt32(workspaceTabActiveColorRGB)) : nil
+    func workspaceTabColorRGB(for token: String, active: Bool) -> Int {
+        let stored = active ? workspaceTabActiveColors[token] : workspaceTabInactiveColors[token]
+        return stored ?? -1
     }
 
-    var workspaceTabInactiveFill: Color? {
-        workspaceTabInactiveColorRGB >= 0 ? Self.color(fromRGB: UInt32(workspaceTabInactiveColorRGB)) : nil
+    func workspaceTabActiveFill(for token: String) -> Color? {
+        let rgb = workspaceTabColorRGB(for: token, active: true)
+        return rgb >= 0 ? Self.color(fromRGB: UInt32(rgb)) : nil
     }
 
-    var hasCustomWorkspaceTabColors: Bool {
-        workspaceTabActiveColorRGB >= 0 || workspaceTabInactiveColorRGB >= 0
+    func workspaceTabInactiveFill(for token: String) -> Color? {
+        let rgb = workspaceTabColorRGB(for: token, active: false)
+        return rgb >= 0 ? Self.color(fromRGB: UInt32(rgb)) : nil
+    }
+
+    func hasCustomWorkspaceTabColors(for token: String) -> Bool {
+        workspaceTabColorRGB(for: token, active: true) >= 0 || workspaceTabColorRGB(for: token, active: false) >= 0
+    }
+
+    func setWorkspaceTabColor(_ rgb: Int, for token: String, active: Bool) {
+        if active {
+            if rgb < 0 {
+                workspaceTabActiveColors.removeValue(forKey: token)
+            } else {
+                workspaceTabActiveColors[token] = rgb
+            }
+        } else if rgb < 0 {
+            workspaceTabInactiveColors.removeValue(forKey: token)
+        } else {
+            workspaceTabInactiveColors[token] = rgb
+        }
+    }
+
+    func resetWorkspaceTabColors(for token: String) {
+        workspaceTabActiveColors.removeValue(forKey: token)
+        workspaceTabInactiveColors.removeValue(forKey: token)
+    }
+
+    /// Older builds stored one active color and one inactive color for every top tab.
+    /// Copy those colors onto the tabs that are already there, then stop using the shared colors.
+    func adoptSharedWorkspaceTabColors(for tokens: [String]) {
+        guard workspaceTabActiveColorRGB >= 0 || workspaceTabInactiveColorRGB >= 0 else { return }
+        if workspaceTabActiveColorRGB >= 0 {
+            for token in tokens where workspaceTabActiveColors[token] == nil {
+                workspaceTabActiveColors[token] = workspaceTabActiveColorRGB
+            }
+            workspaceTabActiveColorRGB = -1
+        }
+        if workspaceTabInactiveColorRGB >= 0 {
+            for token in tokens where workspaceTabInactiveColors[token] == nil {
+                workspaceTabInactiveColors[token] = workspaceTabInactiveColorRGB
+            }
+            workspaceTabInactiveColorRGB = -1
+        }
+        // didSet does not run during init, so the copied colors are written here.
+        Self.saveTabColors(workspaceTabActiveColors, key: Keys.workspaceTabActiveColors)
+        Self.saveTabColors(workspaceTabInactiveColors, key: Keys.workspaceTabInactiveColors)
+        UserDefaults.standard.set(workspaceTabActiveColorRGB, forKey: Keys.workspaceTabActiveColorRGB)
+        UserDefaults.standard.set(workspaceTabInactiveColorRGB, forKey: Keys.workspaceTabInactiveColorRGB)
+    }
+
+    private static func storedChromeTabTokens(_ defaults: UserDefaults) -> [String] {
+        var tokens = (defaults.string(forKey: "dagomail.workspaceTabOrder") ?? "")
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let builtins = [
+            "Email", "Address Book", "Calendar", "Browser", "Video", "Audio",
+            "Calculator", "Map", "Altirra", "PDF", "Documents", "Stocks"
+        ]
+        for name in builtins where !tokens.contains(name) {
+            tokens.append(name)
+        }
+        return tokens
+    }
+
+    private static func loadTabColors(_ defaults: UserDefaults, key: String) -> [String: Int] {
+        guard let data = defaults.data(forKey: key),
+              let decoded = try? JSONDecoder().decode([String: Int].self, from: data) else { return [:] }
+        return decoded
+    }
+
+    private static func saveTabColors(_ colors: [String: Int], key: String) {
+        if let data = try? JSONEncoder().encode(colors) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
     }
 
     static let workspaceTabStandardColors: [(name: String, rgb: UInt32)] = [
