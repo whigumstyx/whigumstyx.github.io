@@ -691,7 +691,11 @@ struct SpreadsheetView: View {
                 .foregroundStyle(Color.black)
             Text(session.selectedAddress)
                 .font(appearance.uiFontCaption.monospaced())
+                .foregroundStyle(Color.black)
                 .frame(width: 48, alignment: .leading)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(Color.white)
             FormulaTextView(
                 text: $session.formulaText,
                 highlights: session.formulaHighlights(),
@@ -3202,6 +3206,8 @@ private struct FormulaTextView: NSViewRepresentable {
         textView.backgroundColor = .white
         textView.font = NSFont.systemFont(ofSize: 13)
         textView.textColor = .black
+        textView.insertionPointColor = .black
+        textView.typingAttributes[.foregroundColor] = NSColor.black
         textView.isHorizontallyResizable = true
         textView.isVerticallyResizable = false
         textView.textContainer?.widthTracksTextView = false
@@ -3229,6 +3235,9 @@ private struct FormulaTextView: NSViewRepresentable {
         }
         guard let textView = scroll.documentView as? NSTextView else { return }
         SpreadsheetRowDeleteMonitor.formulaTextView = textView as? FormulaEditorTextView
+        textView.textColor = .black
+        textView.insertionPointColor = .black
+        textView.typingAttributes[.foregroundColor] = NSColor.black
         let highlightSignature = highlights.map { "\($0.range.location):\($0.range.length):\($0.colorIndex)" }.joined(separator: ",")
         let signature = text + highlightSignature
         if context.coordinator.lastSignature != signature || textView.string != text {
