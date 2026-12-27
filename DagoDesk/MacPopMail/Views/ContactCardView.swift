@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct ContactCardView: View {
     let email: String
     var initialDisplayName: String = ""
+    var contactID: UUID? = nil
 
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @Environment(\.dismiss) private var dismiss
@@ -19,7 +20,15 @@ struct ContactCardView: View {
     }
 
     private var contact: SavedContact? {
-        savedAddresses.contact(forEmail: normalizedEmail)
+        if let contactID, let match = savedAddresses.contacts.first(where: { $0.id == contactID }) {
+            return match
+        }
+        return savedAddresses.contact(forEmail: normalizedEmail)
+    }
+
+    private var headerDetail: String {
+        if !normalizedEmail.isEmpty { return normalizedEmail }
+        return contact?.primaryPhoneNumber ?? ""
     }
 
     var body: some View {
@@ -38,7 +47,7 @@ struct ContactCardView: View {
                     TextField("Display name", text: $draft.displayName)
                         .textFieldStyle(.roundedBorder)
                         .font(.title3.weight(.semibold))
-                    Text(normalizedEmail)
+                    Text(headerDetail)
                         .font(.body)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
@@ -103,7 +112,9 @@ struct ContactCardView: View {
                 } else {
                     Button("Save") {
                         if let contact {
-                            draft.email = contact.email
+                            if !contact.email.isEmpty {
+                                draft.email = contact.email
+                            }
                             savedAddresses.replace(draft.applying(to: contact))
                         }
                     }
@@ -159,7 +170,7 @@ struct ContactCardView: View {
         panel.prompt = "Choose Photo"
         guard panel.runModal() == .OK, let url = panel.url,
               let image = NSImage(contentsOf: url) else { return }
-        let label = contact.displayName.isEmpty ? contact.email : contact.displayName
+        let label = contact.rosterName
         photoEditSession = ContactPhotoEditSession(
             contactID: contact.id,
             image: image,
@@ -169,7 +180,7 @@ struct ContactCardView: View {
 
     private func adjustPhoto(for contact: SavedContact) {
         guard let image = savedAddresses.loadImage(for: contact) else { return }
-        let label = contact.displayName.isEmpty ? contact.email : contact.displayName
+        let label = contact.rosterName
         photoEditSession = ContactPhotoEditSession(
             contactID: contact.id,
             image: image,

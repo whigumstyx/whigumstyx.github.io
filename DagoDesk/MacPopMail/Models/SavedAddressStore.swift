@@ -303,8 +303,18 @@ struct SavedContact: Identifiable, Codable, Hashable {
 
     var label: String {
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.isEmpty { return email }
+        if name.isEmpty { return email.isEmpty ? primaryPhoneNumber : email }
+        if email.isEmpty { return name }
         return "\(name) <\(email)>"
+    }
+
+    /// Name shown in the address book and in pickers.
+    var rosterName: String {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        if !email.isEmpty { return email }
+        let number = primaryPhoneNumber
+        return number.isEmpty ? "Contact" : number
     }
 
     /// "Job Title · Company" when either is set.
@@ -321,7 +331,7 @@ struct SavedContact: Identifiable, Codable, Hashable {
 
     var initials: String {
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let source = name.isEmpty ? email : name
+        let source = name.isEmpty ? (email.isEmpty ? primaryPhoneNumber : email) : name
         let parts = source.split(whereSeparator: { $0 == " " || $0 == "@" || $0 == "." || $0 == "<" })
         let letters = parts.prefix(2).compactMap { $0.first.map(String.init) }
         return letters.joined().uppercased()
@@ -403,8 +413,32 @@ final class SavedAddressStore: ObservableObject {
         }
     }
 
-    private static func phoneDigits(_ raw: String) -> String {
+    static func phoneDigits(_ raw: String) -> String {
         raw.filter(\.isNumber)
+    }
+
+    /// A Messages handle that can be stored on a contact: an email, or a phone number.
+    /// Group-chat identifiers are left out.
+    static func contactHandle(from raw: String) -> String? {
+        let handle = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !handle.isEmpty else { return nil }
+        if handle.lowercased().hasPrefix("chat") { return nil }
+        if handle.contains("@") {
+            let email = normalize(MailAddressParsing.extract(handle))
+            return looksLikeEmail(email) ? email : nil
+        }
+        let digits = phoneDigits(handle)
+        guard digits.count >= 7, digits.count <= 15 else { return nil }
+        return handle
+    }
+
+    /// True when this contact can be saved: it has an email, or it has a phone number.
+    static func canStoreContact(email: String, phones: [ContactPhoneEntry], phone: String = "") -> Bool {
+        let normalized = normalize(MailAddressParsing.extract(email))
+        if looksLikeEmail(normalized) { return true }
+        guard normalized.isEmpty else { return false }
+        if phones.contains(where: { phoneDigits($0.number).count >= 7 }) { return true }
+        return phoneDigits(phone).count >= 7
     }
 
     /// Same number, including a stored number that omits or adds a country code.
@@ -689,12 +723,14 @@ final class SavedAddressStore: ObservableObject {
     ) {
         guard let index = contacts.firstIndex(where: { $0.id == id }) else { return }
         let newEmail = Self.normalize(MailAddressParsing.extract(newRaw))
-        guard Self.looksLikeEmail(newEmail) else { return }
+        let nextPhones = phones ?? contacts[index].phones
+        guard Self.canStoreContact(email: newEmail, phones: nextPhones, phone: phone) else { return }
         // Prevent colliding with another contact's email.
-        if contacts.contains(where: { $0.id != id && $0.allEmails.contains(newEmail) }) {
+        if Self.looksLikeEmail(newEmail),
+           contacts.contains(where: { $0.id != id && $0.allEmails.contains(newEmail) }) {
             return
         }
-        contacts[index].email = newEmail
+        contacts[index].email = Self.looksLikeEmail(newEmail) ? newEmail : ""
         contacts[index].displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         contacts[index].company = company.trimmingCharacters(in: .whitespacesAndNewlines)
         contacts[index].jobTitle = jobTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -725,12 +761,13 @@ final class SavedAddressStore: ObservableObject {
     func replace(_ contact: SavedContact) {
         guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
         let newEmail = Self.normalize(MailAddressParsing.extract(contact.email))
-        guard Self.looksLikeEmail(newEmail) else { return }
-        if contacts.contains(where: { $0.id != contact.id && $0.allEmails.contains(newEmail) }) {
+        guard Self.canStoreContact(email: newEmail, phones: contact.phones, phone: contact.phone) else { return }
+        if Self.looksLikeEmail(newEmail),
+           contacts.contains(where: { $0.id != contact.id && $0.allEmails.contains(newEmail) }) {
             return
         }
         var next = contact
-        next.email = newEmail
+        next.email = Self.looksLikeEmail(newEmail) ? newEmail : ""
         next.imageFileName = contacts[index].imageFileName
         next.syncLegacyPhone()
         contacts[index] = next
@@ -806,6 +843,59 @@ final class SavedAddressStore: ObservableObject {
             ]
         )
         .sorted { $0.email < $1.email }
+    }
+
+    /// Creates a contact from a Messages phone number or email. An optional email can be filled in on the new card.
+    @discardableResult
+    func addContact(fromHandle raw: String, displayName: String, email: String = "") -> SavedContact? {
+        guard let handle = Self.contactHandle(from: raw) else { return nil }
+        if let existing = contact(forHandle: handle) { return existing }
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typedEmail = Self.normalize(MailAddressParsing.extract(email))
+        if handle.contains("@") {
+            add(handle, displayName: name)
+            return contact(forEmail: handle)
+        }
+        if Self.looksLikeEmail(typedEmail), let existing = contact(forEmail: typedEmail) {
+            _ = addHandle(handle, toContactID: existing.id)
+            if !name.isEmpty, let index = contacts.firstIndex(where: { $0.id == existing.id }),
+               contacts[index].displayName.isEmpty {
+                contacts[index].displayName = name
+            }
+            return contact(forHandle: handle)
+        }
+        let storedEmail = Self.looksLikeEmail(typedEmail) ? typedEmail : ""
+        let created = SavedContact(
+            email: storedEmail,
+            displayName: name,
+            phone: handle,
+            phones: [ContactPhoneEntry(label: .mobile, number: handle)]
+        )
+        contacts = (contacts + [created]).sorted { $0.email < $1.email }
+        return created
+    }
+
+    /// Adds a Messages phone number or email to an existing contact.
+    @discardableResult
+    func addHandle(_ raw: String, toContactID id: UUID) -> Bool {
+        guard let handle = Self.contactHandle(from: raw),
+              let index = contacts.firstIndex(where: { $0.id == id }) else { return false }
+        if handle.contains("@") {
+            let added = contacts[index].addEmailAddress(handle)
+            if added {
+                contacts = contacts.sorted { $0.email < $1.email }
+            }
+            return contact(forHandle: handle)?.id == id
+        }
+        let digits = Self.phoneDigits(handle)
+        let numbers = contacts[index].phones.map(\.number) + [contacts[index].phone]
+        if numbers.contains(where: { Self.phoneNumbersMatch($0, digits) }) {
+            return true
+        }
+        contacts[index].phones.append(ContactPhoneEntry(label: .mobile, number: handle))
+        contacts[index].syncLegacyPhone()
+        contacts = contacts
+        return true
     }
 
     /// Legacy API used by Settings email-only edit.
@@ -1047,7 +1137,7 @@ struct ContactAvatarView: View {
     }
 
     private var canOpenCard: Bool {
-        showsContactMenu && !cardEmail.isEmpty
+        showsContactMenu && (resolved != nil || !cardEmail.isEmpty)
     }
 
     private var canAcceptPhotoDrop: Bool {
@@ -1112,7 +1202,11 @@ struct ContactAvatarView: View {
                 return true
             }
             .sheet(isPresented: $showContactCard) {
-                ContactCardView(email: cardEmail, initialDisplayName: cardNameHint)
+                ContactCardView(
+                    email: cardEmail,
+                    initialDisplayName: cardNameHint,
+                    contactID: resolved?.id
+                )
                     .environmentObject(savedAddresses)
             }
             .sheet(item: $photoEditSession) { session in

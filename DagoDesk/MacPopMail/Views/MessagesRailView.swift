@@ -9,6 +9,12 @@ struct MessagesRailView: View {
     @AppStorage("dagomail.layout.messagesEditorHeight") private var editorHeightStorage = 0.0
     @State private var pageHeight: CGFloat = 0
     @State private var editorDragStart: CGFloat?
+    @State private var createContactChat: MessageChat?
+    @State private var addToContactChat: MessageChat?
+    @State private var viewingContact: SavedContact?
+    @State private var newContactName = ""
+    @State private var newContactEmail = ""
+    @State private var contactPickerQuery = ""
 
     private var editorMinHeight: CGFloat { 132 }
 
@@ -52,6 +58,20 @@ struct MessagesRailView: View {
         .onAppear { store.refresh() }
         .onReceive(Timer.publish(every: 4, on: .main, in: .common).autoconnect()) { _ in
             store.refresh()
+        }
+        .sheet(item: $createContactChat) { chat in
+            createContactSheet(chat)
+        }
+        .sheet(item: $addToContactChat) { chat in
+            addToContactSheet(chat)
+        }
+        .sheet(item: $viewingContact) { contact in
+            ContactCardView(
+                email: contact.email,
+                initialDisplayName: contact.displayName,
+                contactID: contact.id
+            )
+            .environmentObject(savedAddresses)
         }
     }
 
@@ -108,6 +128,9 @@ struct MessagesRailView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .sidebarRowHover()
+                            .contextMenu {
+                                conversationContactMenu(chat)
+                            }
                             Divider().opacity(0.5)
                         }
                     }
@@ -297,6 +320,129 @@ extension MessagesRailView {
             return match
         }
         return savedAddresses.contact(forHandle: chat.title)
+    }
+
+    /// Phone number or email this conversation can be saved as. Group chats have none.
+    private func contactHandle(for chat: MessageChat) -> String? {
+        if let handle = SavedAddressStore.contactHandle(from: chat.handle) {
+            return handle
+        }
+        return SavedAddressStore.contactHandle(from: chat.title)
+    }
+
+    @ViewBuilder
+    private func conversationContactMenu(_ chat: MessageChat) -> some View {
+        if let handle = contactHandle(for: chat) {
+            if contact(for: chat) == nil {
+                Button("Create New Contact…") {
+                    newContactName = ""
+                    newContactEmail = handle.contains("@") ? handle : ""
+                    createContactChat = chat
+                }
+                Button("Add to Contact…") {
+                    contactPickerQuery = ""
+                    addToContactChat = chat
+                }
+            } else if let contact = contact(for: chat) {
+                Button("View Contact Card") {
+                    viewingContact = contact
+                }
+            }
+        }
+    }
+
+    private func createContactSheet(_ chat: MessageChat) -> some View {
+        let handle = contactHandle(for: chat) ?? chat.handle
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("New Contact")
+                .font(.headline)
+            Text(handle)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            TextField("Name", text: $newContactName)
+                .textFieldStyle(.roundedBorder)
+            if !handle.contains("@") {
+                TextField("Email (optional)", text: $newContactEmail)
+                    .textFieldStyle(.roundedBorder)
+            }
+            HStack {
+                Spacer(minLength: 0)
+                Button("Cancel") { createContactChat = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add") {
+                    _ = savedAddresses.addContact(
+                        fromHandle: handle,
+                        displayName: newContactName,
+                        email: newContactEmail
+                    )
+                    createContactChat = nil
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
+    }
+
+    private func addToContactSheet(_ chat: MessageChat) -> some View {
+        let handle = contactHandle(for: chat) ?? chat.handle
+        let needle = contactPickerQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let choices = savedAddresses.contacts
+            .filter { needle.isEmpty || $0.searchableBlob.contains(needle) || $0.rosterName.lowercased().contains(needle) }
+            .sorted { $0.rosterName.localizedCaseInsensitiveCompare($1.rosterName) == .orderedAscending }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Add to Contact")
+                .font(.headline)
+            Text(handle)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            TextField("Search contacts", text: $contactPickerQuery)
+                .textFieldStyle(.roundedBorder)
+            if choices.isEmpty {
+                Text(savedAddresses.contacts.isEmpty ? "No contacts yet." : "No matching contacts.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 80, alignment: .center)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(choices) { contact in
+                            Button {
+                                _ = savedAddresses.addHandle(handle, toContactID: contact.id)
+                                addToContactChat = nil
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(contact.rosterName)
+                                        .font(.body.weight(.semibold))
+                                    if !contact.email.isEmpty, contact.email != contact.rosterName {
+                                        Text(contact.email)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    } else if contact.email.isEmpty, !contact.primaryPhoneNumber.isEmpty,
+                                              contact.primaryPhoneNumber != contact.rosterName {
+                                        Text(contact.primaryPhoneNumber)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider().opacity(0.4)
+                        }
+                    }
+                }
+                .frame(minHeight: 180, maxHeight: 280)
+            }
+            HStack {
+                Spacer(minLength: 0)
+                Button("Cancel") { addToContactChat = nil }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 340)
     }
 
     /// Contact name when this conversation is connected to the address book. Otherwise the Messages title.

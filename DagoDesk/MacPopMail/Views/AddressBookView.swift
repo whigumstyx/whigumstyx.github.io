@@ -421,7 +421,7 @@ struct AddressBookView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(contact.sortName)
+                Text(contact.rosterName)
                     .font(appearance.headerFont.weight(active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.white : Color.primary)
                     .lineLimit(1)
@@ -442,7 +442,7 @@ struct AddressBookView: View {
                 .foregroundStyle(active ? Color.white : Color.blue)
                 .underline()
                 .help("Open the Messages editor for this conversation")
-                .accessibilityLabel("Message \(contact.sortName)")
+                .accessibilityLabel("Message \(contact.rosterName)")
             }
         }
         .padding(.horizontal, 8)
@@ -463,7 +463,7 @@ struct AddressBookView: View {
     private func openMessageDialog(for contact: SavedContact, chat: MessageChat) {
         messagesChatBeforeDialog = messagesStore.selectedChatID
         messagesStore.selectChat(chat.id)
-        messageDialog = ContactMessageDialog(chatID: chat.id, contactName: contact.sortName)
+        messageDialog = ContactMessageDialog(chatID: chat.id, contactName: contact.rosterName)
     }
 
     private func restoreMessagesChatAfterDialog() {
@@ -573,7 +573,7 @@ struct AddressBookView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
             } else {
-                Text(contact.sortName)
+                Text(contact.rosterName)
                     .font(appearance.headerFontFrom)
                     .multilineTextAlignment(.center)
             }
@@ -612,14 +612,16 @@ struct AddressBookView: View {
             }
 
             if !isEditing {
-                Button {
-                    emailContact(contact)
-                } label: {
-                    Label("Send Message", systemImage: "envelope.fill")
-                        .frame(maxWidth: .infinity)
+                if !contact.email.isEmpty {
+                    Button {
+                        emailContact(contact)
+                    } label: {
+                        Label("Send Message", systemImage: "envelope.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
 
                 Button("Delete Contact", role: .destructive) {
                     savedAddresses.removeContact(id: contact.id)
@@ -641,12 +643,15 @@ struct AddressBookView: View {
 
     private func actionButtons(for contact: SavedContact) -> some View {
         HStack(spacing: 18) {
-            circularAction(title: "Mail", systemImage: "envelope.fill") {
-                emailContact(contact)
+            if !contact.email.isEmpty {
+                circularAction(title: "Mail", systemImage: "envelope.fill") {
+                    emailContact(contact)
+                }
             }
             circularAction(title: "Copy", systemImage: "doc.on.doc") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(contact.email, forType: .string)
+                let copied = contact.email.isEmpty ? contact.primaryPhoneNumber : contact.email
+                NSPasteboard.general.setString(copied, forType: .string)
             }
             if !contact.primaryPhoneNumber.isEmpty {
                 circularAction(title: "Call", systemImage: "phone.fill") {
@@ -759,7 +764,11 @@ struct AddressBookView: View {
         savedAddresses.replace(next)
         isEditing = false
         let normalized = SavedAddressStore.normalize(MailAddressParsing.extract(editDraft.email))
-        selectedContactID = savedAddresses.contacts.first { $0.email == normalized }?.id ?? contact.id
+        if SavedAddressStore.looksLikeEmail(normalized) {
+            selectedContactID = savedAddresses.contacts.first { $0.email == normalized }?.id ?? contact.id
+        } else {
+            selectedContactID = contact.id
+        }
     }
 
     private func emailContact(_ contact: SavedContact) {
@@ -781,7 +790,7 @@ struct AddressBookView: View {
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url,
               let image = NSImage(contentsOf: url) else { return }
-        let label = contact.displayName.isEmpty ? contact.email : contact.displayName
+        let label = contact.rosterName
         photoEditSession = ContactPhotoEditSession(
             contactID: contact.id,
             image: image,
@@ -791,7 +800,7 @@ struct AddressBookView: View {
 
     private func adjustPhoto(for contact: SavedContact) {
         guard let image = savedAddresses.loadImage(for: contact) else { return }
-        let label = contact.displayName.isEmpty ? contact.email : contact.displayName
+        let label = contact.rosterName
         photoEditSession = ContactPhotoEditSession(
             contactID: contact.id,
             image: image,
@@ -801,12 +810,8 @@ struct AddressBookView: View {
 }
 
 private extension SavedContact {
-    /// Display name if set, otherwise email local-part / address.
-    var sortName: String {
-        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty { return name }
-        return email
-    }
+    /// Display name if set, otherwise the email or phone number.
+    var sortName: String { rosterName }
 }
 
 private struct ContactMessageDialog: Identifiable {
