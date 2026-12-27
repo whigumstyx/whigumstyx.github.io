@@ -220,7 +220,6 @@ final class AppearanceSettings: ObservableObject {
         }
         workspaceTabActiveColors = Self.loadTabColors(defaults, key: Keys.workspaceTabActiveColors)
         workspaceTabInactiveColors = Self.loadTabColors(defaults, key: Keys.workspaceTabInactiveColors)
-        adoptSharedWorkspaceTabColors(for: Self.storedChromeTabTokens(defaults))
         calendarSelectedDateFontName = defaults.string(forKey: Keys.calendarSelectedDateFontName)
             ?? "System Rounded"
         let selectedDateSize = defaults.double(forKey: Keys.calendarSelectedDateFontSize)
@@ -263,6 +262,7 @@ final class AppearanceSettings: ObservableObject {
         if storedTheme != themeTemplate.rawValue {
             defaults.set(themeTemplate.rawValue, forKey: Keys.themeTemplate)
         }
+        adoptSharedWorkspaceTabColors(for: Self.storedChromeTabTokens(defaults))
     }
 
     var accentColor: Color { themeTemplate.accentColor }
@@ -549,6 +549,15 @@ final class AppearanceSettings: ObservableObject {
         ]
         for name in builtins where !tokens.contains(name) {
             tokens.append(name)
+        }
+        if let data = defaults.data(forKey: "dagomail.websiteWorkspaces"),
+           let sites = try? JSONDecoder().decode([WebsiteWorkspace].self, from: data) {
+            for site in sites {
+                let token = "site:" + site.id.uuidString
+                if !tokens.contains(token) {
+                    tokens.append(token)
+                }
+            }
         }
         return tokens
     }
