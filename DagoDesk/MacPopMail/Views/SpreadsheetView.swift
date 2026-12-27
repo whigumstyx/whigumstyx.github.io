@@ -3379,16 +3379,19 @@ private struct FormulaTextView: NSViewRepresentable {
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.borderType = .noBorder
+        scroll.appearance = NSAppearance(named: .aqua)
         let textView = FormulaEditorTextView()
         textView.delegate = context.coordinator
         textView.allowsUndo = true
         textView.isRichText = true
         textView.drawsBackground = true
         textView.backgroundColor = .white
+        textView.appearance = NSAppearance(named: .aqua)
         textView.font = NSFont.systemFont(ofSize: 13)
         textView.textColor = .black
         textView.insertionPointColor = .black
         textView.typingAttributes[.foregroundColor] = NSColor.black
+        textView.typingAttributes[.font] = NSFont.systemFont(ofSize: 13)
         textView.isHorizontallyResizable = true
         textView.isVerticallyResizable = false
         textView.textContainer?.widthTracksTextView = false
@@ -3416,9 +3419,13 @@ private struct FormulaTextView: NSViewRepresentable {
         }
         guard let textView = scroll.documentView as? NSTextView else { return }
         SpreadsheetRowDeleteMonitor.formulaTextView = textView as? FormulaEditorTextView
+        scroll.appearance = NSAppearance(named: .aqua)
+        textView.appearance = NSAppearance(named: .aqua)
+        textView.backgroundColor = .white
         textView.textColor = .black
         textView.insertionPointColor = .black
         textView.typingAttributes[.foregroundColor] = NSColor.black
+        textView.typingAttributes[.font] = NSFont.systemFont(ofSize: 13)
         let highlightSignature = highlights.map { "\($0.range.location):\($0.range.length):\($0.colorIndex)" }.joined(separator: ",")
         let signature = text + highlightSignature
         if context.coordinator.lastSignature != signature || textView.string != text {
@@ -3430,36 +3437,38 @@ private struct FormulaTextView: NSViewRepresentable {
                     .font: NSFont.systemFont(ofSize: 13),
                     .foregroundColor: NSColor.black
                 ])
-                for highlight in highlights where NSMaxRange(highlight.range) <= attributed.length {
-                    attributed.addAttribute(
-                        .foregroundColor,
-                        value: NSColor(SpreadsheetSession.formulaColor(highlight.colorIndex)),
-                        range: highlight.range
-                    )
-                }
                 textView.textStorage?.setAttributedString(attributed)
                 let limit = (text as NSString).length
                 let location = min(selected.location, limit)
                 let length = min(selected.length, limit - location)
                 textView.setSelectedRange(NSRange(location: location, length: length))
-            } else if let storage = textView.textStorage {
-                let full = NSRange(location: 0, length: storage.length)
-                storage.beginEditing()
-                storage.addAttribute(.foregroundColor, value: NSColor.black, range: full)
-                for highlight in highlights where NSMaxRange(highlight.range) <= storage.length {
-                    storage.addAttribute(
-                        .foregroundColor,
-                        value: NSColor(SpreadsheetSession.formulaColor(highlight.colorIndex)),
-                        range: highlight.range
-                    )
-                }
-                storage.endEditing()
             }
+            Self.paintFormulaText(textView, highlights: highlights)
         }
         if context.coordinator.lastFocusToken != focusToken {
             context.coordinator.lastFocusToken = focusToken
             SpreadsheetRowDeleteMonitor.focusFormulaBar()
         }
+    }
+
+    /// Keeps formula bar text black, and colors each cell reference.
+    static func paintFormulaText(_ textView: NSTextView, highlights: [FormulaHighlight]) {
+        guard let storage = textView.textStorage else { return }
+        let full = NSRange(location: 0, length: storage.length)
+        storage.beginEditing()
+        storage.addAttribute(.foregroundColor, value: NSColor.black, range: full)
+        storage.addAttribute(.font, value: NSFont.systemFont(ofSize: 13), range: full)
+        for highlight in highlights where NSMaxRange(highlight.range) <= storage.length {
+            storage.addAttribute(
+                .foregroundColor,
+                value: NSColor(SpreadsheetSession.formulaColor(highlight.colorIndex)),
+                range: highlight.range
+            )
+        }
+        storage.endEditing()
+        textView.textColor = .black
+        textView.insertionPointColor = .black
+        textView.typingAttributes[.foregroundColor] = NSColor.black
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -3483,6 +3492,9 @@ private struct FormulaTextView: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
+            textView.textColor = .black
+            textView.typingAttributes[.foregroundColor] = NSColor.black
+            FormulaTextView.paintFormulaText(textView, highlights: parent.highlights)
             parent.text = textView.string
             parent.onFocus()
         }
