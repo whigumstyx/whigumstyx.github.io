@@ -25,6 +25,7 @@ struct WordProcessorView: View {
                 PlacedImageBoard(
                     images: $session.placedImages,
                     selectedID: $session.selectedImageID,
+                    cornerResizeOnly: true,
                     onChange: {
                         session.isDirty = true
                         session.applyImageWrap()

@@ -182,6 +182,8 @@ enum PlacedImageClipboard {
 struct PlacedImageBoard: View {
     @Binding var images: [PlacedImageItem]
     @Binding var selectedID: UUID?
+    /// Word keeps the picture’s size ratio and resizes only from a corner.
+    var cornerResizeOnly: Bool = false
     var onChange: () -> Void = {}
 
     @State private var canvasSize: CGSize = .zero
@@ -195,6 +197,7 @@ struct PlacedImageBoard: View {
                         PlacedImageEditor(
                             image: binding(for: image.id),
                             selected: selectedID == image.id,
+                            cornerResizeOnly: cornerResizeOnly,
                             canvasSize: canvasSize,
                             onSelect: { selectedID = image.id },
                             onChange: onChange,
@@ -268,6 +271,7 @@ struct PlacedImageBoard: View {
 private struct PlacedImageEditor: View {
     @Binding var image: PlacedImageItem
     var selected: Bool
+    var cornerResizeOnly: Bool
     var canvasSize: CGSize
     var onSelect: () -> Void
     var onChange: () -> Void
@@ -277,6 +281,7 @@ private struct PlacedImageEditor: View {
     var onArrange: (String) -> Void
 
     @State private var dragStart: PlacedImageItem?
+    @State private var cornerArrowShowing = false
     @State private var cropping = false
     @State private var cropStart: CGPoint?
     @State private var cropRect: CGRect?
@@ -296,6 +301,8 @@ private struct PlacedImageEditor: View {
                     Rectangle()
                         .strokeBorder(Color(red: 52 / 255, green: 120 / 255, blue: 246 / 255), lineWidth: 2)
                     handles
+                } else if cornerResizeOnly {
+                    cornerHoverTargets
                 }
                 if let cropRect {
                     Rectangle()
@@ -325,6 +332,12 @@ private struct PlacedImageEditor: View {
         .onTapGesture { onSelect() }
         .contextMenu {
             imageMenu
+        }
+        .onDisappear {
+            if cornerArrowShowing {
+                NSCursor.arrow.set()
+                cornerArrowShowing = false
+            }
         }
     }
 
@@ -520,15 +533,22 @@ private struct PlacedImageEditor: View {
     }
 
     private var handles: some View {
-        ZStack {
-            handle(.topLeading, x: 0, y: 0)
-            handle(.top, x: 0.5, y: 0)
-            handle(.topTrailing, x: 1, y: 0)
-            handle(.leading, x: 0, y: 0.5)
-            handle(.trailing, x: 1, y: 0.5)
-            handle(.bottomLeading, x: 0, y: 1)
-            handle(.bottom, x: 0.5, y: 1)
-            handle(.bottomTrailing, x: 1, y: 1)
+        ZStack(alignment: cornerResizeOnly ? .topLeading : .center) {
+            if cornerResizeOnly {
+                cornerHandle(.topLeading, x: 0, y: 0)
+                cornerHandle(.topTrailing, x: 1, y: 0)
+                cornerHandle(.bottomLeading, x: 0, y: 1)
+                cornerHandle(.bottomTrailing, x: 1, y: 1)
+            } else {
+                handle(.topLeading, x: 0, y: 0)
+                handle(.top, x: 0.5, y: 0)
+                handle(.topTrailing, x: 1, y: 0)
+                handle(.leading, x: 0, y: 0.5)
+                handle(.trailing, x: 1, y: 0.5)
+                handle(.bottomLeading, x: 0, y: 1)
+                handle(.bottom, x: 0.5, y: 1)
+                handle(.bottomTrailing, x: 1, y: 1)
+            }
             Circle()
                 .fill(Color.white)
                 .overlay(Circle().strokeBorder(Color(red: 52 / 255, green: 120 / 255, blue: 246 / 255), lineWidth: 2))
@@ -537,6 +557,18 @@ private struct PlacedImageEditor: View {
                 .gesture(rotateGesture)
                 .help("Drag to rotate")
         }
+        .frame(width: image.width, height: image.height)
+    }
+
+    /// Corner targets stay available before the image is selected, so the resize arrow can appear on hover.
+    private var cornerHoverTargets: some View {
+        ZStack(alignment: .topLeading) {
+            cornerHandle(.topLeading, x: 0, y: 0, showsHandle: false)
+            cornerHandle(.topTrailing, x: 1, y: 0, showsHandle: false)
+            cornerHandle(.bottomLeading, x: 0, y: 1, showsHandle: false)
+            cornerHandle(.bottomTrailing, x: 1, y: 1, showsHandle: false)
+        }
+        .frame(width: image.width, height: image.height)
     }
 
     private func handle(_ edge: ResizeEdge, x: CGFloat, y: CGFloat) -> some View {
@@ -546,6 +578,36 @@ private struct PlacedImageEditor: View {
             .frame(width: 10, height: 10)
             .position(x: image.width * x, y: image.height * y)
             .gesture(resizeGesture(edge))
+    }
+
+    private func cornerHandle(_ edge: ResizeEdge, x: CGFloat, y: CGFloat, showsHandle: Bool = true) -> some View {
+        ZStack {
+            Color.clear
+                .frame(width: 18, height: 18)
+            if showsHandle {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.white)
+                    .overlay(RoundedRectangle(cornerRadius: 1).strokeBorder(Color(red: 52 / 255, green: 120 / 255, blue: 246 / 255), lineWidth: 1.5))
+                    .frame(width: 10, height: 10)
+            }
+        }
+        .contentShape(Rectangle())
+        .offset(x: image.width * x - 9, y: image.height * y - 9)
+        .onHover { hovering in
+            showCornerArrow(hovering, edge: edge)
+        }
+        .gesture(resizeGesture(edge))
+        .help("Drag the corner to resize")
+    }
+
+    private func showCornerArrow(_ hovering: Bool, edge: ResizeEdge) {
+        if hovering {
+            cornerArrowShowing = true
+            WordImageResizeCursor.cursor(for: edge, rotation: image.rotation).set()
+        } else if dragStart == nil {
+            cornerArrowShowing = false
+            NSCursor.arrow.set()
+        }
     }
 
     private var moveGesture: some Gesture {
@@ -566,14 +628,23 @@ private struct PlacedImageEditor: View {
     private func resizeGesture(_ edge: ResizeEdge) -> some Gesture {
         DragGesture(minimumDistance: 1)
             .onChanged { value in
+                if cornerResizeOnly, !cornerArrowShowing, dragStart == nil { return }
                 onSelect()
                 if dragStart == nil { dragStart = image }
                 guard let start = dragStart, !start.protectSize else { return }
-                image = start.resized(edge: edge, translation: value.translation)
+                if cornerResizeOnly {
+                    WordImageResizeCursor.cursor(for: edge, rotation: start.rotation).set()
+                    image = start.resizedKeepingRatio(edge: edge, translation: value.translation)
+                } else {
+                    image = start.resized(edge: edge, translation: value.translation)
+                }
             }
             .onEnded { _ in
                 dragStart = nil
                 onChange()
+                if cornerResizeOnly, !cornerArrowShowing {
+                    NSCursor.arrow.set()
+                }
             }
     }
 
@@ -638,6 +709,105 @@ private extension PlacedImageItem {
             next.height = 28
         }
         return next
+    }
+
+    /// Scales the picture from one corner and keeps the starting width-to-height ratio.
+    func resizedKeepingRatio(edge: ResizeEdge, translation: CGSize) -> PlacedImageItem {
+        var next = self
+        guard width > 0, height > 0 else { return next }
+        var proposedWidth = width
+        var proposedHeight = height
+        switch edge {
+        case .leading, .topLeading, .bottomLeading:
+            proposedWidth -= translation.width
+        case .trailing, .topTrailing, .bottomTrailing:
+            proposedWidth += translation.width
+        default:
+            break
+        }
+        switch edge {
+        case .top, .topLeading, .topTrailing:
+            proposedHeight -= translation.height
+        case .bottom, .bottomLeading, .bottomTrailing:
+            proposedHeight += translation.height
+        default:
+            break
+        }
+        let scaleW = proposedWidth / width
+        let scaleH = proposedHeight / height
+        var scale = abs(proposedWidth - width) >= abs(proposedHeight - height) ? scaleW : scaleH
+        let minimum = 28 / min(width, height)
+        if scale < minimum { scale = minimum }
+        next.width = width * scale
+        next.height = height * scale
+        switch edge {
+        case .leading, .topLeading, .bottomLeading:
+            next.x = x + width - next.width
+        default:
+            next.x = x
+        }
+        switch edge {
+        case .top, .topLeading, .topTrailing:
+            next.y = y + height - next.height
+        default:
+            next.y = y
+        }
+        return next
+    }
+}
+
+/// A 45-degree arrow that points away from the image corner under the pointer.
+private enum WordImageResizeCursor {
+    static func cursor(for edge: ResizeEdge, rotation: Double) -> NSCursor {
+        let outward = outwardVector(edge)
+        let radians = rotation * .pi / 180
+        let cosine = cos(radians)
+        let sine = sin(radians)
+        let screenX = outward.x * cosine - outward.y * sine
+        let screenY = outward.x * sine + outward.y * cosine
+        let angle = atan2(screenY, screenX)
+        let size = NSSize(width: 28, height: 28)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            // AppKit draws with y pointing up, and the hover angle uses y pointing down.
+            let drawAngle = -angle
+            let tip = CGPoint(x: center.x + cos(drawAngle) * 11, y: center.y + sin(drawAngle) * 11)
+            let tail = CGPoint(x: center.x - cos(drawAngle) * 7, y: center.y - sin(drawAngle) * 7)
+            let left = CGPoint(
+                x: tip.x - cos(drawAngle - 0.55) * 7,
+                y: tip.y - sin(drawAngle - 0.55) * 7
+            )
+            let right = CGPoint(
+                x: tip.x - cos(drawAngle + 0.55) * 7,
+                y: tip.y - sin(drawAngle + 0.55) * 7
+            )
+            let path = NSBezierPath()
+            path.move(to: tail)
+            path.line(to: tip)
+            path.move(to: left)
+            path.line(to: tip)
+            path.line(to: right)
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            NSColor.white.setStroke()
+            path.lineWidth = 4
+            path.stroke()
+            NSColor.black.setStroke()
+            path.lineWidth = 2
+            path.stroke()
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: 14, y: 14))
+    }
+
+    private static func outwardVector(_ edge: ResizeEdge) -> CGPoint {
+        switch edge {
+        case .topLeading: return CGPoint(x: -1, y: -1)
+        case .topTrailing: return CGPoint(x: 1, y: -1)
+        case .bottomLeading: return CGPoint(x: -1, y: 1)
+        case .bottomTrailing: return CGPoint(x: 1, y: 1)
+        default: return CGPoint(x: 1, y: 1)
+        }
     }
 }
 
