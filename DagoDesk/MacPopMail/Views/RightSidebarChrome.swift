@@ -306,6 +306,77 @@ struct TabBorderLights: View {
     }
 }
 
+/// White light balls that travel around the top of a top workspace tab.
+struct TabTopLights: View {
+    var phaseOffset: Double = 0
+
+    private let headRadius: CGFloat = 1.45
+    private let tailCount = 10
+    private let pointsPerSecond: CGFloat = 64
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
+            Canvas { context, size in
+                draw(in: &context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func draw(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        let inset: CGFloat = 1.4
+        let rect = CGRect(x: inset, y: inset, width: max(0, size.width - inset * 2), height: max(0, size.height - inset * 2))
+        guard rect.width > 16, rect.height > 12 else { return }
+        let path = FolderTabPerimeter(rect: rect)
+        guard path.topLength > 16 else { return }
+        let travel = CGFloat(time + phaseOffset) * pointsPerSecond
+        drawComet(in: &context, path: path, distance: travel, time: time, phase: phaseOffset)
+        drawComet(in: &context, path: path, distance: travel + path.topLength / 2, time: time, phase: phaseOffset + .pi)
+    }
+
+    private func drawComet(
+        in context: inout GraphicsContext,
+        path: FolderTabPerimeter,
+        distance: CGFloat,
+        time: TimeInterval,
+        phase: Double
+    ) {
+        let pulse = 0.5 + 0.5 * sin((time / 1.5) * .pi * 2 + phase)
+        let head = headRadius * (0.84 + 0.28 * pulse)
+        let spacing: CGFloat = 1.1
+        let wrapped = path.wrappedTopDistance(distance)
+        let endFade = min(1, min(wrapped, path.topLength - wrapped) / 10)
+        guard endFade > 0.02 else { return }
+        for step in stride(from: tailCount, through: 0, by: -1) {
+            let along = wrapped - CGFloat(step) * spacing
+            guard along >= 0, along <= path.topLength else { continue }
+            let point = path.topPoint(at: along)
+            if step == 0 {
+                let glow = head * (1.35 + 0.4 * pulse)
+                var halo = context
+                halo.addFilter(.blur(radius: 1.5))
+                halo.fill(
+                    Path(ellipseIn: CGRect(x: point.x - glow, y: point.y - glow, width: glow * 2, height: glow * 2)),
+                    with: .color(.white.opacity((0.28 + 0.4 * pulse) * endFade))
+                )
+                context.fill(
+                    Path(ellipseIn: CGRect(x: point.x - head, y: point.y - head, width: head * 2, height: head * 2)),
+                    with: .color(.white.opacity((0.72 + 0.28 * pulse) * endFade))
+                )
+            } else {
+                let t = CGFloat(step) / CGFloat(tailCount)
+                let radius = head * (1 - t) + 0.24 * t
+                let fade = (1 - t) * (1 - t)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)),
+                    with: .color(.white.opacity((0.7 * fade + 0.04) * endFade))
+                )
+            }
+        }
+    }
+}
+
 /// Samples the closed folder-tab outline so a light can travel its perimeter.
 private struct FolderTabPerimeter {
     let points: [CGPoint]
@@ -360,6 +431,43 @@ private struct FolderTabPerimeter {
         points = sampled
         cumulative = distances
         length = total
+    }
+
+    /// Length of the outline from the left bottom, around the top, to the right bottom.
+    var topLength: CGFloat {
+        guard cumulative.count >= 2 else { return 0 }
+        return cumulative[cumulative.count - 2]
+    }
+
+    func wrappedTopDistance(_ distance: CGFloat) -> CGFloat {
+        let span = topLength
+        guard span > 0 else { return 0 }
+        var traveled = distance.truncatingRemainder(dividingBy: span)
+        if traveled < 0 { traveled += span }
+        return traveled
+    }
+
+    func topPoint(at distance: CGFloat) -> CGPoint {
+        let span = topLength
+        guard span > 0, points.count > 2 else { return points.first ?? .zero }
+        let traveled = min(max(distance, 0), span)
+        var low = 0
+        var high = cumulative.count - 2
+        while low < high {
+            let mid = (low + high) / 2
+            if cumulative[mid] < traveled {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        let index = max(1, low)
+        let start = cumulative[index - 1]
+        let piece = max(0.001, cumulative[index] - start)
+        let t = (traveled - start) / piece
+        let a = points[index - 1]
+        let b = points[index]
+        return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
     }
 
     func point(at distance: CGFloat) -> CGPoint {

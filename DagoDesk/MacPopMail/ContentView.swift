@@ -787,7 +787,7 @@ struct ContentView: View {
     private var workspaceTabs: some View {
         OverlappingTabLayout(overlap: workspaceTabOverlap) {
             ForEach(Array(orderedChromeTabs.enumerated()), id: \.element.id) { index, tab in
-                chromeTabChip(tab, isLeftmost: index == 0)
+                chromeTabChip(tab, isLeftmost: index == 0, index: index)
                     .zIndex(chromeTabStackZIndex(for: tab, index: index))
             }
 
@@ -821,7 +821,7 @@ struct ContentView: View {
         Double(orderedChromeTabs.count - index)
     }
 
-    private func chromeTabChip(_ tab: ChromeTabItem, isLeftmost: Bool) -> some View {
+    private func chromeTabChip(_ tab: ChromeTabItem, isLeftmost: Bool, index: Int) -> some View {
         let active = selectedChromeTab == tab
         let shape = FolderTabShape()
         let title = chromeTabTitle(tab)
@@ -887,6 +887,9 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .folderTabRightShadow()
+        .overlay {
+            TabTopLights(phaseOffset: Double(index) * 0.85)
+        }
         .help(chromeTabHelp(for: tab))
         .contextMenu {
             Button("Rename…") {
