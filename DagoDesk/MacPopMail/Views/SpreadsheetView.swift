@@ -19,6 +19,7 @@ struct SpreadsheetView: View {
     @State private var isEditingCell = false
     @State private var rowDragAnchor: Int?
     @State private var movingSelection = false
+    @State private var selectingRange = false
     @State private var dropRow: Int?
     @State private var dropColumn: Int?
     @State private var renamingSheetID: UUID?
@@ -721,6 +722,9 @@ struct SpreadsheetView: View {
                         }
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    selectionHandle
+                }
                 .coordinateSpace(name: "sheetGrid")
                 .background {
                     SheetGridGrowthScroller(
@@ -913,7 +917,7 @@ struct SpreadsheetView: View {
             .gesture(
                 DragGesture(minimumDistance: 4, coordinateSpace: .named("sheetGrid"))
                     .onChanged { value in
-                        guard session.canMoveSelection, session.containsSelection(row: row, column: column), !session.isCreatingFormula else { return }
+                        guard !selectingRange, session.canMoveSelection, session.containsSelection(row: row, column: column), !session.isCreatingFormula else { return }
                         movingSelection = true
                         if let index = session.cellIndex(at: value.location) {
                             dropRow = index.row
@@ -930,6 +934,42 @@ struct SpreadsheetView: View {
                         session.moveSelection(startingAtRow: index.row, column: index.column)
                     }
             )
+    }
+
+    /// Blue dot on the bottom-right corner of the selection. Dragging it selects the cells passed over.
+    @ViewBuilder
+    private var selectionHandle: some View {
+        if isWorkspaceVisible, !isEditingCell, !session.isCreatingFormula {
+            let point = session.selectionHandlePoint()
+            Circle()
+                .fill(Color.blue)
+                .frame(width: 8, height: 8)
+                .overlay(Circle().strokeBorder(Color.white, lineWidth: 1))
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle())
+                .offset(x: point.x - 8, y: point.y - 8)
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 1, coordinateSpace: .named("sheetGrid"))
+                        .onChanged { value in
+                            if !selectingRange {
+                                selectingRange = true
+                                movingSelection = false
+                                dropRow = nil
+                                dropColumn = nil
+                                formulaBarFocused = false
+                                leaveCellEditing()
+                                session.beginHandleSelection()
+                            }
+                            let index = session.selectionDragIndex(at: value.location)
+                            session.extendHandleSelection(toRow: index.row, column: index.column)
+                        }
+                        .onEnded { _ in
+                            session.finishHandleSelection()
+                            selectingRange = false
+                        }
+                )
+                .help("Drag to select cells")
+        }
     }
 
     private func isDropTarget(row: Int, column: Int) -> Bool {
@@ -1225,7 +1265,77 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     var canMoveSelection: Bool {
-        selectionKind == .row || selectionKind == .range
+        selectionKind == .cell || selectionKind == .row || selectionKind == .range
+    }
+
+    /// Bottom-right corner of the current selection, in the grid’s coordinates.
+    func selectionHandlePoint() -> CGPoint {
+        let bounds = selectionBounds
+        var x: CGFloat = 42
+        for column in 0...max(bounds.maxColumn, 0) {
+            x += columnWidth(column)
+        }
+        var y: CGFloat = 24
+        for row in 0...max(bounds.maxRow, 0) {
+            y += rowHeight(row)
+        }
+        return CGPoint(x: x, y: y)
+    }
+
+    func beginHandleSelection() {
+        commitFormula()
+        let bounds = selectionBounds
+        selectedRow = bounds.minRow
+        selectedColumn = bounds.minColumn
+        selectionEndRow = bounds.maxRow
+        selectionEndColumn = bounds.maxColumn
+        if bounds.minRow == bounds.maxRow, bounds.minColumn == bounds.maxColumn {
+            selectionKind = .cell
+        } else if selectionKind != .row {
+            selectionKind = .range
+        }
+        formulaText = values[selectedAddress] ?? ""
+    }
+
+    func selectionDragIndex(at point: CGPoint) -> (row: Int, column: Int) {
+        var bottom: CGFloat = 24
+        for row in 0..<rowCount { bottom += rowHeight(row) }
+        var right: CGFloat = 42
+        for column in 0..<columnCount { right += columnWidth(column) }
+        if point.y > bottom {
+            let step = max(rowHeight(max(rowCount - 1, 0)), 1)
+            rowCount += max(1, Int(ceil((point.y - bottom) / step)))
+        }
+        if point.x > right {
+            let step = max(columnWidth(max(columnCount - 1, 0)), 1)
+            columnCount += max(1, Int(ceil((point.x - right) / step)))
+        }
+        if let index = cellIndex(at: point) {
+            return index
+        }
+        let row = min(max(rowIndex(atY: max(point.y, 24)), 0), max(rowCount - 1, 0))
+        if point.x < 42 { return (row, 0) }
+        return (row, max(columnCount - 1, 0))
+    }
+
+    func extendHandleSelection(toRow row: Int, column: Int) {
+        let nextRow = min(max(row, 0), max(rowCount - 1, 0))
+        let nextColumn = min(max(column, 0), max(columnCount - 1, 0))
+        if nextRow == selectedRow, nextColumn == selectedColumn,
+           selectionEndRow == nextRow, selectionEndColumn == nextColumn,
+           selectionKind == .cell {
+            return
+        }
+        selectionKind = .range
+        selectionEndRow = nextRow
+        selectionEndColumn = nextColumn
+        formulaText = values[selectedAddress] ?? ""
+    }
+
+    func finishHandleSelection() {
+        if selectionEndRow == selectedRow, selectionEndColumn == selectedColumn {
+            selectionKind = .cell
+        }
     }
 
     func containsSelectedRow(_ row: Int) -> Bool {
@@ -1616,7 +1726,9 @@ final class SpreadsheetSession: ObservableObject {
         selectedColumn = destColumn
         selectionEndRow = destRow + height - 1
         selectionEndColumn = destColumn + width - 1
-        if destColumn == 0, width == columnCount {
+        if height == 1, width == 1 {
+            selectionKind = .cell
+        } else if destColumn == 0, width == columnCount {
             selectionKind = .row
         } else {
             selectionKind = .range
