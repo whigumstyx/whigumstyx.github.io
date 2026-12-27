@@ -231,9 +231,7 @@ private struct ButtonBarDragReorderModifier: ViewModifier {
                     entries: entries,
                     payload: ButtonBarLayout.dragPayload(bar: bar, id: id)
                 )
-            }
-            .onDrag {
-                NSItemProvider(object: ButtonBarLayout.dragPayload(bar: bar, id: id) as NSString)
+                .allowsHitTesting(false)
             }
             .onDrop(of: [.text, .plainText], isTargeted: $targeted) { providers in
                 guard let provider = providers.first else { return false }
@@ -255,8 +253,7 @@ extension View {
     }
 }
 
-/// Starts a button drag even when the button itself would take the mouse press.
-/// A click that does not move is passed through to the button.
+/// Watches a button so a drag can reorder it. The press itself goes to the button.
 private struct ButtonBarDragSource: NSViewRepresentable {
     var bar: String
     var id: String
@@ -279,6 +276,10 @@ private struct ButtonBarDragSource: NSViewRepresentable {
         view.entries = entries
         view.payload = payload
     }
+
+    static func dismantleNSView(_ view: ButtonBarDragSourceView, coordinator: ()) {
+        view.unregister()
+    }
 }
 
 private final class ButtonBarDragSourceView: NSView, NSDraggingSource {
@@ -286,48 +287,42 @@ private final class ButtonBarDragSourceView: NSView, NSDraggingSource {
     var buttonID = ""
     var entries: [ButtonBarEntry] = []
     var payload = ""
-    private var mouseDownEvent: NSEvent?
-    private var didDrag = false
 
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        bounds.contains(convert(point, from: superview)) ? self : nil
+        // The button underneath receives the click.
+        nil
     }
 
-    override func mouseDown(with event: NSEvent) {
-        mouseDownEvent = event
-        didDrag = false
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            unregister()
+        } else {
+            ButtonBarDragHub.shared.register(self)
+        }
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        guard let start = mouseDownEvent, !didDrag else { return }
-        let dx = event.locationInWindow.x - start.locationInWindow.x
-        let dy = event.locationInWindow.y - start.locationInWindow.y
-        guard hypot(dx, dy) >= 4 else { return }
-        didDrag = true
+    func unregister() {
+        ButtonBarDragHub.shared.unregister(self)
+    }
+
+    /// True when this button is on screen and the press landed on it.
+    func containsVisiblePress(_ windowPoint: NSPoint) -> Bool {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else { return false }
+        guard isVisuallyVisible else { return false }
+        let local = convert(windowPoint, from: nil)
+        guard visibleRect.contains(local) else { return false }
+        return bounds.contains(local)
+    }
+
+    func beginDrag(from event: NSEvent) {
         let item = NSPasteboardItem()
         item.setString(payload, forType: .string)
         let dragging = NSDraggingItem(pasteboardWriter: item)
         dragging.setDraggingFrame(bounds, contents: dragImage())
-        beginDraggingSession(with: [dragging], event: start, source: self)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        defer {
-            mouseDownEvent = nil
-            didDrag = false
-        }
-        guard !didDrag, let down = mouseDownEvent else { return }
-        forwardClick(down: down, up: event)
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        forward(event) { $0.rightMouseDown(with: event) }
-    }
-
-    override func rightMouseUp(with event: NSEvent) {
-        forward(event) { $0.rightMouseUp(with: event) }
+        beginDraggingSession(with: [dragging], event: event, source: self)
     }
 
     func draggingSession(
@@ -354,20 +349,15 @@ private final class ButtonBarDragSourceView: NSView, NSDraggingSource {
         return ButtonBarLayout.draggedID(from: payload, bar: bar)
     }
 
-    private func forwardClick(down: NSEvent, up: NSEvent) {
-        forward(down) { target in
-            target.mouseDown(with: down)
-            target.mouseUp(with: up)
+    private var isVisuallyVisible: Bool {
+        var node: NSView? = self
+        while let current = node {
+            if current.isHidden { return false }
+            if current.alphaValue < 0.05 { return false }
+            if let layer = current.layer, layer.isHidden || layer.opacity < 0.05 { return false }
+            node = current.superview
         }
-    }
-
-    private func forward(_ event: NSEvent, to body: (NSView) -> Void) {
-        isHidden = true
-        defer { isHidden = false }
-        guard let window, let root = window.contentView else { return }
-        let point = root.convert(event.locationInWindow, from: nil)
-        guard let target = root.hitTest(point), target !== self else { return }
-        body(target)
+        return true
     }
 
     private func dragImage() -> NSImage {
@@ -377,5 +367,80 @@ private final class ButtonBarDragSourceView: NSView, NSDraggingSource {
         bounds.fill()
         image.unlockFocus()
         return image
+    }
+}
+
+/// Starts a button-bar drag after the press moves, and leaves a still click for the button.
+@MainActor
+private final class ButtonBarDragHub {
+    static let shared = ButtonBarDragHub()
+
+    private let views = NSHashTable<ButtonBarDragSourceView>.weakObjects()
+    private var monitor: Any?
+    private weak var pressed: ButtonBarDragSourceView?
+    private var mouseDownEvent: NSEvent?
+    private var didDrag = false
+
+    func register(_ view: ButtonBarDragSourceView) {
+        views.add(view)
+        installMonitorIfNeeded()
+    }
+
+    func unregister(_ view: ButtonBarDragSourceView) {
+        views.remove(view)
+        if pressed === view {
+            pressed = nil
+            mouseDownEvent = nil
+            didDrag = false
+        }
+        if views.allObjects.isEmpty, let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+
+    private func installMonitorIfNeeded() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            guard let self else { return event }
+            return self.handle(event)
+        }
+    }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        switch event.type {
+        case .leftMouseDown:
+            pressed = button(at: event.locationInWindow, in: event.window)
+            mouseDownEvent = pressed == nil ? nil : event
+            didDrag = false
+            return event
+        case .leftMouseDragged:
+            guard let pressed, let start = mouseDownEvent else { return event }
+            if didDrag { return nil }
+            let dx = event.locationInWindow.x - start.locationInWindow.x
+            let dy = event.locationInWindow.y - start.locationInWindow.y
+            guard hypot(dx, dy) >= 4 else { return event }
+            didDrag = true
+            pressed.beginDrag(from: start)
+            return nil
+        case .leftMouseUp:
+            let swallow = didDrag
+            pressed = nil
+            mouseDownEvent = nil
+            didDrag = false
+            return swallow ? nil : event
+        default:
+            return event
+        }
+    }
+
+    private func button(at windowPoint: NSPoint, in window: NSWindow?) -> ButtonBarDragSourceView? {
+        guard let window else { return nil }
+        let matches = views.allObjects.filter { view in
+            view.window === window && view.containsVisiblePress(windowPoint)
+        }
+        return matches.min { lhs, rhs in
+            lhs.bounds.width * lhs.bounds.height < rhs.bounds.width * rhs.bounds.height
+        }
     }
 }

@@ -59,16 +59,13 @@ struct SpreadsheetView: View {
                             .allowsHitTesting(false)
                     }
                     if showNoteComposer {
-                        VStack {
-                            Spacer(minLength: 0)
-                            NoteComposerBar(
-                                text: $noteDraft,
-                                noteCount: session.noteCount,
-                                onSubmit: saveSheetNote,
-                                onCancel: closeSheetNote
-                            )
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        NoteComposerBar(
+                            text: $noteDraft,
+                            noteCount: session.noteCount,
+                            onSubmit: saveSheetNote,
+                            onCancel: closeSheetNote
+                        )
+                        .frame(maxWidth: .infinity, alignment: .bottom)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -740,6 +737,7 @@ struct SpreadsheetView: View {
                 text: $session.formulaText,
                 highlights: session.formulaHighlights(),
                 focusToken: formulaFocusToken,
+                isActive: isWorkspaceVisible,
                 onSubmit: { moveEditedSelection(rowDelta: 1, columnDelta: 0) },
                 onFocus: { formulaBarFocused = true }
             )
@@ -3366,6 +3364,7 @@ private struct FormulaTextView: NSViewRepresentable {
     @Binding var text: String
     var highlights: [FormulaHighlight]
     var focusToken: Int
+    var isActive: Bool
     var onSubmit: () -> Void
     var onFocus: () -> Void
 
@@ -3419,6 +3418,11 @@ private struct FormulaTextView: NSViewRepresentable {
         }
         guard let textView = scroll.documentView as? NSTextView else { return }
         SpreadsheetRowDeleteMonitor.formulaTextView = textView as? FormulaEditorTextView
+        scroll.isHidden = !isActive
+        textView.isHidden = !isActive
+        if !isActive, textView.window?.firstResponder === textView {
+            textView.window?.makeFirstResponder(nil)
+        }
         scroll.appearance = NSAppearance(named: .aqua)
         textView.appearance = NSAppearance(named: .aqua)
         textView.backgroundColor = .white

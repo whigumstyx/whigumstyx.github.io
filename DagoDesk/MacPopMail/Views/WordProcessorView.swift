@@ -46,21 +46,24 @@ struct WordProcessorView: View {
                             .padding(10)
                             .allowsHitTesting(false)
                     }
-                    VStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        if !session.notes.isEmpty {
-                            wordNoteMarks
+                }
+                .overlay(alignment: .bottom) {
+                    if !session.notes.isEmpty || showNoteComposer {
+                        VStack(spacing: 8) {
+                            if !session.notes.isEmpty {
+                                wordNoteMarks
+                            }
+                            if showNoteComposer {
+                                NoteComposerBar(
+                                    text: $noteDraft,
+                                    noteCount: session.notes.count,
+                                    onSubmit: saveWordNote,
+                                    onCancel: closeWordNote
+                                )
+                            }
                         }
-                        if showNoteComposer {
-                            NoteComposerBar(
-                                text: $noteDraft,
-                                noteCount: session.notes.count,
-                                onSubmit: saveWordNote,
-                                onCancel: closeWordNote
-                            )
-                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(8)
