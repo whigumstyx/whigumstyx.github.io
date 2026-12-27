@@ -19,6 +19,10 @@
 	<string>AppIcon</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>DagoDesk sends your replies through Messages.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>DagoDesk uses the microphone to dictate a note.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>DagoDesk uses speech recognition to write a dictated note.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

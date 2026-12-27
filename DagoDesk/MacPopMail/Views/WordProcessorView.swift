@@ -14,6 +14,9 @@ struct WordProcessorView: View {
     @State private var showTableOptions = false
     @State private var tableColumns = 3
     @State private var tableRows = 3
+    @State private var showNoteComposer = false
+    @State private var noteDraft = ""
+    @State private var editingNoteID: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,6 +46,21 @@ struct WordProcessorView: View {
                             .padding(10)
                             .allowsHitTesting(false)
                     }
+                    VStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        if !session.notes.isEmpty {
+                            wordNoteMarks
+                        }
+                        if showNoteComposer {
+                            NoteComposerBar(
+                                text: $noteDraft,
+                                noteCount: session.notes.count,
+                                onSubmit: saveWordNote,
+                                onCancel: closeWordNote
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(8)
@@ -61,6 +79,14 @@ struct WordProcessorView: View {
         .onChange(of: isWorkspaceVisible) { _, visible in
             WordImageDeleteMonitor.session = session
             WordImageDeleteMonitor.isActive = visible
+        }
+        .onChange(of: session.fileURL) { _, _ in
+            closeWordNote()
+        }
+        .onChange(of: session.fileName) { _, name in
+            if name == "Untitled", session.notes.isEmpty {
+                closeWordNote()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenWordFile)) { note in
             if openPendingWord() { return }
@@ -183,6 +209,7 @@ struct WordProcessorView: View {
         ButtonBarEntry(id: "spellAsYouType", title: "Spell check as you type", group: 3),
         ButtonBarEntry(id: "table", title: "Insert table", group: 4),
         ButtonBarEntry(id: "image", title: "Insert image", group: 4),
+        ButtonBarEntry(id: "note", title: "Note", group: 4),
         ButtonBarEntry(id: "exportSheet", title: "Export to Spreadsheet", group: 4)
     ]
 
@@ -217,6 +244,7 @@ struct WordProcessorView: View {
         case "spellAsYouType": toolButton("checkmark.circle", "Spell check as you type", active: session.spellChecking) { session.toggleSpellChecking() }
         case "table": tableInsertButton
         case "image": toolButton("photo", "Insert image") { session.insertImage() }
+        case "note": toolButton("note.text", "Note", active: showNoteComposer) { beginWordNote(nil) }
         case "exportSheet": toolButton("square.and.arrow.up", "Export to Spreadsheet") { session.exportToSpreadsheet() }
         default: EmptyView()
         }
@@ -395,6 +423,55 @@ struct WordProcessorView: View {
         }
     }
 
+    private var wordNoteMarks: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(session.notes) { note in
+                    Button {
+                        beginWordNote(note)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "note.text")
+                            Text(note.text)
+                                .lineLimit(1)
+                        }
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.yellow.opacity(0.9)))
+                    }
+                    .buttonStyle(.plain)
+                    .help(note.text)
+                    .contextMenu {
+                        Button("Delete Note", role: .destructive) {
+                            session.deleteNote(note.id)
+                            if editingNoteID == note.id { closeWordNote() }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    private func beginWordNote(_ note: WordDocumentNote?) {
+        editingNoteID = note?.id
+        noteDraft = note?.text ?? ""
+        showNoteComposer = true
+    }
+
+    private func saveWordNote() {
+        session.saveNote(id: editingNoteID, text: noteDraft)
+        closeWordNote()
+    }
+
+    private func closeWordNote() {
+        showNoteComposer = false
+        noteDraft = ""
+        editingNoteID = nil
+    }
+
     private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: image)
@@ -457,6 +534,7 @@ final class WordProcessorSession: ObservableObject {
     @Published var lineSpacing = 1.0
     @Published var spellChecking = true
     @Published var revision = 0
+    @Published var notes: [WordDocumentNote] = []
 
     static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
 
@@ -494,6 +572,24 @@ final class WordProcessorSession: ObservableObject {
         isDirty = true
     }
 
+    func saveNote(id: UUID?, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let id, let index = notes.firstIndex(where: { $0.id == id }) {
+            notes[index].text = trimmed
+        } else {
+            notes.append(WordDocumentNote(id: UUID(), text: trimmed))
+        }
+        isDirty = true
+        setStatus("Note saved.", error: false)
+    }
+
+    func deleteNote(_ id: UUID) {
+        notes.removeAll { $0.id == id }
+        isDirty = true
+        setStatus("Note deleted.", error: false)
+    }
+
     func newDocument() {
         if isDirty {
             save()
@@ -505,6 +601,7 @@ final class WordProcessorSession: ObservableObject {
         textView?.string = ""
         placedImages = []
         selectedImageID = nil
+        notes = []
         textView?.font = NSFont.systemFont(ofSize: 14)
         textView?.textColor = .black
         textView?.typingAttributes[.foregroundColor] = NSColor.black
@@ -561,6 +658,7 @@ final class WordProcessorSession: ObservableObject {
             }
             placedImages = extracted.images
             selectedImageID = nil
+            notes = DocumentNoteSidecar.load([WordDocumentNote].self, beside: url) ?? []
             applyImageWrap()
             applying = false
             if accessed { accessedURL = url }
@@ -1094,6 +1192,7 @@ final class WordProcessorSession: ObservableObject {
                 ? false
                 : url.startAccessingSecurityScopedResource()
             try data.write(to: url, options: .atomic)
+            DocumentNoteSidecar.save(notes, beside: url)
             if started { url.stopAccessingSecurityScopedResource() }
             isDirty = false
             setStatus("Saved \(url.lastPathComponent).", error: false)

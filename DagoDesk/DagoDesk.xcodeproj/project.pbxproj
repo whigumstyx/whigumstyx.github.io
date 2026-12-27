@@ -98,6 +98,7 @@
 		2C2A683A04E04111AF31E6E3 /* ButtonBarCustomization.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC62 /* ButtonBarCustomization.swift */; };
 		2C2A683A04E04111AF31E6E4 /* EmulatorROMDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC63 /* EmulatorROMDrop.swift */; };
 		2C2A683A04E04111AF31E6E5 /* SearchFieldClear.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC64 /* SearchFieldClear.swift */; };
+		2C2A683A04E04111AF31E6E6 /* NoteComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC65 /* NoteComposer.swift */; };
 		2C2A683A04E04111AF31E698 /* SavedAddressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */; };
 		2C2A683A04E04111AF31E699 /* MailBlacklistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */; };
 		2C2A683A04E04111AF31E69A /* RecipientAddressField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */; };
@@ -201,6 +202,7 @@
 		A2B3C4D5E6F74899AABBCC62 /* ButtonBarCustomization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonBarCustomization.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC63 /* EmulatorROMDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorROMDrop.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC64 /* SearchFieldClear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchFieldClear.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F74899AABBCC65 /* NoteComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteComposer.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC55 /* Altirra */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Altirra; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5A /* NES */ = {isa = PBXFileReference; lastKnownFileType = folder; path = NES; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedAddressStore.swift; sourceTree = "<group>"; };
@@ -379,6 +381,7 @@
 				A2B3C4D5E6F74899AABBCC62 /* ButtonBarCustomization.swift */,
 				A2B3C4D5E6F74899AABBCC63 /* EmulatorROMDrop.swift */,
 				A2B3C4D5E6F74899AABBCC64 /* SearchFieldClear.swift */,
+				A2B3C4D5E6F74899AABBCC65 /* NoteComposer.swift */,
 				A2B3C4D5E6F74899AABBCC3D /* WebsiteWorkspaceView.swift */,
 				A2B3C4D5E6F74899AABBCC3E /* VideoEditorView.swift */,
 				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
@@ -570,6 +573,7 @@
 				2C2A683A04E04111AF31E6E3 /* ButtonBarCustomization.swift in Sources */,
 				2C2A683A04E04111AF31E6E4 /* EmulatorROMDrop.swift in Sources */,
 				2C2A683A04E04111AF31E6E5 /* SearchFieldClear.swift in Sources */,
+				2C2A683A04E04111AF31E6E6 /* NoteComposer.swift in Sources */,
 				2C2A683A04E04111AF31E6C5 /* WebsiteWorkspaceView.swift in Sources */,
 				2C2A683A04E04111AF31E6C6 /* VideoEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,

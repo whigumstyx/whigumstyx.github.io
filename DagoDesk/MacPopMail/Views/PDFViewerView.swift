@@ -72,6 +72,7 @@ struct PDFViewerPane: View {
     @State private var dropTargeted = false
     @State private var pendingText = ""
     @State private var showTextSheet = false
+    @State private var showNoteComposer = false
     @State private var confirmDeletePage = false
     @State private var pendingDeleteIndex: Int?
     @State private var pageDropTarget: Int?
@@ -149,6 +150,24 @@ struct PDFViewerPane: View {
                             .padding(10)
                             .allowsHitTesting(false)
                     }
+                    if showNoteComposer {
+                        VStack {
+                            Spacer(minLength: 0)
+                            NoteComposerBar(
+                                text: $pendingText,
+                                noteCount: session.noteCount,
+                                onSubmit: {
+                                    session.placePendingText(pendingText)
+                                    showNoteComposer = false
+                                },
+                                onCancel: {
+                                    session.cancelPendingPlacement()
+                                    showNoteComposer = false
+                                }
+                            )
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                     PDFFileDropCatcher(
                         ignorePageDrags: false,
                         onTargeted: { dropTargeted = $0 },
@@ -179,7 +198,7 @@ struct PDFViewerPane: View {
             PDFPageDeleteMonitor.install()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailPDFDeletePage)) { _ in
-            guard isWorkspaceVisible, !showTextSheet else { return }
+            guard isWorkspaceVisible, !showTextSheet, !showNoteComposer else { return }
             if let id = session.selectedImageID {
                 session.placedImages.removeAll { $0.id == id }
                 session.selectedImageID = nil
@@ -219,7 +238,13 @@ struct PDFViewerPane: View {
         .onChange(of: session.wantsTextEntry) { _, wants in
             if wants {
                 pendingText = session.pendingEditText
-                showTextSheet = true
+                if session.pendingEntryIsNote {
+                    showNoteComposer = true
+                    showTextSheet = false
+                } else {
+                    showTextSheet = true
+                    showNoteComposer = false
+                }
                 session.wantsTextEntry = false
             }
         }
@@ -878,6 +903,24 @@ final class PDFViewerSession: ObservableObject {
         }
         return tool == .note ? "Note" : "Text"
     }
+
+    /// A note uses the note box. A text mark keeps the text sheet.
+    var pendingEntryIsNote: Bool {
+        if isEditingAnnotation {
+            return editingAnnotation?.type == "Text"
+        }
+        return tool == .note
+    }
+
+    var noteCount: Int {
+        guard let document else { return 0 }
+        var count = 0
+        for index in 0..<document.pageCount {
+            guard let page = document.page(at: index) else { continue }
+            count += page.annotations.filter { $0.type == "Text" }.count
+        }
+        return count
+    }
     private var accessedURL: URL?
     private var thumbnailCache: [Int: NSImage] = [:]
     private var thumbnailCacheRevision = -1
@@ -1432,7 +1475,7 @@ final class PDFViewerSession: ObservableObject {
             pageRevision += 1
             thumbnailCache.removeAll()
             markDirtyAndSave()
-            setStatus("Text updated.", error: false)
+            setStatus(annotation.type == "Text" ? "Note updated." : "Text updated.", error: false)
             return
         }
         guard !text.isEmpty, let page = pendingPage, let point = pendingPoint else {

@@ -25,6 +25,9 @@ struct SpreadsheetView: View {
     @State private var renamingSheetID: UUID?
     @State private var sheetNameDraft = ""
     @State private var gridGrowthScrollToken = 0
+    @State private var showNoteComposer = false
+    @State private var noteDraft = ""
+    @State private var noteAddress = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,6 +57,18 @@ struct SpreadsheetView: View {
                             .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
                             .padding(10)
                             .allowsHitTesting(false)
+                    }
+                    if showNoteComposer {
+                        VStack {
+                            Spacer(minLength: 0)
+                            NoteComposerBar(
+                                text: $noteDraft,
+                                noteCount: session.noteCount,
+                                onSubmit: saveSheetNote,
+                                onCancel: closeSheetNote
+                            )
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -97,7 +112,11 @@ struct SpreadsheetView: View {
         }
         .onChange(of: session.selectedSheetID) { _, _ in
             leaveCellEditing()
+            closeSheetNote()
             SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = isWorkspaceVisible
+        }
+        .onChange(of: session.fileURL) { _, _ in
+            closeSheetNote()
         }
         .onChange(of: session.selectedImageID) { _, id in
             guard id != nil else { return }
@@ -444,6 +463,7 @@ struct SpreadsheetView: View {
         ButtonBarEntry(id: "zoomIn", title: "Zoom in", group: 3),
         ButtonBarEntry(id: "zoomOut", title: "Zoom out", group: 3),
         ButtonBarEntry(id: "image", title: "Insert image", group: 3),
+        ButtonBarEntry(id: "note", title: "Note", group: 3),
         ButtonBarEntry(id: "insertRow", title: "Insert row", group: 4),
         ButtonBarEntry(id: "insertColumn", title: "Insert column", group: 4),
         ButtonBarEntry(id: "deleteRow", title: "Delete row", group: 4),
@@ -483,6 +503,7 @@ struct SpreadsheetView: View {
         case "zoomIn": toolButton("plus.magnifyingglass", "Zoom in") { session.zoomIn() }
         case "zoomOut": toolButton("minus.magnifyingglass", "Zoom out") { session.zoomOut() }
         case "image": toolButton("photo", "Insert image") { session.insertImage() }
+        case "note": toolButton("note.text", "Note", active: showNoteComposer) { beginSheetNote(row: session.selectedRow, column: session.selectedColumn) }
         case "insertRow": toolButton("rectangle.split.1x2", "Insert row") { session.insertRow() }
         case "insertColumn": toolButton("rectangle.split.2x1", "Insert column") { session.insertColumn() }
         case "deleteRow": toolButton("minus.rectangle", "Delete row") { session.deleteRow() }
@@ -615,6 +636,24 @@ struct SpreadsheetView: View {
 
     private var toolDivider: some View {
         Divider().frame(height: 18)
+    }
+
+    private func beginSheetNote(row: Int, column: Int) {
+        session.select(row: row, column: column)
+        noteAddress = SpreadsheetSession.address(row: row, column: column)
+        noteDraft = session.note(row: row, column: column) ?? ""
+        showNoteComposer = true
+    }
+
+    private func saveSheetNote() {
+        session.saveNote(address: noteAddress, text: noteDraft)
+        closeSheetNote()
+    }
+
+    private func closeSheetNote() {
+        showNoteComposer = false
+        noteDraft = ""
+        noteAddress = ""
     }
 
     private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
@@ -909,6 +948,32 @@ struct SpreadsheetView: View {
                     lineWidth: formulaColor != nil || selected || dropping || style.bordered ? 2 : 0.5
                 )
             )
+            .overlay(alignment: .topTrailing) {
+                if session.note(row: row, column: column) != nil {
+                    Button {
+                        beginSheetNote(row: row, column: column)
+                    } label: {
+                        Path { path in
+                            path.move(to: CGPoint(x: 8, y: 0))
+                            path.addLine(to: CGPoint(x: 8, y: 8))
+                            path.addLine(to: CGPoint(x: 0, y: 0))
+                            path.closeSubpath()
+                        }
+                        .fill(Color.red)
+                        .frame(width: 8, height: 8)
+                    }
+                    .buttonStyle(.plain)
+                    .help(session.note(row: row, column: column) ?? "Note")
+                    .contextMenu {
+                        Button("Delete Note", role: .destructive) {
+                            session.deleteNote(address: SpreadsheetSession.address(row: row, column: column))
+                            if noteAddress == SpreadsheetSession.address(row: row, column: column) {
+                                closeSheetNote()
+                            }
+                        }
+                    }
+                }
+            }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
                 guard !(session.isCreatingFormula && !(session.selectedRow == row && session.selectedColumn == column)) else { return }
@@ -1199,6 +1264,7 @@ final class SpreadsheetSession: ObservableObject {
     @Published private var rowHeights: [Int: CGFloat] = [:]
     @Published private var values: [String: String] = [:]
     @Published private var styles: [String: SpreadsheetCellStyle] = [:]
+    @Published private var notes: [String: String] = [:]
     @Published var sheetTabs: [SpreadsheetSheetTab] = []
     @Published var selectedSheetID = UUID()
 
@@ -1220,6 +1286,30 @@ final class SpreadsheetSession: ObservableObject {
 
     var selectedAddress: String {
         Self.address(row: selectedRow, column: selectedColumn)
+    }
+
+    var noteCount: Int { notes.count }
+
+    func note(row: Int, column: Int) -> String? {
+        let text = notes[Self.address(row: row, column: column)]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
+    }
+
+    func saveNote(address: String, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, !trimmed.isEmpty else { return }
+        recordUndo()
+        notes[address] = trimmed
+        isDirty = true
+        setStatus("Note saved on \(address).", error: false)
+    }
+
+    func deleteNote(address: String) {
+        guard notes[address] != nil else { return }
+        recordUndo()
+        notes.removeValue(forKey: address)
+        isDirty = true
+        setStatus("Note deleted from \(address).", error: false)
     }
 
     static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
@@ -2052,6 +2142,7 @@ final class SpreadsheetSession: ObservableObject {
         stopAccessing()
         values = [:]
         styles = [:]
+        notes = [:]
         columnWidths = [:]
         rowHeights = [:]
         placedImages = []
@@ -2159,6 +2250,9 @@ final class SpreadsheetSession: ObservableObject {
         let accessed = url.startAccessingSecurityScopedResource()
         do {
             try loadSpreadsheet(url)
+            if url.pathExtension.lowercased() != "dagosheet" {
+                applySheetNoteSidecar(DocumentNoteSidecar.load([String: [String: String]].self, beside: url))
+            }
             if accessed { accessedURL = url }
             fileURL = url
             fileName = url.lastPathComponent
@@ -2320,10 +2414,14 @@ final class SpreadsheetSession: ObservableObject {
                     rowHeights: active.rowHeights,
                     images: active.images,
                     sheets: pages,
-                    activeSheet: sheetTabs.firstIndex(where: { $0.id == selectedSheetID })
+                    activeSheet: sheetTabs.firstIndex(where: { $0.id == selectedSheetID }),
+                    notes: active.notes
                 )
                 let data = try JSONEncoder().encode(saved)
                 try data.write(to: url, options: .atomic)
+            }
+            if ext != "dagosheet" {
+                DocumentNoteSidecar.save(sheetNoteSidecar(), beside: url)
             }
             if started { url.stopAccessingSecurityScopedResource() }
             isDirty = false
@@ -2351,10 +2449,12 @@ final class SpreadsheetSession: ObservableObject {
                 columnWidths = Self.sizeMap(saved.columnWidths)
                 rowHeights = Self.sizeMap(saved.rowHeights)
                 placedImages = saved.images ?? []
+                notes = saved.notes ?? [:]
             }
             return
         }
         placedImages = []
+        notes = [:]
         if ["xlsx", "xlsm", "xltx", "xltm"].contains(ext) || data.starts(with: [0x50, 0x4B]) && ext == "xls" {
             guard let sheets = OfficeSpreadsheetXLSX.namedSheets(from: data), !sheets.isEmpty else {
                 throw CocoaError(.fileReadCorruptFile)
@@ -2418,6 +2518,7 @@ final class SpreadsheetSession: ObservableObject {
     private func loadRows(_ rows: [[String]]) {
         values = [:]
         styles = [:]
+        notes = [:]
         columnWidths = [:]
         rowHeights = [:]
         rowCount = max(rows.count, 40)
@@ -2723,7 +2824,8 @@ final class SpreadsheetSession: ObservableObject {
             selectionEndColumn: selectionEndColumn,
             selectionKind: selectionKind,
             columnWidths: columnWidths,
-            rowHeights: rowHeights
+            rowHeights: rowHeights,
+            notes: notes
         )
     }
 
@@ -2739,6 +2841,7 @@ final class SpreadsheetSession: ObservableObject {
         selectionKind = snapshot.selectionKind
         columnWidths = snapshot.columnWidths
         rowHeights = snapshot.rowHeights
+        notes = snapshot.notes
         formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
@@ -2748,6 +2851,7 @@ final class SpreadsheetSession: ObservableObject {
         rowHeights = Self.shiftedSizes(rowHeights, startingAt: start, by: delta)
         var nextValues: [String: String] = [:]
         var nextStyles: [String: SpreadsheetCellStyle] = [:]
+        var nextNotes: [String: String] = [:]
         for row in 0..<rowCount {
             let destination = row >= start ? row + delta : row
             guard destination >= 0 else { continue }
@@ -2756,10 +2860,12 @@ final class SpreadsheetSession: ObservableObject {
                 let newKey = Self.address(row: destination, column: column)
                 if let value = values[oldKey] { nextValues[newKey] = value }
                 if let style = styles[oldKey] { nextStyles[newKey] = style }
+                if let note = notes[oldKey] { nextNotes[newKey] = note }
             }
         }
         values = nextValues
         styles = nextStyles
+        notes = nextNotes
     }
 
     private func shiftColumns(startingAt start: Int, by delta: Int) {
@@ -2767,6 +2873,7 @@ final class SpreadsheetSession: ObservableObject {
         columnWidths = Self.shiftedSizes(columnWidths, startingAt: start, by: delta)
         var nextValues: [String: String] = [:]
         var nextStyles: [String: SpreadsheetCellStyle] = [:]
+        var nextNotes: [String: String] = [:]
         for column in 0..<columnCount {
             let destination = column >= start ? column + delta : column
             guard destination >= 0 else { continue }
@@ -2775,10 +2882,12 @@ final class SpreadsheetSession: ObservableObject {
                 let newKey = Self.address(row: row, column: destination)
                 if let value = values[oldKey] { nextValues[newKey] = value }
                 if let style = styles[oldKey] { nextStyles[newKey] = style }
+                if let note = notes[oldKey] { nextNotes[newKey] = note }
             }
         }
         values = nextValues
         styles = nextStyles
+        notes = nextNotes
     }
 
     private func clearRow(_ row: Int) {
@@ -2786,6 +2895,7 @@ final class SpreadsheetSession: ObservableObject {
             let key = Self.address(row: row, column: column)
             values.removeValue(forKey: key)
             styles.removeValue(forKey: key)
+            notes.removeValue(forKey: key)
         }
     }
 
@@ -2794,6 +2904,7 @@ final class SpreadsheetSession: ObservableObject {
             let key = Self.address(row: row, column: column)
             values.removeValue(forKey: key)
             styles.removeValue(forKey: key)
+            notes.removeValue(forKey: key)
         }
     }
 
@@ -2830,6 +2941,29 @@ final class SpreadsheetSession: ObservableObject {
     private func setStatus(_ message: String?, error: Bool) {
         status = message
         statusIsError = error
+    }
+
+    private func sheetNoteSidecar() -> [String: [String: String]] {
+        commitFormula()
+        storedSheets[selectedSheetID] = captureCurrentSheet()
+        var packed: [String: [String: String]] = [:]
+        for tab in sheetTabs {
+            packed[tab.name] = storedSheets[tab.id]?.notes ?? [:]
+        }
+        return packed
+    }
+
+    private func applySheetNoteSidecar(_ packed: [String: [String: String]]?) {
+        guard let packed, !packed.isEmpty else { return }
+        storedSheets[selectedSheetID] = captureCurrentSheet()
+        for tab in sheetTabs {
+            guard var stored = storedSheets[tab.id], let sheetNotes = packed[tab.name] else { continue }
+            stored.notes = sheetNotes
+            storedSheets[tab.id] = stored
+        }
+        if let current = storedSheets[selectedSheetID] {
+            notes = current.notes
+        }
     }
 
     private func currentSheetName() -> String {
@@ -2873,7 +3007,8 @@ final class SpreadsheetSession: ObservableObject {
             images: placedImages,
             selectedImageID: selectedImageID,
             undoStack: undoStack,
-            redoStack: redoStack
+            redoStack: redoStack,
+            notes: notes
         )
     }
 
@@ -2894,6 +3029,7 @@ final class SpreadsheetSession: ObservableObject {
         selectedImageID = stored.selectedImageID
         undoStack = stored.undoStack
         redoStack = stored.redoStack
+        notes = stored.notes
     }
 
     private func savedPages() -> [SavedSheetPage] {
@@ -2909,7 +3045,8 @@ final class SpreadsheetSession: ObservableObject {
                 styles: stored.styles,
                 columnWidths: Dictionary(uniqueKeysWithValues: stored.columnWidths.map { (String($0.key), Double($0.value)) }),
                 rowHeights: Dictionary(uniqueKeysWithValues: stored.rowHeights.map { (String($0.key), Double($0.value)) }),
-                images: stored.images
+                images: stored.images,
+                notes: stored.notes
             )
         }
     }
@@ -2937,7 +3074,8 @@ final class SpreadsheetSession: ObservableObject {
                 images: page.images ?? [],
                 selectedImageID: nil,
                 undoStack: [],
-                redoStack: []
+                redoStack: [],
+                notes: page.notes ?? [:]
             )
         }
         sheetTabs = tabs
@@ -2959,7 +3097,8 @@ final class SpreadsheetSession: ObservableObject {
                 styles: [:],
                 columnWidths: nil,
                 rowHeights: nil,
-                images: nil
+                images: nil,
+                notes: nil
             ))
         }
         installSavedPages(pages, active: 0)
@@ -3329,6 +3468,7 @@ private struct SheetSnapshot {
     var selectionKind: SheetSelection
     var columnWidths: [Int: CGFloat]
     var rowHeights: [Int: CGFloat]
+    var notes: [String: String]
 }
 
 struct SpreadsheetSheetTab: Identifiable, Equatable {
@@ -3353,6 +3493,7 @@ private struct StoredSpreadsheetSheet {
     var selectedImageID: UUID?
     var undoStack: [SheetSnapshot]
     var redoStack: [SheetSnapshot]
+    var notes: [String: String]
 
     static func blank() -> StoredSpreadsheetSheet {
         StoredSpreadsheetSheet(
@@ -3371,7 +3512,8 @@ private struct StoredSpreadsheetSheet {
             images: [],
             selectedImageID: nil,
             undoStack: [],
-            redoStack: []
+            redoStack: [],
+            notes: [:]
         )
     }
 }
@@ -3385,6 +3527,7 @@ private struct SavedSheetPage: Codable {
     var columnWidths: [String: Double]?
     var rowHeights: [String: Double]?
     var images: [PlacedImageItem]?
+    var notes: [String: String]?
 }
 
 private struct SavedSheet: Codable {
@@ -3397,6 +3540,7 @@ private struct SavedSheet: Codable {
     var images: [PlacedImageItem]?
     var sheets: [SavedSheetPage]?
     var activeSheet: Int?
+    var notes: [String: String]?
 }
 
 /// Reads the worksheets of an .xlsx file into rows of cell text.
