@@ -224,10 +224,18 @@ private struct ButtonBarDragReorderModifier: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
+            .overlay {
+                ButtonBarDragSource(
+                    bar: bar,
+                    id: id,
+                    entries: entries,
+                    payload: ButtonBarLayout.dragPayload(bar: bar, id: id)
+                )
+            }
             .onDrag {
                 NSItemProvider(object: ButtonBarLayout.dragPayload(bar: bar, id: id) as NSString)
             }
-            .onDrop(of: [.text], isTargeted: $targeted) { providers in
+            .onDrop(of: [.text, .plainText], isTargeted: $targeted) { providers in
                 guard let provider = providers.first else { return false }
                 provider.loadObject(ofClass: NSString.self) { object, _ in
                     guard let payload = object as? String,
@@ -244,5 +252,130 @@ private struct ButtonBarDragReorderModifier: ViewModifier {
 extension View {
     func buttonBarDragReorder(bar: String, id: String, entries: [ButtonBarEntry]) -> some View {
         modifier(ButtonBarDragReorderModifier(bar: bar, id: id, entries: entries))
+    }
+}
+
+/// Starts a button drag even when the button itself would take the mouse press.
+/// A click that does not move is passed through to the button.
+private struct ButtonBarDragSource: NSViewRepresentable {
+    var bar: String
+    var id: String
+    var entries: [ButtonBarEntry]
+    var payload: String
+
+    func makeNSView(context: Context) -> ButtonBarDragSourceView {
+        let view = ButtonBarDragSourceView()
+        view.bar = bar
+        view.buttonID = id
+        view.entries = entries
+        view.payload = payload
+        view.registerForDraggedTypes([.string])
+        return view
+    }
+
+    func updateNSView(_ view: ButtonBarDragSourceView, context: Context) {
+        view.bar = bar
+        view.buttonID = id
+        view.entries = entries
+        view.payload = payload
+    }
+}
+
+private final class ButtonBarDragSourceView: NSView, NSDraggingSource {
+    var bar = ""
+    var buttonID = ""
+    var entries: [ButtonBarEntry] = []
+    var payload = ""
+    private var mouseDownEvent: NSEvent?
+    private var didDrag = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(convert(point, from: superview)) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownEvent = event
+        didDrag = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = mouseDownEvent, !didDrag else { return }
+        let dx = event.locationInWindow.x - start.locationInWindow.x
+        let dy = event.locationInWindow.y - start.locationInWindow.y
+        guard hypot(dx, dy) >= 4 else { return }
+        didDrag = true
+        let item = NSPasteboardItem()
+        item.setString(payload, forType: .string)
+        let dragging = NSDraggingItem(pasteboardWriter: item)
+        dragging.setDraggingFrame(bounds, contents: dragImage())
+        beginDraggingSession(with: [dragging], event: start, source: self)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer {
+            mouseDownEvent = nil
+            didDrag = false
+        }
+        guard !didDrag, let down = mouseDownEvent else { return }
+        forwardClick(down: down, up: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        forward(event) { $0.rightMouseDown(with: event) }
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        forward(event) { $0.rightMouseUp(with: event) }
+    }
+
+    func draggingSession(
+        _ session: NSDraggingSession,
+        sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        .move
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        draggedID(from: sender) == nil ? [] : .move
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let dragged = draggedID(from: sender) else { return false }
+        MainActor.assumeIsolated {
+            ButtonBarLayout.shared.move(id: dragged, onto: buttonID, bar: bar, entries: entries)
+        }
+        return true
+    }
+
+    private func draggedID(from sender: NSDraggingInfo) -> String? {
+        guard let payload = sender.draggingPasteboard.string(forType: .string) else { return nil }
+        return ButtonBarLayout.draggedID(from: payload, bar: bar)
+    }
+
+    private func forwardClick(down: NSEvent, up: NSEvent) {
+        forward(down) { target in
+            target.mouseDown(with: down)
+            target.mouseUp(with: up)
+        }
+    }
+
+    private func forward(_ event: NSEvent, to body: (NSView) -> Void) {
+        isHidden = true
+        defer { isHidden = false }
+        guard let window, let root = window.contentView else { return }
+        let point = root.convert(event.locationInWindow, from: nil)
+        guard let target = root.hitTest(point), target !== self else { return }
+        body(target)
+    }
+
+    private func dragImage() -> NSImage {
+        let image = NSImage(size: bounds.size)
+        image.lockFocus()
+        NSColor.controlAccentColor.withAlphaComponent(0.25).setFill()
+        bounds.fill()
+        image.unlockFocus()
+        return image
     }
 }
