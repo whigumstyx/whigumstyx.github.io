@@ -780,6 +780,14 @@ enum PDFOpening {
     }
 }
 
+/// NSItemProvider is not Sendable. Drop callbacks can still read the provider they started from.
+private final class PDFDropProviderBox: @unchecked Sendable {
+    let provider: NSItemProvider
+    init(_ provider: NSItemProvider) {
+        self.provider = provider
+    }
+}
+
 @MainActor
 final class PDFViewerSession: ObservableObject {
     static var shared: PDFViewerSession { PDFTabStore.shared.active }
@@ -952,14 +960,15 @@ final class PDFViewerSession: ObservableObject {
         }
     }
 
-    private static func loadDroppedURL(from provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
+    nonisolated private static func loadDroppedURL(from provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
+        let box = PDFDropProviderBox(provider)
         let identifiers = [UTType.fileURL.identifier, UTType.url.identifier]
         if let identifier = identifiers.first(where: { provider.hasItemConformingToTypeIdentifier($0) }) {
             provider.loadItem(forTypeIdentifier: identifier, options: nil) { item, _ in
                 if let url = fileURL(from: item) {
                     completion(url)
                 } else {
-                    loadDroppedURLString(from: provider, completion: completion)
+                    loadDroppedURLString(from: box.provider, completion: completion)
                 }
             }
             return
@@ -969,7 +978,7 @@ final class PDFViewerSession: ObservableObject {
                 if let url = object as? URL {
                     completion(url)
                 } else {
-                    loadDroppedURLString(from: provider, completion: completion)
+                    loadDroppedURLString(from: box.provider, completion: completion)
                 }
             }
             return
@@ -983,7 +992,7 @@ final class PDFViewerSession: ObservableObject {
         loadDroppedURLString(from: provider, completion: completion)
     }
 
-    private static func loadDroppedURLString(from provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
+    nonisolated private static func loadDroppedURLString(from provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
         guard provider.canLoadObject(ofClass: NSString.self) else {
             completion(nil)
             return
@@ -993,7 +1002,7 @@ final class PDFViewerSession: ObservableObject {
         }
     }
 
-    private static func copyDroppedPDF(_ url: URL) -> URL? {
+    nonisolated private static func copyDroppedPDF(_ url: URL) -> URL? {
         let accessed = url.startAccessingSecurityScopedResource()
         defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
@@ -1609,7 +1618,7 @@ final class PDFViewerSession: ObservableObject {
         }
     }
 
-    private static func fileURL(from item: NSSecureCoding?) -> URL? {
+    nonisolated private static func fileURL(from item: NSSecureCoding?) -> URL? {
         if let data = item as? Data {
             return URL(dataRepresentation: data, relativeTo: nil)
         }
@@ -1625,7 +1634,7 @@ final class PDFViewerSession: ObservableObject {
         return nil
     }
 
-    private static func fileURL(from raw: String) -> URL? {
+    nonisolated private static func fileURL(from raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("file:"), let url = URL(string: trimmed) {
             return url
@@ -2061,7 +2070,9 @@ private final class EditingPDFView: PDFView {
                 for handle in handleRects(in: rect) {
                     NSColor.white.setFill()
                     handle.fill()
-                    handle.stroke()
+                    let handlePath = NSBezierPath(rect: handle)
+                    handlePath.lineWidth = 1
+                    handlePath.stroke()
                 }
                 let rotate = NSBezierPath(ovalIn: CGRect(x: rect.midX - 6, y: rect.maxY + 10, width: 12, height: 12))
                 NSColor.white.setFill()
