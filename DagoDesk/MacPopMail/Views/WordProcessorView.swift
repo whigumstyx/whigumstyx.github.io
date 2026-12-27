@@ -10,6 +10,10 @@ struct WordProcessorView: View {
     @ObservedObject var session: WordProcessorSession
     @State private var dropTargeted = false
     @State private var highlightColor = Color.yellow
+    @State private var showTablePicker = false
+    @State private var showTableOptions = false
+    @State private var tableColumns = 3
+    @State private var tableRows = 3
 
     var body: some View {
         VStack(spacing: 0) {
@@ -211,7 +215,7 @@ struct WordProcessorView: View {
         case "find": toolButton("magnifyingglass", "Find") { session.showFind() }
         case "spelling": toolButton("text.badge.checkmark", "Spelling") { session.checkSpelling() }
         case "spellAsYouType": toolButton("checkmark.circle", "Spell check as you type", active: session.spellChecking) { session.toggleSpellChecking() }
-        case "table": toolButton("tablecells", "Insert table") { session.insertTable() }
+        case "table": tableInsertButton
         case "image": toolButton("photo", "Insert image") { session.insertImage() }
         case "exportSheet": toolButton("square.and.arrow.up", "Export to Spreadsheet") { session.exportToSpreadsheet() }
         default: EmptyView()
@@ -355,6 +359,40 @@ struct WordProcessorView: View {
         guard let url = OfficeOpenRequest.shared.take(for: .word) else { return false }
         OfficeDocumentStore.shared.openWord(url)
         return true
+    }
+
+    private var tableInsertButton: some View {
+        Button {
+            showTablePicker.toggle()
+        } label: {
+            HStack(spacing: 1) {
+                Image(systemName: "tablecells")
+                    .font(.system(size: 14, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .frame(width: 42, height: 30)
+        }
+        .buttonStyle(OfficeToolbarButtonStyle())
+        .help("Insert table")
+        .popover(isPresented: $showTablePicker, arrowEdge: .bottom) {
+            WordTablePicker(
+                onPick: { columns, rows in
+                    showTablePicker = false
+                    session.insertTable(columns: columns, rows: rows)
+                },
+                onMoreOptions: {
+                    showTablePicker = false
+                    showTableOptions = true
+                }
+            )
+        }
+        .sheet(isPresented: $showTableOptions) {
+            WordTableOptionsSheet(columns: $tableColumns, rows: $tableRows) {
+                showTableOptions = false
+                session.insertTable(columns: tableColumns, rows: tableRows)
+            }
+        }
     }
 
     private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
@@ -842,18 +880,23 @@ final class WordProcessorSession: ObservableObject {
         return (text, images)
     }
 
-    func insertTable() {
+    func insertTable(columns: Int, rows: Int) {
         guard let textView else { return }
+        let columnCount = max(1, columns)
+        let rowCount = max(1, rows)
         let table = NSTextTable()
-        table.numberOfColumns = 3
+        table.numberOfColumns = columnCount
+        table.collapsesBorders = true
         let result = NSMutableAttributedString()
         let font = currentFont() ?? NSFont.systemFont(ofSize: fontSize)
-        for row in 0..<3 {
-            for column in 0..<3 {
+        let columnWidth = 100 / CGFloat(columnCount)
+        for row in 0..<rowCount {
+            for column in 0..<columnCount {
                 let block = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
                 block.setBorderColor(.separatorColor)
                 block.setWidth(1, type: .absoluteValueType, for: .border)
                 block.setWidth(4, type: .absoluteValueType, for: .padding)
+                block.setValue(columnWidth, type: .percentageValueType, for: .width)
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.textBlocks = [block]
                 result.append(NSAttributedString(string: "\n", attributes: [
@@ -1261,5 +1304,99 @@ private struct WordTextView: NSViewRepresentable {
                 session.noteSelectionChange()
             }
         }
+    }
+}
+
+/// Table size grid. Cells highlight from the upper left through the hovered row and column.
+private struct WordTablePicker: View {
+    var onPick: (Int, Int) -> Void
+    var onMoreOptions: () -> Void
+
+    private let columns = 10
+    private let rows = 15
+    private let cell: CGFloat = 16
+
+    @State private var hoverColumns = 0
+    @State private var hoverRows = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Table")
+                .font(.headline)
+            ZStack {
+                VStack(spacing: 0) {
+                    ForEach(0..<rows, id: \.self) { row in
+                        HStack(spacing: 0) {
+                            ForEach(0..<columns, id: \.self) { column in
+                                cellView(column: column, row: row)
+                            }
+                        }
+                    }
+                }
+                if hoverColumns > 0, hoverRows > 0 {
+                    Text("\(hoverColumns) x \(hoverRows)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.white)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(
+                Rectangle()
+                    .strokeBorder(Color.black.opacity(0.35), lineWidth: 1)
+            )
+            Button("More Options...") { onMoreOptions() }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(12)
+        .frame(width: 196)
+    }
+
+    private func cellView(column: Int, row: Int) -> some View {
+        let highlighted = column < hoverColumns && row < hoverRows
+        return Rectangle()
+            .fill(highlighted ? Color(red: 0.20, green: 0.45, blue: 0.95) : Color.white)
+            .frame(width: cell, height: cell)
+            .overlay(
+                Rectangle()
+                    .strokeBorder(Color.black.opacity(0.28), lineWidth: 0.5)
+            )
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside {
+                    hoverColumns = column + 1
+                    hoverRows = row + 1
+                }
+            }
+            .onTapGesture {
+                onPick(column + 1, row + 1)
+            }
+    }
+}
+
+/// Custom table size when the grid is not enough.
+private struct WordTableOptionsSheet: View {
+    @Binding var columns: Int
+    @Binding var rows: Int
+    var onInsert: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Insert Table")
+                .font(.headline)
+            Stepper("Columns: \(columns)", value: $columns, in: 1...20)
+            Stepper("Rows: \(rows)", value: $rows, in: 1...40)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Insert") { onInsert() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 280)
     }
 }
