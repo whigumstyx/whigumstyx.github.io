@@ -204,6 +204,7 @@ struct PlacedImageBoard: View {
                             onCut: { cut(image.id) },
                             onCopy: { copy(image.id) },
                             onPaste: { paste() },
+                            onDelete: { delete(image.id) },
                             onArrange: { arrange(image.id, $0) }
                         )
                     }
@@ -282,6 +283,7 @@ private struct PlacedImageEditor: View {
     var onCut: () -> Void
     var onCopy: () -> Void
     var onPaste: () -> Void
+    var onDelete: () -> Void
     var onArrange: (String) -> Void
 
     @State private var dragStart: PlacedImageItem?
@@ -352,7 +354,7 @@ private struct PlacedImageEditor: View {
         Button("Paste", action: onPaste)
             .disabled(PlacedImageClipboard.item == nil)
         Button("Delete", role: .destructive) {
-            delete(image.id)
+            onDelete()
         }
         Divider()
         Button("Crop") {

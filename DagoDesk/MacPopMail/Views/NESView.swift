@@ -501,7 +501,7 @@ final class NESSession: ObservableObject {
         }
     }
 
-    private static func fileURL(fromDroppedItem item: NSSecureCoding?) -> URL? {
+    nonisolated private static func fileURL(fromDroppedItem item: NSSecureCoding?) -> URL? {
         if let data = item as? Data {
             if let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL {
                 return url
@@ -524,7 +524,7 @@ final class NESSession: ObservableObject {
         return nil
     }
 
-    private static func fileURL(fromPathOrString string: String) -> URL? {
+    nonisolated private static func fileURL(fromPathOrString string: String) -> URL? {
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if trimmed.hasPrefix("/") {
