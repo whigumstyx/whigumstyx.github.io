@@ -284,6 +284,7 @@ private struct PlainMailBodyView: NSViewRepresentable {
         let textView = MapAwareTextView()
         textView.isEditable = false
         textView.isSelectable = true
+        textView.allowsUndo = false
         textView.drawsBackground = false
         textView.backgroundColor = .clear
         textView.textContainerInset = NSSize(width: 0, height: 0)
@@ -298,6 +299,11 @@ private struct PlainMailBodyView: NSViewRepresentable {
         )
         scroll.documentView = textView
         return scroll
+    }
+
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: ()) {
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        TextViewUndoCleanup.clear(textView)
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {

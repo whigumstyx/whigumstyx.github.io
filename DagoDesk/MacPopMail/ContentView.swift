@@ -1564,6 +1564,7 @@ struct ContentView: View {
         \(message.body.isEmpty ? message.preview : message.body)
         """
         let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
+        view.allowsUndo = false
         view.string = text
         let printInfo = NSPrintInfo.shared
         printInfo.horizontalPagination = .fit

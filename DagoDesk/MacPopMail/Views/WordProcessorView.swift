@@ -419,6 +419,7 @@ final class WordProcessorSession: ObservableObject {
     func stashText() {
         guard let textView else { return }
         pendingText = textView.attributedString()
+        TextViewUndoCleanup.clear(textView, manager: textView.undoManager)
         self.textView = nil
     }
 
@@ -1106,6 +1107,19 @@ final class WordProcessorSession: ObservableObject {
     }
 }
 
+/// Undo keeps targets without retaining them. A text view that leaves the window
+/// must drop those actions, or the next Undo messages freed memory and DD stops.
+enum TextViewUndoCleanup {
+    static func clear(_ textView: NSTextView, manager: UndoManager? = nil) {
+        let undo = manager ?? textView.undoManager
+        undo?.removeAllActions(withTarget: textView)
+        if let storage = textView.textStorage {
+            undo?.removeAllActions(withTarget: storage)
+        }
+        manager?.removeAllActions()
+    }
+}
+
 private struct WordTextView: NSViewRepresentable {
     @ObservedObject var session: WordProcessorSession
     var isActive: Bool
@@ -1124,6 +1138,7 @@ private struct WordTextView: NSViewRepresentable {
         let textView = NSTextView()
         textView.isRichText = true
         textView.allowsUndo = true
+        textView.delegate = context.coordinator
         textView.isEditable = true
         textView.isSelectable = true
         textView.usesFindBar = true
@@ -1138,10 +1153,19 @@ private struct WordTextView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
-        textView.delegate = context.coordinator
         scroll.documentView = textView
         session.attach(textView)
         return scroll
+    }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        guard let textView = scroll.documentView as? NSTextView else { return }
+        TextViewUndoCleanup.clear(textView, manager: coordinator.undoManager)
+        textView.delegate = nil
+        textView.undoManager?.removeAllActions(withTarget: textView)
+        if let storage = textView.textStorage {
+            textView.undoManager?.removeAllActions(withTarget: storage)
+        }
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
@@ -1162,9 +1186,14 @@ private struct WordTextView: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var session: WordProcessorSession
+        let undoManager = UndoManager()
 
         init(session: WordProcessorSession) {
             self.session = session
+        }
+
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            undoManager
         }
 
         func textDidChange(_ notification: Notification) {

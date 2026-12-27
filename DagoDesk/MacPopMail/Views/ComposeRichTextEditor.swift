@@ -596,6 +596,13 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         return scroll
     }
 
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        TextViewUndoCleanup.clear(textView, manager: coordinator.undoManager)
+        textView.delegate = nil
+        coordinator.bridge?.textView = nil
+    }
+
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? ComposeBodyTextView else { return }
         // Only seed the default when the bridge has no richer size from the format bar yet.
@@ -623,9 +630,14 @@ struct ComposeRichTextEditor: NSViewRepresentable {
         var parent: ComposeRichTextEditor
         var bridge: ComposeEditorBridge?
         var isEditing = false
+        let undoManager = UndoManager()
 
         init(_ parent: ComposeRichTextEditor) {
             self.parent = parent
+        }
+
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            undoManager
         }
 
         func textDidBeginEditing(_ notification: Notification) {

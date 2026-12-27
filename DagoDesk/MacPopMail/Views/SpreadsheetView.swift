@@ -1881,6 +1881,7 @@ final class SpreadsheetSession: ObservableObject {
             }.joined(separator: "\t")
         }.joined(separator: "\n")
         let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 720))
+        view.allowsUndo = false
         view.string = text
         view.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
         let printInfo = NSPrintInfo.shared
@@ -3062,6 +3063,7 @@ private struct FormulaTextView: NSViewRepresentable {
         scroll.borderType = .noBorder
         let textView = FormulaEditorTextView()
         textView.delegate = context.coordinator
+        textView.allowsUndo = true
         textView.isRichText = true
         textView.drawsBackground = true
         textView.backgroundColor = .white
@@ -3076,6 +3078,15 @@ private struct FormulaTextView: NSViewRepresentable {
         scroll.documentView = textView
         SpreadsheetRowDeleteMonitor.formulaTextView = textView
         return scroll
+    }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        guard let textView = scroll.documentView as? NSTextView else { return }
+        TextViewUndoCleanup.clear(textView, manager: coordinator.undoManager)
+        textView.delegate = nil
+        if SpreadsheetRowDeleteMonitor.formulaTextView === textView {
+            SpreadsheetRowDeleteMonitor.formulaTextView = nil
+        }
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
@@ -3132,9 +3143,14 @@ private struct FormulaTextView: NSViewRepresentable {
         var parent: FormulaTextView
         var lastFocusToken = 0
         var lastSignature = ""
+        let undoManager = UndoManager()
 
         init(_ parent: FormulaTextView) {
             self.parent = parent
+        }
+
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            undoManager
         }
 
         func textDidBeginEditing(_ notification: Notification) {
