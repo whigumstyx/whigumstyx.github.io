@@ -115,11 +115,6 @@ struct MacPopMailApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             }
-            CommandGroup(after: .toolbar) {
-                Button("Customize Toolbar…") {
-                    MailToolbarActions.customize()
-                }
-            }
             DagoDeskViewCommands(appearance: AppearanceSettings.shared)
             DagoDeskBrowserCommands(appearance: AppearanceSettings.shared)
             CommandMenu("Flag") {
@@ -219,10 +214,6 @@ private struct DagoDeskViewCommands: Commands {
 
     var body: some Commands {
         CommandMenu("View") {
-            Button("Customize Toolbar…") {
-                MailToolbarActions.customize()
-            }
-            Divider()
             Button("Refresh Reno Forecast") {
                 Task { await RenoWeatherService.shared.refresh() }
             }

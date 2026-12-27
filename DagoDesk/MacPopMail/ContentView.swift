@@ -78,6 +78,21 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     }
 }
 
+/// Search stays on the window toolbar for every tab except Mail, which has its own left bar.
+private struct WorkspaceToolbarSearch: ViewModifier {
+    var enabled: Bool
+    @Binding var text: String
+    var prompt: String
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.searchable(text: $text, placement: .toolbar, prompt: prompt)
+        } else {
+            content
+        }
+    }
+}
+
 /// Holds a visited workspace in place and skips updates while that workspace is hidden.
 private struct KeptAliveWorkspace<Content: View>: View, Equatable {
     let visible: Bool
@@ -364,15 +379,11 @@ struct ContentView: View {
             .preferredColorScheme(appearance.preferredColorScheme)
             // Title omitted — workspace name already appears in the leading tab switcher.
             .navigationTitle("")
-            .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
-            // Customizable macOS toolbar — View → Customize Toolbar… rearranges icons.
-            // Keep mail item IDs present in every workspace so saved customizations
-            // never call indexOfID on missing items (SwiftUI EXC_BREAKPOINT freeze).
-            .toolbar(id: "dagomail.main.v10") {
-                MailToolbarPrimary(model: toolbarModel)
-                MailToolbarSecondary(model: toolbarModel)
-            }
-            .toolbarRole(.editor)
+            .modifier(WorkspaceToolbarSearch(
+                enabled: !isShowingBuiltin(.email),
+                text: $searchText,
+                prompt: chromeSearchPrompt
+            ))
             .safeAreaInset(edge: .bottom) {
                 if activeBuiltinWorkspace == .email {
                     statusBar
@@ -487,9 +498,6 @@ struct ContentView: View {
     }
 
     private func handleAppear() {
-        // Do not mutate NSToolbar here — touching allowsUserCustomization /
-        // autosavesConfiguration during SwiftUI applyItemCustomizations
-        // (e.g. right after Customize Toolbar…) causes EXC_BREAKPOINT freezes.
         Self.restoreChromeIfNeeded(workspaceRaw: $workspaceRaw)
         if store.selectedMessageIDs.isEmpty,
            let first = store.messages(in: folder).first?.id {
@@ -600,6 +608,9 @@ struct ContentView: View {
             }
 
             HStack(spacing: 0) {
+                if isShowingBuiltin(.email) {
+                    MailSideToolbar(model: toolbarModel, searchText: $searchText)
+                }
                 workspaceCanvas
                 if showsRightSideRail {
                     linksRail

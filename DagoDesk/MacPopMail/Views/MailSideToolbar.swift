@@ -1,18 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// Horizontal action toolbar under the title bar.
+/// Vertical mail actions on the left edge of the Mail tab.
 struct MailSideToolbar: View {
     let model: MailToolbarModel
     @Binding var searchText: String
-    /// Kept for call-site compatibility; only horizontal layout is used.
-    var axis: Axis = .horizontal
     @State private var showSearchPopover = false
-
-    enum Axis {
-        case horizontal
-        case vertical
-    }
 
     private let iconSize: CGFloat = 18
     private let buttonSide: CGFloat = 36
@@ -34,15 +27,17 @@ struct MailSideToolbar: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
-            actionCluster
-            toolbarDivider
-            utilityCluster
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 4) {
+                actionCluster
+                toolbarDivider
+                utilityCluster
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 10)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(height: 52)
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(width: 52)
+        .frame(maxHeight: .infinity)
         .background(chromeBackground)
         .overlay(alignment: .trailing) {
             Rectangle()
@@ -56,7 +51,6 @@ struct MailSideToolbar: View {
     private var actionCluster: some View {
         getMailMenu
         toolbarButton("square.and.pencil", help: "New Message", action: model.onCompose)
-        toolbarButton("paperplane.fill", help: "Send", action: model.onSend)
 
         toolbarDivider
 
@@ -86,15 +80,14 @@ struct MailSideToolbar: View {
     @ViewBuilder
     private var utilityCluster: some View {
         searchButton
-        toolbarButton("printer", help: "Print", disabled: !model.hasSelection, action: model.onPrint)
         toolbarButton("gearshape", help: "Settings", action: model.onShowSettings)
     }
 
     private var toolbarDivider: some View {
         Divider()
             .overlay(hairline)
-            .frame(height: 22)
-            .padding(.horizontal, 4)
+            .frame(width: 22)
+            .padding(.vertical, 4)
     }
 
     private var getMailMenu: some View {
@@ -167,7 +160,7 @@ struct MailSideToolbar: View {
         }
         .buttonStyle(.plain)
         .help("Search mail")
-        .popover(isPresented: $showSearchPopover, arrowEdge: .bottom) {
+        .popover(isPresented: $showSearchPopover, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Search")
                     .font(.headline)
@@ -191,7 +184,7 @@ struct MailSideToolbar: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: iconSize, weight: .medium))
-                .foregroundStyle(iconTint)
+                .foregroundStyle(systemImage == "trash" ? Color.red : iconTint)
                 .frame(width: buttonSide, height: buttonSide)
                 .contentShape(Rectangle())
                 .overlay {
