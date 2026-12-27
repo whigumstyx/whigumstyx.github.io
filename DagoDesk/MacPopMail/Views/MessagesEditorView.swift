@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 
 private enum MessageEditorTab: String, CaseIterable, Identifiable {
-    case write = "Write"
     case emoji = "Emoji"
     case giphy = "Giphy"
     case files = "Files"
@@ -13,7 +12,6 @@ private enum MessageEditorTab: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .write: return "square.and.pencil"
         case .emoji: return "face.smiling"
         case .giphy: return "photo.on.rectangle.angled"
         case .files: return "paperclip"
@@ -30,7 +28,7 @@ struct MessagesEditorView: View {
     /// When set, the editor fills this height and the panels grow with it.
     var height: CGFloat? = nil
 
-    @State private var selectedTab: MessageEditorTab = .write
+    @State private var selectedTab: MessageEditorTab?
     @State private var giphyLink = ""
     @State private var linkDraft = ""
     @State private var giphyResults: [GiphyService.GIF] = []
@@ -44,7 +42,13 @@ struct MessagesEditorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             tabStrip
-            selectedPanel
+            if selectedTab != nil {
+                selectedPanel
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
+                    .frame(maxWidth: .infinity, alignment: .top)
+            }
+            textEditor
                 .padding(.horizontal, 8)
                 .padding(.top, 6)
                 .frame(maxWidth: .infinity, maxHeight: height == nil ? nil : .infinity, alignment: .top)
@@ -94,7 +98,7 @@ struct MessagesEditorView: View {
             || appearance.themeTemplate == .italian
             || appearance.themeTemplate == .tron
         return Button {
-            selectedTab = tab
+            selectedTab = selectedTab == tab ? nil : tab
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: tab.systemImage)
@@ -131,16 +135,18 @@ struct MessagesEditorView: View {
         .help(tab.rawValue)
     }
 
+    private var textEditor: some View {
+        TextEditor(text: $store.draft)
+            .font(appearance.rightSidebarFont())
+            .scrollContentBackground(.hidden)
+            .frame(minHeight: 64, maxHeight: height == nil ? 110 : .infinity)
+            .padding(4)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
     @ViewBuilder
     private var selectedPanel: some View {
         switch selectedTab {
-        case .write:
-            TextEditor(text: $store.draft)
-                .font(appearance.rightSidebarFont())
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: 64, maxHeight: height == nil ? 110 : .infinity)
-                .padding(4)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         case .emoji:
             emojiPanel
         case .giphy:
@@ -159,6 +165,8 @@ struct MessagesEditorView: View {
             )
         case .link:
             linkPanel
+        case nil:
+            EmptyView()
         }
     }
 
@@ -179,7 +187,7 @@ struct MessagesEditorView: View {
                 }
             }
         }
-        .frame(minHeight: 92, maxHeight: height == nil ? 92 : .infinity)
+        .frame(minHeight: 92, maxHeight: 92)
     }
 
     private var giphyPanel: some View {
