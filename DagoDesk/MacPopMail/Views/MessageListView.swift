@@ -340,6 +340,10 @@ struct MessageListView: View {
             }
         }
 
+        if folder.storageFolder == .inbox {
+            blockSenderMenu(for: message)
+        }
+
         Divider()
 
         if folder.storageFolder == .spam {
@@ -369,6 +373,57 @@ struct MessageListView: View {
             Button(multi ? "Delete \(ids.count) Messages" : "Delete", role: .destructive) {
                 onMoveToTrash(ids)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func blockSenderMenu(for message: MailMessage) -> some View {
+        let email = senderEmail(of: message)
+        if SavedAddressStore.looksLikeEmail(email) {
+            let domain = senderDomain(of: email)
+            let blacklist = MailBlacklistStore.shared
+            let emailBlocked = blacklist.entries.contains { $0.kind == .email && $0.value == email }
+            let domainBlocked = domain.map { host in
+                blacklist.entries.contains { entry in
+                    entry.kind == .domain && (host == entry.value || host.hasSuffix("." + entry.value))
+                }
+            } ?? false
+            Menu("Block Sender") {
+                Button("Block \(email)") {
+                    blockSender(message, kind: .email)
+                }
+                .disabled(emailBlocked)
+                if let domain {
+                    Button("Block \(domain)") {
+                        blockSender(message, kind: .domain)
+                    }
+                    .disabled(domainBlocked)
+                }
+            }
+        }
+    }
+
+    private func senderEmail(of message: MailMessage) -> String {
+        SavedAddressStore.normalize(MailAddressParsing.extract(message.from))
+    }
+
+    private func senderDomain(of email: String) -> String? {
+        guard let at = email.firstIndex(of: "@") else { return nil }
+        let domain = String(email[email.index(after: at)...])
+        return MailBlacklistStore.looksLikeDomain(domain) ? domain : nil
+    }
+
+    /// Adds the sender to Blocked senders, then moves matching Inbox mail to Trash.
+    private func blockSender(_ message: MailMessage, kind: BlacklistEntryKind) {
+        let email = senderEmail(of: message)
+        let raw = kind == .email ? email : (senderDomain(of: email) ?? "")
+        guard MailBlacklistStore.shared.add(kind: kind, raw: raw) != nil else { return }
+        let ids = store.messages.compactMap { item -> UUID? in
+            guard item.folder == .inbox, MailBlacklistStore.shared.isBlocked(from: item.from) else { return nil }
+            return item.id
+        }
+        if !ids.isEmpty {
+            onMoveToTrash(ids)
         }
     }
 
