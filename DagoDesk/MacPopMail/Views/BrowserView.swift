@@ -25,6 +25,7 @@ struct BrowserView: View {
     @State private var confirmClearHistory = false
     @State private var browserButtonsCustomizing = false
     @ObservedObject private var buttonBars = ButtonBarLayout.shared
+    @ObservedObject private var downloads = BrowserDownloadStore.shared
     @State private var renamingTabGroupID: UUID?
     @State private var tabGroupNameDraft = ""
     @State private var confirmClearCache = false
@@ -1648,6 +1649,10 @@ struct BrowserView: View {
                     .buttonBarDragReorder(bar: "browser.nav", id: id, entries: Self.browserNavEntries)
             }
 
+            if !downloads.items.isEmpty {
+                browserDownloadsButton
+            }
+
             if bridge.isLoading {
                 ProgressView()
                     .controlSize(.small)
@@ -1774,6 +1779,38 @@ struct BrowserView: View {
         default:
             EmptyView()
         }
+    }
+
+    /// Shown while the Browser has downloads. Clicking opens the list, newest on top.
+    private var browserDownloadsButton: some View {
+        Menu {
+            ForEach(downloads.items) { item in
+                Button(item.menuTitle) {
+                    downloads.open(item)
+                }
+                .disabled(!item.canOpen)
+            }
+            Divider()
+            Button("Show Downloads Folder") {
+                downloads.revealDownloadsFolder()
+            }
+            Button("Clear Downloads") {
+                downloads.clearFinished()
+            }
+        } label: {
+            Image("BrowserDownloads")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+                .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(EmulatorBarButtonStyle())
+        .menuIndicator(.hidden)
+        .frame(height: Self.navChromeHitSize)
+        .help("Downloads")
     }
 
     private var webStack: some View {
@@ -3919,6 +3956,18 @@ private struct BrowserWebView: NSViewRepresentable {
 
         func webView(
             _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            if navigationAction.shouldPerformDownload {
+                decisionHandler(.download)
+            } else {
+                decisionHandler(.allow)
+            }
+        }
+
+        func webView(
+            _ webView: WKWebView,
             decidePolicyFor navigationResponse: WKNavigationResponse,
             decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
         ) {
@@ -3926,7 +3975,31 @@ private struct BrowserWebView: NSViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
+            if !navigationResponse.canShowMIMEType {
+                decisionHandler(.download)
+                return
+            }
             decisionHandler(.allow)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            navigationAction: WKNavigationAction,
+            didBecome download: WKDownload
+        ) {
+            MainActor.assumeIsolated {
+                BrowserDownloadStore.shared.begin(download)
+            }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            navigationResponse: WKNavigationResponse,
+            didBecome download: WKDownload
+        ) {
+            MainActor.assumeIsolated {
+                BrowserDownloadStore.shared.begin(download)
+            }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -3998,5 +4071,173 @@ struct BrowserFontMenuContent: View {
                 }
             }
         }
+    }
+}
+
+/// One file the Browser saved from a page.
+struct BrowserDownloadItem: Identifiable, Codable, Equatable {
+    var id: UUID
+    var filename: String
+    var filePath: String
+    var startedAt: Date
+    var isFinished: Bool
+    var failed: Bool
+    var progress: Double
+
+    var canOpen: Bool {
+        isFinished && !failed && FileManager.default.fileExists(atPath: filePath)
+    }
+
+    var menuTitle: String {
+        if failed { return "\(filename) — failed" }
+        if !isFinished {
+            let percent = Int((progress * 100).rounded())
+            return "\(filename) — \(percent)%"
+        }
+        if !FileManager.default.fileExists(atPath: filePath) {
+            return "\(filename) — missing"
+        }
+        return filename
+    }
+}
+
+/// Browser downloads. The list stays newest first, and finished files stay until they are cleared.
+@MainActor
+final class BrowserDownloadStore: NSObject, ObservableObject, WKDownloadDelegate {
+    static let shared = BrowserDownloadStore()
+
+    @Published private(set) var items: [BrowserDownloadItem] = []
+
+    private var downloads: [ObjectIdentifier: WKDownload] = [:]
+    private var itemIDs: [ObjectIdentifier: UUID] = [:]
+    private var observations: [ObjectIdentifier: NSKeyValueObservation] = [:]
+    private let defaultsKey = "dagomail.browser.downloads"
+
+    private override init() {
+        super.init()
+        if let data = UserDefaults.standard.data(forKey: defaultsKey),
+           let saved = try? JSONDecoder().decode([BrowserDownloadItem].self, from: data) {
+            items = saved
+                .filter { $0.isFinished && !$0.failed && FileManager.default.fileExists(atPath: $0.filePath) }
+                .sorted { $0.startedAt > $1.startedAt }
+        }
+    }
+
+    func begin(_ download: WKDownload) {
+        download.delegate = self
+        let key = ObjectIdentifier(download)
+        downloads[key] = download
+        let name = download.originalRequest?.url?.lastPathComponent.removingPercentEncoding
+        let filename = (name?.isEmpty == false && name != "/") ? name! : "Download"
+        let item = BrowserDownloadItem(
+            id: UUID(),
+            filename: filename,
+            filePath: "",
+            startedAt: Date(),
+            isFinished: false,
+            failed: false,
+            progress: 0
+        )
+        itemIDs[key] = item.id
+        items.insert(item, at: 0)
+        observations[key] = download.progress.observe(\.fractionCompleted, options: [.new]) { [weak self] progress, _ in
+            let value = progress.fractionCompleted
+            Task { @MainActor in
+                self?.setProgress(value, for: key)
+            }
+        }
+    }
+
+    func open(_ item: BrowserDownloadItem) {
+        guard item.canOpen else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: item.filePath))
+    }
+
+    func revealDownloadsFolder() {
+        guard let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
+        NSWorkspace.shared.open(folder)
+    }
+
+    func clearFinished() {
+        items.removeAll { $0.isFinished || $0.failed }
+        persist()
+    }
+
+    nonisolated func download(
+        _ download: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping (URL?) -> Void
+    ) {
+        let destination = Self.uniqueDownloadURL(suggestedFilename: suggestedFilename)
+        let key = ObjectIdentifier(download)
+        Task { @MainActor in
+            self.setDestination(destination, filename: destination.lastPathComponent, for: key)
+        }
+        completionHandler(destination)
+    }
+
+    nonisolated func downloadDidFinish(_ download: WKDownload) {
+        let key = ObjectIdentifier(download)
+        Task { @MainActor in
+            self.finish(key, failed: false)
+        }
+    }
+
+    nonisolated func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        let key = ObjectIdentifier(download)
+        Task { @MainActor in
+            self.finish(key, failed: true)
+        }
+        _ = error
+        _ = resumeData
+    }
+
+    private func setProgress(_ value: Double, for key: ObjectIdentifier) {
+        guard let id = itemIDs[key], let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].progress = value
+    }
+
+    private func setDestination(_ url: URL, filename: String, for key: ObjectIdentifier) {
+        guard let id = itemIDs[key], let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].filePath = url.path
+        items[index].filename = filename
+    }
+
+    private func finish(_ key: ObjectIdentifier, failed: Bool) {
+        observations[key]?.invalidate()
+        observations[key] = nil
+        downloads[key] = nil
+        if let id = itemIDs[key], let index = items.firstIndex(where: { $0.id == id }) {
+            items[index].isFinished = true
+            items[index].failed = failed
+            items[index].progress = failed ? items[index].progress : 1
+        }
+        itemIDs[key] = nil
+        persist()
+    }
+
+    private func persist() {
+        let saved = items.filter { $0.isFinished && !$0.failed }
+        if let data = try? JSONEncoder().encode(saved) {
+            UserDefaults.standard.set(data, forKey: defaultsKey)
+        }
+    }
+
+    nonisolated static func uniqueDownloadURL(suggestedFilename: String) -> URL {
+        let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads")
+        let cleaned = suggestedFilename.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = cleaned.isEmpty ? "Download" : cleaned
+        var candidate = folder.appendingPathComponent(base)
+        let stem = candidate.deletingPathExtension().lastPathComponent
+        let ext = candidate.pathExtension
+        var n = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            let name = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
+            candidate = folder.appendingPathComponent(name)
+            n += 1
+        }
+        return candidate
     }
 }
