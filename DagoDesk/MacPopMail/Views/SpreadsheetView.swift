@@ -870,7 +870,7 @@ struct SpreadsheetView: View {
                         return .handled
                     }
             } else {
-                Text(session.display(row: row, column: column))
+                Text(cellDisplayText(row: row, column: column, active: active))
                     .font(cellFont(style))
                     .italic(style.italic)
                     .underline(style.underline)
@@ -975,6 +975,17 @@ struct SpreadsheetView: View {
     private func moveEditedSelection(rowDelta: Int, columnDelta: Int) {
         session.moveSelection(rowDelta: rowDelta, columnDelta: columnDelta)
         leaveCellEditing()
+    }
+
+    /// While the formula bar or the cell is being edited, the selected cell shows the same text as the formula bar.
+    private func cellDisplayText(row: Int, column: Int, active: Bool) -> String {
+        let editingThisCell = active
+            && session.selectionKind == .cell
+            && (formulaBarFocused || session.formulaText != session.rawText(row: row, column: column))
+        if editingThisCell {
+            return session.formulaText
+        }
+        return session.display(row: row, column: column)
     }
 
     /// The selected cell gets a new editor after editing starts, so focus has to be set again.
@@ -1470,6 +1481,10 @@ final class SpreadsheetSession: ObservableObject {
             }
             isDirty = true
         }
+    }
+
+    func rawText(row: Int, column: Int) -> String {
+        values[Self.address(row: row, column: column)] ?? ""
     }
 
     func display(row: Int, column: Int) -> String {
@@ -3072,7 +3087,7 @@ private struct FormulaTextView: NSViewRepresentable {
         SpreadsheetRowDeleteMonitor.formulaTextView = textView as? FormulaEditorTextView
         let highlightSignature = highlights.map { "\($0.range.location):\($0.range.length):\($0.colorIndex)" }.joined(separator: ",")
         let signature = text + highlightSignature
-        if context.coordinator.lastSignature != signature {
+        if context.coordinator.lastSignature != signature || textView.string != text {
             context.coordinator.lastSignature = signature
             let selected = textView.selectedRange()
             let typingHere = textView.window?.firstResponder === textView && textView.string == text
@@ -3130,6 +3145,7 @@ private struct FormulaTextView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             parent.text = textView.string
+            parent.onFocus()
         }
 
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
