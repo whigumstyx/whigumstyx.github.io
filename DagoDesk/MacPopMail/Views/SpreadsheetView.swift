@@ -654,7 +654,7 @@ struct SpreadsheetView: View {
         HStack(spacing: 8) {
             Text("f(x)")
                 .font(appearance.uiFontCaption.weight(.semibold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.white)
             Menu {
                 ForEach(SpreadsheetSession.formulaChoices, id: \.name) { choice in
                     Button(choice.title) {
