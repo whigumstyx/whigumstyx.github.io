@@ -367,7 +367,7 @@ struct PDFViewerPane: View {
                 .foregroundStyle(appearance.mailboxIconColor)
             Text("Open a PDF to read and edit it")
                 .font(appearance.uiFontHeadline)
-            Text("Drop a PDF onto the page sidebar, or choose Open. Drag a page out of that sidebar to save a copy. Click a thumbnail to open that page, and drag a thumbnail to change its place. Highlight text, add a note or text, draw, fill form fields, and click a note or text mark to edit it.")
+            Text("Drop a PDF onto the page sidebar, or choose Open. Drag a page out of that sidebar to save a copy. Click a thumbnail to open that page, and drag a thumbnail to change its place. Highlight text, add a note or text, draw, fill form fields, drag a note to move it, and click a note or text mark to edit it.")
                 .font(appearance.uiFont)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -652,12 +652,12 @@ struct PDFViewerPane: View {
 
     private func toolHelp(_ tool: PDFEditTool) -> String {
         switch tool {
-        case .select: return "Select text, fill in form fields, and click a note or text mark to edit it"
+        case .select: return "Select text, fill in form fields, drag a note to move it, and click a note or text mark to edit it"
         case .highlight: return "Select text to highlight it"
         case .underline: return "Select text to underline it"
         case .strike: return "Select text to strike it through"
         case .text: return "Click the page to add text"
-        case .note: return "Click the page to add a note"
+        case .note: return "Click the page to add a note, or drag a note to move it"
         case .draw: return "Drag on the page to draw"
         case .image: return "Choose an image to place on the page"
         }
@@ -1341,6 +1341,12 @@ final class PDFViewerSession: ObservableObject {
         guard let pdfView, let page = pdfView.page(for: viewPoint, nearest: true) else { return false }
         let pagePoint = pdfView.convert(viewPoint, to: page)
         guard let annotation = page.annotation(at: pagePoint) else { return false }
+        return beginAnnotationEdit(annotation, on: page)
+    }
+
+    /// Opens one note or text mark so its words can be changed.
+    @discardableResult
+    func beginAnnotationEdit(_ annotation: PDFAnnotation, on page: PDFPage) -> Bool {
         let kind = annotation.type ?? ""
         guard kind == "Text" || kind == "FreeText" else { return false }
         editingAnnotation = annotation
@@ -1350,6 +1356,15 @@ final class PDFViewerSession: ObservableObject {
         pendingEditText = annotation.contents ?? ""
         wantsTextEntry = true
         return true
+    }
+
+    /// Saves the PDF after a note has been dragged to a new place.
+    func noteWasMoved() {
+        pdfView?.layoutDocumentView()
+        pageRevision += 1
+        thumbnailCache.removeAll()
+        markDirtyAndSave()
+        setStatus("Note moved.", error: false)
     }
 
     func placePendingText(_ raw: String) {
@@ -1895,6 +1910,7 @@ private final class EditingPDFView: PDFView {
     private var inkPage: PDFPage?
     private var inkPoints: [CGPoint] = []
     private var imageDrag: ImageDrag?
+    private var noteDrag: NoteDrag?
     private var imageMenuActions: [PDFImageMenuAction] = []
     private var croppingImageID: UUID?
     private var cropStart: CGPoint?
@@ -1906,6 +1922,15 @@ private final class EditingPDFView: PDFView {
         var mode: Mode
         var startPoint: CGPoint
         enum Mode { case move, resize(ResizeEdge), rotate }
+    }
+
+    private struct NoteDrag {
+        var annotation: PDFAnnotation
+        var page: PDFPage
+        /// Page point where the drag started, relative to the note's origin.
+        var grabOffset: CGPoint
+        var startViewPoint: CGPoint
+        var moved = false
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -1927,6 +1952,7 @@ private final class EditingPDFView: PDFView {
             return
         }
         if beginImageDrag(at: point) { return }
+        if beginNoteDrag(at: point) { return }
         switch session?.tool {
         case .text, .note:
             session?.beginPlacement(at: point)
@@ -1955,6 +1981,10 @@ private final class EditingPDFView: PDFView {
             continueImageDrag(at: convert(event.locationInWindow, from: nil))
             return
         }
+        if noteDrag != nil {
+            continueNoteDrag(at: convert(event.locationInWindow, from: nil))
+            return
+        }
         guard session?.tool == .draw, let inkPage else {
             super.mouseDragged(with: event)
             return
@@ -1972,6 +2002,15 @@ private final class EditingPDFView: PDFView {
         if imageDrag != nil {
             imageDrag = nil
             session?.isDirty = true
+            return
+        }
+        if let drag = noteDrag {
+            noteDrag = nil
+            if drag.moved {
+                session?.noteWasMoved()
+            } else {
+                session?.beginAnnotationEdit(drag.annotation, on: drag.page)
+            }
             return
         }
         switch session?.tool {
@@ -2090,6 +2129,45 @@ private final class EditingPDFView: PDFView {
             CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)
         ]
         return points.map { CGRect(x: $0.x - 5, y: $0.y - 5, width: 10, height: 10) }
+    }
+
+    /// Starts a note drag when the click lands on a note. A click that does not move still opens the note.
+    private func beginNoteDrag(at point: CGPoint) -> Bool {
+        guard let page = page(for: point, nearest: true) else { return false }
+        let pagePoint = convert(point, to: page)
+        guard let annotation = page.annotation(at: pagePoint) else { return false }
+        let kind = annotation.type ?? ""
+        guard kind == "Text" || kind == "/Text" else { return false }
+        noteDrag = NoteDrag(
+            annotation: annotation,
+            page: page,
+            grabOffset: CGPoint(x: pagePoint.x - annotation.bounds.origin.x, y: pagePoint.y - annotation.bounds.origin.y),
+            startViewPoint: point
+        )
+        return true
+    }
+
+    private func continueNoteDrag(at point: CGPoint) {
+        guard var drag = noteDrag else { return }
+        let distance = hypot(point.x - drag.startViewPoint.x, point.y - drag.startViewPoint.y)
+        guard drag.moved || distance > 3 else { return }
+        drag.moved = true
+        let targetPage = page(for: point, nearest: true) ?? drag.page
+        if targetPage !== drag.page {
+            drag.page.removeAnnotation(drag.annotation)
+            targetPage.addAnnotation(drag.annotation)
+            drag.page = targetPage
+        }
+        let pagePoint = convert(point, to: drag.page)
+        var bounds = drag.annotation.bounds
+        bounds.origin = CGPoint(
+            x: pagePoint.x - drag.grabOffset.x,
+            y: pagePoint.y - drag.grabOffset.y
+        )
+        drag.annotation.bounds = bounds
+        noteDrag = drag
+        needsDisplay = true
+        session?.pdfView?.layoutDocumentView()
     }
 
     private func beginImageDrag(at point: CGPoint) -> Bool {
