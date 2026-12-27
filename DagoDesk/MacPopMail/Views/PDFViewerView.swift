@@ -260,7 +260,7 @@ struct PDFViewerPane: View {
             } label: {
                 Image(systemName: "chevron.up")
             }
-            .buttonStyle(EmulatorBarButtonStyle())
+            .buttonStyle(EmulatorBarButtonStyle(verticalPadding: 12))
             .disabled(!session.canGoToPreviousPage)
             .help("Previous page")
 
@@ -274,7 +274,7 @@ struct PDFViewerPane: View {
             } label: {
                 Image(systemName: "chevron.down")
             }
-            .buttonStyle(EmulatorBarButtonStyle())
+            .buttonStyle(EmulatorBarButtonStyle(verticalPadding: 12))
             .disabled(!session.canGoToNextPage)
             .help("Next page")
 

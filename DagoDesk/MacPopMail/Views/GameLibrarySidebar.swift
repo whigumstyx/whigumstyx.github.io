@@ -214,13 +214,16 @@ enum EmulatorFullScreen {
 
 /// Blue bar button. The label is a lighter blue than the thick border, and the pointer adds a light fill.
 struct EmulatorBarButtonStyle: ButtonStyle {
+    var verticalPadding: CGFloat = 5
+
     func makeBody(configuration: Configuration) -> some View {
-        EmulatorBarButtonBody(configuration: configuration)
+        EmulatorBarButtonBody(configuration: configuration, verticalPadding: verticalPadding)
     }
 }
 
 private struct EmulatorBarButtonBody: View {
     let configuration: ButtonStyle.Configuration
+    var verticalPadding: CGFloat = 5
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
@@ -232,7 +235,7 @@ private struct EmulatorBarButtonBody: View {
             .font(.body.weight(.medium))
             .foregroundStyle(labelBlue)
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .padding(.vertical, verticalPadding)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(blue.opacity(hovering || configuration.isPressed ? 0.22 : 0))
