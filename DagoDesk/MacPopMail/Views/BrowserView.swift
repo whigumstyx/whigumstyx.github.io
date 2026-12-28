@@ -23,6 +23,8 @@ struct BrowserView: View {
     /// Favorite under a reorder drop (insert before this favorite).
     @State private var favoriteReorderDropID: UUID?
     @State private var favoriteReorderDropAtEnd = false
+    /// Makes sure one click on a favorite opens only one tab.
+    @State private var favoriteClickGuard = SingleTabClickGuard()
     @State private var confirmClearHistory = false
     @State private var browserButtonsCustomizing = false
     @ObservedObject private var buttonBars = ButtonBarLayout.shared
@@ -571,7 +573,9 @@ struct BrowserView: View {
             return Color.primary.opacity(0.1 / 3)
         }()
         return Button {
-            navigate(to: favorite.urlString)
+            if favoriteClickGuard.claimButtonClick() {
+                openFavoriteInNewTab(favorite)
+            }
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "star.fill")
@@ -614,9 +618,10 @@ struct BrowserView: View {
         .overlay {
             ImmediateTabClick(
                 stackOrder: Double(favorites.favorites.count - index),
-                isEnabled: isWorkspaceVisible
+                isEnabled: isWorkspaceVisible,
+                onceGuard: favoriteClickGuard
             ) {
-                navigate(to: favorite.urlString)
+                openFavoriteInNewTab(favorite)
             }
             .allowsHitTesting(false)
         }
@@ -669,6 +674,17 @@ struct BrowserView: View {
                 showFavoritesManager = true
             }
         }
+    }
+
+    private func openFavoriteInNewTab(_ favorite: BrowserFavorite) {
+        let trimmed = favorite.urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let url = BrowserSessionController.resolveURL(from: trimmed).absoluteString
+        pendingAddressBarSelectAll = false
+        session.addTab(urlString: url, title: favorite.displayTitle, select: true)
+        setAddressText(url)
+        visitHistory.record(urlString: url, title: favorite.displayTitle)
+        dismissAddressSuggestions()
     }
 
     /// Current page URL, falling back to the address field.

@@ -9,6 +9,8 @@ struct ImmediateTabClick: NSViewRepresentable {
     var isEnabled: Bool = true
     /// Browser page tab that can be dragged to a new place on its tab bar.
     var browserTabID: UUID? = nil
+    /// Waits for mouse-up and skips drags, so `action` runs once per click.
+    var onceGuard: SingleTabClickGuard? = nil
     var action: () -> Void
 
     func makeNSView(context: Context) -> ImmediateTabClickView {
@@ -16,6 +18,7 @@ struct ImmediateTabClick: NSViewRepresentable {
         view.stackOrder = stackOrder
         view.isClickEnabled = isEnabled
         view.browserTabID = browserTabID
+        view.onceGuard = onceGuard
         view.action = action
         return view
     }
@@ -24,6 +27,7 @@ struct ImmediateTabClick: NSViewRepresentable {
         nsView.stackOrder = stackOrder
         nsView.isClickEnabled = isEnabled
         nsView.browserTabID = browserTabID
+        nsView.onceGuard = onceGuard
         nsView.action = action
     }
 
@@ -36,6 +40,7 @@ final class ImmediateTabClickView: NSView, NSDraggingSource {
     var stackOrder: Double = 0
     var isClickEnabled = true
     var browserTabID: UUID?
+    var onceGuard: SingleTabClickGuard?
     var action: (() -> Void)?
 
     var windowFrame: CGRect { convert(bounds, to: nil) }
@@ -121,6 +126,8 @@ private final class ImmediateTabClickHub {
     private var pressedBrowserTabID: UUID?
     private var mouseDownEvent: NSEvent?
     private var didDrag = false
+    private weak var releaseClickView: ImmediateTabClickView?
+    private var releaseClickStart = NSPoint.zero
 
     func register(_ view: ImmediateTabClickView) {
         views.add(view)
@@ -149,6 +156,7 @@ private final class ImmediateTabClickHub {
             pressedBrowserTabID = nil
             mouseDownEvent = nil
             didDrag = false
+            releaseClickView = nil
             guard let window = event.window else { return event }
             let point = event.locationInWindow
             let candidates = views.allObjects.filter { view in
@@ -163,6 +171,14 @@ private final class ImmediateTabClickHub {
                 let rightX = rhs.convert(rhs.bounds, to: nil).minX
                 return leftX > rightX
             }) else { return event }
+            if let clickGuard = winner.onceGuard {
+                clickGuard.beginPress()
+                if !event.modifierFlags.contains(.control) {
+                    releaseClickView = winner
+                    releaseClickStart = point
+                }
+                return event
+            }
             winner.action?()
             if let tabID = winner.browserTabID, !event.modifierFlags.contains(.control) {
                 pressedBrowserTabID = tabID
@@ -171,6 +187,12 @@ private final class ImmediateTabClickHub {
             return event
 
         case .leftMouseDragged:
+            if releaseClickView != nil {
+                let point = event.locationInWindow
+                if hypot(point.x - releaseClickStart.x, point.y - releaseClickStart.y) >= 5 {
+                    releaseClickView = nil
+                }
+            }
             guard let tabID = pressedBrowserTabID, let start = mouseDownEvent, let window = start.window else {
                 return event
             }
@@ -199,9 +221,17 @@ private final class ImmediateTabClickHub {
 
         case .leftMouseUp:
             defer {
+                releaseClickView = nil
                 pressedBrowserTabID = nil
                 mouseDownEvent = nil
                 didDrag = false
+            }
+            if let view = releaseClickView,
+               view.window === event.window,
+               view.containsVisiblePress(event.locationInWindow),
+               let clickGuard = view.onceGuard,
+               clickGuard.claimImmediateClick() {
+                view.action?()
             }
             guard didDrag, let window = mouseDownEvent?.window else { return event }
             BrowserPageTabDrag.shared.finish(
@@ -234,5 +264,42 @@ private final class ImmediateTabClickHub {
             result[id] = view
         }
         return result
+    }
+}
+
+/// Pairs an `ImmediateTabClick` with the button under it so one click runs once.
+@MainActor
+final class SingleTabClickGuard {
+    private enum Source {
+        case immediate
+        case button
+    }
+
+    private var lastSource: Source?
+    private var lastTime: TimeInterval = 0
+    /// Long enough for the second of the two handlers to arrive after mouse-up.
+    private let pairingWindow: TimeInterval = 0.5
+
+    func beginPress() {
+        lastSource = nil
+    }
+
+    func claimImmediateClick() -> Bool {
+        claim(.immediate)
+    }
+
+    func claimButtonClick() -> Bool {
+        claim(.button)
+    }
+
+    private func claim(_ source: Source) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lastSource, lastSource != source, now - lastTime < pairingWindow {
+            self.lastSource = nil
+            return false
+        }
+        lastSource = source
+        lastTime = now
+        return true
     }
 }
