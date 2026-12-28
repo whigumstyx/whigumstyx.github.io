@@ -964,7 +964,7 @@ struct BrowserView: View {
         max(50, CGFloat(appearance.browserTabFontSize) + 37)
     }
 
-    /// Green saved-page tabs, and the strip that holds pinned tabs, sit a little taller.
+    /// The green saved-page strip sits a little taller than the blue one.
     private var tallerPageTabExtra: CGFloat { 6 }
 
     /// Vertical padding of blue page tabs, blue-row group chips, and Create New Tab.
@@ -973,10 +973,30 @@ struct BrowserView: View {
     /// Vertical padding of green saved-page tabs and their group chips.
     private var greenPageTabPadding: CGFloat { 14 }
 
-    /// Vertical padding for one page tab. Pinned tabs keep their own value.
+    /// Height of a page tab's title row, including the close button.
+    private var pageTabContentHeight: CGFloat {
+        max(16, appearance.browserTabLineHeight)
+    }
+
+    /// Pinned tabs stand about two text lines tall, so they stay taller than
+    /// the blue and green tabs at every font size.
+    private var pinnedPageTabHeight: CGFloat {
+        let line = max(14, appearance.browserTabLineHeight)
+        let greenHeight = pageTabContentHeight + greenPageTabPadding * 2
+        return max(line * 2 + 22, greenHeight + 8)
+    }
+
+    private var regularPageTabTopInset: CGFloat { 8 }
+    private var greenPageTabTopInset: CGFloat { 6 }
+
+    /// Vertical padding for one page tab. Pinned tabs use an explicit height instead.
     private func pageTabVerticalPadding(for tab: BrowserTabItem) -> CGFloat {
-        if tab.isPinned { return 11 }
+        if tab.isPinned { return 0 }
         return tab.isLocal ? greenPageTabPadding : regularPageTabPadding
+    }
+
+    private func pageTabFixedHeight(for tab: BrowserTabItem) -> CGFloat? {
+        tab.isPinned ? pinnedPageTabHeight : nil
     }
 
     private func pageTabGroupPadding(for group: BrowserTabGroup) -> CGFloat {
@@ -984,12 +1004,23 @@ struct BrowserView: View {
         return isLocal ? greenPageTabPadding : regularPageTabPadding
     }
 
+    /// Room reserved for an unpinned tab's title row, with a little spare for
+    /// emoji and bold labels.
+    private var pageTabReservedContentHeight: CGFloat {
+        pageTabContentHeight + 3
+    }
+
     private var regularPageTabBarHeight: CGFloat {
-        regularPageTabs.contains(where: \.isPinned) ? pageTabBarHeight + tallerPageTabExtra : pageTabBarHeight
+        var tallest = pageTabReservedContentHeight + regularPageTabPadding * 2
+        if regularPageTabs.contains(where: \.isPinned) {
+            tallest = max(tallest, pinnedPageTabHeight)
+        }
+        return max(pageTabBarHeight, tallest + regularPageTabTopInset)
     }
 
     private var greenPageTabBarHeight: CGFloat {
-        pageTabBarHeight + tallerPageTabExtra
+        let tallest = pageTabReservedContentHeight + greenPageTabPadding * 2
+        return max(pageTabBarHeight + tallerPageTabExtra, tallest + greenPageTabTopInset)
     }
 
     private var pageTabBar: some View {
@@ -1008,7 +1039,7 @@ struct BrowserView: View {
                         }
                         .padding(.leading, 8)
                         .padding(.trailing, 14)
-                        .padding(.top, 6)
+                        .padding(.top, greenPageTabTopInset)
                         .padding(.bottom, 0)
                         .frame(minWidth: geo.size.width, maxHeight: .infinity, alignment: .trailing)
                     }
@@ -1028,7 +1059,7 @@ struct BrowserView: View {
                 }
                 .padding(.leading, 8)
                 .padding(.trailing, 10)
-                .padding(.top, 8)
+                .padding(.top, regularPageTabTopInset)
                 .padding(.bottom, 0)
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
@@ -1307,6 +1338,7 @@ struct BrowserView: View {
         }()
         let borderWidth: CGFloat = (selected || reorderTargeted) ? 2.25 : 1.5
         let verticalPadding = pageTabVerticalPadding(for: tab)
+        let fixedHeight = pageTabFixedHeight(for: tab)
 
         return HStack(spacing: 6) {
             Button {
@@ -1320,26 +1352,10 @@ struct BrowserView: View {
                             .frame(width: 12, height: 12)
                             .accessibilityHidden(true)
                     }
-                    if tab.isPinned {
-                        // The zero-width label wraps, which makes pinned tabs taller than
-                        // regular tabs. Keep it when changing the unpinned tab height.
-                        ZStack {
-                            Text("Ag")
-                                .font(appearance.browserTabFont)
-                                .frame(width: 0)
-                                .hidden()
-                            BrowserTabFaviconView(
-                                bridge: session.bridge(for: tab.id),
-                                fallbackColor: iconColor
-                            )
-                        }
-                        .frame(minHeight: 16)
-                    } else {
-                        BrowserTabFaviconView(
-                            bridge: session.bridge(for: tab.id),
-                            fallbackColor: iconColor
-                        )
-                    }
+                    BrowserTabFaviconView(
+                        bridge: session.bridge(for: tab.id),
+                        fallbackColor: iconColor
+                    )
                     if !tab.isPinned {
                         Text(tab.displayTitle)
                             .font(appearance.browserTabFont(weight: selected ? .semibold : .regular))
@@ -1372,6 +1388,7 @@ struct BrowserView: View {
         .padding(.leading, FolderTabShape.defaultFlare + 6)
         .padding(.trailing, FolderTabShape.defaultFlare + (tab.isPinned ? 8 : 12))
         .padding(.vertical, verticalPadding)
+        .frame(height: fixedHeight)
         .background {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)

@@ -455,6 +455,18 @@ final class AppearanceSettings: ObservableObject {
         font(named: browserTabFontName, size: browserTabFontSize, weight: weight)
     }
 
+    /// Height of one line of the Browser page tab font.
+    var browserTabLineHeight: CGFloat {
+        let size = CGFloat(browserTabFontSize)
+        let name = browserTabFontName
+        var face = NSFont.systemFont(ofSize: size)
+        if !name.isEmpty, name != "System", name != "System Rounded",
+           let custom = NSFont(name: Self.postScriptName(for: name), size: size) ?? NSFont(name: name, size: size) {
+            face = custom
+        }
+        return ceil(face.ascender - face.descender + face.leading)
+    }
+
     var browserFavoriteFont: Font {
         font(named: browserFavoriteFontName, size: browserFavoriteFontSize, weight: .medium)
     }
