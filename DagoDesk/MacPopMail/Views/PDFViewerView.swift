@@ -78,6 +78,7 @@ struct PDFViewerPane: View {
     @State private var pageDropTarget: Int?
     @State private var pageDropAtEnd = false
     @State private var sidebarFileDropTargeted = false
+    @State private var sidebarDropZone: PDFSidebarDropZone?
 
     private var storedPageSidebarWidth: CGFloat {
         ColumnLayoutStorage.sanitizedWidth(
@@ -107,86 +108,8 @@ struct PDFViewerPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            chromeBar
-            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-            OfficeSaveArea(
-                canSave: session.document != nil,
-                save: { session.save() },
-                saveAs: { session.saveAs() }
-            )
-            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-            toolBar
-            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-            HStack(spacing: 0) {
-                pageSidebar
-                if pageSidebarExpanded {
-                    ColumnResizeHandle(
-                        width: Binding(
-                            get: { storedPageSidebarWidth },
-                            set: { pageSidebarWidthStorage = Double($0) }
-                        ),
-                        minWidth: ColumnLayoutStorage.pdfPagesMin,
-                        maxWidth: ColumnLayoutStorage.pdfPagesMax,
-                        hairline: appearance.themeTemplate.hairline,
-                        helpText: "Drag to resize the page list",
-                        hitWidth: 10
-                    )
-                    .zIndex(2)
-                } else {
-                    Divider().overlay(appearance.themeTemplate.hairline).lineShadow(.right)
-                }
-                ZStack {
-                    if session.document == nil {
-                        emptyState
-                    } else {
-                        PDFKitView(session: session, isActive: isWorkspaceVisible)
-                            .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-                                session.placeDroppedImages(providers)
-                            }
-                    }
-                    if dropTargeted {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
-                            .padding(10)
-                            .allowsHitTesting(false)
-                    }
-                    if showNoteComposer {
-                        VStack {
-                            Spacer(minLength: 0)
-                            NoteComposerBar(
-                                text: $pendingText,
-                                noteCount: session.noteCount,
-                                onSubmit: {
-                                    session.placePendingText(pendingText)
-                                    showNoteComposer = false
-                                },
-                                onCancel: {
-                                    session.cancelPendingPlacement()
-                                    showNoteComposer = false
-                                }
-                            )
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    PDFFileDropCatcher(
-                        ignorePageDrags: false,
-                        onTargeted: { dropTargeted = $0 },
-                            onDrop: { urls in
-                            let pdfs = urls.filter { PDFOpening.isPDFFile($0) }
-                            for url in pdfs {
-                                PDFTabStore.shared.open(url: url)
-                            }
-                            for url in urls where PlacedImageItem.isImageFile(url) {
-                                session.placeImage(at: url)
-                            }
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            viewerBars
+            documentArea
         }
         .background(appearance.windowBackground)
         .onAppear {
@@ -211,9 +134,6 @@ struct PDFViewerPane: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { notification in
             session.noteFormEdit(from: notification.object)
-        }
-        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            PDFTabStore.shared.openDropped(providers)
         }
         .sheet(isPresented: $showTextSheet) {
             textSheet
@@ -247,6 +167,110 @@ struct PDFViewerPane: View {
                 }
                 session.wantsTextEntry = false
             }
+        }
+    }
+
+    /// File drops outside the page sidebar open new PDF tabs. The sidebar is left out of these areas.
+    private var viewerBars: some View {
+        VStack(spacing: 0) {
+            chromeBar
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
+            OfficeSaveArea(
+                canSave: session.document != nil,
+                save: { session.save() },
+                saveAs: { session.saveAs() }
+            )
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
+            toolBar
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            PDFTabStore.shared.openDropped(providers)
+        }
+    }
+
+    private var documentArea: some View {
+        HStack(spacing: 0) {
+            pageSidebar
+            sidebarDivider
+            documentCanvas
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var sidebarDivider: some View {
+        if pageSidebarExpanded {
+            ColumnResizeHandle(
+                width: Binding(
+                    get: { storedPageSidebarWidth },
+                    set: { pageSidebarWidthStorage = Double($0) }
+                ),
+                minWidth: ColumnLayoutStorage.pdfPagesMin,
+                maxWidth: ColumnLayoutStorage.pdfPagesMax,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize the page list",
+                hitWidth: 10
+            )
+            .zIndex(2)
+        } else {
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow(.right)
+        }
+    }
+
+    private var documentCanvas: some View {
+        ZStack {
+            if session.document == nil {
+                emptyState
+            } else {
+                PDFKitView(session: session, isActive: isWorkspaceVisible)
+                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                        session.placeDroppedImages(providers)
+                    }
+            }
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
+                    .padding(10)
+                    .allowsHitTesting(false)
+            }
+            if showNoteComposer {
+                VStack {
+                    Spacer(minLength: 0)
+                    NoteComposerBar(
+                        text: $pendingText,
+                        noteCount: session.noteCount,
+                        onSubmit: {
+                            session.placePendingText(pendingText)
+                            showNoteComposer = false
+                        },
+                        onCancel: {
+                            session.cancelPendingPlacement()
+                            showNoteComposer = false
+                        }
+                    )
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            PDFFileDropCatcher(
+                ignorePageDrags: false,
+                onTargeted: { dropTargeted = $0 },
+                    onDrop: { urls in
+                    let pdfs = urls.filter { PDFOpening.isPDFFile($0) }
+                    for url in pdfs {
+                        PDFTabStore.shared.open(url: url)
+                    }
+                    for url in urls where PlacedImageItem.isImageFile(url) {
+                        session.placeImage(at: url)
+                    }
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            PDFTabStore.shared.openDropped(providers)
         }
     }
 
@@ -444,7 +468,7 @@ struct PDFViewerPane: View {
                 .foregroundStyle(appearance.mailboxIconColor)
             Text("Open a PDF to read and edit it")
                 .font(appearance.uiFontHeadline)
-            Text("Drop a PDF onto the page sidebar, or choose Open. Drag a page out of that sidebar to save a copy. Click a thumbnail to open that page, and drag a thumbnail to change its place. Highlight text, add a note or text, draw, fill form fields, drag a note to move it, and click a note or text mark to edit it.")
+            Text("Drop a PDF onto the page sidebar, or choose Open. Once a PDF is open, drop more PDFs onto the page sidebar to add their pages at the end. Drag a page out of that sidebar to save a copy. Click a thumbnail to open that page, and drag a thumbnail to change its place. Highlight text, add a note or text, draw, fill form fields, drag a note to move it, and click a note or text mark to edit it.")
                 .font(appearance.uiFont)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -482,6 +506,19 @@ struct PDFViewerPane: View {
     }
 
     private var pageSidebar: some View {
+        pageSidebarContent
+            .frame(width: pdfSidebarWidth)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .background(appearance.themeTemplate.chromeBackground)
+            .overlay { sidebarDropHighlight }
+            .onDrop(of: Self.sidebarDropTypes, isTargeted: sidebarTargetBinding(.sidebar)) { providers in
+                finishSidebarDrop(providers, before: session.pageCount)
+            }
+            .overlay { sidebarDropCatcher }
+    }
+
+    private var pageSidebarContent: some View {
         Group {
             if pageSidebarExpanded {
                 expandedPageSidebar
@@ -489,34 +526,104 @@ struct PDFViewerPane: View {
                 collapsedPageSidebar
             }
         }
-        .frame(width: pdfSidebarWidth)
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .background(
-            sidebarFileDropTargeted
-                ? appearance.mailboxIconColor.opacity(0.16)
-                : appearance.themeTemplate.chromeBackground
-        )
-        .overlay {
-            if sidebarFileDropTargeted {
+    }
+
+    @ViewBuilder
+    private var sidebarDropHighlight: some View {
+        if sidebarFileDropTargeted {
+            ZStack(alignment: .bottom) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(appearance.mailboxIconColor.opacity(0.16))
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .padding(4)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onDrop(of: Self.sidebarDropTypes, isTargeted: $sidebarFileDropTargeted) { providers in
-            handleSidebarDrop(providers, before: session.pageCount)
-        }
-        .overlay {
-            PDFFileDropCatcher(
-                ignorePageDrags: true,
-                onTargeted: { sidebarFileDropTargeted = $0 },
-                onDrop: { urls in
-                    session.acceptDroppedPDFURLs(urls, insertBefore: session.pageCount)
+                if pageSidebarExpanded {
+                    Text(session.document == nil ? "Open PDF" : "Add pages to the end")
+                        .font(appearance.uiFontCaption.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(appearance.themeTemplate.chromeBackground, in: Capsule())
+                        .padding(10)
                 }
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(4)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var sidebarDropCatcher: some View {
+        PDFFileDropCatcher(
+            ignorePageDrags: true,
+            isEnabled: isWorkspaceVisible,
+            onTargeted: { targeted in
+                setSidebarFileDrop(.catcher, targeted: targeted)
+            },
+            onDrop: { urls in
+                session.appendDroppedPDFURLs(urls)
+            }
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func setSidebarFileDrop(_ zone: PDFSidebarDropZone, targeted: Bool) {
+        if targeted {
+            sidebarDropZone = zone
+            sidebarFileDropTargeted = true
+            pageDropTarget = nil
+            pageDropAtEnd = false
+        } else if sidebarDropZone == zone {
+            sidebarDropZone = nil
+            sidebarFileDropTargeted = false
+        }
+    }
+
+    private func sidebarTargetBinding(_ zone: PDFSidebarDropZone) -> Binding<Bool> {
+        Binding(
+            get: {
+                if sidebarDropZone == zone { return true }
+                switch zone {
+                case .page(let index): return pageDropTarget == index
+                case .end: return pageDropAtEnd
+                case .sidebar, .catcher: return false
+                }
+            },
+            set: { targeted in
+                updateSidebarTarget(targeted, zone: zone)
+            }
+        )
+    }
+
+    private func finishSidebarDrop(_ providers: [NSItemProvider], before target: Int) -> Bool {
+        sidebarDropZone = nil
+        sidebarFileDropTargeted = false
+        pageDropTarget = nil
+        pageDropAtEnd = false
+        return handleSidebarDrop(providers, before: target)
+    }
+
+    private func updateSidebarTarget(_ targeted: Bool, zone: PDFSidebarDropZone) {
+        switch zone {
+        case .sidebar, .catcher:
+            setSidebarFileDrop(zone, targeted: targeted && PDFSidebarDrag.isExternalFile())
+        case .page(let index):
+            if targeted, PDFSidebarDrag.isExternalFile() {
+                setSidebarFileDrop(zone, targeted: true)
+            } else if targeted {
+                pageDropTarget = index
+                pageDropAtEnd = false
+            } else {
+                setSidebarFileDrop(zone, targeted: false)
+                if pageDropTarget == index { pageDropTarget = nil }
+            }
+        case .end:
+            if targeted, PDFSidebarDrag.isExternalFile() {
+                setSidebarFileDrop(zone, targeted: true)
+            } else if targeted {
+                pageDropAtEnd = true
+            } else {
+                setSidebarFileDrop(zone, targeted: false)
+                pageDropAtEnd = false
+            }
         }
     }
 
@@ -541,9 +648,6 @@ struct PDFViewerPane: View {
         }
         .buttonStyle(.plain)
         .help("Open the page list")
-        .onDrop(of: Self.sidebarDropTypes, isTargeted: $sidebarFileDropTargeted) { providers in
-            handleSidebarDrop(providers, before: session.pageCount)
-        }
     }
 
     private var expandedPageSidebar: some View {
@@ -588,9 +692,6 @@ struct PDFViewerPane: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(10)
                     .contentShape(Rectangle())
-                    .onDrop(of: Self.sidebarDropTypes, isTargeted: $sidebarFileDropTargeted) { providers in
-                        handleSidebarDrop(providers, before: session.pageCount)
-                    }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
@@ -599,14 +700,15 @@ struct PDFViewerPane: View {
                         }
                         Color.clear
                             .frame(height: 28)
+                            .contentShape(Rectangle())
                             .overlay {
                                 if pageDropAtEnd {
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                                         .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
                                 }
                             }
-                            .onDrop(of: Self.sidebarDropTypes, isTargeted: $pageDropAtEnd) { providers in
-                                handleSidebarDrop(providers, before: session.pageCount)
+                            .onDrop(of: Self.sidebarDropTypes, isTargeted: sidebarTargetBinding(.end)) { providers in
+                                finishSidebarDrop(providers, before: session.pageCount)
                             }
                     }
                     .padding(.horizontal, 10)
@@ -666,67 +768,50 @@ struct PDFViewerPane: View {
         .onDrag {
             session.pageDragProvider(at: index, reorderPayload: Self.pageDragPayload(index))
         }
-        .onDrop(of: Self.sidebarDropTypes, isTargeted: Binding(
-            get: { pageDropTarget == index },
-            set: { targeted in
-                if targeted {
-                    pageDropTarget = index
-                    pageDropAtEnd = false
-                } else if pageDropTarget == index {
-                    pageDropTarget = nil
-                }
-            }
-        )) { providers in
-            handleSidebarDrop(providers, before: index)
+        .onDrop(of: Self.sidebarDropTypes, isTargeted: sidebarTargetBinding(.page(index))) { providers in
+            finishSidebarDrop(providers, before: index)
         }
     }
 
-    private static let pageDragPrefix = "dagomail.pdf.page:"
+    private static let pageDragPrefix = PDFSidebarDrag.pagePrefix
     private static let sidebarDropTypes: [UTType] = [.fileURL, .url, .pdf, .plainText, .utf8PlainText, .text]
 
     private static func pageDragPayload(_ index: Int) -> String {
         pageDragPrefix + String(index)
     }
 
+    /// Reorders a dragged page at `target`. Dropped PDF files always go after the last page.
     private func handleSidebarDrop(_ providers: [NSItemProvider], before target: Int) -> Bool {
         guard let provider = providers.first else { return false }
-        let canReadPage = provider.canLoadObject(ofClass: NSString.self)
-        let hasFile = providers.contains { item in
-            item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-                || item.hasItemConformingToTypeIdentifier(UTType.url.identifier)
-                || item.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
-        }
-        guard canReadPage || hasFile else { return false }
-        // A page drag also carries a PDF file, so the page index is checked before the file is opened.
-        if canReadPage {
-            provider.loadObject(ofClass: NSString.self) { object, _ in
-                if let raw = object as? String, raw.hasPrefix(Self.pageDragPrefix),
-                   let from = Int(raw.dropFirst(Self.pageDragPrefix.count)) {
-                    DispatchQueue.main.async {
-                        self.session.movePage(from: from, before: target)
-                    }
-                    return
-                }
-                guard hasFile else { return }
-                DispatchQueue.main.async {
-                    _ = self.session.acceptDroppedPDF(providers, insertBefore: target)
-                }
-            }
+        let pasteboard = NSPasteboard(name: .drag)
+        if let from = PDFSidebarDrag.pageIndex(on: pasteboard) {
+            session.movePage(from: from, before: target)
             return true
         }
-        return session.acceptDroppedPDF(providers, insertBefore: target)
+        if PDFSidebarDrag.isInternal(pasteboard) {
+            reorderDroppedPage(provider, before: target)
+            return true
+        }
+        guard providers.contains(where: { PDFViewerSession.canProvidePDF($0) }) else { return false }
+        // The drag pasteboard keeps the dropped order and the sandbox access granted for this drop.
+        let urls = PDFDroppedFiles.urls(from: pasteboard)
+        let hasFileURL = providers.contains { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        if hasFileURL, !urls.isEmpty {
+            session.appendDroppedPDFURLs(urls)
+            return true
+        }
+        return session.appendDroppedPDFs(providers)
     }
 
-    private func handlePageDrop(_ providers: [NSItemProvider], before target: Int) -> Bool {
-        guard let provider = providers.first else { return false }
+    private func reorderDroppedPage(_ provider: NSItemProvider, before target: Int) {
+        guard provider.canLoadObject(ofClass: NSString.self) else { return }
+        let current = session
         provider.loadObject(ofClass: NSString.self) { object, _ in
-            guard let raw = object as? String, raw.hasPrefix(Self.pageDragPrefix),
-                  let from = Int(raw.dropFirst(Self.pageDragPrefix.count)) else { return }
+            guard let raw = object as? String, let from = PDFSidebarDrag.pageIndex(from: raw) else { return }
             DispatchQueue.main.async {
-                session.movePage(from: from, before: target)
+                current.movePage(from: from, before: target)
             }
         }
-        return true
     }
 
     private func toolHelp(_ tool: PDFEditTool) -> String {
@@ -922,6 +1007,8 @@ final class PDFViewerSession: ObservableObject {
         return count
     }
     private var accessedURL: URL?
+    /// In-memory PDFs whose pages were appended. Copied pages share their data with these documents.
+    private var appendedSources: [PDFDocument] = []
     private var thumbnailCache: [Int: NSImage] = [:]
     private var thumbnailCacheRevision = -1
     private let bookmarkKey = "dagomail.pdf.bookmark"
@@ -941,6 +1028,7 @@ final class PDFViewerSession: ObservableObject {
             if isDirty { return }
         }
         stopAccessing()
+        appendedSources.removeAll()
         let document = PDFDocument()
         let page = RoundedPDFPage()
         page.setBounds(CGRect(x: 0, y: 0, width: 612, height: 792), for: .mediaBox)
@@ -1004,56 +1092,114 @@ final class PDFViewerSession: ObservableObject {
         return true
     }
 
-    /// Opens dropped PDF files, or inserts their pages into the open PDF.
-    func acceptDroppedPDFURLs(_ urls: [URL], insertBefore target: Int) {
-        applyDroppedPDFs(urls, insertBefore: target)
+    /// Adds the pages of dropped PDF files after the last page, in drop order.
+    /// With no PDF open, the first dropped PDF is opened.
+    func appendDroppedPDFURLs(_ urls: [URL]) {
+        applyDroppedPDFs(urls.filter(\.isFileURL).map { PDFDropFile(url: $0) })
     }
 
-    /// Opens a dropped PDF, or inserts its pages into the open PDF at `insertBefore`.
-    func acceptDroppedPDF(_ providers: [NSItemProvider], insertBefore target: Int) -> Bool {
-        let usable = providers.filter { provider in
-            provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-                || provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
-                || provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
-                || provider.canLoadObject(ofClass: NSURL.self)
-                || provider.canLoadObject(ofClass: NSString.self)
-        }
+    /// Loads every dropped PDF and adds their pages after the last page, in the order they were dropped.
+    func appendDroppedPDFs(_ providers: [NSItemProvider]) -> Bool {
+        let usable = providers.filter { Self.canProvidePDF($0) }
         guard !usable.isEmpty else { return false }
         let group = DispatchGroup()
-        let lock = NSLock()
-        var urls: [URL] = []
-        for provider in usable {
+        let ordered = PDFOrderedDrops(count: usable.count)
+        for (index, provider) in usable.enumerated() {
             group.enter()
             Self.loadDroppedURL(from: provider) { url in
-                if let url {
-                    lock.lock()
-                    urls.append(url)
-                    lock.unlock()
+                if let url, url.isFileURL {
+                    ordered.set(PDFDropFile(url: url), at: index)
                 }
                 group.leave()
             }
         }
         group.notify(queue: .main) {
-            self.applyDroppedPDFs(urls, insertBefore: target)
+            self.applyDroppedPDFs(ordered.files)
         }
         return true
     }
 
-    private func applyDroppedPDFs(_ urls: [URL], insertBefore target: Int) {
-        let pdfs = urls.filter { PDFOpening.isPDFFile($0) }
+    nonisolated static func canProvidePDF(_ provider: NSItemProvider) -> Bool {
+        provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            || provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+            || provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
+    }
+
+    private func applyDroppedPDFs(_ files: [PDFDropFile]) {
+        var seen = Set<String>()
+        let pdfs = files.filter { file in
+            file.isPDF && seen.insert(file.url.standardizedFileURL.path).inserted
+        }
         guard !pdfs.isEmpty else {
             setStatus("Drop a PDF file into the page sidebar.", error: true)
             return
         }
-        var insertAt = target
-        for url in pdfs {
+        var failed: [String] = []
+        var firstAdded: Int?
+        var addedPages = 0
+        var addedFrom: [String] = []
+        for file in pdfs {
+            let name = file.url.lastPathComponent
             if document == nil {
-                open(url: url)
-            } else if url.standardizedFileURL != fileURL?.standardizedFileURL {
-                let before = pageCount
-                insertPages(from: url, before: insertAt)
-                insertAt += max(0, pageCount - before)
+                open(url: file.url)
+                if document == nil { failed.append(name) }
+                continue
             }
+            guard let document else { continue }
+            guard let data = file.data, let incoming = PDFDocument(data: data),
+                  !incoming.isLocked, incoming.pageCount > 0 else {
+                failed.append(name)
+                continue
+            }
+            let start = document.pageCount
+            var count = 0
+            for index in 0..<incoming.pageCount {
+                guard let page = incoming.page(at: index), let copy = page.copy() as? PDFPage else { continue }
+                document.insert(copy, at: document.pageCount)
+                count += 1
+            }
+            guard count > 0 else {
+                failed.append(name)
+                continue
+            }
+            appendedSources.append(incoming)
+            if firstAdded == nil { firstAdded = start }
+            addedPages += count
+            addedFrom.append(name)
+        }
+        let failure = failed.isEmpty ? nil : "Could not add \(failed.joined(separator: ", "))."
+        guard let firstAdded, let document else {
+            if let failure { setStatus(failure, error: true) }
+            return
+        }
+        pageCount = document.pageCount
+        pageRevision += 1
+        thumbnailCache.removeAll()
+        reloadPDFView(showing: firstAdded)
+        refreshPageIndex()
+        if pdfView == nil { pageIndex = firstAdded }
+        setStatus(nil, error: false)
+        markDirtyAndSave()
+        if isDirty, statusIsError { return }
+        if let failure {
+            setStatus(failure, error: true)
+        } else {
+            let source = addedFrom.count == 1 ? addedFrom[0] : "\(addedFrom.count) PDFs"
+            setStatus("Added \(addedPages) page\(addedPages == 1 ? "" : "s") from \(source).", error: false)
+        }
+    }
+
+    private func reloadPDFView(showing index: Int) {
+        guard let pdfView, let document else { return }
+        let autoScales = pdfView.autoScales
+        let scale = pdfView.scaleFactor
+        pdfView.document = nil
+        pdfView.document = document
+        pdfView.autoScales = autoScales
+        if !autoScales { pdfView.scaleFactor = scale }
+        pdfView.layoutDocumentView()
+        if let page = document.page(at: index) {
+            pdfView.go(to: page)
         }
     }
 
@@ -1062,20 +1208,20 @@ final class PDFViewerSession: ObservableObject {
         let identifiers = [UTType.fileURL.identifier, UTType.url.identifier]
         if let identifier = identifiers.first(where: { provider.hasItemConformingToTypeIdentifier($0) }) {
             provider.loadItem(forTypeIdentifier: identifier, options: nil) { item, _ in
-                if let url = fileURL(from: item) {
+                if let url = fileURL(from: item), url.isFileURL {
                     completion(url)
                 } else {
-                    loadDroppedURLString(from: box.provider, completion: completion)
+                    loadDroppedPDFFile(from: box.provider, completion: completion)
                 }
             }
             return
         }
         if provider.canLoadObject(ofClass: NSURL.self) {
             provider.loadObject(ofClass: NSURL.self) { object, _ in
-                if let url = object as? URL {
+                if let url = object as? URL, url.isFileURL {
                     completion(url)
                 } else {
-                    loadDroppedURLString(from: box.provider, completion: completion)
+                    loadDroppedPDFFile(from: box.provider, completion: completion)
                 }
             }
             return
@@ -1087,6 +1233,16 @@ final class PDFViewerSession: ObservableObject {
             return
         }
         loadDroppedURLString(from: provider, completion: completion)
+    }
+
+    nonisolated private static func loadDroppedPDFFile(from provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) else {
+            loadDroppedURLString(from: provider, completion: completion)
+            return
+        }
+        provider.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, _ in
+            completion(url.flatMap { copyDroppedPDF($0) })
+        }
     }
 
     nonisolated private static func loadDroppedURLString(from provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
@@ -1121,18 +1277,22 @@ final class PDFViewerSession: ObservableObject {
     func pageDragProvider(at index: Int, reorderPayload: String) -> NSItemProvider {
         let provider = NSItemProvider()
         provider.registerObject(reorderPayload as NSString, visibility: .all)
-        if let url = temporaryPagePDF(at: index) {
+        let url = temporaryPagePDF(at: index)
+        if let url {
             registerPDFFile(url, on: provider)
         }
+        PDFSidebarDrag.begin(page: index, file: url)
         return provider
     }
 
     /// Drag provider for the open PDF, so it can be dragged out of the page sidebar.
     func pdfDragProvider() -> NSItemProvider {
         let provider = NSItemProvider()
-        if let url = temporaryDocumentPDF() {
+        let url = temporaryDocumentPDF()
+        if let url {
             registerPDFFile(url, on: provider)
         }
+        PDFSidebarDrag.begin(page: nil, file: url)
         return provider
     }
 
@@ -1150,6 +1310,7 @@ final class PDFViewerSession: ObservableObject {
         if accessed {
             accessedURL = url
         }
+        appendedSources.removeAll()
         document = loaded
         fileURL = url
         fileName = url.lastPathComponent
@@ -1645,39 +1806,6 @@ final class PDFViewerSession: ObservableObject {
         statusIsError = error
     }
 
-    /// Adds every page of another PDF in front of `target`.
-    private func insertPages(from url: URL, before target: Int) {
-        guard let document else {
-            open(url: url)
-            return
-        }
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed { url.stopAccessingSecurityScopedResource() }
-        }
-        guard let incoming = PDFDocument(url: url), incoming.pageCount > 0 else {
-            setStatus("Could not open \(url.lastPathComponent).", error: true)
-            return
-        }
-        var insertAt = min(max(0, target), document.pageCount)
-        for index in 0..<incoming.pageCount {
-            guard let page = incoming.page(at: index), let copy = page.copy() as? PDFPage else { continue }
-            document.insert(copy, at: insertAt)
-            insertAt += 1
-        }
-        pageCount = document.pageCount
-        pageRevision += 1
-        thumbnailCache.removeAll()
-        pdfView?.document = document
-        pdfView?.layoutDocumentView()
-        if let page = document.page(at: min(target, max(0, document.pageCount - 1))) {
-            pdfView?.go(to: page)
-        }
-        refreshPageIndex()
-        markDirtyAndSave()
-        setStatus("Added \(incoming.pageCount) page\(incoming.pageCount == 1 ? "" : "s") from \(url.lastPathComponent).", error: false)
-    }
-
     private func temporaryPagePDF(at index: Int) -> URL? {
         guard let page = document?.page(at: index), let copy = page.copy() as? PDFPage else { return nil }
         let outgoing = PDFDocument()
@@ -1832,6 +1960,182 @@ private struct PDFKitView: NSViewRepresentable {
     }
 }
 
+/// A dropped file read into memory while its security-scoped access is held.
+private final class PDFDropFile: @unchecked Sendable {
+    let url: URL
+    let data: Data?
+    private let accessed: Bool
+
+    init(url: URL) {
+        self.url = url
+        accessed = url.startAccessingSecurityScopedResource()
+        data = Self.read(url)
+    }
+
+    deinit {
+        if accessed { url.stopAccessingSecurityScopedResource() }
+    }
+
+    var isPDF: Bool {
+        if PDFOpening.looksLikePDF(url) { return true }
+        guard let data else { return false }
+        return data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil
+    }
+
+    private static func read(_ url: URL) -> Data? {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            return nil
+        }
+        if !PDFOpening.looksLikePDF(url), !PDFOpening.isPDFFile(url) {
+            return nil
+        }
+        if let data = try? Data(contentsOf: url) {
+            return data
+        }
+        guard let bookmark = try? url.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) else { return nil }
+        var stale = false
+        guard let resolved = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        ) else { return nil }
+        let scoped = resolved.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { resolved.stopAccessingSecurityScopedResource() }
+        }
+        return try? Data(contentsOf: resolved)
+    }
+}
+
+/// Keeps asynchronously loaded drops in the order their providers arrived.
+private final class PDFOrderedDrops: @unchecked Sendable {
+    private let lock = NSLock()
+    private var slots: [PDFDropFile?]
+
+    init(count: Int) {
+        slots = Array(repeating: nil, count: count)
+    }
+
+    func set(_ file: PDFDropFile, at index: Int) {
+        lock.lock()
+        slots[index] = file
+        lock.unlock()
+    }
+
+    var files: [PDFDropFile] {
+        lock.lock()
+        defer { lock.unlock() }
+        return slots.compactMap { $0 }
+    }
+}
+
+private enum PDFSidebarDropZone: Equatable {
+    case sidebar
+    case catcher
+    case page(Int)
+    case end
+}
+
+/// Recognizes drags that started in the page sidebar, which also carry a PDF file.
+private enum PDFSidebarDrag {
+    static let pagePrefix = "dagomail.pdf.page:"
+
+    private struct Started {
+        var page: Int?
+        var path: String?
+        var changeCount: Int
+        var time: TimeInterval
+    }
+
+    private static var started: Started?
+    private static var monitor: Any?
+
+    static func watch() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { event in
+            started = nil
+            return event
+        }
+    }
+
+    static func begin(page: Int?, file: URL?) {
+        watch()
+        let time = ProcessInfo.processInfo.systemUptime
+        started = Started(
+            page: page,
+            path: file?.standardizedFileURL.path,
+            changeCount: NSPasteboard(name: .drag).changeCount,
+            time: time
+        )
+        // SwiftUI fills the drag pasteboard after it takes the provider.
+        let timer = Timer(timeInterval: 0.05, repeats: false) { _ in
+            guard var current = started, current.time == time else { return }
+            current.changeCount = NSPasteboard(name: .drag).changeCount
+            started = current
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    static func isInternal(_ pasteboard: NSPasteboard = NSPasteboard(name: .drag)) -> Bool {
+        if payloadIndex(on: pasteboard) != nil { return true }
+        return matching(pasteboard) != nil
+    }
+
+    static func isExternalFile() -> Bool {
+        let pasteboard = NSPasteboard(name: .drag)
+        return !isInternal(pasteboard) && PDFDroppedFiles.canAccept(pasteboard)
+    }
+
+    static func pageIndex(on pasteboard: NSPasteboard) -> Int? {
+        payloadIndex(on: pasteboard) ?? matching(pasteboard)?.page
+    }
+
+    static func pageIndex(from raw: String) -> Int? {
+        guard raw.hasPrefix(pagePrefix) else { return nil }
+        return Int(raw.dropFirst(pagePrefix.count))
+    }
+
+    private static func matching(_ pasteboard: NSPasteboard) -> Started? {
+        let urls = PDFDroppedFiles.urls(from: pasteboard)
+        guard var current = started else { return nil }
+        if current.page != nil, let path = current.path,
+           urls.contains(where: { $0.standardizedFileURL.path == path }) {
+            return current
+        }
+        let count = pasteboard.changeCount
+        if count == current.changeCount { return current }
+        guard ProcessInfo.processInfo.systemUptime - current.time < 1 else {
+            started = nil
+            return nil
+        }
+        current.changeCount = count
+        started = current
+        return current
+    }
+
+    private static func payloadIndex(on pasteboard: NSPasteboard) -> Int? {
+        let types: [NSPasteboard.PasteboardType] = [
+            .string,
+            NSPasteboard.PasteboardType(UTType.plainText.identifier),
+            NSPasteboard.PasteboardType(UTType.text.identifier)
+        ]
+        for item in pasteboard.pasteboardItems ?? [] {
+            for type in types where item.types.contains(type) {
+                if let raw = item.string(forType: type), let index = pageIndex(from: raw) {
+                    return index
+                }
+            }
+        }
+        return nil
+    }
+}
+
 /// File URLs from a Finder drag, including the filenames pasteboard type.
 private enum PDFDroppedFiles {
     static let draggedTypes: [NSPasteboard.PasteboardType] = [
@@ -1870,31 +2174,43 @@ private enum PDFDroppedFiles {
         let types = Set(pasteboard.types ?? [])
         return draggedTypes.contains { types.contains($0) }
     }
+
+    static func containsPDF(_ pasteboard: NSPasteboard) -> Bool {
+        let files = urls(from: pasteboard)
+        guard !files.isEmpty else { return false }
+        if files.contains(where: { PDFOpening.looksLikePDF($0) }) { return true }
+        return (pasteboard.types ?? []).contains(NSPasteboard.PasteboardType(UTType.pdf.identifier))
+    }
 }
 
 /// Takes a Finder file drag before PDFKit or the page list can refuse it. Clicks still reach the view underneath.
 private struct PDFFileDropCatcher: NSViewRepresentable {
     var ignorePageDrags: Bool
+    var isEnabled: Bool = true
     var onTargeted: (Bool) -> Void
     var onDrop: ([URL]) -> Void
 
     func makeNSView(context: Context) -> PDFFileDropView {
         let view = PDFFileDropView()
-        view.ignorePageDrags = ignorePageDrags
-        view.onTargeted = onTargeted
-        view.onDrop = onDrop
+        configure(view)
         return view
     }
 
     func updateNSView(_ view: PDFFileDropView, context: Context) {
-        view.ignorePageDrags = ignorePageDrags
+        configure(view)
+    }
+
+    private func configure(_ view: PDFFileDropView) {
+        view.isSidebar = ignorePageDrags
+        view.isEnabled = isEnabled
         view.onTargeted = onTargeted
         view.onDrop = onDrop
     }
 }
 
 private final class PDFFileDropView: NSView {
-    var ignorePageDrags = false
+    var isSidebar = false
+    var isEnabled = true
     var onTargeted: ((Bool) -> Void)?
     var onDrop: (([URL]) -> Void)?
 
@@ -1908,20 +2224,28 @@ private final class PDFFileDropView: NSView {
         registerForDraggedTypes(PDFDroppedFiles.draggedTypes)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard isSidebar else { return }
+        registerForDraggedTypes(PDFDroppedFiles.draggedTypes)
+        EmulatorROMDrop.startWatchingDrags()
+        PDFSidebarDrag.watch()
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard acceptsCurrentDrag else { return nil }
+        guard isEnabled, acceptsCurrentDrag else { return nil }
         let local = convert(point, from: superview)
         return bounds.contains(local) ? self : nil
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let accepted = PDFDroppedFiles.canAccept(sender.draggingPasteboard)
+        let accepted = accepts(sender.draggingPasteboard)
         onTargeted?(accepted)
         return accepted ? .copy : []
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        PDFDroppedFiles.canAccept(sender.draggingPasteboard) ? .copy : []
+        accepts(sender.draggingPasteboard) ? .copy : []
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -1930,21 +2254,33 @@ private final class PDFFileDropView: NSView {
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
         onTargeted?(false)
+        if isSidebar { EmulatorROMDrop.noteDragFinished() }
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        PDFDroppedFiles.canAccept(sender.draggingPasteboard)
+        accepts(sender.draggingPasteboard)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         onTargeted?(false)
+        guard isEnabled else { return false }
         let urls = PDFDroppedFiles.urls(from: sender.draggingPasteboard)
         guard !urls.isEmpty else { return false }
         onDrop?(urls)
         return true
     }
 
+    private func accepts(_ pasteboard: NSPasteboard) -> Bool {
+        guard isEnabled else { return false }
+        guard isSidebar else { return PDFDroppedFiles.canAccept(pasteboard) }
+        return !PDFSidebarDrag.isInternal(pasteboard) && PDFDroppedFiles.containsPDF(pasteboard)
+    }
+
     private var acceptsCurrentDrag: Bool {
+        if isSidebar {
+            // A drag from Finder does not arrive as a mouse-dragged event in this app.
+            return EmulatorROMDrop.isFileDragActive && accepts(NSPasteboard(name: .drag))
+        }
         guard NSEvent.pressedMouseButtons & 1 != 0 else { return false }
         guard let type = NSApp.currentEvent?.type else { return false }
         switch type {
@@ -1953,15 +2289,7 @@ private final class PDFFileDropView: NSView {
         default:
             return false
         }
-        let pasteboard = NSPasteboard(name: .drag)
-        if ignorePageDrags, Self.isPageReorder(pasteboard) { return false }
-        return PDFDroppedFiles.canAccept(pasteboard)
-    }
-
-    private static func isPageReorder(_ pasteboard: NSPasteboard) -> Bool {
-        let text = pasteboard.string(forType: .string)
-            ?? pasteboard.string(forType: NSPasteboard.PasteboardType("public.utf8-plain-text"))
-        return text?.hasPrefix("dagomail.pdf.page:") == true
+        return PDFDroppedFiles.canAccept(NSPasteboard(name: .drag))
     }
 }
 
