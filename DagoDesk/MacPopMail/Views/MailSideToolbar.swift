@@ -5,8 +5,8 @@ import SwiftUI
 struct MailTopToolbar: View {
     let model: MailToolbarModel
 
-    private let iconSize: CGFloat = 16
-    private let buttonSide: CGFloat = 30
+    private let iconSize: CGFloat = 19
+    private let buttonSide: CGFloat = 34
 
     private var isTron: Bool {
         model.appearance.themeTemplate == .tron
@@ -72,7 +72,7 @@ struct MailTopToolbar: View {
     private var toolbarDivider: some View {
         Divider()
             .overlay(hairline)
-            .frame(height: 18)
+            .frame(height: 21)
             .padding(.horizontal, 4)
     }
 
