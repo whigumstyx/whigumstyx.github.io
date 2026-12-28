@@ -142,7 +142,7 @@ enum MessagesImageTransfer {
             receivers.append(promise)
             promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: promiseQueue) { url, error in
                 let data = error == nil ? try? Data(contentsOf: url) : nil
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     receivers.removeAll { $0 === promise }
                     guard store.selectedChatID == chat else { return }
                     if let data {
