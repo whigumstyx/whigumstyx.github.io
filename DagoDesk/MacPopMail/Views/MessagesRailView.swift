@@ -15,6 +15,7 @@ struct MessagesRailView: View {
     @State private var newContactName = ""
     @State private var newContactEmail = ""
     @State private var contactPickerQuery = ""
+    @State private var threadQuery = ""
 
     private var editorMinHeight: CGFloat { 132 }
 
@@ -52,6 +53,9 @@ struct MessagesRailView: View {
                 if editorHeightStorage > Double(editorMaxHeight) {
                     editorHeightStorage = Double(editorMaxHeight)
                 }
+            }
+            .onChange(of: store.selectedChatID) { _, _ in
+                threadQuery = ""
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -194,17 +198,51 @@ struct MessagesRailView: View {
             Text(conversationTitle(chat))
                 .font(appearance.rightSidebarFont(weight: .semibold))
                 .lineLimit(1)
-            Spacer(minLength: 0)
+                .layoutPriority(1)
+            threadSearchField
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
+    }
+
+    private var threadSearchField: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: max(10, appearance.rightSidebarFontSize - 2), weight: .semibold))
+                .foregroundStyle(.secondary)
+            TextField("Search", text: $threadQuery)
+                .textFieldStyle(.plain)
+                .font(appearance.rightSidebarFont())
+            SearchClearButton(text: $threadQuery)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(0.08))
+        )
+        .frame(maxWidth: .infinity)
+        .help("Search this conversation")
+    }
+
+    private var visibleBubbles: [MessageBubble] {
+        let needle = threadQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return store.bubbles }
+        return store.bubbles.filter { $0.text.localizedCaseInsensitiveContains(needle) }
     }
 
     private var threadList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(store.bubbles) { bubble in
+                    if visibleBubbles.isEmpty, !threadQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("No matching messages.")
+                            .font(appearance.rightSidebarFont())
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.top, 16)
+                    }
+                    ForEach(visibleBubbles) { bubble in
                         bubbleRow(bubble)
                             .id(bubble.id)
                     }
@@ -222,6 +260,11 @@ struct MessagesRailView: View {
             .onChange(of: store.bubbles.last?.id) { _, _ in
                 scrollToLatest(proxy)
             }
+            .onChange(of: threadQuery) { _, query in
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    scrollToLatest(proxy)
+                }
+            }
         }
     }
 
@@ -229,6 +272,7 @@ struct MessagesRailView: View {
 
     /// Opens the thread on the newest message, including when the conversation is first selected.
     private func scrollToLatest(_ proxy: ScrollViewProxy) {
+        guard threadQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         proxy.scrollTo(Self.threadBottomID, anchor: .bottom)
         DispatchQueue.main.async {
             proxy.scrollTo(Self.threadBottomID, anchor: .bottom)
