@@ -14,6 +14,7 @@ struct AltirraView: View {
     @State private var confirmCloseGame = false
     @State private var fillsScreen = false
     @State private var enteredWindowFullScreen = false
+    @State private var showsGamepadMapping = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -44,6 +45,13 @@ struct AltirraView: View {
             session.start()
             library.refresh()
         }
+        .modifier(EmulatorGamepadConnection(
+            system: .atari,
+            isActive: isWorkspaceVisible,
+            showsMapping: $showsGamepadMapping
+        ) { [weak session] action, down in
+            session?.sendGamepad(action, down: down)
+        })
         .onChange(of: isWorkspaceVisible) { _, visible in
             if visible {
                 library.refresh()
@@ -85,6 +93,8 @@ struct AltirraView: View {
                 Text("Arrows move · Space fires · P pauses")
                     .font(appearance.font(named: appearance.uiFontName, size: max(10, appearance.uiFontSize - 2) + 4))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
 
                 Spacer(minLength: 0)
 
@@ -145,6 +155,7 @@ struct AltirraView: View {
     }
 
     private static let atariButtonEntries = [
+        ButtonBarEntry(id: "controller", title: "Controller"),
         ButtonBarEntry(id: "crt", title: "CRT"),
         ButtonBarEntry(id: "close", title: "Close Game"),
         ButtonBarEntry(id: "reload", title: "Reload"),
@@ -154,6 +165,8 @@ struct AltirraView: View {
     @ViewBuilder
     private func atariBarButton(_ id: String) -> some View {
         switch id {
+        case "controller":
+            EmulatorGamepadButton { showsGamepadMapping = true }
         case "crt":
             Button(session.crtEnabled ? "CRT On" : "CRT") {
                 session.setCRTEnabled(!session.crtEnabled)
@@ -302,6 +315,11 @@ final class AltirraSession: ObservableObject {
         UserDefaults.standard.set(enabled, forKey: Self.crtDefaultsKey)
         refreshPageURLCRT()
         applyScreenLook()
+    }
+
+    func sendGamepad(_ action: String, down: Bool) {
+        guard pageReady, let webView else { return }
+        webView.evaluateJavaScript("window.dagoDeskGamepad && window.dagoDeskGamepad('\(action)', \(down))")
     }
 
     func reload() {
@@ -728,13 +746,53 @@ final class AltirraSession: ObservableObject {
         }
         return false;
       }
+      var padDirections = 0;
+      var padFire = false;
+      function sendJoystick() {
+        if (window.Module && Module._ATWasmSetJoystick) {
+          try { Module._ATWasmSetJoystick(padDirections, (fireHeld || padFire) ? 1 : 0); } catch (e) {}
+        }
+      }
       function setFire(down) {
         if (fireHeld === down) return;
         fireHeld = down;
-        if (window.Module && Module._ATWasmSetJoystick) {
-          try { Module._ATWasmSetJoystick(0, down ? 1 : 0); } catch (e) {}
-        }
+        sendJoystick();
       }
+      var directionBits = { left: 1, right: 2, up: 4, down: 8 };
+      var consoleBits = { start: 1, select: 2, option: 4 };
+      var consolePressedAt = {};
+      var consoleRelease = {};
+      function setConsole(bit, down) {
+        if (!(window.Module && Module._ATWasmConsoleSwitch)) return;
+        try { Module._ATWasmConsoleSwitch(bit, down ? 1 : 0); } catch (e) {}
+      }
+      window.dagoDeskGamepad = function(action, down) {
+        if (directionBits[action]) {
+          if (down) padDirections |= directionBits[action];
+          else padDirections &= ~directionBits[action];
+          sendJoystick();
+        } else if (action === 'fire') {
+          padFire = !!down;
+          sendJoystick();
+        } else if (consoleBits[action]) {
+          var bit = consoleBits[action];
+          if (consoleRelease[bit]) { clearTimeout(consoleRelease[bit]); consoleRelease[bit] = 0; }
+          if (down) {
+            consolePressedAt[bit] = Date.now();
+            setConsole(bit, true);
+          } else {
+            var wait = Math.max(0, 120 - (Date.now() - (consolePressedAt[bit] || 0)));
+            consoleRelease[bit] = setTimeout(function() {
+              consoleRelease[bit] = 0;
+              setConsole(bit, false);
+            }, wait);
+          }
+        } else if (action === 'pause' && down) {
+          if (window.Module && Module._ATWasmTogglePause) {
+            try { Module._ATWasmTogglePause(); } catch (err) {}
+          }
+        }
+      };
       window.addEventListener('keydown', function(e) {
         if (e.code === 'Space' && fireHeld) {
           e.preventDefault();
@@ -982,6 +1040,7 @@ private struct AltirraWebView: NSViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
         DDTextHighlight.prepare(config)
+        EmulatorGamepad.prepare(config)
 
         let webView = AltirraDropWebView(frame: .zero, configuration: config)
         webView.onDropROMs = { [weak session] urls in

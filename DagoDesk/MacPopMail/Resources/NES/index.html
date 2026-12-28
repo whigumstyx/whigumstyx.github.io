@@ -83,6 +83,8 @@
           }
         });
         browser.stop();
+        if (browser._gamepadPolling) browser._gamepadPolling.stop();
+        if (browser.gamepad) browser.gamepad.gamepadConfig = undefined;
         return browser;
       }
 
@@ -131,6 +133,20 @@
           paused = false;
         }
         return paused ? "paused" : "running";
+      };
+
+      var gamepadButtons = { a: 0, b: 1, select: 2, start: 3, up: 4, down: 5, left: 6, right: 7 };
+
+      window.dagoDeskGamepad = function (action, down) {
+        if (!browser || !browser.nes) return;
+        if (action === "pause") {
+          if (down) window.dagoMailSetNESPaused(!paused);
+          return;
+        }
+        var button = gamepadButtons[action];
+        if (button === undefined) return;
+        if (down) browser.nes.buttonDown(1, button);
+        else browser.nes.buttonUp(1, button);
       };
 
       function fillScreen() {

@@ -13,6 +13,7 @@ struct NESView: View {
     @State private var confirmCloseGame = false
     @State private var fillsScreen = false
     @State private var enteredWindowFullScreen = false
+    @State private var showsGamepadMapping = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -52,6 +53,13 @@ struct NESView: View {
             session.start()
             library.refresh()
         }
+        .modifier(EmulatorGamepadConnection(
+            system: .nintendo,
+            isActive: isWorkspaceVisible,
+            showsMapping: $showsGamepadMapping
+        ) { [weak session] action, down in
+            session?.sendGamepad(action, down: down)
+        })
         .onChange(of: isWorkspaceVisible) { _, visible in
             session.setPaused(!visible)
             if visible {
@@ -175,6 +183,7 @@ struct NESView: View {
     }
 
     private static let nintendoButtonEntries = [
+        ButtonBarEntry(id: "controller", title: "Controller"),
         ButtonBarEntry(id: "close", title: "Close Game"),
         ButtonBarEntry(id: "reload", title: "Reload"),
         ButtonBarEntry(id: "fullScreen", title: "Full Screen")
@@ -183,6 +192,8 @@ struct NESView: View {
     @ViewBuilder
     private func nintendoBarButton(_ id: String) -> some View {
         switch id {
+        case "controller":
+            EmulatorGamepadButton { showsGamepadMapping = true }
         case "close":
             Button("Close Game") { confirmCloseGame = true }
                 .buttonStyle(EmulatorBarButtonStyle())
@@ -437,6 +448,11 @@ final class NESSession: ObservableObject {
                 }
             }
         }
+    }
+
+    func sendGamepad(_ action: String, down: Bool) {
+        guard pageReady, hasGame, let webView else { return }
+        webView.evaluateJavaScript("window.dagoDeskGamepad && window.dagoDeskGamepad('\(action)', \(down))")
     }
 
     func setPaused(_ shouldPause: Bool) {
@@ -772,6 +788,7 @@ private struct NESWebView: NSViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
         DDTextHighlight.prepare(config)
+        EmulatorGamepad.prepare(config)
 
         let webView = NESDropWebView(frame: .zero, configuration: config)
         let host = NESDropHostView(webView: webView)
