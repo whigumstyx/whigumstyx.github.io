@@ -152,38 +152,7 @@ struct RightSideRail: View {
             )
 
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
-                            ForEach(Array(RightRailTab.allCases.enumerated()), id: \.element.id) { index, tab in
-                                tabButton(tab)
-                                    .zIndex(Double(RightRailTab.allCases.count - index))
-                            }
-                        }
-                        .padding(.top, 6)
-                    }
-                    .scrollClipDisabled()
-                    Button {
-                        withAnimation(RightSidebarMotion.animation) {
-                            isExpanded = false
-                        }
-                    } label: {
-                        ColumnChevron(
-                            pointsLeft: false,
-                            color: isTron ? ForecastPalette.cyanSoft : Color.secondary
-                        )
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Close column")
-                }
-                .padding(.horizontal, 8)
-                .padding(.top, 8)
-                .padding(.bottom, 0)
-                .contextMenu {
-                    barMenu(for: selectedTab)
-                }
+                header
 
                 Divider()
                     .overlay(isTron ? ForecastPalette.line : Color(nsColor: .separatorColor))
@@ -215,6 +184,83 @@ struct RightSideRail: View {
         )
     }
 
+    /// Tabs on the left, and a fixed slot for the close arrow on their right.
+    private var header: some View {
+        HStack(spacing: RightRailHeaderMetrics.spacing) {
+            tabStrip
+            closeButton
+        }
+        .padding(.leading, RightRailHeaderMetrics.leadingInset)
+        .padding(.trailing, RightRailHeaderMetrics.inset)
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity)
+        .contextMenu {
+            barMenu(for: selectedTab)
+        }
+    }
+
+    private var tabRowWidth: CGFloat {
+        RightRailHeaderMetrics.tabRowWidth(in: displayedExpandedWidth)
+    }
+
+    private var tabStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                tabRow
+            }
+            .onAppear {
+                revealSelectedTab(proxy)
+            }
+            .onChange(of: tabRaw) { _, _ in
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    proxy.scrollTo(tabRaw)
+                }
+            }
+            .onChange(of: isExpanded) { _, expanded in
+                if expanded { revealSelectedTab(proxy) }
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
+    }
+
+    private func revealSelectedTab(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            proxy.scrollTo(tabRaw)
+        }
+    }
+
+    private var tabRow: some View {
+        RightRailTabLayout(overlap: FolderTabShape.defaultFlare * 2, availableWidth: tabRowWidth) {
+            ForEach(Array(RightRailTab.allCases.enumerated()), id: \.element.id) { index, tab in
+                tabButton(tab)
+                    .zIndex(Double(RightRailTab.allCases.count - index))
+            }
+        }
+        .padding(.top, 6)
+        .padding(.horizontal, RightRailHeaderMetrics.outlineRoom)
+    }
+
+    private var closeButton: some View {
+        Button {
+            withAnimation(RightSidebarMotion.animation) {
+                isExpanded = false
+            }
+        } label: {
+            ColumnChevron(
+                pointsLeft: false,
+                color: isTron ? ForecastPalette.cyanSoft : Color.secondary
+            )
+                .frame(width: RightRailHeaderMetrics.closeSize, height: RightRailHeaderMetrics.closeSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .layoutPriority(1)
+        .zIndex(1)
+        .help("Close column")
+    }
+
     private func tabButton(_ tab: RightRailTab) -> some View {
         let active = selectedTab == tab
         let shape = FolderTabShape()
@@ -242,6 +288,7 @@ struct RightSideRail: View {
             .padding(.leading, FolderTabShape.defaultFlare + 6)
             .padding(.trailing, FolderTabShape.defaultFlare + 8)
             .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -348,5 +395,60 @@ struct RightSideRail: View {
         Rectangle()
             .fill(leadingHairline)
             .frame(width: 1)
+    }
+}
+
+private enum RightRailHeaderMetrics {
+    static let inset: CGFloat = 8
+    static let spacing: CGFloat = 6
+    static let closeSize: CGFloat = 32
+    /// Room for a tab’s outline along the ends of the clipped tab strip.
+    static let outlineRoom: CGFloat = 2
+    static let leadingInset: CGFloat = inset - outlineRoom
+
+    static func tabRowWidth(in columnWidth: CGFloat) -> CGFloat {
+        let reserved = leadingInset + inset + spacing + closeSize + outlineRoom * 2
+        return max(0, columnWidth - reserved)
+    }
+}
+
+/// Overlapping tabs that narrow a little to fit beside the close arrow.
+/// Past that limit the row stays wider than the strip, so it scrolls.
+private struct RightRailTabLayout: Layout {
+    var overlap: CGFloat
+    var availableWidth: CGFloat
+    private let minimumShare: CGFloat = 0.8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let height = sizes.map(\.height).max() ?? 0
+        let widths = fittedWidths(sizes.map(\.width))
+        return CGSize(width: rowWidth(widths), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = fittedWidths(subviews.map { $0.sizeThatFits(.unspecified).width })
+        var x = bounds.minX
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: x, y: bounds.maxY),
+                anchor: .bottomLeading,
+                proposal: ProposedViewSize(width: widths[index], height: bounds.height)
+            )
+            x += widths[index] - overlap
+        }
+    }
+
+    private func rowWidth(_ widths: [CGFloat]) -> CGFloat {
+        let gaps = overlap * CGFloat(max(widths.count - 1, 0))
+        return max(0, widths.reduce(0, +) - gaps)
+    }
+
+    private func fittedWidths(_ ideal: [CGFloat]) -> [CGFloat] {
+        let total = ideal.reduce(0, +)
+        guard total > 0, rowWidth(ideal) > availableWidth else { return ideal }
+        let gaps = overlap * CGFloat(max(ideal.count - 1, 0))
+        let share = max(minimumShare, (availableWidth + gaps) / total)
+        return ideal.map { $0 * share }
     }
 }
