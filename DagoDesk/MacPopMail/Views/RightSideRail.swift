@@ -298,6 +298,7 @@ struct RightSideRail: View {
                 resetName(tab)
             }
         }
+        RightSidebarFontMenu(appearance: appearance)
     }
 
     private func displayName(for tab: RightRailTab) -> String {

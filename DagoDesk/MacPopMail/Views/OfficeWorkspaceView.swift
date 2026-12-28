@@ -308,6 +308,9 @@ struct OfficeWorkspaceView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
+                .contextMenu {
+                    RightSidebarFontMenu(appearance: appearance)
+                }
 
                 HStack(spacing: 6) {
                     TextField("Search files", text: $library.query)
@@ -380,6 +383,9 @@ struct OfficeWorkspaceView: View {
         .buttonStyle(.plain)
         .help("Open file search")
         .background(appearance.themeTemplate.chromeBackground)
+        .contextMenu {
+            RightSidebarFontMenu(appearance: appearance)
+        }
     }
 }
 

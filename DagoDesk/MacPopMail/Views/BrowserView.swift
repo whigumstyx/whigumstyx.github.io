@@ -2026,6 +2026,7 @@ struct BrowserView: View {
                 savedWebsitesBarTitle = ""
             }
         }
+        RightSidebarFontMenu(appearance: appearance)
     }
 
     @ViewBuilder
