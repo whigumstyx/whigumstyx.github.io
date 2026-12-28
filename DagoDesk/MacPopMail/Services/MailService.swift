@@ -142,7 +142,8 @@ final class MailService: ObservableObject {
         let user = account.username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? account.emailAddress
             : account.username
-        let known = store.knownRemoteUIDs(for: account.id)
+        let refetch = store.pendingBodyRefetch(for: account.id)
+        let known = store.knownRemoteUIDs(for: account.id).subtracting(refetch)
         let fetched = try await IMAPClient.fetchNewMessages(
             host: account.imapHost.isEmpty ? "imap.mail.yahoo.com" : account.imapHost,
             port: account.imapPort > 0 ? account.imapPort : 993,
@@ -152,16 +153,23 @@ final class MailService: ObservableObject {
             knownUIDs: known
         )
 
-        var imported: [MailMessage] = []
-        for item in fetched {
-            var message = RFC822Parser.parse(item.raw, folder: .inbox, uidl: item.uidl)
-            message.accountID = account.id
-            imported.append(message)
+        return try storeFetched(fetched, refetch: refetch, accountID: account.id)
+    }
+
+    private func storeFetched(_ fetched: [POP3FetchedMessage], refetch: Set<String>, accountID: UUID, isPOP: Bool = false) throws -> CheckResult {
+        let parsed = fetched.map { item -> MailMessage in
+            var message = RFC822Parser.parse(item)
+            message.accountID = accountID
+            return message
         }
+        // IMAP downloads at most 80 messages per check; leave the rest of the repairs for next time.
+        let complete = isPOP || fetched.count < IMAPClient.messagesPerCheck
+        var imported = try store.applyBodyRefetch(parsed, requested: refetch, accountID: accountID, complete: complete)
+        let refreshed = parsed.count - imported.count
         let blocked = MailBlacklistStore.shared.apply(to: &imported)
         try store.upsertMany(imported)
         SavedAddressStore.shared.rememberSenders(from: imported)
-        return CheckResult(imported: imported.count, blocked: blocked, refreshed: 0)
+        return CheckResult(imported: imported.count, blocked: blocked, refreshed: refreshed)
     }
 
     private func checkMailPassword(_ account: AccountSettings) async throws -> CheckResult {
@@ -176,7 +184,8 @@ final class MailService: ObservableObject {
         let email = account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         let username = savedUsername.isEmpty ? email : savedUsername
 
-        let known = store.knownRemoteUIDs(for: account.id)
+        let refetch = store.pendingBodyRefetch(for: account.id)
+        let known = store.knownRemoteUIDs(for: account.id).subtracting(refetch)
         let fetched: [POP3FetchedMessage]
 
         if account.usesProtonBridge {
@@ -231,16 +240,8 @@ final class MailService: ObservableObject {
             }
         }
 
-        var imported: [MailMessage] = []
-        for item in fetched {
-            var message = RFC822Parser.parse(item.raw, folder: .inbox, uidl: item.uidl)
-            message.accountID = account.id
-            imported.append(message)
-        }
-        let blocked = MailBlacklistStore.shared.apply(to: &imported)
-        try store.upsertMany(imported)
-        SavedAddressStore.shared.rememberSenders(from: imported)
-        return CheckResult(imported: imported.count, blocked: blocked, refreshed: 0)
+        let isPOP = !account.usesProtonBridge && account.receiveProtocol == .pop3
+        return try storeFetched(fetched, refetch: refetch, accountID: account.id, isPOP: isPOP)
     }
 
     private func checkMailMicrosoft(_ account: AccountSettings) async throws -> CheckResult {

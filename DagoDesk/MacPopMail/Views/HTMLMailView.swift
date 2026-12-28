@@ -49,6 +49,7 @@ struct HTMLMailView: NSViewRepresentable {
 
     static func wrappedDocument(_ html: String, fontFamilyCSS: String, fontSize: Double) -> String {
         // Override inline font-family on message markup (`*` + !important beats style="").
+        // break-word wraps long lines without shrinking table cells to one letter.
         """
         <!DOCTYPE html>
         <html>
@@ -62,14 +63,14 @@ struct HTMLMailView: NSViewRepresentable {
             padding: 0;
             font-size: \(fontSize)px !important;
             line-height: 1.45;
-            word-wrap: break-word;
-            overflow-wrap: anywhere;
+            overflow-wrap: break-word;
           }
           html, body, body *:not(code):not(pre):not(tt):not(kbd):not(samp) {
             font-family: \(fontFamilyCSS) !important;
           }
           img, video { max-width: 100%; height: auto; }
           table { max-width: 100%; }
+          pre { white-space: pre-wrap; overflow-wrap: break-word; }
           a { color: #0a84ff; }
           ::selection { background: #1a6bf2; color: #ffffff; border-radius: 4px; }
         </style>

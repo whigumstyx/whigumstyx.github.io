@@ -122,7 +122,14 @@ final class MailStore: ObservableObject {
         try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: messagesURL),
            let decoded = try? decoder.decode([MailMessage].self, from: data) {
-            messages = decoded.sorted { $0.date > $1.date }
+            var loaded = decoded.sorted { $0.date > $1.date }
+            var migrated = false
+            for index in loaded.indices where loaded[index].mimeVersion == RFC822Parser.legacyMIMEVersion {
+                RFC822Parser.migrateLegacy(&loaded[index])
+                migrated = true
+            }
+            messages = loaded
+            if migrated { schedulePersistMessages() }
         }
         loadAccounts()
         assignUntaggedMessagesToDefaultAccount()
@@ -367,6 +374,64 @@ final class MailStore: ObservableObject {
             if message.accountID == nil, treatUntaggedAsThisAccount { return uid }
             return nil
         })
+    }
+
+    /// Remote IDs of messages repaired after the older MIME decoder, refetched once in small batches.
+    func pendingBodyRefetch(for accountID: UUID, limit: Int = 25) -> Set<String> {
+        var ids: [String] = []
+        for message in messages where message.mimeVersion == RFC822Parser.refetchMIMEVersion {
+            guard ownerAccountID(for: message) == accountID, let uid = message.popUIDL else { continue }
+            ids.append(uid)
+            if ids.count >= limit { break }
+        }
+        return Set(ids)
+    }
+
+    /// Replaces only the decoded content of refetched messages. Returns the messages that are new.
+    func applyBodyRefetch(_ fetched: [MailMessage], requested: Set<String>, accountID: UUID, complete: Bool) throws -> [MailMessage] {
+        guard !requested.isEmpty else { return fetched }
+        var replacements: [String: MailMessage] = [:]
+        var fresh: [MailMessage] = []
+        for message in fetched {
+            if let uid = message.popUIDL, requested.contains(uid) {
+                replacements[uid] = message
+            } else {
+                fresh.append(message)
+            }
+        }
+        var updated = messages
+        var changed = false
+        for index in updated.indices {
+            let old = updated[index]
+            guard old.mimeVersion == RFC822Parser.refetchMIMEVersion,
+                  ownerAccountID(for: old) == accountID,
+                  let uid = old.popUIDL, requested.contains(uid) else { continue }
+            if let new = replacements[uid] {
+                let sameMessage = old.rfcMessageID.isEmpty || new.rfcMessageID.isEmpty
+                    || old.rfcMessageID == new.rfcMessageID
+                if sameMessage {
+                    updated[index].body = new.body
+                    updated[index].htmlBody = new.htmlBody
+                    updated[index].attachments = new.attachments
+                    updated[index].remoteHasAttachments = new.remoteHasAttachments
+                    updated[index].attachmentsProbed = true
+                    if !new.from.isEmpty { updated[index].from = new.from }
+                    if !new.to.isEmpty { updated[index].to = new.to }
+                    if !new.cc.isEmpty { updated[index].cc = new.cc }
+                    if !new.replyTo.isEmpty { updated[index].replyTo = new.replyTo }
+                    if !new.subject.isEmpty { updated[index].subject = new.subject }
+                }
+            } else if !complete {
+                continue
+            }
+            updated[index].mimeVersion = RFC822Parser.currentMIMEVersion
+            changed = true
+        }
+        if changed {
+            messages = updated
+            try persistMessages()
+        }
+        return fresh
     }
 
     @discardableResult

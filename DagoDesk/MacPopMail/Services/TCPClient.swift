@@ -207,6 +207,35 @@ actor TCPClient {
         return lines.joined(separator: "\n")
     }
 
+    /// `readMultiline` that keeps the exact bytes of a POP3 message.
+    func readMultilineData(timeout: TimeInterval = 60) async throws -> Data {
+        var output = Data()
+        let deadline = Date().addingTimeInterval(timeout)
+        let newline = Data([0x0D, 0x0A])
+        var first = true
+        while true {
+            if Date() > deadline {
+                throw TCPError.timeout
+            }
+            while buffer.range(of: newline) == nil {
+                if Date() > deadline {
+                    throw TCPError.timeout
+                }
+                try await receiveMore(timeout: max(0.1, deadline.timeIntervalSinceNow))
+            }
+            guard let range = buffer.range(of: newline) else { continue }
+            let line = buffer.subdata(in: buffer.startIndex..<range.lowerBound)
+            buffer.removeSubrange(buffer.startIndex..<range.upperBound)
+            if line.first == 0x2E {
+                if line.count == 1 { break }
+            }
+            if !first { output.append(newline) }
+            first = false
+            output.append(line.first == 0x2E ? Data(line.dropFirst()) : line)
+        }
+        return output
+    }
+
     func close() {
         connection?.cancel()
         connection = nil

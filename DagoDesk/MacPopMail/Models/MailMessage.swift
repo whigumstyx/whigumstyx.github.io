@@ -45,6 +45,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
     var conversationId: String
     /// Which configured account downloaded or sent this message (nil = legacy / unknown).
     var accountID: UUID?
+    /// Which MIME decoder read this message; see `RFC822Parser.currentMIMEVersion`.
+    var mimeVersion: Int
 
     init(
         id: UUID = UUID(),
@@ -71,7 +73,8 @@ struct MailMessage: Identifiable, Codable, Hashable {
         inReplyTo: String = "",
         references: String = "",
         conversationId: String = "",
-        accountID: UUID? = nil
+        accountID: UUID? = nil,
+        mimeVersion: Int = RFC822Parser.currentMIMEVersion
     ) {
         self.id = id
         self.folder = folder
@@ -98,6 +101,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         self.references = references.trimmingCharacters(in: .whitespacesAndNewlines)
         self.conversationId = conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
         self.accountID = accountID
+        self.mimeVersion = mimeVersion
     }
 
     /// For legacy messages without `originFolder`: Trash/Spam → Inbox; otherwise current folder.
@@ -112,7 +116,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, folder, originFolder, from, to, cc, replyTo, listId, listUnsubscribe, mailingListHint, subject, body, htmlBody, date, isRead, isFlagged, flagColor, popUIDL, attachments, remoteHasAttachments, attachmentsProbed
-        case rfcMessageID, inReplyTo, references, conversationId, accountID
+        case rfcMessageID, inReplyTo, references, conversationId, accountID, mimeVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -149,6 +153,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         references = try c.decodeIfPresent(String.self, forKey: .references) ?? ""
         conversationId = try c.decodeIfPresent(String.self, forKey: .conversationId) ?? ""
         accountID = try c.decodeIfPresent(UUID.self, forKey: .accountID)
+        mimeVersion = try c.decodeIfPresent(Int.self, forKey: .mimeVersion) ?? RFC822Parser.legacyMIMEVersion
     }
 
     func encode(to encoder: Encoder) throws {
@@ -179,6 +184,7 @@ struct MailMessage: Identifiable, Codable, Hashable {
         try c.encode(references, forKey: .references)
         try c.encode(conversationId, forKey: .conversationId)
         try c.encodeIfPresent(accountID, forKey: .accountID)
+        try c.encode(mimeVersion, forKey: .mimeVersion)
     }
 
     static func normalizeMessageID(_ raw: String) -> String {

@@ -145,6 +145,8 @@ That almost always means Azure never redirected back to the app.
 3. Password → Keychain
 4. Check Mail / Compose
 
+DagoDesk decodes single-part and multipart mail in its original character encoding. Messages downloaded before this fix are repaired when the mailbox opens, and the next Get Mail downloads those affected messages again without changing their folder, read state, or flag.
+
 ## Yahoo Mail
 
 ### Automated OAuth (Sign in with Yahoo)
@@ -179,8 +181,8 @@ STARTTLS enables encryption and the certificate settings together, so DagoDesk a
 | Feature | Status |
 | --- | --- |
 | Microsoft OAuth (PKCE) + Graph Inbox/send | Implemented |
-| HTML mail view + images (Graph) | Implemented |
-| POP3 / IMAP password receive | Implemented |
+| HTML mail view + images | Implemented |
+| MIME decoding (quoted-printable, base64, charsets, multipart) | Implemented || POP3 / IMAP password receive | Implemented |
 | SMTP password send | Implemented |
 | STARTTLS (Proton Bridge, many SMTP 587) | Implemented |
 | Yahoo OAuth (XOAUTH2 IMAP/SMTP) | Implemented |

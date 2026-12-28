@@ -3,6 +3,8 @@ import Foundation
 /// Minimal IMAP client: LOGIN, SELECT INBOX, UID SEARCH, UID FETCH BODY.PEEK[].
 /// Prefers IMAPS (implicit TLS, typically port 993). Leaves messages on the server.
 enum IMAPClient {
+    static let messagesPerCheck = 80
+
     enum IMAPError: LocalizedError {
         case server(String)
         case unexpected(String)
@@ -224,7 +226,7 @@ enum IMAPClient {
                 let remoteID = "imap:\(uid)"
                 return !knownUIDs.contains(remoteID) && !knownUIDs.contains(uid)
             }
-            for uid in pending.prefix(80) {
+            for uid in pending.prefix(messagesPerCheck) {
                 let remoteID = "imap:\(uid)"
                 nextTagNumber += 1
                 do {
@@ -246,7 +248,7 @@ enum IMAPClient {
                         )
                     }
                     if let raw {
-                        fetched.append(POP3FetchedMessage(uidl: remoteID, raw: raw))
+                        fetched.append(POP3FetchedMessage(uidl: remoteID, data: raw))
                     }
                 } catch {
                     if fetched.isEmpty { throw error }
@@ -343,11 +345,11 @@ enum IMAPClient {
         uid: String,
         item: String,
         timeout: TimeInterval
-    ) async throws -> String? {
+    ) async throws -> Data? {
         let command = "UID FETCH \(uid) (UID \(item))"
         // Keep exactly the literal bytes so IMAP framing after the message is not saved with it.
         try await client.sendLine("\(tag) \(command)")
-        var body: String?
+        var body: Data?
         while true {
             let line = try await client.readLine(timeout: timeout)
             if line.hasPrefix("\(tag) ") {
@@ -359,11 +361,9 @@ enum IMAPClient {
             }
             if let literalSize = literalByteCount(in: line) {
                 let data = try await client.readExact(count: literalSize, timeout: max(timeout, 90))
-                let text = String(data: data, encoding: .utf8)
-                    ?? String(data: data, encoding: .isoLatin1)
-                    ?? ""
-                if body == nil, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    body = text
+                let hasContent = data.contains { $0 != 0x20 && $0 != 0x0A && $0 != 0x0D && $0 != 0x09 }
+                if body == nil, hasContent {
+                    body = data
                 }
             }
         }
