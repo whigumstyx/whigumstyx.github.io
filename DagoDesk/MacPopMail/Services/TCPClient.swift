@@ -63,11 +63,16 @@ actor TCPClient {
         host: String,
         port: Int,
         security: MailSocketSecurity,
-        timeout: TimeInterval = 30
+        timeout: TimeInterval = 30,
+        trustLocalBridge: Bool = false
     ) async throws {
         close()
+        guard (1...65535).contains(port) else {
+            throw TCPError.connectionFailed("Invalid port \(port)")
+        }
         connectedHost = host
-        allowInsecureTLS = Self.isLoopback(host)
+        // Only the local Proton Mail Bridge connection may skip certificate checks.
+        allowInsecureTLS = trustLocalBridge && Self.isLoopback(host)
         buffer = Data()
 
         switch security {
@@ -103,18 +108,27 @@ actor TCPClient {
                     continuation.resume(throwing: TCPError.notConnected)
                     return
                 }
-                Self.applyStreamTLS(
+                let applied = Self.applyStreamTLS(
                     input: input,
                     output: output,
                     host: host,
                     allowInsecure: allowInsecure
                 )
-                do {
-                    try Self.waitForTLSHandshake(input: input, output: output, timeout: timeout)
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
+                if applied {
+                    do {
+                        try Self.finishTLSHandshake(input: input, output: output, timeout: timeout)
+                    } catch {
+                        continuation.resume(throwing: error)
+                        return
+                    }
                 }
+                if !applied {
+                    let message = (input.streamError ?? output.streamError)?.localizedDescription
+                        ?? "Could not start TLS on this connection."
+                    continuation.resume(throwing: TCPError.connectionFailed(message))
+                    return
+                }
+                continuation.resume()
             }
         }
     }
@@ -236,6 +250,11 @@ actor TCPClient {
                 case .failed(let error):
                     guard once.mark() else { return }
                     continuation.resume(throwing: TCPError.connectionFailed(Self.friendlyConnectError(error, host: host)))
+                case .waiting(let error) where Self.isLoopback(host):
+                    // A closed local port leaves NWConnection waiting until the timeout.
+                    guard once.mark() else { return }
+                    connection.cancel()
+                    continuation.resume(throwing: TCPError.connectionFailed(Self.friendlyConnectError(error, host: host)))
                 case .cancelled:
                     guard once.mark() else { return }
                     continuation.resume(throwing: TCPError.closed)
@@ -263,7 +282,8 @@ actor TCPClient {
             throw TCPError.connectionFailed("Could not open TCP streams to \(host):\(port).")
         }
 
-        let allowInsecure = Self.isLoopback(host)
+        let allowInsecure = allowInsecureTLS
+        let local = Self.isLoopback(host)
         let streams = StreamBox(input: input, output: output)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             streamQueue.async {
@@ -272,7 +292,7 @@ actor TCPClient {
                     return
                 }
                 if useTLS {
-                    Self.applyStreamTLS(
+                    _ = Self.applyStreamTLS(
                         input: input,
                         output: output,
                         host: host,
@@ -293,14 +313,20 @@ actor TCPClient {
                     if inStatus == .error || outStatus == .error {
                         let message = (input.streamError ?? output.streamError)?.localizedDescription
                             ?? "Stream connection failed."
+                        defer {
+                            input.close()
+                            output.close()
+                        }
                         continuation.resume(throwing: TCPError.connectionFailed(
-                            allowInsecure
+                            local && Self.isRefused(input.streamError ?? output.streamError)
                                 ? "\(message) — Nothing is listening on \(host). For Proton Mail, install and open Proton Mail Bridge."
                                 : message
                         ))
                         return
                     }
                     if Date() > deadline {
+                        input.close()
+                        output.close()
                         continuation.resume(throwing: TCPError.timeout)
                         return
                     }
@@ -324,6 +350,7 @@ actor TCPClient {
                 }
                 var offset = 0
                 let bytes = [UInt8](data)
+                var stalledSince: Date?
                 while offset < bytes.count {
                     if output.streamStatus == .error || output.streamStatus == .closed {
                         let message = (output.streamError as NSError?)?.localizedDescription ?? "Stream write failed."
@@ -340,9 +367,16 @@ actor TCPClient {
                         return
                     }
                     if written == 0 {
+                        let since = stalledSince ?? Date()
+                        stalledSince = since
+                        if Date().timeIntervalSince(since) > 30 {
+                            continuation.resume(throwing: TCPError.timeout)
+                            return
+                        }
                         Thread.sleep(forTimeInterval: 0.01)
                         continue
                     }
+                    stalledSince = nil
                     offset += written
                 }
                 continuation.resume()
@@ -419,7 +453,7 @@ actor TCPClient {
                         continuation.resume(throwing: TCPError.timeout)
                         return
                     }
-                    Thread.sleep(forTimeInterval: 0.05)
+                    Thread.sleep(forTimeInterval: 0.01)
                 }
             }
         }
@@ -439,67 +473,70 @@ actor TCPClient {
         return line
     }
 
+    /// Enables TLS and sets certificate checks in one call. Setting the security
+    /// level after these settings discards them, which made macOS reject Bridge’s
+    /// self-signed certificate.
     private static func applyStreamTLS(
         input: InputStream,
         output: OutputStream,
         host: String,
         allowInsecure: Bool
-    ) {
-        // Certificate settings must be in place before TLS starts. Setting the
-        // security level first can begin the handshake with default validation,
-        // which rejects Proton Mail Bridge’s local self-signed certificate.
-        var settings: [String: Any] = [:]
-        if !host.isEmpty {
-            settings[kCFStreamSSLPeerName as String] = host as NSString
-        }
+    ) -> Bool {
+        var settings: [String: Any] = [
+            kCFStreamSSLLevel as String: kCFStreamSocketSecurityLevelNegotiatedSSL
+        ]
         if allowInsecure {
+            // Proton Mail Bridge uses a self-signed certificate on 127.0.0.1.
             settings[kCFStreamSSLValidatesCertificateChain as String] = kCFBooleanFalse!
             settings[kCFStreamSSLPeerName as String] = kCFNull!
+        } else if !host.isEmpty {
+            settings[kCFStreamSSLPeerName as String] = host as NSString
         }
-        if !settings.isEmpty {
-            input.setProperty(settings, forKey: kCFStreamPropertySSLSettings as Stream.PropertyKey)
-            output.setProperty(settings, forKey: kCFStreamPropertySSLSettings as Stream.PropertyKey)
-        }
-
-        let level = StreamSocketSecurityLevel.negotiatedSSL
-        input.setProperty(level, forKey: .socketSecurityLevelKey)
-        output.setProperty(level, forKey: .socketSecurityLevelKey)
+        let key = kCFStreamPropertySSLSettings as Stream.PropertyKey
+        let dictionary = settings as NSDictionary
+        let inputApplied = input.setProperty(dictionary, forKey: key)
+        let outputApplied = output.setProperty(dictionary, forKey: key)
+        return inputApplied || outputApplied
     }
 
-    /// STARTTLS is finished only after the handshake. Returning earlier lets the
-    /// next IMAP or SMTP command go out as plaintext and Bridge drops the session.
-    private static func waitForTLSHandshake(
+    /// Polling for space drives the handshake, so certificate errors show up here
+    /// and a silent server ends at the timeout.
+    private static func finishTLSHandshake(
         input: InputStream,
         output: OutputStream,
         timeout: TimeInterval
     ) throws {
-        let started = Date()
-        let deadline = started.addingTimeInterval(timeout)
-        let trustKey = Stream.PropertyKey(kCFStreamPropertySSLPeerTrust as String)
-        while Date() < deadline {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
             if input.streamStatus == .error || output.streamStatus == .error {
                 let message = (input.streamError ?? output.streamError)?.localizedDescription
                     ?? "TLS handshake failed."
                 throw TCPError.connectionFailed(message)
             }
-            if input.property(forKey: trustKey) != nil || output.property(forKey: trustKey) != nil {
-                return
+            if output.hasSpaceAvailable { return }
+            if input.streamStatus == .atEnd || input.streamStatus == .closed {
+                throw TCPError.closed
             }
-            // Local Bridge finishes the handshake quickly. If the trust object is
-            // not published, continue once the streams are still open.
-            if Date().timeIntervalSince(started) > 1.2,
-               input.streamStatus == .open,
-               output.streamStatus == .open {
-                return
-            }
-            Thread.sleep(forTimeInterval: 0.05)
+            if Date() > deadline { throw TCPError.timeout }
+            Thread.sleep(forTimeInterval: 0.02)
         }
-        throw TCPError.connectionFailed("TLS handshake with the mail server did not finish.")
+    }
+
+    /// True when nothing is listening on the port.
+    static func isRefused(_ error: Error?) -> Bool {
+        guard let error else { return false }
+        if let tcp = error as? TCPError, case .connectionFailed(let reason) = tcp {
+            let lower = reason.lowercased()
+            return lower.contains("nothing is listening")
+                || lower.contains("refused")
+                || lower.contains("error 61")
+        }
+        let nsError = error as NSError
+        return nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ECONNREFUSED)
     }
 
     private static func isLoopback(_ host: String) -> Bool {
-        let h = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return h == "127.0.0.1" || h == "localhost" || h == "::1"
+        ProtonBridge.isLoopback(host)
     }
 
     private static func tlsOptions(allowInsecure: Bool) -> NWProtocolTLS.Options {
@@ -519,6 +556,9 @@ actor TCPClient {
 
     private static func friendlyConnectError(_ error: NWError, host: String) -> String {
         let text = error.localizedDescription
+        if isLoopback(host), case .posix(let code) = error, code == .ECONNREFUSED {
+            return "\(text) — Nothing is listening on \(host). For Proton Mail, install and open Proton Mail Bridge."
+        }
         if isLoopback(host),
            text.localizedCaseInsensitiveContains("refused")
             || text.localizedCaseInsensitiveContains("connection reset")

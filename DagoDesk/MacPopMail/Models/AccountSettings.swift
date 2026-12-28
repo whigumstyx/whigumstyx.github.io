@@ -176,9 +176,14 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
 
     /// True when this account is configured for local Proton Mail Bridge.
     var looksLikeProtonBridge: Bool {
-        let hosts = [imapHost, smtpHost].map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-        return hosts.contains(where: { $0 == "127.0.0.1" || $0 == "localhost" || $0 == "::1" })
-            && (imapSecurity == .startTLS || smtpSecurity == .startTLS)
+        (receiveProtocol == .imap && ProtonBridge.isLoopback(imapHost))
+            || ProtonBridge.isLoopback(smtpHost)
+    }
+
+    /// True when Get Mail and Send should go through local Proton Mail Bridge.
+    var usesProtonBridge: Bool {
+        authMethod == .password
+            && (looksLikeProtonBridge || Self.looksLikeProtonEmail(emailAddress))
     }
 
     static func looksLikeProtonEmail(_ raw: String) -> Bool {
@@ -392,4 +397,87 @@ struct AccountSettings: Codable, Equatable, Identifiable, Hashable {
 struct AccountsFile: Codable, Equatable {
     var accounts: [AccountSettings]
     var defaultAccountID: UUID?
+}
+
+/// Connection rules for Proton Mail Bridge, which listens only on 127.0.0.1.
+enum ProtonBridge {
+    static let host = "127.0.0.1"
+    static let imapPort = 1143
+    static let smtpPort = 1025
+
+    struct Endpoint: Equatable {
+        var port: Int
+        var security: MailSocketSecurity
+    }
+
+    static func isLoopback(_ host: String) -> Bool {
+        let lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower == "127.0.0.1" || lower == "localhost" || lower == "::1" || lower == "[::1]"
+    }
+
+    /// Keeps a port and security the user set for Bridge. Settings left over from
+    /// another provider become the Bridge defaults.
+    static func endpoint(
+        host: String,
+        port: Int,
+        security: MailSocketSecurity,
+        defaultPort: Int
+    ) -> Endpoint {
+        guard isLoopback(host), (1...65535).contains(port) else {
+            return Endpoint(port: defaultPort, security: .startTLS)
+        }
+        return Endpoint(port: port, security: security == .tls ? .tls : .startTLS)
+    }
+
+    static func imapEndpoint(for account: AccountSettings) -> Endpoint {
+        endpoint(host: account.imapHost, port: account.imapPort, security: account.imapSecurity, defaultPort: imapPort)
+    }
+
+    static func smtpEndpoint(for account: AccountSettings) -> Endpoint {
+        endpoint(host: account.smtpHost, port: account.smtpPort, security: account.smtpSecurity, defaultPort: smtpPort)
+    }
+
+    /// Bridge accepts only a full address. The saved Bridge username comes first,
+    /// followed by the email address when the two differ.
+    static func usernames(username: String, email: String) -> [String] {
+        let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        var result: [String] = []
+        for candidate in [user, address] where candidate.contains("@") {
+            if !result.contains(where: { $0.caseInsensitiveCompare(candidate) == .orderedSame }) {
+                result.append(candidate)
+            }
+        }
+        if result.isEmpty, !(user.isEmpty && address.isEmpty) {
+            result.append(user.isEmpty ? address : user)
+        }
+        return result
+    }
+
+    static func securityModes(startingWith security: MailSocketSecurity) -> [MailSocketSecurity] {
+        security == .tls ? [.tls, .startTLS] : [.startTLS, .tls]
+    }
+
+    /// The saved port, then the Bridge default in case the saved port was left over.
+    static func ports(startingWith port: Int, defaultPort: Int) -> [Int] {
+        guard (1...65535).contains(port) else { return [defaultPort] }
+        return port == defaultPort ? [port] : [port, defaultPort]
+    }
+
+    /// A wrong Bridge password or username. Rate limiting is not worth another try.
+    static func isCredentialFailure(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        if isRateLimited(lower) { return false }
+        return lower.contains("no such user")
+            || lower.contains("invalid username or password")
+            || lower.contains("authentication check")
+            || lower.contains("invalid credentials")
+            || lower.contains("authentication failed")
+            || lower.contains("bridge sign-in failed")
+    }
+
+    static func isRateLimited(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return lower.contains("too many login attempts") || lower.contains("too many failed")
+    }
 }

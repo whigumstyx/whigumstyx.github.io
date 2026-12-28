@@ -167,9 +167,12 @@ Proton does not offer public IMAP. Use [Proton Mail Bridge](https://proton.me/ma
 
 1. Install Bridge, sign in, leave it running
 2. Settings → Sign-in method → **Password** → **Use Proton Mail Bridge defaults**
-3. Identity: your Proton address + the **Bridge mailbox password** from Bridge Mailbox details (not your Proton login password)
-4. Confirm the IMAP/SMTP ports match Bridge. Defaults are `127.0.0.1:1143` and `1025`. A Proton address is enough: Save fills those Bridge hosts if the account still has the Outlook defaults. DagoDesk signs in to Bridge with IMAP LOGIN, then tries STARTTLS and SSL on `127.0.0.1` and `::1`, and the next few ports if Bridge moved them.
-5. Save. DagoDesk checks the account and lists it under Mailboxes. If mail does not appear, the status bar at the bottom of the mail window shows the Bridge error. The status bar text is two sizes larger, with a little more padding around it. Leave Bridge open while you read or send mail.
+3. Identity: your Proton address as the email address, then copy the **Username** and **Password** from Bridge → your account → Mailbox details. This is the password Bridge generates (not your Proton login password). An empty Username uses the email address. For a custom domain on Proton, apply the defaults from step 2.
+4. Confirm the IMAP/SMTP ports match Bridge. Defaults are `127.0.0.1:1143` and `1025` with STARTTLS. If Bridge shows SSL for either one, choose **TLS**. DagoDesk uses the ports and security you saved and tries the other security mode if the first one cannot connect. For a `@proton.me`, `@protonmail.com`, `@protonmail.ch`, or `@pm.me` address, Save fills in Bridge defaults when the hosts still point elsewhere.
+5. Save, then **Get Mail**. The account is listed under Mailboxes. If mail does not appear, the status bar at the bottom of the mail window shows the Bridge error. The status bar text is two sizes larger, with a little more padding around it. Leave Bridge open while you read or send mail.
+6. To send from Proton Mail, make it the default account or reply to a message in its mailbox.
+
+STARTTLS enables encryption and the certificate settings together, so DagoDesk accepts Bridge’s self-signed certificate. That exception applies only to the local Bridge connection on `127.0.0.1`; every other mail server is checked as usual. IMAP signs in with LOGIN and SMTP with AUTH PLAIN (or AUTH LOGIN when that is the only option). A failed sign-in or send is not repeated automatically, so the real Bridge error is shown. Several failed sign-ins lock Bridge temporarily; wait a few minutes or reopen Bridge.
 
 ## What works
 

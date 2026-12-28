@@ -172,21 +172,45 @@ final class MailService: ObservableObject {
         guard !password.isEmpty else {
             throw MailServiceError.missingPassword
         }
-        let proton = AccountSettings.looksLikeProtonEmail(account.emailAddress) || account.looksLikeProtonBridge
         let savedUsername = account.username.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        let username = {
-            if proton, !email.isEmpty { return email }
-            return savedUsername.isEmpty ? email : savedUsername
-        }()
+        let username = savedUsername.isEmpty ? email : savedUsername
 
         let known = store.knownRemoteUIDs(for: account.id)
         let fetched: [POP3FetchedMessage]
-        let bridgeHost = account.imapHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        let useBridge = proton || Self.isLoopbackHost(bridgeHost)
 
+        if account.usesProtonBridge {
+            let endpoint = ProtonBridge.imapEndpoint(for: account)
+            let users = ProtonBridge.usernames(username: savedUsername, email: email)
+            let first = users.first ?? username
+            do {
+                fetched = try await IMAPClient.fetchNewMessages(
+                    host: ProtonBridge.host,
+                    port: endpoint.port,
+                    security: endpoint.security,
+                    username: first,
+                    password: password,
+                    knownUIDs: known
+                )
+            } catch {
+                let failure = error.localizedDescription
+                guard users.count > 1,
+                      failure.contains("Bridge sign-in failed"),
+                      ProtonBridge.isCredentialFailure(failure) else {
+                    throw error
+                }
+                fetched = try await IMAPClient.fetchNewMessages(
+                    host: ProtonBridge.host,
+                    port: endpoint.port,
+                    security: endpoint.security,
+                    username: users[1],
+                    password: password,
+                    knownUIDs: known
+                )
+            }
+        } else {
             switch account.receiveProtocol {
-            case .pop3 where !useBridge:
+            case .pop3:
                 fetched = try await POP3Client.fetchNewMessages(
                     host: account.popHost,
                     port: account.popPort,
@@ -195,36 +219,17 @@ final class MailService: ObservableObject {
                     password: password,
                     knownUIDLs: known
                 )
-            case .pop3, .imap:
-                let host = useBridge ? "127.0.0.1" : account.imapHost
-                let port = useBridge ? (account.imapPort > 0 ? account.imapPort : 1143) : account.imapPort
-                let security: MailSocketSecurity = useBridge ? (account.imapSecurity == .tls ? .tls : .startTLS) : account.imapSecurity
-                do {
-                    fetched = try await IMAPClient.fetchNewMessages(
-                        host: host,
-                        port: port,
-                        security: security,
-                        username: username,
-                        password: password,
-                        knownUIDs: known
-                    )
-                } catch {
-                    let alternate = savedUsername
-                    guard useBridge,
-                          !alternate.isEmpty,
-                          alternate.caseInsensitiveCompare(username) != .orderedSame else {
-                        throw error
-                    }
-                    fetched = try await IMAPClient.fetchNewMessages(
-                        host: host,
-                        port: port,
-                        security: security,
-                        username: alternate,
-                        password: password,
-                        knownUIDs: known
-                    )
-                }
+            case .imap:
+                fetched = try await IMAPClient.fetchNewMessages(
+                    host: account.imapHost,
+                    port: account.imapPort,
+                    security: account.imapSecurity,
+                    username: username,
+                    password: password,
+                    knownUIDs: known
+                )
             }
+        }
 
         var imported: [MailMessage] = []
         for item in fetched {
@@ -312,27 +317,24 @@ final class MailService: ObservableObject {
                 return false
             }
 
-            let proton = AccountSettings.looksLikeProtonEmail(account.emailAddress) || account.looksLikeProtonBridge
-            let smtpHost = proton ? "127.0.0.1" : account.smtpHost
-            let smtpPort = proton ? (account.smtpPort == 1025 || account.smtpPort == 465 ? account.smtpPort : 1025) : account.smtpPort
-            let smtpSecurity: MailSocketSecurity = proton ? (account.smtpSecurity == .tls ? .tls : .startTLS) : account.smtpSecurity
-            let smtpUser = proton
-                ? account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-                : account.username
-            try await SMTPClient.send(
-                host: smtpHost,
-                port: smtpPort,
-                security: smtpSecurity,
-                username: smtpUser.isEmpty ? account.username : smtpUser,
-                password: password,
-                from: account.emailAddress,
-                to: draft.to,
-                subject: draft.subject,
-                body: draft.body,
-                htmlBody: draft.htmlBody,
-                displayName: account.displayName,
-                attachments: Self.outboundAttachments(from: draft)
-            )
+            if account.usesProtonBridge {
+                try await sendThroughBridge(draft, account: account, password: password)
+            } else {
+                try await SMTPClient.send(
+                    host: account.smtpHost,
+                    port: account.smtpPort,
+                    security: account.smtpSecurity,
+                    username: account.username,
+                    password: password,
+                    from: account.emailAddress,
+                    to: draft.to,
+                    subject: draft.subject,
+                    body: draft.body,
+                    htmlBody: draft.htmlBody,
+                    displayName: account.displayName,
+                    attachments: Self.outboundAttachments(from: draft)
+                )
+            }
 
             var sent = draft
             sent.folder = .sent
@@ -349,6 +351,41 @@ final class MailService: ObservableObject {
             statusMessage = nil
             return false
         }
+    }
+
+    private func sendThroughBridge(_ draft: MailMessage, account: AccountSettings, password: String) async throws {
+        let secret = password.trimmingCharacters(in: .whitespacesAndNewlines)
+        let endpoint = ProtonBridge.smtpEndpoint(for: account)
+        let from = account.emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let users = ProtonBridge.usernames(username: account.username, email: from)
+        guard !users.isEmpty else { throw MailServiceError.missingPassword }
+        var lastFailure: Error?
+        for user in users {
+            do {
+                try await SMTPClient.send(
+                    host: ProtonBridge.host,
+                    port: endpoint.port,
+                    security: endpoint.security,
+                    username: user,
+                    password: secret,
+                    from: from,
+                    to: draft.to,
+                    subject: draft.subject,
+                    body: draft.body,
+                    htmlBody: draft.htmlBody,
+                    displayName: account.displayName,
+                    attachments: Self.outboundAttachments(from: draft)
+                )
+                return
+            } catch {
+                lastFailure = error
+                guard error.localizedDescription.contains("Bridge sign-in failed"),
+                      ProtonBridge.isCredentialFailure(error.localizedDescription) else {
+                    throw error
+                }
+            }
+        }
+        if let lastFailure { throw lastFailure }
     }
 
     private func sendYahoo(_ draft: MailMessage, account: AccountSettings) async -> Bool {
@@ -587,7 +624,7 @@ final class MailService: ObservableObject {
     }
 
     private func looksLikeMicrosoftHost(_ account: AccountSettings) -> Bool {
-        if AccountSettings.looksLikeProtonEmail(account.emailAddress) || account.looksLikeProtonBridge {
+        if account.usesProtonBridge {
             return false
         }
         let receiveHost = (account.receiveProtocol == .imap ? account.imapHost : account.popHost).lowercased()
@@ -596,11 +633,6 @@ final class MailService: ObservableObject {
             || receiveHost.contains("outlook.com")
             || receiveHost.contains("hotmail.com")
             || receiveHost.contains("live.com")
-    }
-
-    private static func isLoopbackHost(_ host: String) -> Bool {
-        let lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return lower == "127.0.0.1" || lower == "localhost" || lower == "::1"
     }
 }
 

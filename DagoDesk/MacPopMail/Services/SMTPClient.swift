@@ -91,41 +91,47 @@ enum SMTPClient {
         displayName: String,
         attachments: [MailAttachment] = []
     ) async throws {
-        let resolvedHost = Self.bridgeHost(host)
-        if Self.isLoopback(resolvedHost), accessToken == nil {
-            let modes: [MailSocketSecurity] = security == .tls ? [.tls, .startTLS] : [.startTLS, .tls]
-            var ports: [Int] = []
-            for candidate in [port, 1025, 1026, 1027, 465] where candidate > 0 && !ports.contains(candidate) {
-                ports.append(candidate)
-            }
-            var lastError: Error?
-            for bridgeHost in ["127.0.0.1", "::1"] {
-                for candidate in ports {
-                    for mode in modes {
-                        do {
-                            try await sendOnce(
-                                host: bridgeHost,
-                                port: candidate,
-                                security: mode,
-                                username: username,
-                                password: password,
-                                accessToken: nil,
-                                from: from,
-                                to: to,
-                                subject: subject,
-                                body: body,
-                                htmlBody: htmlBody,
-                                displayName: displayName,
-                                attachments: attachments
-                            )
-                            return
-                        } catch {
-                            lastError = error
+        let resolvedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        if ProtonBridge.isLoopback(resolvedHost), accessToken == nil {
+            // Retry only before sign-in, so a message is never handed over twice.
+            var bestError: Error?
+            var bestStage = -1
+            for candidate in ProtonBridge.ports(startingWith: port, defaultPort: ProtonBridge.smtpPort) {
+                for mode in ProtonBridge.securityModes(startingWith: security) {
+                    let progress = BridgeProgress()
+                    do {
+                        try await sendOnce(
+                            host: ProtonBridge.host,
+                            port: candidate,
+                            security: mode,
+                            username: username,
+                            password: password,
+                            accessToken: nil,
+                            from: from,
+                            to: to,
+                            subject: subject,
+                            body: body,
+                            htmlBody: htmlBody,
+                            displayName: displayName,
+                            attachments: attachments,
+                            bridge: progress
+                        )
+                        return
+                    } catch {
+                        if progress.stage >= BridgeProgress.signingIn {
+                            throw protonFailure(error)
                         }
+                        if progress.stage > bestStage {
+                            bestStage = progress.stage
+                            bestError = error
+                        }
+                        if progress.stage == BridgeProgress.connecting,
+                           mode == .startTLS || TCPClient.isRefused(error) { break }
                     }
                 }
+                if bestStage > BridgeProgress.connecting { break }
             }
-            throw lastError ?? SMTPError.unexpected("Could not reach Proton Mail Bridge to send.")
+            throw protonFailure(bestError ?? SMTPError.unexpected("Could not reach Proton Mail Bridge to send."))
         }
         try await sendOnce(
             host: resolvedHost,
@@ -144,6 +150,29 @@ enum SMTPClient {
         )
     }
 
+    /// How far one Bridge connection attempt got.
+    private final class BridgeProgress: @unchecked Sendable {
+        static let connecting = 0
+        static let greeting = 1
+        static let securing = 2
+        static let signingIn = 3
+        var stage = BridgeProgress.connecting
+    }
+
+    private static func protonFailure(_ error: Error) -> Error {
+        let text = error.localizedDescription
+        if text.contains("Nothing is listening") {
+            return SMTPError.unexpected(text)
+        }
+        if ProtonBridge.isRateLimited(text) {
+            return SMTPError.unexpected("\(text). Proton Mail Bridge pauses after several failures. Wait a few minutes, or quit and reopen Bridge.")
+        }
+        if ProtonBridge.isCredentialFailure(text) {
+            return SMTPError.unexpected("\(text). Copy the username and password from Proton Mail Bridge Mailbox details into Settings.")
+        }
+        return SMTPError.unexpected("\(text). Proton Mail Bridge: leave Bridge open and match the SMTP port shown in its Mailbox details.")
+    }
+
     private static func sendOnce(
         host: String,
         port: Int,
@@ -157,27 +186,38 @@ enum SMTPClient {
         body: String,
         htmlBody: String?,
         displayName: String,
-        attachments: [MailAttachment]
+        attachments: [MailAttachment],
+        bridge: BridgeProgress? = nil
     ) async throws {
         let client = TCPClient()
+        let handshakeTimeout: TimeInterval = bridge == nil ? 30 : 8
         do {
             let connectSecurity: MailSocketSecurity = (security == .tls) ? .tls : .plain
-            try await client.connect(host: host, port: port, security: connectSecurity)
-            try expect(try await client.readLine(), codes: [220])
+            try await client.connect(
+                host: host,
+                port: port,
+                security: connectSecurity,
+                timeout: handshakeTimeout,
+                trustLocalBridge: bridge != nil
+            )
+            bridge?.stage = BridgeProgress.greeting
+            try expect(try await client.readLine(timeout: handshakeTimeout), codes: [220])
+            bridge?.stage = BridgeProgress.securing
 
             // EHLO names cannot contain spaces. The Mac’s display name often does.
             let ehloHost = "localhost"
             try await client.sendLine("EHLO \(ehloHost)")
-            try await readEhlo(client)
+            var capabilities = try await readEhlo(client, timeout: handshakeTimeout)
 
             if security == .startTLS {
                 try await client.sendLine("STARTTLS")
-                try expect(try await client.readLine(), codes: [220])
-                try await client.startTLS()
+                try expect(try await client.readLine(timeout: handshakeTimeout), codes: [220])
+                try await client.startTLS(timeout: handshakeTimeout)
                 try await client.sendLine("EHLO \(ehloHost)")
-                try await readEhlo(client)
+                capabilities = try await readEhlo(client, timeout: handshakeTimeout)
             }
 
+            bridge?.stage = BridgeProgress.signingIn
             if let accessToken, !accessToken.isEmpty {
                 try await authenticateOAuth(
                     client,
@@ -186,6 +226,8 @@ enum SMTPClient {
                     host: host,
                     port: port
                 )
+            } else if let password, bridge != nil {
+                try await authenticateBridge(client, username: username, password: password, capabilities: capabilities)
             } else if let password {
                 try await client.sendLine("AUTH LOGIN")
                 try expect(try await client.readLine(), codes: [334])
@@ -219,10 +261,12 @@ enum SMTPClient {
             )
             try await client.send(message)
             try await client.sendLine(".")
-            try expect(try await client.readLine(), codes: [250])
+            // Bridge encrypts and delivers before it answers, which can take a while.
+            try expect(try await client.readLine(timeout: bridge == nil ? 30 : 120), codes: [250])
 
-            try await client.sendLine("QUIT")
-            _ = try? await client.readLine()
+            // The server has accepted the message, so a dropped connection now is harmless.
+            try? await client.sendLine("QUIT")
+            _ = try? await client.readLine(timeout: bridge == nil ? 30 : 5)
             await client.close()
         } catch {
             await client.close()
@@ -230,16 +274,37 @@ enum SMTPClient {
         }
     }
 
-    private static func bridgeHost(_ host: String) -> String {
-        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lower = trimmed.lowercased()
-        if lower == "localhost" || lower == "::1" { return "127.0.0.1" }
-        return trimmed
+    /// Bridge's SMTP server signs in with PLAIN and also offers LOGIN.
+    private static func authenticateBridge(
+        _ client: TCPClient,
+        username: String,
+        password: String,
+        capabilities: [String]
+    ) async throws {
+        let reply: String
+        if offersAuth("PLAIN", in: capabilities) || !offersAuth("LOGIN", in: capabilities) {
+            let token = Data("\0\(username)\0\(password)".utf8).base64EncodedString()
+            try await client.sendLine("AUTH PLAIN \(token)")
+            reply = try await client.readLine()
+        } else {
+            try await client.sendLine("AUTH LOGIN")
+            try expect(try await client.readLine(), codes: [334])
+            try await client.sendLine(Data(username.utf8).base64EncodedString())
+            try expect(try await client.readLine(), codes: [334])
+            try await client.sendLine(Data(password.utf8).base64EncodedString())
+            reply = try await client.readLine()
+        }
+        if Int(reply.prefix(3)) == 235 { return }
+        throw SMTPError.unexpected("Bridge sign-in failed: \(reply)")
     }
 
-    private static func isLoopback(_ host: String) -> Bool {
-        let lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return lower == "127.0.0.1" || lower == "localhost" || lower == "::1"
+    private static func offersAuth(_ mechanism: String, in capabilities: [String]) -> Bool {
+        for capability in capabilities {
+            let upper = capability.uppercased().replacingOccurrences(of: "AUTH=", with: "AUTH ")
+            let words = upper.split(separator: " ").map(String.init)
+            if words.first == "AUTH", words.dropFirst().contains(mechanism) { return true }
+        }
+        return false
     }
 
     private static func buildMessage(
@@ -403,10 +468,11 @@ enum SMTPClient {
         try expect(try await client.readLine(), codes: [235])
     }
 
-    private static func readEhlo(_ client: TCPClient) async throws {
+    private static func readEhlo(_ client: TCPClient, timeout: TimeInterval = 30) async throws -> [String] {
         // EHLO replies are multi-line: "250-..." then final "250 ..."
+        var capabilities: [String] = []
         while true {
-            let line = try await client.readLine()
+            let line = try await client.readLine(timeout: timeout)
             guard line.count >= 4 else {
                 throw SMTPError.unexpected("Malformed EHLO response: \(line)")
             }
@@ -415,7 +481,8 @@ enum SMTPClient {
             if code != 250 {
                 throw SMTPError.server(code, String(line.dropFirst(4)))
             }
-            if sep == " " { break }
+            capabilities.append(String(line.dropFirst(4)))
+            if sep == " " { return capabilities }
         }
     }
 

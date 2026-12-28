@@ -674,22 +674,28 @@ struct SettingsView: View {
 
                 Divider().lineShadow().padding(.vertical, 4)
 
-                Text("Proton Mail")
-                    .font(.subheadline.weight(.semibold))
+                protonBridgePreset
+            }
+        }
+    }
 
-                Text("Proton does not expose public IMAP. Install Proton Mail Bridge (paid plan), leave it running, then apply the Bridge defaults below. Use the Bridge mailbox password — not your Proton login password. Match ports in Bridge if they differ from 1143 / 1025.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var protonBridgePreset: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Proton Mail")
+                .font(.subheadline.weight(.semibold))
 
-                HStack(spacing: 10) {
-                    Button("Use Proton Mail Bridge defaults") {
-                        applyProtonBridgeDefaults()
-                    }
-                    Button("Open Bridge download…") {
-                        if let url = URL(string: "https://proton.me/mail/bridge") {
-                            DagoDeskLinkOpening.open(url)
-                        }
+            Text("Proton Mail connects through Proton Mail Bridge (paid plan). Install Bridge, sign in, and leave it running. Apply the defaults below, then copy the username and the Bridge password from Bridge → your account → Mailbox details onto Identity. Your Proton account password will not work here. If Bridge lists other ports, change IMAP (1143) and SMTP (1025) to match.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                Button("Use Proton Mail Bridge defaults") {
+                    applyProtonBridgeDefaults()
+                }
+                Button("Open Bridge download…") {
+                    if let url = URL(string: "https://proton.me/mail/bridge") {
+                        DagoDeskLinkOpening.open(url)
                     }
                 }
             }
@@ -1616,18 +1622,47 @@ struct SettingsView: View {
     private func applyProtonBridgeDefaults() {
         authMethod = .password
         receiveProtocol = .imap
-        imapHost = "127.0.0.1"
-        imapPortText = "1143"
+        imapHost = ProtonBridge.host
+        imapPortText = String(ProtonBridge.imapPort)
         imapSecurity = .startTLS
-        smtpHost = "127.0.0.1"
-        smtpPortText = "1025"
+        smtpHost = ProtonBridge.host
+        smtpPortText = String(ProtonBridge.smtpPort)
         smtpSecurity = .startTLS
-        if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            username = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !user.contains("@"), !email.isEmpty {
+            username = email
         }
         selectedSettingsTab = .identity
-        statusNote = "Proton Bridge defaults applied. Paste the Bridge mailbox password on Identity, confirm ports match Bridge, then Save. DagoDesk checks that account and shows it under Mailboxes. Leave Bridge running."
+        statusNote = "Proton Bridge defaults applied. On Identity, enter the username and paste the password from Bridge Mailbox details, then Save. Leave Bridge running."
         saveError = nil
+    }
+
+    private var editingProtonBridge: Bool {
+        AccountSettings.looksLikeProtonEmail(emailAddress)
+            || (receiveProtocol == .imap && ProtonBridge.isLoopback(imapHost))
+            || ProtonBridge.isLoopback(smtpHost)
+    }
+
+    /// Points a Proton account at the local Bridge and keeps any Bridge ports already entered.
+    private func normalizeProtonBridgeFields() {
+        receiveProtocol = .imap
+        let imapLocal = ProtonBridge.isLoopback(imapHost)
+        let smtpLocal = ProtonBridge.isLoopback(smtpHost)
+        if !imapLocal {
+            imapHost = ProtonBridge.host
+            imapPortText = String(ProtonBridge.imapPort)
+            imapSecurity = .startTLS
+        } else if imapSecurity == .plain {
+            imapSecurity = .startTLS
+        }
+        if !smtpLocal {
+            smtpHost = ProtonBridge.host
+            smtpPortText = String(ProtonBridge.smtpPort)
+            smtpSecurity = .startTLS
+        } else if smtpSecurity == .plain {
+            smtpSecurity = .startTLS
+        }
     }
 
     private func applyYahooMailDefaults(preserveIdentity: Bool) {
@@ -1801,10 +1836,8 @@ struct SettingsView: View {
             labeledField("Username", text: $username, focus: .username)
             labeledSecureField("Password (Keychain)", text: $password, focus: .password)
 
-            if AccountSettings.looksLikeProtonEmail(emailAddress)
-                || imapHost == "127.0.0.1"
-                || smtpHost == "127.0.0.1" {
-                Text("For Proton Mail, paste the Bridge mailbox password here (shown in Proton Mail Bridge), not your Proton account password. Leave Bridge running while you Get Mail or send.")
+            if editingProtonBridge {
+                Text("For Proton Mail, fill in Username and Password from Proton Mail Bridge → Mailbox details. Use the password Bridge shows there; your Proton account password will not work. Leave Username empty to use the email address. Keep Bridge running while you Get Mail or send.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2112,24 +2145,9 @@ struct SettingsView: View {
             return
         }
 
-        let emailPreview = emailAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        let protonPreview = AccountSettings.looksLikeProtonEmail(emailPreview)
-            || imapHost.trimmingCharacters(in: .whitespacesAndNewlines) == "127.0.0.1"
-            || imapHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "localhost"
-        if protonPreview {
-            receiveProtocol = .imap
-            let host = imapHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if host.isEmpty || host.contains("outlook") || host.contains("office365") {
-                imapHost = "127.0.0.1"
-                imapPortText = "1143"
-                imapSecurity = .startTLS
-            }
-            let outgoing = smtpHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if outgoing.isEmpty || outgoing.contains("outlook") || outgoing.contains("office365") {
-                smtpHost = "127.0.0.1"
-                smtpPortText = "1025"
-                smtpSecurity = .startTLS
-            }
+        let proton = editingProtonBridge
+        if proton {
+            normalizeProtonBridgeFields()
         }
 
         let popPort = Int(popPortText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
@@ -2178,11 +2196,9 @@ struct SettingsView: View {
             saveError = "Enter the password. For Proton Mail, paste the Bridge mailbox password, not your Proton login password."
             return
         }
-        let proton = AccountSettings.looksLikeProtonEmail(email)
-            || imapHost.trimmingCharacters(in: .whitespacesAndNewlines) == "127.0.0.1"
-            || imapHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "localhost"
         if proton {
-            user = email
+            user = ProtonBridge.usernames(username: user, email: email).first ?? email
+            username = user
         }
 
         let settings = AccountSettings(
