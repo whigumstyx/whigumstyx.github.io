@@ -2731,7 +2731,7 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
         guard let page = page(for: point, nearest: true) else { return nil }
         let annotations = page.annotations
         for annotation in annotations.reversed() where PDFBoxMarks.isNote(annotation) && PDFBoxMarks.isShown(annotation) {
-            if markFrame(annotation, on: page).insetBy(dx: -5, dy: -5).contains(point) { return (annotation, page) }
+            if markFrame(annotation, on: page).insetBy(dx: -4, dy: -4).contains(point) { return (annotation, page) }
         }
         for annotation in annotations.reversed() where PDFBoxMarks.isText(annotation) {
             if convert(annotation.bounds, from: page).contains(point) { return (annotation, page) }

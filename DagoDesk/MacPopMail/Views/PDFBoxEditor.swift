@@ -5,7 +5,7 @@ import PDFKit
 @MainActor
 enum PDFBoxMarks {
     /// Side of a note icon in screen points. PDFKit draws its note icon at about 24 points at any zoom.
-    static let noteIconSide: CGFloat = 6
+    static let noteIconSide: CGFloat = 12
     static let textWidth: CGFloat = 220
     static let textFontSize: CGFloat = 14
 
@@ -151,15 +151,18 @@ final class PDFNoteIconLayer: NSView {
         fill.setFill()
         sheet.fill()
         ink.setStroke()
-        sheet.lineWidth = 0.7
+        sheet.lineWidth = rect.width * 0.09
         sheet.stroke()
         let lines = NSBezierPath()
         lines.move(to: CGPoint(x: rect.maxX - fold, y: rect.maxY))
         lines.line(to: CGPoint(x: rect.maxX - fold, y: rect.maxY - fold))
         lines.line(to: CGPoint(x: rect.maxX, y: rect.maxY - fold))
-        lines.move(to: CGPoint(x: rect.minX + 1.2, y: rect.minY + 2))
-        lines.line(to: CGPoint(x: rect.maxX - 1.2, y: rect.minY + 2))
-        lines.lineWidth = 0.5
+        for level: CGFloat in [0.25, 0.45] {
+            let y = rect.minY + rect.height * level
+            lines.move(to: CGPoint(x: rect.minX + rect.width * 0.2, y: y))
+            lines.line(to: CGPoint(x: rect.maxX - rect.width * 0.2, y: y))
+        }
+        lines.lineWidth = rect.width * 0.07
         lines.stroke()
     }
 }
