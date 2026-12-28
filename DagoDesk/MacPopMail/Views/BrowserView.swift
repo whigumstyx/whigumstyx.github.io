@@ -19,6 +19,7 @@ struct BrowserView: View {
     @State private var tabReorderDropID: UUID?
     /// Dropping onto the trailing “Create New Tab” chip → move to end.
     @State private var tabReorderDropAtEnd = false
+    @ObservedObject private var pageTabDrag = BrowserPageTabDrag.shared
     /// Favorite under a reorder drop (insert before this favorite).
     @State private var favoriteReorderDropID: UUID?
     @State private var favoriteReorderDropAtEnd = false
@@ -706,10 +707,6 @@ struct BrowserView: View {
         return added
     }
 
-    private static func tabDragPayload(for id: UUID) -> String {
-        tabDragPrefix + id.uuidString
-    }
-
     private static func tabID(fromDragPayload raw: String) -> UUID? {
         guard raw.hasPrefix(tabDragPrefix) else { return nil }
         return UUID(uuidString: String(raw.dropFirst(tabDragPrefix.count)))
@@ -798,22 +795,6 @@ struct BrowserView: View {
         return nil
     }
 
-    private func makeTabDragProvider(for tab: BrowserTabItem, url: URL?) -> NSItemProvider {
-        let provider = NSItemProvider()
-        let payload = Self.tabDragPayload(for: tab.id)
-        provider.registerDataRepresentation(
-            forTypeIdentifier: UTType.plainText.identifier,
-            visibility: .all
-        ) { completion in
-            completion(payload.data(using: .utf8), nil)
-            return nil
-        }
-        if let url {
-            provider.registerObject(url as NSURL, visibility: .all)
-        }
-        return provider
-    }
-
     private func handleTabReorderDrop(
         providers: [NSItemProvider],
         before targetID: UUID?
@@ -822,18 +803,8 @@ struct BrowserView: View {
             $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
         }) else { return false }
 
-        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
-            let raw: String?
-            if let string = item as? String {
-                raw = string
-            } else if let data = item as? Data {
-                raw = String(data: data, encoding: .utf8)
-            } else if let data = item as? NSData {
-                raw = String(data: data as Data, encoding: .utf8)
-            } else {
-                raw = nil
-            }
-            guard let raw,
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.plainText.identifier) { data, _ in
+            guard let data, let raw = String(data: data, encoding: .utf8),
                   let id = Self.tabID(fromDragPayload: raw.trimmingCharacters(in: .whitespacesAndNewlines))
             else { return }
             DispatchQueue.main.async {
@@ -938,6 +909,7 @@ struct BrowserView: View {
         .fixedSize(horizontal: false, vertical: true)
         .layoutPriority(1)
         .background(appearance.themeTemplate.chromeBackground)
+        .background(BrowserPageTabDragMarker(slot: .strip))
         .animation(.easeInOut(duration: 0.15), value: showGreenTabRow)
     }
 
@@ -985,6 +957,7 @@ struct BrowserView: View {
             }
         }
         .folderTabRightShadow()
+        .background(BrowserPageTabDragMarker(slot: .end))
         .onDrop(
             of: [.plainText, .text, .utf8PlainText],
             isTargeted: Binding(
@@ -1079,7 +1052,7 @@ struct BrowserView: View {
         .background {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
-                shape.fill(color.opacity(0.28))
+                shape.fill(color.opacity(pageTabDrag.hoveredGroupID == group.id ? 0.5 : 0.28))
                 FolderTabOutline()
                     .stroke(
                         color,
@@ -1089,6 +1062,7 @@ struct BrowserView: View {
         }
         .contentShape(shape)
         .folderTabRightShadow()
+        .background(BrowserPageTabDragMarker(slot: .group(group.id)))
         .help(group.isCollapsed ? "\(group.displayName). Click to show the tabs in this group." : "\(group.displayName). Click to hide the tabs in this group.")
         .onDrop(
             of: [.plainText, .text, .utf8PlainText],
@@ -1130,18 +1104,8 @@ struct BrowserView: View {
             $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
         }) else { return false }
 
-        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
-            let raw: String?
-            if let string = item as? String {
-                raw = string
-            } else if let data = item as? Data {
-                raw = String(data: data, encoding: .utf8)
-            } else if let data = item as? NSData {
-                raw = String(data: data as Data, encoding: .utf8)
-            } else {
-                raw = nil
-            }
-            guard let raw,
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.plainText.identifier) { data, _ in
+            guard let data, let raw = String(data: data, encoding: .utf8),
                   let id = Self.tabID(fromDragPayload: raw.trimmingCharacters(in: .whitespacesAndNewlines))
             else { return }
             DispatchQueue.main.async {
@@ -1172,7 +1136,7 @@ struct BrowserView: View {
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
         let shape = FolderTabShape()
         let titleMaxWidth: CGFloat = 140
-        let reorderTargeted = tabReorderDropID == tab.id
+        let reorderTargeted = tabReorderDropID == tab.id || pageTabDrag.draggedID == tab.id
         let iconColor: Color = {
             if tab.isLocal {
                 return (selected || reorderTargeted) ? localTabGreen : localTabGreen.opacity(0.85)
@@ -1278,7 +1242,7 @@ struct BrowserView: View {
         .folderTabRightShadow()
         .help(
             tab.isLocal
-                ? "Local saved page — \(tab.displayTitle)."
+                ? "Local saved page — \(tab.displayTitle). Drag to rearrange."
                 : tab.isPinned
                     ? "Pinned — \(tab.displayTitle). Drag to rearrange."
                     : "\(tab.displayTitle). Drag to rearrange."
@@ -1286,15 +1250,13 @@ struct BrowserView: View {
         .overlay {
             ImmediateTabClick(
                 stackOrder: tabStackZIndex(for: tab, index: index),
-                isEnabled: isWorkspaceVisible
+                isEnabled: isWorkspaceVisible,
+                browserTabID: tab.id
             ) {
                 selectPageTab(tab.id)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
-        }
-        .onDrag {
-            makeTabDragProvider(for: tab, url: tabURL)
         }
         .onDrop(
             of: [.plainText, .text, .utf8PlainText],
@@ -2817,6 +2779,143 @@ private final class BrowserAddressSuggestionKeys {
 }
 
 /// Reports a view’s frame in window coordinates, matching `NSEvent.locationInWindow`.
+/// Reorders Browser page tabs while one is dragged along the tab bar.
+@MainActor
+final class BrowserPageTabDrag: ObservableObject {
+    static let shared = BrowserPageTabDrag()
+
+    @Published private(set) var draggedID: UUID?
+    @Published private(set) var hoveredGroupID: UUID?
+
+    fileprivate let markers = NSHashTable<BrowserPageTabDragMarkerView>.weakObjects()
+    private var frameBeforeMove: CGRect?
+    private var movedAt = Date.distantPast
+
+    func begin(_ id: UUID) {
+        draggedID = id
+        hoveredGroupID = nil
+        frameBeforeMove = nil
+    }
+
+    func cancel() {
+        draggedID = nil
+        hoveredGroupID = nil
+        frameBeforeMove = nil
+    }
+
+    /// Returns false when the pointer has left the tab bar and a regular drag should take over.
+    func update(at point: NSPoint, in window: NSWindow, tabFrames: [UUID: CGRect]) -> Bool {
+        guard let draggedID else { return true }
+        if let strip = markerFrame(.strip, in: window),
+           point.y < strip.minY - 28 || point.y > strip.maxY + 28 {
+            return false
+        }
+
+        let group = groupID(at: point, in: window)
+        if hoveredGroupID != group { hoveredGroupID = group }
+        guard group == nil, let draggedFrame = tabFrames[draggedID] else { return true }
+
+        if let frameBeforeMove {
+            guard frameBeforeMove != draggedFrame || Date().timeIntervalSince(movedAt) > 0.2 else { return true }
+            self.frameBeforeMove = nil
+        }
+
+        let session = BrowserSessionController.shared
+        guard let from = session.tabs.firstIndex(where: { $0.id == draggedID }) else { return true }
+        let dragged = session.tabs[from]
+        guard point.y >= draggedFrame.minY - 28, point.y <= draggedFrame.maxY + 28 else { return true }
+
+        var target: UUID?
+        for (index, tab) in session.tabs.enumerated() where tab.id != draggedID {
+            guard tab.isPinned == dragged.isPinned, tab.isLocal == dragged.isLocal,
+                  let frame = tabFrames[tab.id] else { continue }
+            if index > from, point.x > frame.midX {
+                target = tab.id
+            } else if index < from, point.x < frame.midX, target == nil {
+                target = tab.id
+            }
+        }
+        if let target {
+            frameBeforeMove = draggedFrame
+            movedAt = Date()
+            session.moveTab(draggedID, before: target)
+        }
+        return true
+    }
+
+    func finish(at point: NSPoint, in window: NSWindow, tabFrames: [UUID: CGRect]) {
+        guard let draggedID else { return }
+        defer { cancel() }
+        let session = BrowserSessionController.shared
+        guard let dragged = session.tabs.first(where: { $0.id == draggedID }) else { return }
+
+        if let group = groupID(at: point, in: window) {
+            if dragged.groupID != group {
+                session.addTab(draggedID, toGroup: group)
+            }
+            return
+        }
+        if let end = markerFrame(.end, in: window),
+           end.insetBy(dx: FolderTabShape.defaultFlare, dy: 0).contains(point),
+           dragged.isPinned || dragged.isLocal {
+            session.moveTab(draggedID, before: nil)
+            return
+        }
+        let otherSection = session.tabs.first { tab in
+            tab.id != draggedID
+                && (tab.isPinned != dragged.isPinned || tab.isLocal != dragged.isLocal)
+                && (tabFrames[tab.id]?.insetBy(dx: FolderTabShape.defaultFlare, dy: 0).contains(point) ?? false)
+        }
+        if let otherSection, !(tabFrames[draggedID]?.contains(point) ?? false) {
+            session.moveTab(draggedID, before: otherSection.id)
+        }
+    }
+
+    private func markerFrame(_ slot: BrowserPageTabDragSlot, in window: NSWindow) -> CGRect? {
+        markers.allObjects.first { $0.slot == slot && $0.window === window }.map { $0.convert($0.bounds, to: nil) }
+    }
+
+    private func groupID(at point: NSPoint, in window: NSWindow) -> UUID? {
+        for marker in markers.allObjects where marker.window === window {
+            guard case .group(let id) = marker.slot else { continue }
+            let frame = marker.convert(marker.bounds, to: nil).insetBy(dx: FolderTabShape.defaultFlare, dy: 0)
+            if frame.contains(point) { return id }
+        }
+        return nil
+    }
+}
+
+fileprivate enum BrowserPageTabDragSlot: Equatable {
+    case strip
+    case end
+    case group(UUID)
+}
+
+private struct BrowserPageTabDragMarker: NSViewRepresentable {
+    var slot: BrowserPageTabDragSlot
+
+    func makeNSView(context: Context) -> BrowserPageTabDragMarkerView {
+        let view = BrowserPageTabDragMarkerView()
+        view.slot = slot
+        BrowserPageTabDrag.shared.markers.add(view)
+        return view
+    }
+
+    func updateNSView(_ view: BrowserPageTabDragMarkerView, context: Context) {
+        view.slot = slot
+    }
+
+    static func dismantleNSView(_ view: BrowserPageTabDragMarkerView, coordinator: ()) {
+        BrowserPageTabDrag.shared.markers.remove(view)
+    }
+}
+
+fileprivate final class BrowserPageTabDragMarkerView: NSView {
+    var slot: BrowserPageTabDragSlot = .strip
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 private struct BrowserWindowFrameReader: NSViewRepresentable {
     var onChange: (CGRect) -> Void
 
@@ -3402,11 +3501,13 @@ final class BrowserSessionController: ObservableObject {
         persist()
     }
 
-    /// Moves `id` in front of `before` (or to the end of its group when `before` is nil).
+    /// Moves `id` into the place of `targetID` (or to the end when `targetID` is nil).
+    /// Moving right lands after the target, and moving left lands before it.
     /// Dropping onto a neighbor adopts that pin/local group (Chrome-like).
     func moveTab(_ id: UUID, before targetID: UUID?) {
         guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
         if let targetID, targetID == id { return }
+        let originalTarget = targetID.flatMap { target in tabs.firstIndex(where: { $0.id == target }) }
 
         var tab = tabs.remove(at: from)
         if let targetID, let target = tabs.first(where: { $0.id == targetID }) {
@@ -3425,8 +3526,8 @@ final class BrowserSessionController: ObservableObject {
         }
 
         let insertAt: Int
-        if let targetID, let to = tabs.firstIndex(where: { $0.id == targetID }) {
-            insertAt = to
+        if let originalTarget {
+            insertAt = originalTarget
         } else if let localStart = tabs.firstIndex(where: \.isLocal) {
             insertAt = localStart
         } else {
