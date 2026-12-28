@@ -250,6 +250,95 @@ private struct EmulatorBarButtonBody: View {
     }
 }
 
+/// Full folder path under Choose Folder. Each folder name opens that folder in Finder.
+private struct GameFolderPath: View {
+    let url: URL?
+    @EnvironmentObject private var appearance: AppearanceSettings
+
+    var body: some View {
+        if let url {
+            let parts = Self.parts(for: url)
+            GameFolderPathLayout(spacing: 2) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                    if index > 0 {
+                        Text("/")
+                            .font(appearance.uiFontCaption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button(part.name) {
+                        NSWorkspace.shared.open(part.url)
+                    }
+                    .buttonStyle(.plain)
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(Color.accentColor)
+                    .help("Open \(part.url.path) in Finder")
+                }
+            }
+            .help(url.path)
+        } else {
+            Text("No folder chosen")
+                .font(appearance.uiFontCaption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private static func parts(for url: URL) -> [(name: String, url: URL)] {
+        var parts: [(name: String, url: URL)] = []
+        var current = url.standardizedFileURL
+        while current.path != "/" {
+            let name = current.lastPathComponent
+            if !name.isEmpty {
+                parts.append((name, current))
+            }
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path { break }
+            current = parent
+        }
+        parts.append(("/", URL(fileURLWithPath: "/", isDirectory: true)))
+        return Array(parts.reversed())
+    }
+}
+
+/// Wraps the folder path onto the next line when the sidebar is narrow.
+private struct GameFolderPathLayout: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 180
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: width, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
 /// Sidebar that lists games from a chosen folder. Double-click or drag a game to open it.
 struct GameLibrarySidebar: View {
     @ObservedObject var library: GameLibraryStore
@@ -302,13 +391,9 @@ struct GameLibrarySidebar: View {
             .buttonStyle(EmulatorBarButtonStyle())
             .padding(.horizontal, 12)
 
-            Text(library.folderName)
-                .font(appearance.uiFontCaption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+            GameFolderPath(url: library.folderURL)
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
-                .help(library.folderURL?.path ?? "Choose a folder that holds your games")
 
             TextField("Search games", text: $search)
                 .textFieldStyle(.roundedBorder)
