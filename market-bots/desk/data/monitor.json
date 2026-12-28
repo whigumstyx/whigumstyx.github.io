@@ -1,0 +1,14 @@
+{
+  "updatedAt": "2026-12-06T17:00:00-08:00",
+  "headline": "URI leads the book; BORR soft; IP steady",
+  "quotes": [
+    {"symbol": "BORR", "name": "Borr Drilling Limited", "own": false, "last": 4.12, "changePct": -1.8, "volumeNote": "Below 20d avg"},
+    {"symbol": "URI", "name": "United Rentals", "own": true, "last": 812.4, "changePct": 2.4, "volumeNote": "1.7× 20d avg"},
+    {"symbol": "IP", "name": "International Paper Company", "own": true, "last": 54.8, "changePct": 0.6, "volumeNote": "In line"}
+  ],
+  "priceSeries": [
+    {"symbol": "BORR", "points": [{"t": "09:30", "close": 4.22}, {"t": "10:00", "close": 4.19}, {"t": "10:30", "close": 4.15}, {"t": "11:00", "close": 4.18}, {"t": "11:30", "close": 4.14}, {"t": "12:00", "close": 4.1}, {"t": "12:30", "close": 4.08}, {"t": "13:00", "close": 4.11}, {"t": "13:30", "close": 4.09}, {"t": "14:00", "close": 4.12}]},
+    {"symbol": "URI", "points": [{"t": "09:30", "close": 792.1}, {"t": "10:00", "close": 796.4}, {"t": "10:30", "close": 801.2}, {"t": "11:00", "close": 805.8}, {"t": "11:30", "close": 803.5}, {"t": "12:00", "close": 808.9}, {"t": "12:30", "close": 810.2}, {"t": "13:00", "close": 811.6}, {"t": "13:30", "close": 809.8}, {"t": "14:00", "close": 812.4}]},
+    {"symbol": "IP", "points": [{"t": "09:30", "close": 54.2}, {"t": "10:00", "close": 54.35}, {"t": "10:30", "close": 54.1}, {"t": "11:00", "close": 54.45}, {"t": "11:30", "close": 54.55}, {"t": "12:00", "close": 54.4}, {"t": "12:30", "close": 54.6}, {"t": "13:00", "close": 54.72}, {"t": "13:30", "close": 54.68}, {"t": "14:00", "close": 54.8}]}
+  ]
+}

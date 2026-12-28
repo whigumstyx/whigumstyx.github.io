@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Market Desk</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="atmosphere" aria-hidden="true"></div>
+    <header class="hero">
+      <p class="eyebrow">Live book · five-bot desk</p>
+      <h1 class="brand">Market Desk</h1>
+      <p class="lede">
+        Scout, Monitor, News, Risk, and Briefing — one composition for the
+        decision-maker.
+      </p>
+      <div class="cta-row">
+        <button type="button" id="refresh" class="cta">Refresh panels</button>
+        <span id="status" class="status" aria-live="polite">Loading…</span>
+      </div>
+    </header>
+
+    <main class="desk" id="desk">
+      <section class="panel panel-monitor" id="panel-monitor" aria-labelledby="monitor-title">
+        <div class="panel-head">
+          <h2 id="monitor-title">Monitor</h2>
+          <time class="stamp" id="monitor-stamp"></time>
+        </div>
+        <p class="panel-headline" id="monitor-headline"></p>
+        <div class="quotes" id="monitor-quotes"></div>
+        <div class="chart-block">
+          <div class="chart-legend" id="monitor-legend"></div>
+          <canvas
+            id="price-chart"
+            width="960"
+            height="280"
+            role="img"
+            aria-label="Intraday price timelines for BORR, URI, and IP. Hover for values."
+          ></canvas>
+          <p class="chart-hint">% change from open · slide for crosshair prices</p>
+        </div>
+      </section>
+
+      <section class="panel panel-scout" id="panel-scout" aria-labelledby="scout-title">
+        <div class="panel-head">
+          <h2 id="scout-title">Scout</h2>
+          <time class="stamp" id="scout-stamp"></time>
+        </div>
+        <p class="panel-headline" id="scout-headline"></p>
+        <div class="chart-block chart-block-compact">
+          <canvas
+            id="activity-chart"
+            width="480"
+            height="220"
+            role="img"
+            aria-label="Unusual activity scores. Hover bars for values."
+          ></canvas>
+        </div>
+        <ul class="findings" id="scout-findings"></ul>
+      </section>
+
+      <section class="panel panel-news" id="panel-news" aria-labelledby="news-title">
+        <div class="panel-head">
+          <h2 id="news-title">News</h2>
+          <time class="stamp" id="news-stamp"></time>
+        </div>
+        <p class="panel-headline" id="news-headline"></p>
+        <ul class="news-list" id="news-list"></ul>
+      </section>
+
+      <section class="panel panel-risk" id="panel-risk" aria-labelledby="risk-title">
+        <div class="panel-head">
+          <h2 id="risk-title">Risk</h2>
+          <time class="stamp" id="risk-stamp"></time>
+        </div>
+        <p class="panel-headline" id="risk-headline"></p>
+        <ul class="challenges" id="risk-challenges"></ul>
+      </section>
+
+      <section class="panel panel-briefing" id="panel-briefing" aria-labelledby="briefing-title">
+        <div class="panel-head">
+          <h2 id="briefing-title">Briefing</h2>
+          <time class="stamp" id="briefing-stamp"></time>
+        </div>
+        <p class="panel-headline" id="briefing-headline"></p>
+        <p class="briefing-summary" id="briefing-summary"></p>
+        <ul class="briefing-bullets" id="briefing-bullets"></ul>
+      </section>
+    </main>
+
+    <div id="tooltip" class="tooltip" hidden></div>
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>
