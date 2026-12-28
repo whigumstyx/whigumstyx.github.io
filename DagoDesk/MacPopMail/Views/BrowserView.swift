@@ -1186,10 +1186,25 @@ struct BrowserView: View {
                             .frame(width: 12, height: 12)
                             .accessibilityHidden(true)
                     }
-                    BrowserTabFaviconView(
-                        bridge: session.bridge(for: tab.id),
-                        fallbackColor: iconColor
-                    )
+                    if tab.isPinned {
+                        // Matches the height of a regular tab's title and close button.
+                        ZStack {
+                            Text("Ag")
+                                .font(appearance.browserTabFont)
+                                .frame(width: 0)
+                                .hidden()
+                            BrowserTabFaviconView(
+                                bridge: session.bridge(for: tab.id),
+                                fallbackColor: iconColor
+                            )
+                        }
+                        .frame(minHeight: 16)
+                    } else {
+                        BrowserTabFaviconView(
+                            bridge: session.bridge(for: tab.id),
+                            fallbackColor: iconColor
+                        )
+                    }
                     if !tab.isPinned {
                         Text(tab.displayTitle)
                             .font(appearance.browserTabFont(weight: selected ? .semibold : .regular))
