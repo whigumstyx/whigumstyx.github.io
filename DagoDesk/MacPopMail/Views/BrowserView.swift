@@ -83,6 +83,7 @@ struct BrowserView: View {
         Self.favoriteURL(from: activePageURL)
     }
 
+    @AppStorage("dagomail.browser.favoritesBarVisible") private var favoritesBarVisible = true
     @AppStorage("dagomail.browser.savedWebsitesColumnExpanded") private var savedWebsitesColumnExpanded = true
     @AppStorage(RightSidebarTitles.savedKey) private var savedWebsitesBarTitle = ""
     @State private var showSavedBarRename = false
@@ -118,7 +119,9 @@ struct BrowserView: View {
             VStack(spacing: 0) {
                 navigationBar
                     .zIndex(showAddressSuggestions ? 30 : 0)
-                favoritesBar
+                if favoritesBarVisible {
+                    favoritesBar
+                }
                 pageTabBar
                 webStack
             }
@@ -387,17 +390,21 @@ struct BrowserView: View {
             }
             .scrollClipDisabled()
 
-            Button {
-                showFavoritesManager = true
-            } label: {
-                Image(systemName: "list.bullet")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
+            OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
+                favoritesBarButton(systemImage: "xmark", help: "Close favorites bar") {
+                    favoritesBarVisible = false
+                }
+                .zIndex(1)
+                favoritesBarButton(systemImage: "list.bullet", help: "Manage favorites") {
+                    showFavoritesManager = true
+                }
             }
-            .buttonStyle(.plain)
-            .help("Manage favorites")
+            .fixedSize()
+            .padding(.leading, 6)
             .padding(.trailing, 8)
+            .padding(.top, 8)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .background(appearance.themeTemplate.chromeBackground)
         }
         .background(
             favoritesDropTargeted
@@ -428,6 +435,56 @@ struct BrowserView: View {
         .help("Drop a web address to save it. Drag favorites to rearrange.")
     }
 
+    /// A favorites bar control drawn at the same height and shape as a favorite tab.
+    private func favoritesBarButton(systemImage: String, help: String, action: @escaping () -> Void) -> some View {
+        let shape = FolderTabShape()
+        let fontSize = CGFloat(appearance.browserFavoriteFontSize)
+        return Button(action: action) {
+            ZStack {
+                Text("Ag")
+                    .font(appearance.font(
+                        named: appearance.browserFavoriteFontName,
+                        size: appearance.browserFavoriteFontSize,
+                        weight: .regular
+                    ))
+                    .frame(width: 0)
+                    .hidden()
+                Image(systemName: "star.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 0)
+                    .hidden()
+                Image(systemName: systemImage)
+                    .resizable()
+                    .scaledToFit()
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.primary.opacity(0.85))
+                    .frame(width: max(18, fontSize + 4), height: max(13, fontSize * 0.85))
+            }
+            .padding(.horizontal, FolderTabShape.defaultFlare + 10)
+            .padding(.vertical, 9)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .background {
+            ZStack {
+                shape.fill(appearance.themeTemplate.chromeBackground)
+                shape.fill(Color.primary.opacity(0.1 / 3))
+                FolderTabOutline()
+                    .stroke(
+                        Color.white.opacity(0.82),
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                    )
+            }
+        }
+        .folderTabRightShadow()
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    private var favoritesBarToggleTitle: String {
+        favoritesBarVisible ? "Hide Favorites Bar" : "Show Favorites Bar"
+    }
+
     @ViewBuilder
     private var favoritesContextMenu: some View {
         Button("Add Current Page to Favorites") {
@@ -449,6 +506,9 @@ struct BrowserView: View {
         }
 
         Divider()
+        Button(favoritesBarToggleTitle) {
+            favoritesBarVisible.toggle()
+        }
         Button("Manage Favorites…") {
             showFavoritesManager = true
         }
@@ -558,6 +618,9 @@ struct BrowserView: View {
             Divider()
             Button("Remove from Favorites", role: .destructive) {
                 favorites.remove(id: favorite.id)
+            }
+            Button(favoritesBarToggleTitle) {
+                favoritesBarVisible.toggle()
             }
             Button("Manage Favorites…") {
                 showFavoritesManager = true
@@ -1667,6 +1730,19 @@ struct BrowserView: View {
                     .controlSize(.small)
                     .padding(.leading, 2)
             }
+
+            if !favoritesBarVisible {
+                Button {
+                    favoritesBarVisible = true
+                } label: {
+                    Image(systemName: "star")
+                        .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                        .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                        .contentShape(Rectangle())
+                }
+                .help("Show favorites bar")
+                .accessibilityLabel("Show favorites bar")
+            }
         }
         .buttonStyle(EmulatorBarButtonStyle())
         .padding(.horizontal, 12)
@@ -1708,6 +1784,9 @@ struct BrowserView: View {
                 confirmClearCache = true
             }
             Divider()
+            Button(favoritesBarToggleTitle) {
+                favoritesBarVisible.toggle()
+            }
             Button("Manage Favorites…") {
                 showFavoritesManager = true
             }
@@ -1773,6 +1852,8 @@ struct BrowserView: View {
         case "menu":
             Menu {
                 BrowserFontMenuContent(appearance: appearance)
+                Divider()
+                Button(favoritesBarToggleTitle) { favoritesBarVisible.toggle() }
                 Divider()
                 Button("Clear History…") { confirmClearHistory = true }
                 Button("Clear Cache…") { confirmClearCache = true }
@@ -1864,6 +1945,9 @@ struct BrowserView: View {
                 confirmClearCache = true
             }
             Divider()
+            Button(favoritesBarToggleTitle) {
+                favoritesBarVisible.toggle()
+            }
             Button("Manage Favorites…") {
                 showFavoritesManager = true
             }
