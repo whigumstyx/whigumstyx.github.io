@@ -195,6 +195,15 @@ protocol PDFBoxEditorHost: AnyObject {
 private final class PDFBoxScrollView: NSScrollView {
     var passesScrollThrough = false
 
+    override func magnify(with event: NSEvent) {
+        let pdf = superview?.superview?.superview as? PDFView
+        guard let target = pdf?.documentView?.enclosingScrollView else {
+            super.magnify(with: event)
+            return
+        }
+        target.magnify(with: event)
+    }
+
     override func scrollWheel(with event: NSEvent) {
         if passesScrollThrough {
             let pdf = superview?.superview?.superview as? PDFView
@@ -343,8 +352,10 @@ final class PDFBoxEditor: NSView, NSTextViewDelegate {
         if isNote {
             font = NSFont.systemFont(ofSize: 13)
         } else {
-            let size = max(4, pageFont.pointSize * scale)
+            let size = max(1, pageFont.pointSize * scale)
             font = NSFont(descriptor: pageFont.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
+            textView.textContainerInset = NSSize(width: scale, height: scale)
+            textView.textContainer?.lineFragmentPadding = 2 * scale
         }
         if textView.font != font {
             textView.font = font
@@ -436,6 +447,10 @@ final class PDFBoxEditor: NSView, NSTextViewDelegate {
 
     override func scrollWheel(with event: NSEvent) {
         scrollView.scrollWheel(with: event)
+    }
+
+    override func magnify(with event: NSEvent) {
+        scrollView.magnify(with: event)
     }
 
     func textDidChange(_ notification: Notification) {

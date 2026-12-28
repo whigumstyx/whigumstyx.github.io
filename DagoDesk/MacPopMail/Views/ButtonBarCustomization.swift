@@ -412,6 +412,7 @@ private final class ButtonBarDragHub {
         switch event.type {
         case .leftMouseDown:
             pressed = button(at: event.locationInWindow, in: event.window)
+            if pressed != nil, Self.isTextInput(at: event.locationInWindow, in: event.window) { pressed = nil }
             mouseDownEvent = pressed == nil ? nil : event
             didDrag = false
             return event
@@ -433,6 +434,15 @@ private final class ButtonBarDragHub {
         default:
             return event
         }
+    }
+
+    /// Leaves drags that start in a text field to select that field's text.
+    private static func isTextInput(at windowPoint: NSPoint, in window: NSWindow?) -> Bool {
+        guard let content = window?.contentView else { return false }
+        let local = content.superview?.convert(windowPoint, from: nil) ?? windowPoint
+        guard let hit = content.hitTest(local) else { return false }
+        if let field = hit as? NSTextField { return field.isEditable }
+        return hit is NSTextView
     }
 
     private func button(at windowPoint: NSPoint, in window: NSWindow?) -> ButtonBarDragSourceView? {

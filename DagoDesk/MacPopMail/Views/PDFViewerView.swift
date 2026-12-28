@@ -271,8 +271,7 @@ struct PDFViewerPane: View {
         ButtonBarEntry(id: "saveAs", title: "Save As…"),
         ButtonBarEntry(id: "export", title: "Export"),
         ButtonBarEntry(id: "pages", title: "Page buttons"),
-        ButtonBarEntry(id: "zoomOut", title: "Zoom out"),
-        ButtonBarEntry(id: "zoomIn", title: "Zoom in"),
+        ButtonBarEntry(id: "magnification", title: "Magnification"),
         ButtonBarEntry(id: "fit", title: "Fit")
     ]
 
@@ -321,24 +320,8 @@ struct PDFViewerPane: View {
                 .disabled(!session.canGoToNextPage)
                 .help("Next page")
             }
-        case "zoomOut":
-            Button {
-                session.zoomOut()
-            } label: {
-                Image(systemName: "minus.magnifyingglass")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.document == nil)
-            .help("Zoom out")
-        case "zoomIn":
-            Button {
-                session.zoomIn()
-            } label: {
-                Image(systemName: "plus.magnifyingglass")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.document == nil)
-            .help("Zoom in")
+        case "magnification":
+            PDFMagnificationControl(session: session)
         case "fit":
             Button("Fit") { session.fitPage() }
                 .buttonStyle(EmulatorBarButtonStyle())
@@ -914,6 +897,9 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     @Published var statusIsError = false
     @Published var placedImages: [PDFPlacedImage] = []
     @Published var selectedImageID: UUID?
+    /// PDF scale shown in the magnification control. 1 is 100%.
+    @Published var magnification: CGFloat = 1
+    private(set) var fitsPage = false
 
     weak var pdfView: PDFView?
 
@@ -962,7 +948,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         savedFormValues = formValues()
         tool = .select
         pdfView?.document = document
-        pdfView?.autoScales = true
+        resetMagnification()
         setStatus("New PDF.", error: false)
         refreshPageIndex()
     }
@@ -1245,7 +1231,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         placedImages = []
         selectedImageID = nil
         pdfView?.document = loaded
-        pdfView?.autoScales = true
+        resetMagnification()
         rememberBookmark(for: url)
         setStatus(nil, error: false)
         refreshPageIndex()
@@ -1478,20 +1464,64 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         refreshPageIndex()
     }
 
+    static let minMagnification: CGFloat = 0.1
+    static let maxMagnification: CGFloat = 10
+    private static let magnificationSteps: [CGFloat] = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10]
+
+    var magnificationPercent: Int { Int((magnification * 100).rounded()) }
+
     func zoomIn() {
-        guard let pdfView else { return }
-        pdfView.autoScales = false
-        pdfView.scaleFactor = min(pdfView.scaleFactor * 1.2, pdfView.maxScaleFactor)
+        let next = Self.magnificationSteps.first { $0 > magnification + 0.005 } ?? Self.maxMagnification
+        setMagnification(next)
     }
 
     func zoomOut() {
-        guard let pdfView else { return }
-        pdfView.autoScales = false
-        pdfView.scaleFactor = max(pdfView.scaleFactor / 1.2, pdfView.minScaleFactor)
+        let next = Self.magnificationSteps.last { $0 < magnification - 0.005 } ?? Self.minMagnification
+        setMagnification(next)
+    }
+
+    func setMagnification(_ value: CGFloat) {
+        guard value.isFinite else { return }
+        fitsPage = false
+        magnification = min(max(value, Self.minMagnification), Self.maxMagnification)
+        if let pdfView { applyMagnification(to: pdfView) }
     }
 
     func fitPage() {
-        pdfView?.autoScales = true
+        fitsPage = true
+        if let pdfView { applyMagnification(to: pdfView) }
+    }
+
+    private func resetMagnification() {
+        fitsPage = false
+        magnification = 1
+        if let pdfView { applyMagnification(to: pdfView) }
+    }
+
+    /// Gives a PDF view this document's magnification.
+    func applyMagnification(to view: PDFView) {
+        let target = magnification
+        let fitting = fitsPage
+        view.minScaleFactor = Self.minMagnification
+        view.maxScaleFactor = Self.maxMagnification
+        view.autoScales = fitting
+        if !fitting, view.scaleFactor != target { view.scaleFactor = target }
+        (view as? EditingPDFView)?.refreshNoteIcons()
+        if fitting {
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let view else { return }
+                self?.syncMagnification(from: view)
+            }
+        }
+    }
+
+    /// Follows pinch zooming, Fit, and the PDF context menu's zoom items.
+    func syncMagnification(from view: PDFView) {
+        guard view === pdfView, view.document != nil, view.document === document else { return }
+        fitsPage = view.autoScales
+        let scale = view.scaleFactor
+        guard scale.isFinite, scale > 0, abs(scale - magnification) > 0.0005 else { return }
+        magnification = scale
     }
 
     func rotateCurrentPage() {
@@ -1658,7 +1688,10 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
                 placedImages = []
                 selectedImageID = nil
                 pageRevision += 1
-                pdfView?.document = document
+                if let pdfView {
+                    pdfView.document = document
+                    applyMagnification(to: pdfView)
+                }
             }
             isDirty = false
             savedFormValues = formValues()
@@ -1822,6 +1855,100 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     }
 }
 
+/// Minus, an editable percentage, and plus for the PDF scale.
+private struct PDFMagnificationControl: View {
+    @ObservedObject var session: PDFViewerSession
+    @State private var draft = "100"
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            zoomOutButton
+            percentField
+            zoomInButton
+        }
+        .disabled(session.document == nil)
+        .onAppear { showCurrent() }
+        .onChange(of: session.magnificationPercent) { _, _ in
+            if !editing { showCurrent() }
+        }
+        .onChange(of: editing) { _, isEditing in
+            if !isEditing { commit() }
+        }
+    }
+
+    private var zoomOutButton: some View {
+        Button {
+            finishTyping()
+            session.zoomOut()
+        } label: {
+            Image(systemName: "minus").frame(width: 12)
+        }
+        .buttonStyle(EmulatorBarButtonStyle())
+        .disabled(session.magnification <= PDFViewerSession.minMagnification + 0.001)
+        .help("Zoom out")
+        .accessibilityLabel("Zoom out")
+    }
+
+    private var zoomInButton: some View {
+        Button {
+            finishTyping()
+            session.zoomIn()
+        } label: {
+            Image(systemName: "plus").frame(width: 12)
+        }
+        .buttonStyle(EmulatorBarButtonStyle())
+        .disabled(session.magnification >= PDFViewerSession.maxMagnification - 0.001)
+        .help("Zoom in")
+        .accessibilityLabel("Zoom in")
+    }
+
+    private var percentField: some View {
+        HStack(spacing: 1) {
+            TextField("100", text: $draft)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 12).monospacedDigit())
+                .frame(width: 36)
+                .focused($editing)
+                .onSubmit { finishTyping() }
+                .onExitCommand {
+                    showCurrent()
+                    editing = false
+                }
+                .accessibilityLabel("PDF magnification percent")
+            Text("%")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .help("Type a magnification from 10% to 1000% and press Return")
+    }
+
+    private func finishTyping() {
+        guard editing else { return }
+        commit()
+        editing = false
+    }
+
+    private func showCurrent() {
+        draft = String(session.magnificationPercent)
+    }
+
+    private func commit() {
+        let cleaned = draft
+            .replacingOccurrences(of: "%", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if session.document != nil, let value = Double(cleaned), value.isFinite, value > 0,
+           value != Double(session.magnificationPercent) {
+            session.setMagnification(CGFloat(value / 100))
+        }
+        showCurrent()
+    }
+}
+
 private struct PDFKitView: NSViewRepresentable {
     @ObservedObject var session: PDFViewerSession
     var isActive: Bool
@@ -1832,7 +1959,7 @@ private struct PDFKitView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> EditingPDFView {
         let view = EditingPDFView()
-        view.autoScales = true
+        view.autoScales = false
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.displaysPageBreaks = true
@@ -1841,6 +1968,7 @@ private struct PDFKitView: NSViewRepresentable {
         view.session = session
         session.pdfView = view
         view.document = session.document
+        session.applyMagnification(to: view)
         context.coordinator.observe(view)
         return view
     }
@@ -1852,6 +1980,7 @@ private struct PDFKitView: NSViewRepresentable {
         if view.document !== session.document {
             view.finishBoxEditing(deferred: true)
             view.document = session.document
+            session.applyMagnification(to: view)
         }
         if view.isHidden == isActive {
             if !isActive { view.finishBoxEditing(deferred: true) }
@@ -1874,6 +2003,7 @@ private struct PDFKitView: NSViewRepresentable {
     final class Coordinator {
         var session: PDFViewerSession
         private var observer: NSObjectProtocol?
+        private var scaleObserver: NSObjectProtocol?
 
         init(session: PDFViewerSession) {
             self.session = session
@@ -1890,6 +2020,16 @@ private struct PDFKitView: NSViewRepresentable {
                     self?.session.refreshPageIndex()
                 }
             }
+            scaleObserver = NotificationCenter.default.addObserver(
+                forName: .PDFViewScaleChanged,
+                object: view,
+                queue: .main
+            ) { [weak self, weak view] _ in
+                Task { @MainActor in
+                    guard let view else { return }
+                    self?.session.syncMagnification(from: view)
+                }
+            }
         }
 
         func stop() {
@@ -1897,6 +2037,10 @@ private struct PDFKitView: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(observer)
             }
             observer = nil
+            if let scaleObserver {
+                NotificationCenter.default.removeObserver(scaleObserver)
+            }
+            scaleObserver = nil
         }
     }
 }
@@ -2317,6 +2461,7 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
     private var scrollObservers: [NSObjectProtocol] = []
     private weak var observedClip: NSClipView?
     private var positioningOverlays = false
+    private var syncsMagnification = false
     private var boxClickMonitor: Any?
     private var boxMenuActions: [PDFImageMenuAction] = []
     private var pendingPlacement: (tool: PDFEditTool, point: CGPoint)?
@@ -2343,6 +2488,13 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
         var moved = false
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, let session, session.pdfView === self, document === session.document {
+            session.applyMagnification(to: self)
+        }
+    }
+
     override func layout() {
         super.layout()
         watchScrolling()
@@ -2360,7 +2512,7 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
                 scrollObservers.append(center.addObserver(forName: name, object: self, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
                         self?.watchScrolling()
-                        self?.positionOverlays()
+                        self?.viewportChanged()
                     }
                 })
             }
@@ -2369,8 +2521,26 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
         observedClip = clip
         clip.postsBoundsChangedNotifications = true
         scrollObservers.append(NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.positionOverlays() }
+            MainActor.assumeIsolated { self?.viewportChanged() }
         })
+        if let documentView {
+            documentView.postsFrameChangedNotifications = true
+            scrollObservers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: documentView, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.viewportChanged() }
+            })
+        }
+    }
+
+    private func viewportChanged() {
+        positionOverlays()
+        guard let session, abs(session.magnification - scaleFactor) > 0.0005, !syncsMagnification else { return }
+        syncsMagnification = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.syncsMagnification = false
+            self.session?.syncMagnification(from: self)
+            self.positionOverlays()
+        }
     }
 
     func refreshNoteIcons() {
