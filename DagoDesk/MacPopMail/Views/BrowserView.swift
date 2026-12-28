@@ -476,7 +476,7 @@ struct BrowserView: View {
             HStack(spacing: 7) {
                 Image(systemName: "star.fill")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(active || reorderTargeted ? appearance.mailboxIconColor : Color.secondary)
+                    .foregroundStyle(Color(red: 0, green: 122 / 255, blue: 1))
                 Text(favorite.displayTitle)
                     .font(appearance.font(
                         named: appearance.browserFavoriteFontName,
