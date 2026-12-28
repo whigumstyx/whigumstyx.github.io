@@ -8,6 +8,7 @@ struct AddressBookView: View {
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var messagesStore = MessagesStore.shared
+    @ObservedObject private var sidebarLayout = ButtonBarLayout.shared
 
     var searchText: String = ""
 
@@ -222,6 +223,16 @@ struct AddressBookView: View {
 
     // MARK: - Sidebar
 
+    private static let sidebarOrderKey = "addressBook.lists"
+    private static let sidebarEntries = SidebarList.allCases.map {
+        ButtonBarEntry(id: $0.rawValue, title: $0.rawValue)
+    }
+
+    private var orderedSidebarLists: [SidebarList] {
+        sidebarLayout.orderedEntries(bar: Self.sidebarOrderKey, entries: Self.sidebarEntries)
+            .compactMap { SidebarList(rawValue: $0.id) }
+    }
+
     private var listsSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("DagoDesk")
@@ -232,7 +243,7 @@ struct AddressBookView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 6)
 
-            ForEach(SidebarList.allCases) { list in
+            ForEach(orderedSidebarLists) { list in
                 let active = selectedList == list
                 Button {
                     selectedList = list
@@ -267,6 +278,8 @@ struct AddressBookView: View {
                     .sidebarRowHover(cornerRadius: 8)
                 }
                 .buttonStyle(.plain)
+                .buttonBarDragReorder(bar: Self.sidebarOrderKey, id: list.rawValue, entries: Self.sidebarEntries)
+                .help("\(list.rawValue). Drag to rearrange.")
                 .padding(.horizontal, 8)
             }
 
