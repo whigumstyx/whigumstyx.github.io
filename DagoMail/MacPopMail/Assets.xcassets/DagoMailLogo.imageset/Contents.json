@@ -1,0 +1,7 @@
+{
+  "images" : [
+    { "filename" : "DagoMailLogo.png", "idiom" : "universal", "scale" : "1x" },
+    { "filename" : "DagoMailLogo_2x.png", "idiom" : "universal", "scale" : "2x" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

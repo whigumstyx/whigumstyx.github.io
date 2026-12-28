@@ -1,0 +1,628 @@
+import Foundation
+
+@MainActor
+final class MailStore: ObservableObject {
+    @Published private(set) var messages: [MailMessage] = []
+    @Published private(set) var customFolders: [CustomMailFolder] = []
+    /// All configured mail accounts. Get Mail checks every configured account.
+    @Published private(set) var accounts: [AccountSettings] = []
+    /// Account used for new compose / send when a message has no `accountID`.
+    @Published private(set) var defaultAccountID: UUID?
+    /// Shared with the Folder menu and sidebar.
+    @Published var selectedFolder: MailFolder = .inbox
+    /// Multi-select in the message list (⌘/⇧ click).
+    @Published var selectedMessageIDs: Set<UUID> = []
+    /// Message shown in the reading pane (kept when multi-selecting if still selected).
+    @Published var focusedMessageID: UUID?
+
+    /// Default / primary account (compose + legacy call sites).
+    var account: AccountSettings {
+        account(for: defaultAccountID) ?? accounts.first ?? .empty
+    }
+
+    /// Primary selection used by menus/toolbars that act on one message when needed.
+    var selectedMessageID: UUID? {
+        get { focusedMessageID }
+        set {
+            focusedMessageID = newValue
+            if let newValue {
+                selectedMessageIDs = [newValue]
+            } else {
+                selectedMessageIDs = []
+            }
+        }
+    }
+
+    private let fileManager = FileManager.default
+    private let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+    /// Compact mailbox writes. Pretty-printing every message (including HTML and attachments)
+    /// made each click wait on a full disk rewrite.
+    private let messageEncoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private var messagePersistEpoch = 0
+    private var messagePersistTask: Task<Void, Never>?
+
+    private var rootURL: URL {
+        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
+        return appSupport.appendingPathComponent("MacPopMail", isDirectory: true)
+    }
+
+    private var messagesURL: URL {
+        rootURL.appendingPathComponent("messages.json")
+    }
+
+    private var accountURL: URL {
+        rootURL.appendingPathComponent("account.json")
+    }
+
+    private var accountsURL: URL {
+        rootURL.appendingPathComponent("accounts.json")
+    }
+
+    private var customFoldersURL: URL {
+        rootURL.appendingPathComponent("custom-folders.json")
+    }
+
+    /// Each account’s mailboxes, plus every user folder — for Move menus and counts.
+    var allFolders: [MailFolder] {
+        let boxes = accounts.filter(\.isConfigured).flatMap { account in
+            MailFolder.systemCases.map { MailFolder.accountMailbox(account.id, $0) }
+        }
+        return boxes + customFolders.map(\.asFolder)
+    }
+
+    /// Inbox row for the default account, or the shared Inbox when no account is configured.
+    var defaultInboxFolder: MailFolder {
+        if let id = defaultAccountID, accounts.contains(where: { $0.id == id && $0.isConfigured }) {
+            return .accountMailbox(id, .inbox)
+        }
+        if let account = accounts.first(where: \.isConfigured) {
+            return .accountMailbox(account.id, .inbox)
+        }
+        return .inbox
+    }
+
+    func account(for id: UUID?) -> AccountSettings? {
+        guard let id else { return nil }
+        return accounts.first { $0.id == id }
+    }
+
+    func load() {
+        try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: messagesURL),
+           let decoded = try? decoder.decode([MailMessage].self, from: data) {
+            messages = decoded.sorted { $0.date > $1.date }
+        }
+        loadAccounts()
+        assignUntaggedMessagesToDefaultAccount()
+        if let data = try? Data(contentsOf: customFoldersURL),
+           let decoded = try? decoder.decode([CustomMailFolder].self, from: data) {
+            customFolders = decoded.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        pruneOrphanCustomFolderSelection()
+        if selectedFolder.scopedAccountID == nil, MailFolder.systemCases.contains(selectedFolder) {
+            selectedFolder = accountMailbox(for: selectedFolder)
+        } else if case .account(let accountID) = selectedFolder {
+            selectedFolder = .accountMailbox(accountID, .inbox)
+        }
+        publishUnreadInboxCount()
+    }
+
+    /// Upsert one account (by `id`) and persist.
+    func saveAccount(_ settings: AccountSettings) throws {
+        if let index = accounts.firstIndex(where: { $0.id == settings.id }) {
+            accounts[index] = settings
+        } else {
+            accounts.append(settings)
+        }
+        if defaultAccountID == nil || !accounts.contains(where: { $0.id == defaultAccountID }) {
+            defaultAccountID = settings.id
+        }
+        try persistAccounts()
+    }
+
+    @discardableResult
+    func addAccount() throws -> AccountSettings {
+        let created = AccountSettings.makeEmpty()
+        accounts.append(created)
+        if defaultAccountID == nil {
+            defaultAccountID = created.id
+        }
+        try persistAccounts()
+        return created
+    }
+
+    func deleteAccount(_ id: UUID) throws {
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        accounts.removeAll { $0.id == id }
+        try? KeychainStore.deletePassword(accountID: id)
+        try? KeychainStore.deleteMicrosoftTokens(accountID: id)
+        try? KeychainStore.deleteYahooTokens(accountID: id)
+        try? KeychainStore.deleteYahooClientSecret(accountID: id)
+        if defaultAccountID == id {
+            defaultAccountID = accounts.first?.id
+        }
+        if selectedFolder.scopedAccountID == id {
+            selectedFolder = defaultInboxFolder
+        }
+        if accounts.isEmpty {
+            let placeholder = AccountSettings.makeEmpty()
+            accounts = [placeholder]
+            defaultAccountID = placeholder.id
+        }
+        try persistAccounts()
+    }
+
+    func setDefaultAccount(_ id: UUID) throws {
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        defaultAccountID = id
+        try persistAccounts()
+    }
+
+    func messages(in folder: MailFolder) -> [MailMessage] {
+        let resolved = accountScopedFolder(folder)
+        let box = resolved.storageFolder
+        if let accountID = resolved.scopedAccountID {
+            return messages.filter { message in
+                message.folder == box && ownerAccountID(for: message) == accountID
+            }.sorted { $0.date > $1.date }
+        }
+        return messages.filter { $0.folder == box }.sorted { $0.date > $1.date }
+    }
+
+    /// A system mailbox with no account belongs to the default account once accounts exist.
+    private func accountScopedFolder(_ folder: MailFolder) -> MailFolder {
+        if folder.scopedAccountID != nil { return folder }
+        guard MailFolder.systemCases.contains(folder) else { return folder }
+        return accountMailbox(for: folder)
+    }
+
+    private func accountMailbox(for box: MailFolder) -> MailFolder {
+        if let id = defaultAccountID, accounts.contains(where: { $0.id == id && $0.isConfigured }) {
+            return .accountMailbox(id, box)
+        }
+        if let account = accounts.first(where: \.isConfigured) {
+            return .accountMailbox(account.id, box)
+        }
+        return box.storageFolder
+    }
+
+    /// Messages saved before accounts were tagged belong to the default account only.
+    private func ownerAccountID(for message: MailMessage) -> UUID? {
+        message.accountID ?? defaultAccountID
+    }
+
+    private func assignUntaggedMessagesToDefaultAccount() {
+        guard let defaultAccountID else { return }
+        var changed = false
+        for index in messages.indices where messages[index].accountID == nil {
+            messages[index].accountID = defaultAccountID
+            changed = true
+        }
+        if changed {
+            try? persistMessages()
+        }
+    }
+
+    /// Unread messages currently in Inbox — used for the Email tab and Dock badge.
+    var unreadInboxCount: Int {
+        messages.reduce(0) { partial, message in
+            partial + ((message.folder == .inbox && !message.isRead) ? 1 : 0)
+        }
+    }
+
+    /// Unread counts for sidebar badges. One pass — selecting a message used to
+    /// filter and sort the whole mailbox once per folder.
+    func unreadCounts() -> [MailFolder: Int] {
+        var counts: [MailFolder: Int] = [:]
+        let untaggedAccount = defaultAccountID
+        for message in messages where !message.isRead {
+            counts[message.folder, default: 0] += 1
+            let owner = ownerAccountID(for: message) ?? untaggedAccount
+            guard let owner, MailFolder.systemCases.contains(message.folder) else { continue }
+            counts[MailFolder.accountMailbox(owner, message.folder), default: 0] += 1
+            if message.folder == .inbox {
+                counts[.account(owner), default: 0] += 1
+            }
+        }
+        return counts
+    }
+
+    func displayName(for folder: MailFolder) -> String {
+        if case .account(let accountID) = folder {
+            return account(for: accountID)?.listLabel ?? "Account"
+        }
+        if case .accountBox(let accountID, let box) = folder {
+            let accountName = account(for: accountID)?.listLabel ?? "Account"
+            let boxName = MailFolder.systemFolder(named: box).displayName(customFolders: customFolders)
+            return "\(accountName) — \(boxName)"
+        }
+        return folder.displayName(customFolders: customFolders)
+    }
+
+    func childFolders(of parentID: UUID?) -> [CustomMailFolder] {
+        customFolders
+            .filter { $0.parentID == parentID }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    @discardableResult
+    func createFolder(named name: String, parentID: UUID? = nil) throws -> CustomMailFolder {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw MailStoreError.emptyFolderName
+        }
+        if let parentID {
+            guard customFolders.contains(where: { $0.id == parentID }) else {
+                throw MailStoreError.missingParentFolder
+            }
+        }
+        let folder = CustomMailFolder(name: trimmed, parentID: parentID)
+        customFolders.append(folder)
+        customFolders.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        try persistCustomFolders()
+        return folder
+    }
+
+    func renameFolder(_ id: UUID, to name: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw MailStoreError.emptyFolderName }
+        guard let index = customFolders.firstIndex(where: { $0.id == id }) else { return }
+        customFolders[index].name = trimmed
+        customFolders.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        try persistCustomFolders()
+    }
+
+    /// Deletes a custom folder and its descendants. Messages move to Inbox.
+    func deleteFolder(_ id: UUID) throws {
+        var doomed = Set<UUID>()
+        func collect(_ folderID: UUID) {
+            doomed.insert(folderID)
+            for child in customFolders where child.parentID == folderID {
+                collect(child.id)
+            }
+        }
+        collect(id)
+        guard !doomed.isEmpty else { return }
+
+        for index in messages.indices {
+            if case .custom(let folderID) = messages[index].folder, doomed.contains(folderID) {
+                messages[index].folder = .inbox
+            }
+            if case .custom(let folderID) = messages[index].originFolder, doomed.contains(folderID) {
+                messages[index].originFolder = .inbox
+            }
+        }
+
+        customFolders.removeAll { doomed.contains($0.id) }
+        try persistCustomFolders()
+        try persistMessages()
+
+        if case .custom(let selectedID) = selectedFolder, doomed.contains(selectedID) {
+            selectedFolder = defaultInboxFolder
+        }
+    }
+
+    func knownPOPUIDLs() -> Set<String> {
+        knownRemoteUIDs()
+    }
+
+    /// Remote IDs from POP UIDL or IMAP UID (stored in `MailMessage.popUIDL`).
+    func knownRemoteUIDs() -> Set<String> {
+        Set(messages.compactMap(\.popUIDL))
+    }
+
+    /// Remote IDs already stored for one account (plus legacy untagged messages for the default account).
+    func knownRemoteUIDs(for accountID: UUID) -> Set<String> {
+        let treatUntaggedAsThisAccount =
+            defaultAccountID == accountID
+            || (defaultAccountID == nil && accounts.first?.id == accountID)
+        return Set(messages.compactMap { message -> String? in
+            guard let uid = message.popUIDL else { return nil }
+            if message.accountID == accountID { return uid }
+            if message.accountID == nil, treatUntaggedAsThisAccount { return uid }
+            return nil
+        })
+    }
+
+    @discardableResult
+    func upsert(_ message: MailMessage) throws -> MailMessage {
+        if let index = messages.firstIndex(where: { $0.id == message.id }) {
+            var updated = message
+            // Keep the original home unless the caller is re-homing (origin == folder),
+            // e.g. draft → Sent after send.
+            if message.originFolder != message.folder {
+                updated.originFolder = messages[index].originFolder
+            }
+            messages[index] = updated
+        } else if let uidl = message.popUIDL,
+                  let index = messages.firstIndex(where: {
+                      $0.popUIDL == uidl && Self.sameAccount($0.accountID, message.accountID)
+                  }) {
+            var merged = message
+            merged.id = messages[index].id
+            merged.isRead = messages[index].isRead
+            // Keep the original home folder across re-downloads / merges.
+            merged.originFolder = messages[index].originFolder
+            if merged.accountID == nil {
+                merged.accountID = messages[index].accountID
+            }
+            messages[index] = merged
+        } else {
+            var inserted = message
+            // First insert: pin origin to the landing folder (not Trash/Spam → Inbox).
+            if inserted.originFolder != inserted.folder,
+               inserted.folder != .trash,
+               inserted.folder != .spam {
+                inserted.originFolder = inserted.folder
+            }
+            messages.insert(inserted, at: 0)
+        }
+        messages.sort { $0.date > $1.date }
+        try persistMessages()
+        return message
+    }
+
+    func upsertMany(_ newMessages: [MailMessage]) throws {
+        for message in newMessages {
+            try upsert(message)
+        }
+    }
+
+    func markRead(_ id: UUID, isRead: Bool = true) throws {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        if isRead {
+            // Already-read mail is the common click. Skip the mailbox publish and disk write.
+            guard !messages[index].isRead else { return }
+            messages[index].isRead = true
+            publishUnreadInboxCount()
+            schedulePersistMessages()
+            return
+        }
+        messages[index].isRead = false
+        // Mark as Unread from any mailbox → restore to the message’s original folder.
+        let home = messages[index].originFolder
+        let moved = messages[index].folder != home
+        messages[index].folder = home
+        if moved, selectedMessageIDs.contains(id) || focusedMessageID == id {
+            if let accountID = messages[index].accountID, MailFolder.systemCases.contains(home) {
+                selectedFolder = .accountMailbox(accountID, home)
+            } else {
+                selectedFolder = home
+            }
+        }
+        try persistMessages()
+    }
+
+    func setFlag(_ id: UUID, color: MessageFlagColor?) throws {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        messages[index].flagColor = color
+        try persistMessages()
+    }
+
+    func toggleFlag(_ id: UUID, defaultColor: MessageFlagColor = .orange) throws {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        if messages[index].flagColor == nil {
+            messages[index].flagColor = defaultColor
+        } else {
+            messages[index].flagColor = nil
+        }
+        try persistMessages()
+    }
+
+    var selectedMessage: MailMessage? {
+        guard let focusedMessageID else { return nil }
+        return messages.first { $0.id == focusedMessageID }
+    }
+
+    /// Keep the reading-pane focus inside the current multi-selection.
+    func reconcileFocusedSelection() {
+        if let focusedMessageID, selectedMessageIDs.contains(focusedMessageID) {
+            return
+        }
+        focusedMessageID = selectedMessageIDs.first
+    }
+
+    func clearMessageSelection() {
+        selectedMessageIDs = []
+        focusedMessageID = nil
+    }
+
+    func selectMessages(_ ids: Set<UUID>, focusing focus: UUID? = nil) {
+        selectedMessageIDs = ids
+        if let focus, ids.contains(focus) {
+            focusedMessageID = focus
+        } else {
+            reconcileFocusedSelection()
+        }
+    }
+
+    /// After removing messages, select a neighbor using the pre-removal list order.
+    func selectNeighbor(afterRemoving removed: Set<UUID>, fromOrderedIDs prior: [UUID]) {
+        let remaining = prior.filter { !removed.contains($0) }
+        if remaining.isEmpty {
+            clearMessageSelection()
+            return
+        }
+        if let focusedMessageID, remaining.contains(focusedMessageID) {
+            selectedMessageIDs = selectedMessageIDs.subtracting(removed).intersection(Set(remaining))
+            if selectedMessageIDs.isEmpty {
+                selectMessages([focusedMessageID], focusing: focusedMessageID)
+            }
+            return
+        }
+        let anchor = removed.compactMap { id -> Int? in prior.firstIndex(of: id) }.min() ?? 0
+        let nextIndex = min(anchor, remaining.count - 1)
+        let next = remaining[nextIndex]
+        selectMessages([next], focusing: next)
+    }
+
+    func move(_ id: UUID, to folder: MailFolder) throws {
+        guard !folder.isAccountMailbox else { return }
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        messages[index].folder = folder.storageFolder
+        if let accountID = folder.scopedAccountID {
+            messages[index].accountID = accountID
+        }
+        try persistMessages()
+    }
+
+    func deletePermanently(_ id: UUID) throws {
+        messages.removeAll { $0.id == id }
+        try persistMessages()
+    }
+
+    func replaceDraft(_ draft: MailMessage) throws {
+        messages.removeAll { $0.id == draft.id }
+        messages.insert(draft, at: 0)
+        try persistMessages()
+    }
+
+    private static func sameAccount(_ a: UUID?, _ b: UUID?) -> Bool {
+        switch (a, b) {
+        case (nil, nil):
+            return true
+        case let (x?, y?):
+            return x == y
+        default:
+            // Allow matching a newly tagged download against a legacy untagged copy.
+            return a == nil || b == nil
+        }
+    }
+
+    private func loadAccounts() {
+        if let data = try? Data(contentsOf: accountsURL),
+           let decoded = try? decoder.decode(AccountsFile.self, from: data),
+           !decoded.accounts.isEmpty {
+            accounts = decoded.accounts
+            if let preferred = decoded.defaultAccountID,
+               accounts.contains(where: { $0.id == preferred }) {
+                defaultAccountID = preferred
+            } else {
+                defaultAccountID = accounts.first?.id
+            }
+            return
+        }
+
+        // Migrate legacy single-account file.
+        if let data = try? Data(contentsOf: accountURL),
+           let decoded = try? decoder.decode(AccountSettings.self, from: data) {
+            var migrated = decoded
+            if migrated.id == AccountSettings.empty.id {
+                migrated.id = UUID()
+            }
+            accounts = [migrated]
+            defaultAccountID = migrated.id
+            KeychainStore.migrateLegacySecrets(to: migrated.id)
+            try? persistAccounts()
+            return
+        }
+
+        let placeholder = AccountSettings.makeEmpty()
+        accounts = [placeholder]
+        defaultAccountID = placeholder.id
+    }
+
+    private func persistMessages() throws {
+        messagePersistTask?.cancel()
+        messagePersistTask = nil
+        messagePersistEpoch += 1
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let data = try messageEncoder.encode(messages)
+        try data.write(to: messagesURL, options: Data.WritingOptions.atomic)
+        publishUnreadInboxCount()
+    }
+
+    /// Mark-as-read updates the list immediately and writes the mailbox after the click paints.
+    private func schedulePersistMessages() {
+        messagePersistEpoch += 1
+        let epoch = messagePersistEpoch
+        let snapshot = messages
+        let root = rootURL
+        let url = messagesURL
+        messagePersistTask?.cancel()
+        messagePersistTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled, epoch == self.messagePersistEpoch else { return }
+            let data: Data
+            do {
+                data = try await Task.detached(priority: .utility) {
+                    let encoder = JSONEncoder()
+                    encoder.dateEncodingStrategy = .iso8601
+                    return try encoder.encode(snapshot)
+                }.value
+            } catch {
+                return
+            }
+            guard epoch == self.messagePersistEpoch else { return }
+            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private func publishUnreadInboxCount() {
+        NotificationCenter.default.post(
+            name: .dagoMailUnreadInboxCountDidChange,
+            object: nil,
+            userInfo: ["unreadInbox": unreadInboxCount]
+        )
+    }
+
+    private func persistAccounts() throws {
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let payload = AccountsFile(accounts: accounts, defaultAccountID: defaultAccountID)
+        let data = try encoder.encode(payload)
+        try data.write(to: accountsURL, options: Data.WritingOptions.atomic)
+        // Keep a best-effort legacy mirror so older tooling still sees something.
+        if let primary = accounts.first(where: { $0.id == defaultAccountID }) ?? accounts.first {
+            let legacy = try encoder.encode(primary)
+            try legacy.write(to: accountURL, options: Data.WritingOptions.atomic)
+        }
+    }
+
+    private func persistCustomFolders() throws {
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let data = try encoder.encode(customFolders)
+        try data.write(to: customFoldersURL, options: Data.WritingOptions.atomic)
+    }
+
+    private func pruneOrphanCustomFolderSelection() {
+        if case .custom(let id) = selectedFolder,
+           !customFolders.contains(where: { $0.id == id }) {
+            selectedFolder = defaultInboxFolder
+        }
+        if let accountID = selectedFolder.scopedAccountID,
+           !accounts.contains(where: { $0.id == accountID }) {
+            selectedFolder = defaultInboxFolder
+        }
+    }
+}
+
+enum MailStoreError: LocalizedError {
+    case emptyFolderName
+    case missingParentFolder
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyFolderName:
+            return "Folder name can’t be empty."
+        case .missingParentFolder:
+            return "Parent folder wasn’t found."
+        }
+    }
+}

@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>TI-85 Calculator</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: radial-gradient(120% 80% at 50% 0%, #2a2e34 0%, #121418 70%);
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+    color: #1a2418;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow: auto;
+  }
+  .stage {
+    min-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+  }
+  .calc {
+    position: relative;
+    width: min(420px, 100%);
+    aspect-ratio: 375 / 815;
+    background: #0d0f12 url("ti85.png") center / 100% 100% no-repeat;
+    border-radius: 18px;
+    box-shadow: 0 18px 48px rgba(0,0,0,.55);
+    overflow: hidden;
+  }
+  .lcd {
+    position: absolute;
+    left: 10.7%;
+    top: 5.4%;
+    width: 77.3%;
+    height: 31.5%;
+    background: linear-gradient(180deg, #b7c6a8 0%, #9aab8a 55%, #879678 100%);
+    color: #1a2418;
+    border-radius: 2px;
+    padding: 2.2% 2.4% 1.5%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    font-size: clamp(9px, 2.35vw, 12px);
+    line-height: 1.25;
+  }
+  .status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45em;
+    min-height: 1.1em;
+    font-size: 0.78em;
+    letter-spacing: .06em;
+    color: #4d5a42;
+  }
+  .status .on { color: #1a2418; font-weight: 700; }
+  .lcd-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  .lcd-body.hidden { display: none; }
+  .history {
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 1px;
+  }
+  .history .expr { opacity: .8; white-space: pre-wrap; word-break: break-all; }
+  .history .ans { text-align: right; font-weight: 700; font-size: 1.15em; }
+  .edit {
+    border-top: 1px solid rgba(26,36,24,.22);
+    padding-top: 2px;
+    min-height: 1.2em;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .cursor {
+    display: inline-block;
+    width: 0.55em;
+    height: 1em;
+    background: #1a2418;
+    vertical-align: -2px;
+    animation: blink 1s step-end infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .soft {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 2px;
+    margin-top: 3px;
+    font-size: 0.72em;
+    text-align: center;
+  }
+  .soft span {
+    background: rgba(26,36,24,.12);
+    border-radius: 2px;
+    padding: 1px 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  canvas#graph {
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: pixelated;
+  }
+  .hotspots { position: absolute; inset: 0; }
+  button.hot {
+    position: absolute;
+    appearance: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    border-radius: 6px;
+  }
+  button.hot:focus-visible {
+    outline: 2px solid #c9a227;
+    outline-offset: 1px;
+  }
+  button.hot:active,
+  button.hot.flash {
+    background: rgba(255, 220, 90, 0.22);
+  }
+  button.hot.armed {
+    box-shadow: inset 0 0 0 2px #c9a227;
+  }
+  .hint {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0.6%;
+    text-align: center;
+    font: 600 9px/1.2 -apple-system, BlinkMacSystemFont, sans-serif;
+    color: rgba(220, 225, 230, 0.55);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="calc" id="calc" aria-label="TI-85 graphing calculator">
+      <div class="lcd" id="lcd" aria-live="polite">
+        <div class="status" id="status"></div>
+        <div class="lcd-body" id="view-home">
+          <div class="history" id="history"></div>
+          <div class="edit" id="edit"><span class="cursor"></span></div>
+        </div>
+        <div class="lcd-body hidden" id="view-yeq">
+          <div class="history" id="yeq-lines"></div>
+          <div class="edit" id="yeq-edit"><span class="cursor"></span></div>
+        </div>
+        <div class="lcd-body hidden" id="view-window">
+          <div class="history" id="win-lines"></div>
+        </div>
+        <div class="lcd-body hidden" id="view-menu">
+          <div class="history" id="menu-lines"></div>
+        </div>
+        <div class="lcd-body hidden" id="view-graph">
+          <canvas id="graph" width="360" height="140"></canvas>
+        </div>
+        <div class="soft" id="softkeys">
+          <span>Y=</span><span>WIN</span><span>ZOOM</span><span>TRACE</span><span>GRAPH</span>
+        </div>
+      </div>
+      <div class="hotspots" id="hotspots"></div>
+      <div class="hint">Photo TI-85 · tap keys · 2nd / ALPHA layers</div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const DEG = Math.PI / 180;
+  const state = {
+    mode: "home",
+    menu: null,
+    second: false,
+    alpha: false,
+    lockedAlpha: false,
+    angle: "DEG",
+    expr: "",
+    history: [],
+    ans: 0,
+    mem: { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, X: 0, Y: 0 },
+    stoPending: false,
+    rclPending: false,
+    y1: "x^2",
+    win: { xmin: -10, xmax: 10, ymin: -10, ymax: 10 },
+    traceX: 0,
+    soft: ["Y=", "WIN", "ZOOM", "TRACE", "GRAPH"],
+    power: true,
+  };
+
+  const els = {
+    status: document.getElementById("status"),
+    history: document.getElementById("history"),
+    edit: document.getElementById("edit"),
+    yeqLines: document.getElementById("yeq-lines"),
+    yeqEdit: document.getElementById("yeq-edit"),
+    winLines: document.getElementById("win-lines"),
+    menuLines: document.getElementById("menu-lines"),
+    soft: document.getElementById("softkeys"),
+    canvas: document.getElementById("graph"),
+    views: {
+      home: document.getElementById("view-home"),
+      yeq: document.getElementById("view-yeq"),
+      window: document.getElementById("view-window"),
+      menu: document.getElementById("view-menu"),
+      graph: document.getElementById("view-graph"),
+    },
+  };
+  const ctx = els.canvas.getContext("2d");
+
+  // Percent hotspots calibrated to ti85.png (375×815).
+  const HOTSPOTS = [
+    ["f1", 10, 35.8, 12, 4.2],
+    ["f2", 26.5, 35.8, 12, 4.2],
+    ["f3", 43, 35.8, 12, 4.2],
+    ["f4", 59.5, 35.8, 12, 4.2],
+    ["f5", 76, 35.8, 12, 4.2],
+
+    ["2nd", 10, 44.2, 12, 4.0],
+    ["exit", 26.5, 44.2, 14, 4.0],
+    ["more", 43.5, 44.2, 14, 4.0],
+    ["up", 71, 41.0, 10, 4.2],
+    ["right", 84, 45.5, 10, 4.2],
+
+    ["alpha", 10, 49.8, 12, 4.0],
+    ["xvar", 26.5, 49.8, 14, 4.0],
+    ["del", 43.5, 49.8, 14, 4.0],
+    ["left", 60.5, 45.5, 9.5, 4.2],
+    ["down", 71, 50.5, 10, 4.2],
+
+    ["graph", 9, 55.8, 13, 4.6],
+    ["stat", 26, 55.8, 13, 4.6],
+    ["prgm", 43, 55.8, 13, 4.6],
+    ["custom", 60, 55.8, 13, 4.6],
+    ["clear", 77, 55.8, 13, 4.6],
+
+    ["log", 9, 61.8, 13, 4.6],
+    ["sin", 26, 61.8, 13, 4.6],
+    ["cos", 43, 61.8, 13, 4.6],
+    ["tan", 60, 61.8, 13, 4.6],
+    ["pow", 77, 61.8, 13, 4.6],
+
+    ["ln", 9, 67.8, 13, 4.6],
+    ["ee", 26, 67.8, 13, 4.6],
+    ["lparen", 43, 67.8, 13, 4.6],
+    ["rparen", 60, 67.8, 13, 4.6],
+    ["div", 77, 67.8, 13, 4.6],
+
+    ["sq", 9, 73.8, 13, 4.6],
+    ["7", 26, 73.8, 13, 4.6],
+    ["8", 43, 73.8, 13, 4.6],
+    ["9", 60, 73.8, 13, 4.6],
+    ["mul", 77, 73.8, 13, 4.6],
+
+    ["comma", 9, 79.8, 13, 4.6],
+    ["4", 26, 79.8, 13, 4.6],
+    ["5", 43, 79.8, 13, 4.6],
+    ["6", 60, 79.8, 13, 4.6],
+    ["sub", 77, 79.8, 13, 4.6],
+
+    ["sto", 9, 85.8, 13, 4.6],
+    ["1", 26, 85.8, 13, 4.6],
+    ["2", 43, 85.8, 13, 4.6],
+    ["3", 60, 85.8, 13, 4.6],
+    ["add", 77, 85.8, 13, 4.6],
+
+    ["on", 9, 91.6, 13, 4.8],
+    ["0", 26, 91.6, 13, 4.8],
+    ["dot", 43, 91.6, 13, 4.8],
+    ["neg", 60, 91.6, 13, 4.8],
+    ["enter", 77, 91.6, 14.5, 4.8],
+  ];
+
+  const ALPHA_LETTERS = {
+    log: "A", sin: "B", cos: "C", tan: "D", pow: "E",
+    ln: "F", ee: "G", lparen: "H", rparen: "I", div: "J",
+    sq: "K", "7": "L", "8": "M", "9": "N", mul: "O",
+    comma: "P", "4": "Q", "5": "R", "6": "S", sub: "T",
+    sto: "=", "1": "U", "2": "V", "3": "W", add: "X",
+    "0": "Y", dot: "Z", neg: " ", xvar: "x",
+  };
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function clearModifiers() {
+    state.second = false;
+    if (!state.lockedAlpha) state.alpha = false;
+  }
+
+  function setSoft(labels) {
+    state.soft = labels;
+  }
+
+  function setView(name) {
+    state.mode = name === "trace" ? "trace" : name;
+    Object.entries(els.views).forEach(([k, el]) => {
+      const show = k === (name === "trace" ? "graph" : name);
+      el.classList.toggle("hidden", !show);
+    });
+    if (name === "home" || name === "graph" || name === "trace") {
+      setSoft(["Y=", "WIN", "ZOOM", "TRACE", "GRAPH"]);
+    } else if (name === "yeq" || name === "window") {
+      setSoft(["", "", "", "", "HOME"]);
+    }
+    render();
+  }
+
+  function showMenu(title, lines, soft) {
+    state.menu = { title, lines };
+    setSoft(soft || ["", "", "", "", "EXIT"]);
+    setView("menu");
+  }
+
+  function pushHistory(expr, value) {
+    state.history.push({ expr, value });
+    if (state.history.length > 4) state.history.shift();
+  }
+
+  function tokenize(src) {
+    return src
+      .replace(/π/g, "pi")
+      .replace(/√/g, "sqrt")
+      .replace(/÷/g, "/")
+      .replace(/×/g, "*")
+      .replace(/\^/g, "**")
+      .replace(/(\d+(?:\.\d+)?)%/g, "($1/100)")
+      .replace(/(\d)([a-zA-Z(])/g, "$1*$2")
+      .replace(/\)(\d)/g, ")*$1")
+      .replace(/\)([a-zA-Z(])/g, ")*$1");
+  }
+
+  function coreEval(raw, xVal) {
+    let src = String(raw).trim();
+    if (!src) return NaN;
+    src = src.replace(/\(-\)/g, "-");
+    src = src.replace(/Ans/gi, String(state.ans));
+    src = src.replace(/\b([A-FXY])\b/g, (_, L) => `(${state.mem[L] ?? 0})`);
+    src = src.replace(/\bx\b/gi, `(${xVal ?? state.mem.X ?? 0})`);
+    src = tokenize(src);
+
+    const angle = state.angle;
+    const fns = {
+      sin: (v) => Math.sin(angle === "DEG" ? v * DEG : v),
+      cos: (v) => Math.cos(angle === "DEG" ? v * DEG : v),
+      tan: (v) => Math.tan(angle === "DEG" ? v * DEG : v),
+      asin: (v) => {
+        const r = Math.asin(v);
+        return angle === "DEG" ? r / DEG : r;
+      },
+      acos: (v) => {
+        const r = Math.acos(v);
+        return angle === "DEG" ? r / DEG : r;
+      },
+      atan: (v) => {
+        const r = Math.atan(v);
+        return angle === "DEG" ? r / DEG : r;
+      },
+      ln: Math.log,
+      log: Math.log10,
+      sqrt: Math.sqrt,
+      abs: Math.abs,
+      floor: Math.floor,
+      round: Math.round,
+      pi: Math.PI,
+      e: Math.E,
+    };
+
+    // eslint-disable-next-line no-new-func
+    const fn = new Function(
+      ...Object.keys(fns),
+      `"use strict"; return (${src});`
+    );
+    const result = fn(...Object.values(fns));
+    if (typeof result !== "number" || !Number.isFinite(result)) {
+      throw new Error("Domain or syntax error");
+    }
+    return result;
+  }
+
+  function evalExpr(raw, xVal) {
+    let src = String(raw).trim();
+    // WideMath-style calculus helpers on CALC / catalog
+    src = src.replace(/∫\(([^,]+),([^,]+),([^)]+)\)/g, (_, f, a, b) => {
+      const A = coreEval(a, xVal);
+      const B = coreEval(b, xVal);
+      const n = 64;
+      const h = (B - A) / n;
+      let sum = 0;
+      for (let i = 0; i <= n; i++) {
+        const x = A + i * h;
+        const y = coreEval(f, x);
+        sum += (i === 0 || i === n) ? y : (i % 2 ? 4 : 2) * y;
+      }
+      return String((h / 3) * sum);
+    });
+    src = src.replace(/d\/dx\(([^,]+),([^)]+)\)/g, (_, f, a) => {
+      const x = coreEval(a, xVal);
+      const eps = 1e-6;
+      return String((coreEval(f, x + eps) - coreEval(f, x - eps)) / (2 * eps));
+    });
+    return coreEval(src, xVal);
+  }
+
+  function formatNum(n) {
+    if (!Number.isFinite(n)) return "Error";
+    const abs = Math.abs(n);
+    if (abs !== 0 && (abs >= 1e10 || abs < 1e-9)) {
+      return n.toExponential(6).replace(/\.?0+e/, "e");
+    }
+    return Number(n.toPrecision(12)).toString();
+  }
+
+  function insert(text) {
+    if (!state.power) return;
+    if (state.mode === "yeq") {
+      state.y1 += text;
+    } else {
+      if (state.mode === "menu") setView("home");
+      else if (state.mode !== "home" && state.mode !== "yeq") setView("home");
+      state.expr += text;
+    }
+    clearModifiers();
+    render();
+  }
+
+  function backspace() {
+    if (state.mode === "yeq") state.y1 = state.y1.slice(0, -1);
+    else if (state.mode === "home") state.expr = state.expr.slice(0, -1);
+    render();
+  }
+
+  function clearEntry() {
+    if (state.mode === "yeq") state.y1 = "";
+    else {
+      state.expr = "";
+      if (state.mode !== "home") setView("home");
+    }
+    state.stoPending = false;
+    state.rclPending = false;
+    clearModifiers();
+    render();
+  }
+
+  function fullReset() {
+    state.history = [];
+    state.expr = "";
+    state.y1 = "x^2";
+    state.win = { xmin: -10, xmax: 10, ymin: -10, ymax: 10 };
+    state.ans = 0;
+    state.mem = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, X: 0, Y: 0 };
+    state.stoPending = false;
+    state.rclPending = false;
+    state.menu = null;
+    clearModifiers();
+    setView("home");
+  }
+
+  function enter() {
+    if (!state.power) return;
+    if (state.mode === "yeq" || state.mode === "menu" || state.mode === "window") {
+      setView("home");
+      return;
+    }
+    if (state.mode !== "home") {
+      setView("home");
+      return;
+    }
+    try {
+      const value = evalExpr(state.expr);
+      state.ans = value;
+      pushHistory(state.expr || "Ans", formatNum(value));
+      state.expr = "";
+    } catch {
+      pushHistory(state.expr || "?", "Error");
+      state.expr = "";
+    }
+    clearModifiers();
+    render();
+  }
+
+  function softPress(i) {
+    const label = (state.soft[i] || "").toUpperCase();
+    if (!label) return;
+    if (label === "Y=") { setView("yeq"); return; }
+    if (label === "WIN" || label === "WINDOW") { setView("window"); return; }
+    if (label === "ZOOM") {
+      state.win = { xmin: -10, xmax: 10, ymin: -10, ymax: 10 };
+      setView("graph");
+      return;
+    }
+    if (label === "TRACE") {
+      state.traceX = (state.win.xmin + state.win.xmax) / 2;
+      setView("trace");
+      return;
+    }
+    if (label === "GRAPH") { setView("graph"); return; }
+    if (label === "HOME" || label === "EXIT") { setView("home"); return; }
+    if (label === "DEG") { state.angle = "DEG"; setView("home"); return; }
+    if (label === "RAD") { state.angle = "RAD"; setView("home"); return; }
+    if (label === "COMP") {
+      showMenu("COMP", ["Everyday arithmetic", "Type expression, then ENTER"], ["", "", "", "", "HOME"]);
+      return;
+    }
+    if (label === "STAT") {
+      showMenu("STAT", ["1-Var / regression", "STAT key for stats menu"], ["", "", "", "", "HOME"]);
+      return;
+    }
+    if (label === "BASE") {
+      showMenu("BASE-N", ["Bin / Oct / Dec / Hex", "2nd + 1 opens BASE"], ["", "", "", "", "HOME"]);
+      return;
+    }
+    if (label === "EQN") {
+      showMenu("EQN", ["Use 2nd GRAPH (SOLVER)", "with an expression in x"], ["", "", "", "", "HOME"]);
+      return;
+    }
+    if (label === "RESET") { fullReset(); return; }
+  }
+
+  function useLetter(ch) {
+    const L = ch.toUpperCase();
+    if (state.stoPending && "ABCDEFXY".includes(L)) {
+      state.mem[L] = state.ans;
+      pushHistory(`STO→${L}`, formatNum(state.ans));
+      state.stoPending = false;
+      clearModifiers();
+      setView("home");
+      return;
+    }
+    if (state.rclPending && "ABCDEFXY".includes(L)) {
+      insert(String(state.mem[L] ?? 0));
+      state.rclPending = false;
+      return;
+    }
+    insert(ch);
+  }
+
+  function nudgeTrace(dir) {
+    if (state.mode !== "trace") return;
+    const step = (state.win.xmax - state.win.xmin) / 40;
+    state.traceX = Math.max(
+      state.win.xmin,
+      Math.min(state.win.xmax, state.traceX + dir * step)
+    );
+    render();
+  }
+
+  function trySolve() {
+    if (!state.expr) return;
+    try {
+      let x = 0;
+      for (let i = 0; i < 40; i++) {
+        const y = evalExpr(state.expr, x);
+        const yp = evalExpr(state.expr, x + 1e-6);
+        const d = (yp - y) / 1e-6;
+        if (Math.abs(d) < 1e-12) break;
+        x -= y / d;
+      }
+      pushHistory(`solve(${state.expr})`, formatNum(x));
+      state.ans = x;
+    } catch { /* ignore */ }
+  }
+
+  function handle(id) {
+    if (id === "on") {
+      if (state.second) {
+        state.power = false;
+        state.second = false;
+        render();
+        return;
+      }
+      state.power = true;
+      clearModifiers();
+      render();
+      return;
+    }
+    if (!state.power) return;
+
+    if (/^f[1-5]$/.test(id)) {
+      softPress(Number(id.slice(1)) - 1);
+      clearModifiers();
+      return;
+    }
+
+    if (id === "2nd") {
+      state.second = !state.second;
+      if (state.second) state.alpha = false;
+      render();
+      return;
+    }
+
+    if (id === "alpha") {
+      if (state.second) {
+        state.lockedAlpha = !state.lockedAlpha;
+        state.alpha = state.lockedAlpha;
+        state.second = false;
+      } else {
+        state.alpha = !state.alpha;
+        if (!state.alpha) state.lockedAlpha = false;
+      }
+      render();
+      return;
+    }
+
+    if (state.alpha && ALPHA_LETTERS[id] !== undefined) {
+      useLetter(ALPHA_LETTERS[id]);
+      return;
+    }
+
+    const second = state.second;
+
+    if (id === "exit") {
+      if (second) clearEntry();
+      setView("home");
+      clearModifiers();
+      return;
+    }
+
+    if (id === "more") {
+      if (second) {
+        if (state.menu && state.menu.title === "MODE") {
+          fullReset();
+          return;
+        }
+        // MODE — WideMath-style mode picker on soft keys
+        showMenu("MODE", [
+          "F1 DEG   F2 RAD",
+          "F3 COMP  F4 STAT",
+          "F5 BASE",
+          "2nd MODE again = RESET",
+        ], ["DEG", "RAD", "COMP", "STAT", "BASE"]);
+        clearModifiers();
+        return;
+      }
+      setSoft(["Y=", "WIN", "ZOOM", "TRACE", "GRAPH"]);
+      clearModifiers();
+      render();
+      return;
+    }
+
+    if (id === "xvar") {
+      if (second) {
+        showMenu("LINK", ["Link I/O not available"], ["", "", "", "", "EXIT"]);
+      } else insert("x");
+      clearModifiers();
+      return;
+    }
+
+    if (id === "del") {
+      if (!second) backspace();
+      clearModifiers();
+      return;
+    }
+
+    if (id === "graph") {
+      if (second) {
+        showMenu("SOLVER", [
+          "Numerical root near 0",
+          "Expression uses x",
+        ], ["", "", "", "", "HOME"]);
+        trySolve();
+      } else setView("graph");
+      clearModifiers();
+      return;
+    }
+
+    if (id === "stat") {
+      showMenu(second ? "SIMULT" : "STAT", second
+        ? ["Simultaneous equations", "Use SOLVER / EQN workflow"]
+        : ["Statistics / regression", "1-Var · LinReg"], ["", "", "", second ? "EQN" : "", "HOME"]);
+      clearModifiers();
+      return;
+    }
+
+    if (id === "prgm") {
+      showMenu(second ? "POLY" : "PRGM", second
+        ? ["Polynomial roots via SOLVER"]
+        : ["Programs not stored here"], ["", "", "", "", "HOME"]);
+      clearModifiers();
+      return;
+    }
+
+    if (id === "custom") {
+      showMenu(second ? "CATALOG" : "CUSTOM", second
+        ? ["sin cos tan ln log √", "∫(f,a,b)  d/dx(f,a)", "π e Ans abs("]
+        : ["Custom menu empty"], ["", "", "", "", "HOME"]);
+      clearModifiers();
+      return;
+    }
+
+    if (id === "clear") {
+      if (second) {
+        showMenu("TOLER", ["Display uses 12 sig digits"], ["", "", "", "", "HOME"]);
+      } else clearEntry();
+      clearModifiers();
+      return;
+    }
+
+    if (id === "log") { insert(second ? "10^(" : "log("); return; }
+    if (id === "sin") { insert(second ? "asin(" : "sin("); return; }
+    if (id === "cos") { insert(second ? "acos(" : "cos("); return; }
+    if (id === "tan") { insert(second ? "atan(" : "tan("); return; }
+    if (id === "pow") { insert(second ? "pi" : "^"); return; }
+    if (id === "ln") { insert(second ? "e^(" : "ln("); return; }
+    if (id === "ee") { insert(second ? "^(-1)" : "e"); return; }
+    if (id === "lparen") { insert(second ? "[" : "("); return; }
+    if (id === "rparen") { insert(second ? "]" : ")"); return; }
+
+    if (id === "div") {
+      if (second) {
+        showMenu("CALC", [
+          "∫(f,a,b) integral",
+          "d/dx(f,a) derivative",
+          "Ex: ∫(x^2,0,3)",
+        ], ["", "", "", "", "HOME"]);
+        insert("∫(");
+      } else insert("÷");
+      return;
+    }
+
+    if (id === "sq") { insert(second ? "√(" : "^2"); return; }
+
+    if (id === "7") {
+      if (second) showMenu("MATRX", ["Matrices up to 3×3", "det · inv · multiply"], ["", "", "", "", "HOME"]);
+      else insert("7");
+      clearModifiers();
+      return;
+    }
+    if (id === "8") {
+      if (second) showMenu("VECTR", ["Vectors · dot · cross"], ["", "", "", "", "HOME"]);
+      else insert("8");
+      clearModifiers();
+      return;
+    }
+    if (id === "9") {
+      if (second) {
+        showMenu("CPLX", ["Complex a+bi / r∠θ"], ["", "", "", "", "HOME"]);
+        insert("∠");
+      } else insert("9");
+      return;
+    }
+    if (id === "mul") {
+      if (second) showMenu("MATH", ["abs( floor( round(", "π e Ans"], ["", "", "", "", "HOME"]);
+      else insert("×");
+      clearModifiers();
+      return;
+    }
+
+    if (id === "comma") { insert(second ? "∠" : ","); return; }
+
+    if (id === "4") {
+      if (second) { insert("pi"); }
+      else insert("4");
+      return;
+    }
+    if (id === "5") {
+      if (second) showMenu("CONV", ["Unit conversions"], ["", "", "", "", "HOME"]);
+      else insert("5");
+      clearModifiers();
+      return;
+    }
+    if (id === "6") {
+      if (second) showMenu("STRNG", ["Strings not supported"], ["", "", "", "", "HOME"]);
+      else insert("6");
+      clearModifiers();
+      return;
+    }
+    if (id === "sub") {
+      if (second) showMenu("LIST", ["Lists / stats data"], ["", "", "", "", "HOME"]);
+      else insert("-");
+      clearModifiers();
+      return;
+    }
+
+    if (id === "sto") {
+      if (second) {
+        state.rclPending = true;
+        state.stoPending = false;
+        state.alpha = true;
+        showMenu("RCL", ["Press letter A–F, X, Y"], ["", "", "", "", "HOME"]);
+      } else {
+        state.stoPending = true;
+        state.rclPending = false;
+        state.alpha = true;
+        showMenu("STO→", [`Ans=${formatNum(state.ans)}`, "Press letter A–F, X, Y"], ["", "", "", "", "HOME"]);
+      }
+      state.second = false;
+      render();
+      return;
+    }
+
+    if (id === "1") {
+      if (second) showMenu("BASE", ["BASE-N Bin Oct Dec Hex"], ["", "", "", "", "HOME"]);
+      else insert("1");
+      clearModifiers();
+      return;
+    }
+    if (id === "2") {
+      if (second) showMenu("TEST", ["Relational tests"], ["", "", "", "", "HOME"]);
+      else insert("2");
+      clearModifiers();
+      return;
+    }
+    if (id === "3") {
+      if (second) {
+        showMenu("VARS", [
+          `A=${formatNum(state.mem.A)} B=${formatNum(state.mem.B)}`,
+          `C=${formatNum(state.mem.C)} D=${formatNum(state.mem.D)}`,
+          `X=${formatNum(state.mem.X)} Y=${formatNum(state.mem.Y)}`,
+          `Ans=${formatNum(state.ans)}`,
+        ], ["", "", "", "", "HOME"]);
+      } else insert("3");
+      clearModifiers();
+      return;
+    }
+    if (id === "add") {
+      if (second) showMenu("MEM", ["2nd MODE twice resets"], ["", "", "", "RESET", "HOME"]);
+      else insert("+");
+      clearModifiers();
+      return;
+    }
+
+    if (id === "0") {
+      if (second) showMenu("CHAR", ["Use ALPHA for A–Z"], ["", "", "", "", "HOME"]);
+      else insert("0");
+      clearModifiers();
+      return;
+    }
+    if (id === "dot") { insert(second ? ":" : "."); return; }
+    if (id === "neg") { insert(second ? "Ans" : "(-)"); return; }
+
+    if (id === "enter") {
+      if (second) {
+        if (state.history.length) {
+          state.expr = String(state.history[state.history.length - 1].expr);
+          setView("home");
+        }
+        clearModifiers();
+      } else enter();
+      return;
+    }
+
+    if (id === "left") { nudgeTrace(-1); clearModifiers(); return; }
+    if (id === "right") { nudgeTrace(1); clearModifiers(); return; }
+    if (id === "up" || id === "down") { clearModifiers(); return; }
+  }
+
+  function drawGraph() {
+    const w = els.canvas.width;
+    const h = els.canvas.height;
+    const { xmin, xmax, ymin, ymax } = state.win;
+    ctx.fillStyle = "#a8b89a";
+    ctx.fillRect(0, 0, w, h);
+    const xToPx = (x) => ((x - xmin) / (xmax - xmin)) * w;
+    const yToPx = (y) => h - ((y - ymin) / (ymax - ymin)) * h;
+    ctx.strokeStyle = "rgba(26,36,24,.35)";
+    ctx.beginPath();
+    ctx.moveTo(xToPx(0), 0); ctx.lineTo(xToPx(0), h);
+    ctx.moveTo(0, yToPx(0)); ctx.lineTo(w, yToPx(0));
+    ctx.stroke();
+    ctx.strokeStyle = "#1a2418";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < w; i++) {
+      const x = xmin + (i / (w - 1)) * (xmax - xmin);
+      let y;
+      try { y = evalExpr(state.y1 || "0", x); } catch { y = NaN; }
+      if (!Number.isFinite(y)) { started = false; continue; }
+      const py = yToPx(y);
+      if (!started) { ctx.moveTo(i, py); started = true; }
+      else ctx.lineTo(i, py);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#1a2418";
+    ctx.font = "11px monospace";
+    if (state.mode === "trace") {
+      let y = NaN;
+      try { y = evalExpr(state.y1 || "0", state.traceX); } catch { /* */ }
+      ctx.beginPath();
+      ctx.arc(xToPx(state.traceX), yToPx(y), 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText(`X=${formatNum(state.traceX)}`, 6, 12);
+      ctx.fillText(`Y=${formatNum(y)}`, 6, 24);
+    } else {
+      ctx.fillText(`Y1=${state.y1 || "0"}`, 6, 12);
+    }
+  }
+
+  function render() {
+    document.querySelectorAll("button.hot").forEach((btn) => {
+      btn.classList.toggle("armed", state.second && btn.dataset.k === "2nd");
+    });
+
+    if (!state.power) {
+      els.status.innerHTML = "";
+      Object.values(els.views).forEach((el) => el.classList.add("hidden"));
+      els.soft.innerHTML = "";
+      return;
+    }
+
+    els.status.innerHTML = [
+      state.second ? '<span class="on">2nd</span>' : "",
+      state.alpha ? `<span class="on">${state.lockedAlpha ? "A-LOCK" : "ALPHA"}</span>` : "",
+      `<span class="${state.angle === "DEG" ? "on" : ""}">DEG</span>`,
+      `<span class="${state.angle === "RAD" ? "on" : ""}">RAD</span>`,
+      state.mode === "trace" ? '<span class="on">TRACE</span>' : "",
+      state.mode === "graph" ? '<span class="on">GRAPH</span>' : "",
+    ].filter(Boolean).join("");
+
+    els.history.innerHTML = state.history.map((h) =>
+      `<div class="expr">${escapeHtml(h.expr)}</div><div class="ans">${escapeHtml(String(h.value))}</div>`
+    ).join("");
+    els.edit.innerHTML = `${escapeHtml(state.expr)}<span class="cursor"></span>`;
+    els.yeqLines.innerHTML = `<div>Plot1  On</div><div>\\Y1=${escapeHtml(state.y1)}</div>`;
+    els.yeqEdit.innerHTML = `Y1=${escapeHtml(state.y1)}<span class="cursor"></span>`;
+
+    const w = state.win;
+    els.winLines.innerHTML = [
+      `Xmin=${w.xmin}`, `Xmax=${w.xmax}`, `Ymin=${w.ymin}`, `Ymax=${w.ymax}`, `ZOOM → ZStandard`,
+    ].map((t) => `<div>${t}</div>`).join("");
+
+    if (state.menu) {
+      els.menuLines.innerHTML = [
+        `<div><b>${escapeHtml(state.menu.title)}</b></div>`,
+        ...state.menu.lines.map((t) => `<div>${escapeHtml(t)}</div>`),
+      ].join("");
+    }
+
+    els.soft.innerHTML = state.soft.map((s) => `<span>${escapeHtml(s)}</span>`).join("");
+    if (state.mode === "graph" || state.mode === "trace") drawGraph();
+  }
+
+  const layer = document.getElementById("hotspots");
+  HOTSPOTS.forEach(([id, left, top, width, height]) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "hot";
+    btn.dataset.k = id;
+    btn.style.left = `${left}%`;
+    btn.style.top = `${top}%`;
+    btn.style.width = `${width}%`;
+    btn.style.height = `${height}%`;
+    btn.title = id;
+    btn.setAttribute("aria-label", id);
+    btn.addEventListener("click", () => {
+      btn.classList.add("flash");
+      setTimeout(() => btn.classList.remove("flash"), 90);
+      handle(id);
+    });
+    layer.appendChild(btn);
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const key = e.key;
+    if (key === "Enter") { e.preventDefault(); handle("enter"); return; }
+    if (key === "Backspace") { e.preventDefault(); handle("del"); return; }
+    if (key === "Escape") { e.preventDefault(); handle("clear"); return; }
+    if (key === "ArrowLeft") { e.preventDefault(); handle("left"); return; }
+    if (key === "ArrowRight") { e.preventDefault(); handle("right"); return; }
+    if (/^[0-9.]$/.test(key)) { e.preventDefault(); insert(key); return; }
+    if (key === "+") { e.preventDefault(); insert("+"); return; }
+    if (key === "-") { e.preventDefault(); insert("-"); return; }
+    if (key === "*") { e.preventDefault(); insert("×"); return; }
+    if (key === "/") { e.preventDefault(); insert("÷"); return; }
+    if (key === "^") { e.preventDefault(); insert("^"); return; }
+    if (key === "(" || key === ")") { e.preventDefault(); insert(key); return; }
+    if (key === "x" || key === "X") { e.preventDefault(); insert("x"); return; }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
