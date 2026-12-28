@@ -961,11 +961,28 @@ struct BrowserView: View {
     /// vertical space from the web view (which pushed the strip mid-window).
     /// Grows with the page-tab font so larger labels stay inside the strip.
     private var pageTabBarHeight: CGFloat {
-        max(44, CGFloat(appearance.browserTabFontSize) + 31)
+        max(50, CGFloat(appearance.browserTabFontSize) + 37)
     }
 
-    /// Pinned tabs and green saved-page tabs sit a little taller than the regular tabs.
+    /// Green saved-page tabs, and the strip that holds pinned tabs, sit a little taller.
     private var tallerPageTabExtra: CGFloat { 6 }
+
+    /// Vertical padding of blue page tabs, blue-row group chips, and Create New Tab.
+    private var regularPageTabPadding: CGFloat { 11 }
+
+    /// Vertical padding of green saved-page tabs and their group chips.
+    private var greenPageTabPadding: CGFloat { 14 }
+
+    /// Vertical padding for one page tab. Pinned tabs keep their own value.
+    private func pageTabVerticalPadding(for tab: BrowserTabItem) -> CGFloat {
+        if tab.isPinned { return 11 }
+        return tab.isLocal ? greenPageTabPadding : regularPageTabPadding
+    }
+
+    private func pageTabGroupPadding(for group: BrowserTabGroup) -> CGFloat {
+        let isLocal = localPageTabs.contains { $0.groupID == group.id }
+        return isLocal ? greenPageTabPadding : regularPageTabPadding
+    }
 
     private var regularPageTabBarHeight: CGFloat {
         regularPageTabs.contains(where: \.isPinned) ? pageTabBarHeight + tallerPageTabExtra : pageTabBarHeight
@@ -1048,7 +1065,8 @@ struct BrowserView: View {
             }
             .padding(.leading, FolderTabShape.defaultFlare + 6)
             .padding(.trailing, FolderTabShape.defaultFlare + 10)
-            .padding(.vertical, 8)
+            .frame(minHeight: 16)
+            .padding(.vertical, regularPageTabPadding)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1137,6 +1155,7 @@ struct BrowserView: View {
         let shape = FolderTabShape()
         let color = BrowserTabGroup.color(group.colorIndex)
         let memberCount = session.tabs.filter { $0.groupID == group.id }.count
+        let verticalPadding = pageTabGroupPadding(for: group)
         return Button {
             session.setTabGroupCollapsed(group.id, collapsed: !group.isCollapsed)
         } label: {
@@ -1158,7 +1177,8 @@ struct BrowserView: View {
             }
             .padding(.leading, FolderTabShape.defaultFlare + 6)
             .padding(.trailing, FolderTabShape.defaultFlare + 10)
-            .padding(.vertical, 8)
+            .frame(minHeight: 16)
+            .padding(.vertical, verticalPadding)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1286,6 +1306,7 @@ struct BrowserView: View {
             return outlineColor.opacity(0.82)
         }()
         let borderWidth: CGFloat = (selected || reorderTargeted) ? 2.25 : 1.5
+        let verticalPadding = pageTabVerticalPadding(for: tab)
 
         return HStack(spacing: 6) {
             Button {
@@ -1300,7 +1321,8 @@ struct BrowserView: View {
                             .accessibilityHidden(true)
                     }
                     if tab.isPinned {
-                        // Matches the height of a regular tab's title and close button.
+                        // The zero-width label wraps, which makes pinned tabs taller than
+                        // regular tabs. Keep it when changing the unpinned tab height.
                         ZStack {
                             Text("Ag")
                                 .font(appearance.browserTabFont)
@@ -1349,7 +1371,7 @@ struct BrowserView: View {
         }
         .padding(.leading, FolderTabShape.defaultFlare + 6)
         .padding(.trailing, FolderTabShape.defaultFlare + (tab.isPinned ? 8 : 12))
-        .padding(.vertical, (tab.isPinned || tab.isLocal) ? 11 : 8)
+        .padding(.vertical, verticalPadding)
         .background {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
