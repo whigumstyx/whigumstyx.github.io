@@ -36,6 +36,7 @@ struct AddressBookView: View {
 
     @State private var selectedList: SidebarList = .all
     @State private var selectedContactID: UUID?
+    @State private var revealedContactID: UUID?
     @State private var isEditing = false
     @State private var showAddSheet = false
     @State private var photoEditSession: ContactPhotoEditSession?
@@ -181,8 +182,14 @@ struct AddressBookView: View {
                 .background(detailCanvas)
         }
         .onAppear {
+            revealRequestedContact()
             ensureSelection()
             messagesStore.refresh()
+        }
+        .onChange(of: savedAddresses.contactToReveal) { _, _ in
+            DispatchQueue.main.async {
+                revealRequestedContact()
+            }
         }
         .onReceive(Timer.publish(every: 8, on: .main, in: .common).autoconnect()) { _ in
             messagesStore.refresh()
@@ -360,47 +367,60 @@ struct AddressBookView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(selection: $selectedContactID) {
-                    ForEach(sections, id: \.letter) { section in
-                        Section {
-                            ForEach(section.contacts) { contact in
-                                let active = selectedContactID == contact.id
-                                contactRow(contact, active: active)
-                                    .sidebarRowHover(cornerRadius: 8)
-                                    .tag(contact.id)
-                                    .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
-                                    .listRowSeparator(.hidden)
-                                    .listRowBackground(
-                                        ZStack {
-                                            // Kill the system opaque selection rectangle behind our blue pill.
-                                            Color.clear
-                                            SuppressListSelectionHighlight()
-                                                .frame(width: 0, height: 0)
-                                                .allowsHitTesting(false)
-                                                .accessibilityHidden(true)
-                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                .fill(active ? selectionAccent : Color.clear)
-                                                .padding(.horizontal, 4)
-                                                .padding(.vertical, 1)
-                                        }
-                                    )
+                ScrollViewReader { proxy in
+                    List(selection: $selectedContactID) {
+                        ForEach(sections, id: \.letter) { section in
+                            Section {
+                                ForEach(section.contacts) { contact in
+                                    let active = selectedContactID == contact.id
+                                    contactRow(contact, active: active)
+                                        .sidebarRowHover(cornerRadius: 8)
+                                        .tag(contact.id)
+                                        .id(contact.id)
+                                        .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
+                                        .listRowSeparator(.hidden)
+                                        .listRowBackground(
+                                            ZStack {
+                                                // Kill the system opaque selection rectangle behind our blue pill.
+                                                Color.clear
+                                                SuppressListSelectionHighlight()
+                                                    .frame(width: 0, height: 0)
+                                                    .allowsHitTesting(false)
+                                                    .accessibilityHidden(true)
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .fill(active ? selectionAccent : Color.clear)
+                                                    .padding(.horizontal, 4)
+                                                    .padding(.vertical, 1)
+                                            }
+                                        )
+                                }
+                            } header: {
+                                Text(section.letter)
+                                    .font(sectionIndexFont)
+                                    .foregroundStyle(.secondary)
+                                    .textCase(nil)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.top, 10)
+                                    .padding(.bottom, 2)
                             }
-                        } header: {
-                            Text(section.letter)
-                                .font(sectionIndexFont)
-                                .foregroundStyle(.secondary)
-                                .textCase(nil)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.top, 10)
-                                .padding(.bottom, 2)
+                            .listSectionSeparator(.hidden)
                         }
-                        .listSectionSeparator(.hidden)
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    // Avoid the system list selection wash; the row’s blue pill is the highlight.
+                    .tint(selectionAccent)
+                    .onAppear {
+                        if let id = revealedContactID {
+                            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
+                        }
+                    }
+                    .onChange(of: revealedContactID) { _, id in
+                        if let id {
+                            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
+                        }
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                // Avoid the system list selection wash; the row’s blue pill is the highlight.
-                .tint(selectionAccent)
             }
         }
     }
@@ -755,6 +775,17 @@ struct AddressBookView: View {
     }
 
     // MARK: - Actions
+
+    private func revealRequestedContact() {
+        guard let id = savedAddresses.contactToReveal else { return }
+        savedAddresses.contactToReveal = nil
+        guard savedAddresses.contacts.contains(where: { $0.id == id }) else { return }
+        selectedList = .all
+        selectedContactID = id
+        revealedContactID = id
+        isEditing = false
+        loadEditFields()
+    }
 
     private func ensureSelection() {
         if selectedContactID == nil {

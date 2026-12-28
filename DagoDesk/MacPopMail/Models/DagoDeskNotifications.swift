@@ -18,6 +18,8 @@ extension Notification.Name {
     /// Switch to the Map workspace. Optional `userInfo["address"]` string is geocoded by MapSessionController
     /// before or when this is posted (ContentView only flips the tab).
     static let dagoMailOpenMapAddress = Notification.Name("com.whigumstyx.MacPopMail.openMapAddress")
+    /// Switch to the Address Book and show the contact SavedAddressStore is holding.
+    static let dagoDeskOpenContact = Notification.Name("com.whigumstyx.MacPopMail.openContact")
     /// Switch to the Calendar workspace after importing an invite / `.ics` file.
     static let dagoMailOpenCalendar = Notification.Name("com.whigumstyx.MacPopMail.openCalendar")
     /// Switch to the PDF workspace after a PDF is opened from mail, the Browser, or a link.

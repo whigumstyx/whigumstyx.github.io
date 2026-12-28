@@ -356,6 +356,14 @@ final class SavedAddressStore: ObservableObject {
         didSet { persist() }
     }
 
+    /// Contact the Address Book should select the next time it is shown.
+    @Published var contactToReveal: UUID?
+
+    func revealInAddressBook(_ contactID: UUID) {
+        contactToReveal = contactID
+        NotificationCenter.default.post(name: .dagoDeskOpenContact, object: nil)
+    }
+
     /// Convenience: sorted emails (for callers that only need addresses).
     var addresses: [String] {
         Array(Set(contacts.flatMap(\.allEmails))).sorted()

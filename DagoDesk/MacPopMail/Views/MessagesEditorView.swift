@@ -141,6 +141,11 @@ struct MessagesEditorView: View {
             .font(appearance.rightSidebarFont())
             .scrollContentBackground(.hidden)
             .focused($draftFocused)
+            .onChange(of: store.draftFocusRequest) { _, _ in
+                DispatchQueue.main.async {
+                    draftFocused = true
+                }
+            }
             .overlay(alignment: .topLeading) {
                 if store.draft.isEmpty {
                     Text("Reply")

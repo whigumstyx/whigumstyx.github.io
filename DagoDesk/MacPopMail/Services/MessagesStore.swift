@@ -41,6 +41,8 @@ final class MessagesStore: ObservableObject {
     @Published private(set) var needsPrivacyAccess = false
     @Published private(set) var needsMessagesFolderAccess = false
     @Published var draft = ""
+    /// Changes when the reply editor should take the keyboard.
+    @Published private(set) var draftFocusRequest = 0
     @Published private(set) var attachments: [MessagesAttachment] = []
     @Published private(set) var isSending = false
 
@@ -144,6 +146,12 @@ final class MessagesStore: ObservableObject {
         } catch {
             status = error.localizedDescription
         }
+    }
+
+    /// Puts a message’s text in the reply box so it can be changed and sent again.
+    func editAndResend(_ bubble: MessageBubble) {
+        draft = bubble.text
+        draftFocusRequest += 1
     }
 
     func sendDraft() {

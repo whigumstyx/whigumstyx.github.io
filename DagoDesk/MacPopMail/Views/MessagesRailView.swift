@@ -195,9 +195,33 @@ struct MessagesRailView: View {
             .help("Back to conversations")
             .accessibilityLabel("Back to conversations")
 
+            let contact = contact(for: chat)
+            ContactAvatarView(
+                contact: contact,
+                emailFallback: contact?.email ?? "",
+                size: 32,
+                showsContactMenu: false,
+                allowsPhotoDrop: false
+            )
+            .environmentObject(savedAddresses)
+            .allowsHitTesting(false)
+            .overlay {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        threadContactMenu(chat)
+                    }
+                    .help("Right-click for contact information")
+            }
+
             Text(conversationTitle(chat))
                 .font(appearance.rightSidebarFont(weight: .semibold))
                 .lineLimit(1)
+                .contentShape(Rectangle())
+                .contextMenu {
+                    threadContactMenu(chat)
+                }
+                .help("Right-click for contact information")
                 .layoutPriority(1)
             threadSearchField
         }
@@ -307,6 +331,16 @@ struct MessagesRailView: View {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(bubble.isFromMe ? Color.accentColor : Color.primary.opacity(0.08))
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .contextMenu {
+                            Button("Edit and Resend") {
+                                store.editAndResend(bubble)
+                            }
+                            Button("Copy") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(bubble.text, forType: .string)
+                            }
+                        }
                 }
                 if !bubble.images.isEmpty {
                     MessageImageBoard(bubbleID: bubble.id, images: bubble.images)
@@ -434,6 +468,21 @@ extension MessagesRailView {
                     viewingContact = contact
                 }
             }
+        }
+    }
+
+    /// Right-click menu for the avatar and name at the top of a conversation.
+    @ViewBuilder
+    private func threadContactMenu(_ chat: MessageChat) -> some View {
+        if let contact = contact(for: chat) {
+            Button("Go to Contact Information") {
+                savedAddresses.revealInAddressBook(contact.id)
+            }
+        } else if contactHandle(for: chat) != nil {
+            conversationContactMenu(chat)
+        } else {
+            Button("No Contact Information") {}
+                .disabled(true)
         }
     }
 

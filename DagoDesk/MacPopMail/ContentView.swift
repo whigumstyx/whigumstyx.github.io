@@ -395,6 +395,14 @@ struct ContentView: View {
         workspaceSheets
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab), perform: handleOpenSettings)
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL), perform: handleOpenBrowserURL)
+            .onReceive(NotificationCenter.default.publisher(for: .dagoDeskOpenContact)) { _ in
+                searchTextByWorkspace[AppWorkspace.contacts.rawValue] = ""
+                if workspaceRaw == AppWorkspace.contacts.rawValue {
+                    searchText = ""
+                } else {
+                    workspace = .contacts
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenMapAddress)) { _ in
                 workspace = .map
             }
