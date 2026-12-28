@@ -22,6 +22,11 @@ final class DagoDeskAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let mayQuit = MainActor.assumeIsolated { OfficeClosePrompt.confirmQuit() }
+        return mayQuit ? .terminateNow : .terminateCancel
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         if let unreadBadgeObserver {
             NotificationCenter.default.removeObserver(unreadBadgeObserver)

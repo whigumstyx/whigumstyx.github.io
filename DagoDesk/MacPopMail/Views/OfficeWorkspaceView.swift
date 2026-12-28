@@ -858,6 +858,7 @@ final class OfficeSaveFolder: ObservableObject {
             relativeTo: nil,
             bookmarkDataIsStale: &stale
         ) else { return }
+        guard !Self.isTemporary(url) else { return }
         rememberFolder(url)
     }
 
@@ -879,6 +880,7 @@ final class OfficeSaveFolder: ObservableObject {
     }
 
     func rememberFile(_ url: URL) {
+        guard !Self.isTemporary(url) else { return }
         rememberFolder(url.deletingLastPathComponent())
     }
 
@@ -915,7 +917,7 @@ final class OfficeSaveFolder: ObservableObject {
     func saveURL(fileURL: URL?, suggestedName: String, documents: Bool = false) -> URL? {
         let preferred = documents ? (documentsFolderURL ?? folderURL) : folderURL
         guard let folder = preferred ?? fileURL?.deletingLastPathComponent() else { return nil }
-        if folderURL == nil {
+        if folderURL == nil, !Self.isTemporary(folder) {
             rememberFolder(folder)
         }
         if let fileURL, contains(fileURL, in: folder) {
@@ -924,9 +926,27 @@ final class OfficeSaveFolder: ObservableObject {
         return uniqueURL(folder: folder, name: suggestedName)
     }
 
+    /// Files copied out of mail or the web sit in the temporary folder, which macOS can empty.
+    nonisolated static func isTemporary(_ url: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let temp = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        let roots = [temp, "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"]
+        return roots.contains { root in
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            return path == root || path.hasPrefix(prefix)
+        }
+    }
+
+    /// Keeps `url` unless it is in the temporary folder. Then asks for a lasting folder and uses a new name there.
+    func lastingSaveURL(_ url: URL, suggestedName: String) -> URL? {
+        guard Self.isTemporary(url) else { return url }
+        guard let folder = chooseFolder(), !Self.isTemporary(folder) else { return nil }
+        return uniqueURL(folder: folder, name: suggestedName)
+    }
+
     func prepareSavePanel(_ panel: NSSavePanel, documents: Bool = false) {
         let folder = documents ? (documentsFolderURL ?? folderURL) : folderURL
-        if let folder {
+        if let folder, !Self.isTemporary(folder) {
             panel.directoryURL = folder
         }
     }
@@ -1234,6 +1254,93 @@ enum OfficeExport {
     }
 }
 
+/// A Word document, spreadsheet, or PDF that can be asked about its unsaved changes before it closes.
+@MainActor
+protocol OfficeClosableDocument: AnyObject {
+    var isDirty: Bool { get }
+    var statusIsError: Bool { get set }
+    var closePromptName: String { get }
+    var closeSaveError: String? { get }
+    var hasUnsavedChanges: Bool { get }
+    func prepareForClose()
+    func save()
+    func discardUnsavedChanges()
+}
+
+/// Asks whether to save a changed document before it closes.
+@MainActor
+enum OfficeClosePrompt {
+    private static var isAsking = false
+
+    /// Returns true when the document may close. Cancel, or a Save that does not finish, keeps it open.
+    static func confirmClose(_ document: OfficeClosableDocument, reveal: () -> Void = {}) -> Bool {
+        document.prepareForClose()
+        guard document.hasUnsavedChanges else { return true }
+        guard !isAsking else { return false }
+        isAsking = true
+        defer { isAsking = false }
+        reveal()
+
+        let name = document.closePromptName.isEmpty ? "Untitled" : document.closePromptName
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Do you want to save the changes you made to “\(name)”?"
+        alert.informativeText = "Your changes will be lost if you don’t save them."
+        alert.addButton(withTitle: "Save")
+        let dontSave = alert.addButton(withTitle: "Don’t Save")
+        dontSave.keyEquivalent = "d"
+        dontSave.keyEquivalentModifierMask = [.command]
+        dontSave.hasDestructiveAction = true
+        let cancel = alert.addButton(withTitle: "Cancel")
+        cancel.keyEquivalent = "\u{1b}"
+
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            let earlierError = document.statusIsError
+            let earlierMessage = document.closeSaveError
+            document.statusIsError = false
+            document.save()
+            if !document.isDirty { return true }
+            if !document.statusIsError, earlierError, document.closeSaveError == earlierMessage {
+                document.statusIsError = true
+                return false
+            }
+            if document.statusIsError {
+                let failure = NSAlert()
+                failure.alertStyle = .warning
+                failure.messageText = document.closeSaveError ?? "Could not save “\(name)”."
+                failure.informativeText = "The document is still open. Try Save As… to choose another place."
+                failure.addButton(withTitle: "OK")
+                failure.runModal()
+            }
+            return false
+        case .alertSecondButtonReturn:
+            document.discardUnsavedChanges()
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Before DagoDesk quits, asks about every open document that has unsaved changes.
+    static func confirmQuit() -> Bool {
+        let office = OfficeDocumentStore.shared
+        for tab in office.wordTabs {
+            guard let session = tab.word else { continue }
+            guard confirmClose(session, reveal: { office.selectWord(tab.id) }) else { return false }
+        }
+        for tab in office.sheetTabs {
+            guard let session = tab.sheet else { continue }
+            guard confirmClose(session, reveal: { office.selectSheet(tab.id) }) else { return false }
+        }
+        let pdfs = PDFTabStore.shared
+        for tab in pdfs.tabs {
+            guard confirmClose(tab.session, reveal: { pdfs.select(tab.id) }) else { return false }
+        }
+        return true
+    }
+}
+
 /// One open PDF and the session that holds it.
 struct PDFTab: Identifiable {
     let id: UUID
@@ -1261,10 +1368,14 @@ final class PDFTabStore: ObservableObject {
 
     func select(_ id: UUID) {
         guard tabs.contains(where: { $0.id == id }) else { return }
+        if id != selectedID {
+            active.prepareForClose()
+        }
         selectedID = id
     }
 
     func addBlank() {
+        active.prepareForClose()
         if active.document == nil {
             active.newBlankDocument()
             objectWillChange.send()
@@ -1278,6 +1389,7 @@ final class PDFTabStore: ObservableObject {
     }
 
     func open(url: URL) {
+        active.prepareForClose()
         if let existing = tabs.first(where: { $0.session.fileURL?.standardizedFileURL == url.standardizedFileURL }) {
             selectedID = existing.id
             return
@@ -1319,16 +1431,13 @@ final class PDFTabStore: ObservableObject {
     }
 
     func close(_ id: UUID) {
+        guard let closing = tabs.first(where: { $0.id == id })?.session else { return }
+        guard OfficeClosePrompt.confirmClose(closing, reveal: { select(id) }) else { return }
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-        let session = tabs[index].session
-        if session.isDirty {
-            session.save()
-            if session.isDirty { return }
-        }
         tabs.remove(at: index)
         if tabs.isEmpty {
-            let session = PDFViewerSession()
-            let tab = PDFTab(id: UUID(), session: session)
+            closing.forgetBookmark()
+            let tab = PDFTab(id: UUID(), session: PDFViewerSession())
             tabs = [tab]
             selectedID = tab.id
         } else if selectedID == id {
@@ -1415,6 +1524,7 @@ final class OfficeDocumentStore: ObservableObject {
             selectedSheetID = existing.id
             return
         }
+        activeSheet.commitFormula()
         if activeSheet.fileURL == nil && !activeSheet.isDirty {
             activeSheet.open(url: url)
             objectWillChange.send()
@@ -1462,26 +1572,24 @@ final class OfficeDocumentStore: ObservableObject {
     }
 
     func closeWord(_ id: UUID) {
-        guard let index = wordTabs.firstIndex(where: { $0.id == id }), let session = wordTabs[index].word else { return }
+        guard let session = wordTabs.first(where: { $0.id == id })?.word else { return }
+        guard OfficeClosePrompt.confirmClose(session, reveal: { selectWord(id) }) else { return }
+        guard let index = wordTabs.firstIndex(where: { $0.id == id }) else { return }
         session.stashText()
-        if session.isDirty {
-            session.save()
-            if session.isDirty { return }
-        }
         wordTabs.remove(at: index)
         if wordTabs.isEmpty {
-            addWord()
+            let tab = OfficeDocumentTab(id: UUID(), editor: .word, word: WordProcessorSession(), sheet: nil)
+            wordTabs = [tab]
+            selectedWordID = tab.id
         } else if selectedWordID == id {
             selectedWordID = wordTabs[min(index, wordTabs.count - 1)].id
         }
     }
 
     func closeSheet(_ id: UUID) {
-        guard let index = sheetTabs.firstIndex(where: { $0.id == id }), let session = sheetTabs[index].sheet else { return }
-        if session.isDirty {
-            session.save()
-            if session.isDirty { return }
-        }
+        guard let session = sheetTabs.first(where: { $0.id == id })?.sheet else { return }
+        guard OfficeClosePrompt.confirmClose(session, reveal: { selectSheet(id) }) else { return }
+        guard let index = sheetTabs.firstIndex(where: { $0.id == id }) else { return }
         sheetTabs.remove(at: index)
         if sheetTabs.isEmpty {
             addSheet()
@@ -1620,19 +1728,17 @@ struct DocumentTabBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if items.count > 1 {
-                Button {
-                    onClose(item.id)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Close tab")
+            Button {
+                onClose(item.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help("Close tab")
         }
         .padding(.leading, FolderTabShape.defaultFlare + 6)
         .padding(.trailing, FolderTabShape.defaultFlare + 10)

@@ -1181,10 +1181,8 @@ struct SpreadsheetView: View {
                 Button(clearTitle) { apply(nil) }
             }
             Divider()
+            // The binding applies a custom color itself, so selecting another cell does not edit it.
             ColorPicker("Custom", selection: selection, supportsOpacity: false)
-                .onChange(of: selection.wrappedValue) { _, color in
-                    apply(color)
-                }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: systemImage)
@@ -1282,7 +1280,7 @@ struct SpreadsheetCellStyle: Codable, Equatable {
 }
 
 @MainActor
-final class SpreadsheetSession: ObservableObject {
+final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     @Published var fileName = "Untitled"
     @Published var placedImages: [PlacedImageItem] = []
     @Published var selectedImageID: UUID?
@@ -1917,6 +1915,7 @@ final class SpreadsheetSession: ObservableObject {
 
     func clearCell() {
         commitFormula()
+        guard selectedAddresses().contains(where: { values[$0] != nil }) else { return }
         recordUndo()
         for address in selectedAddresses() {
             values.removeValue(forKey: address)
@@ -2004,12 +2003,14 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     func undo() {
+        commitFormula()
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(snapshot())
         restore(previous)
     }
 
     func redo() {
+        commitFormula()
         guard let next = redoStack.popLast() else { return }
         undoStack.append(snapshot())
         restore(next)
@@ -2173,11 +2174,7 @@ final class SpreadsheetSession: ObservableObject {
     }
 
     func newSheet() {
-        commitFormula()
-        if isDirty {
-            save()
-            if isDirty { return }
-        }
+        guard OfficeClosePrompt.confirmClose(self) else { return }
         stopAccessing()
         values = [:]
         styles = [:]
@@ -2282,9 +2279,21 @@ final class SpreadsheetSession: ObservableObject {
         return true
     }
 
-    func open(url: URL) {
+    var closePromptName: String { fileName }
+    var closeSaveError: String? { status }
+    var hasUnsavedChanges: Bool { isDirty }
+
+    /// Text still being typed in a cell or the formula bar counts as an edit.
+    func prepareForClose() {
         commitFormula()
-        if isDirty { save() }
+    }
+
+    func discardUnsavedChanges() {
+        isDirty = false
+    }
+
+    func open(url: URL) {
+        guard OfficeClosePrompt.confirmClose(self) else { return }
         stopAccessing()
         let accessed = url.startAccessingSecurityScopedResource()
         do {
@@ -2319,11 +2328,12 @@ final class SpreadsheetSession: ObservableObject {
         let writable: Set<String> = ["csv", "tsv", "tab", "dagosheet", "xlsx"]
         let existingWritable = fileURL.map { writable.contains($0.pathExtension.lowercased()) } ?? false
         let suggested = existingWritable ? (fileURL?.lastPathComponent ?? "Sheet.dagosheet") : sheetSaveName()
-        guard let url = OfficeSaveFolder.shared.saveURL(fileURL: existingWritable ? fileURL : nil, suggestedName: suggested, documents: true) else {
+        guard let chosen = OfficeSaveFolder.shared.saveURL(fileURL: existingWritable ? fileURL : nil, suggestedName: suggested, documents: true) else {
             guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
             save()
             return
         }
+        guard let url = OfficeSaveFolder.shared.lastingSaveURL(chosen, suggestedName: suggested) else { return }
         let destination = writable.contains(url.pathExtension.lowercased()) ? url : url.deletingPathExtension().appendingPathExtension("dagosheet")
         guard write(to: destination) else { return }
         adopt(destination)

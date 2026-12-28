@@ -953,7 +953,7 @@ private final class PDFDropProviderBox: @unchecked Sendable {
 }
 
 @MainActor
-final class PDFViewerSession: ObservableObject {
+final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     static var shared: PDFViewerSession { PDFTabStore.shared.active }
 
     @Published var document: PDFDocument?
@@ -1012,6 +1012,9 @@ final class PDFViewerSession: ObservableObject {
     private var thumbnailCache: [Int: NSImage] = [:]
     private var thumbnailCacheRevision = -1
     private let bookmarkKey = "dagomail.pdf.bookmark"
+    /// Form field values as they were when the PDF was opened or last saved.
+    private var savedFormValues: [String] = []
+    private var endingFormEdit = false
 
     var pageLabel: String {
         guard pageCount > 0 else { return "No PDF" }
@@ -1023,10 +1026,7 @@ final class PDFViewerSession: ObservableObject {
     var canDeletePage: Bool { document != nil && pageCount > 1 }
 
     func newBlankDocument() {
-        if isDirty {
-            save()
-            if isDirty { return }
-        }
+        guard OfficeClosePrompt.confirmClose(self) else { return }
         stopAccessing()
         appendedSources.removeAll()
         let document = PDFDocument()
@@ -1041,6 +1041,7 @@ final class PDFViewerSession: ObservableObject {
         pageRevision += 1
         thumbnailCache.removeAll()
         isDirty = false
+        savedFormValues = formValues()
         tool = .select
         pdfView?.document = document
         pdfView?.autoScales = true
@@ -1297,9 +1298,7 @@ final class PDFViewerSession: ObservableObject {
     }
 
     func open(url: URL) {
-        if isDirty {
-            save()
-        }
+        guard OfficeClosePrompt.confirmClose(self) else { return }
         stopAccessing()
         let accessed = url.startAccessingSecurityScopedResource()
         guard let loaded = PDFDocument(url: url) else {
@@ -1320,6 +1319,7 @@ final class PDFViewerSession: ObservableObject {
         pageRevision += 1
         thumbnailCache.removeAll()
         isDirty = false
+        savedFormValues = formValues()
         tool = .select
         placedImages = []
         selectedImageID = nil
@@ -1330,15 +1330,67 @@ final class PDFViewerSession: ObservableObject {
         refreshPageIndex()
     }
 
+    var closePromptName: String { fileName.isEmpty ? "Untitled PDF" : fileName }
+    var closeSaveError: String? { statusMessage }
+    var hasUnsavedChanges: Bool { document != nil && isDirty }
+
+    /// Finishes a form field still being edited and notices form values that changed.
+    func prepareForClose() {
+        guard document != nil else { return }
+        if let pdfView, let window = pdfView.window,
+           let responder = window.firstResponder as? NSView,
+           responder is NSTextView || responder is NSControl,
+           responder.isDescendant(of: pdfView) {
+            endingFormEdit = true
+            window.makeFirstResponder(nil)
+            endingFormEdit = false
+        }
+        if formValues() != savedFormValues {
+            savedFormValues = formValues()
+            markDirtyAndSave()
+        }
+    }
+
+    func discardUnsavedChanges() {
+        isDirty = false
+        savedFormValues = formValues()
+    }
+
+    /// Stops the next empty PDF workspace from reopening a PDF the user closed.
+    func forgetBookmark() {
+        UserDefaults.standard.removeObject(forKey: bookmarkKey)
+    }
+
+    private func formValues() -> [String] {
+        guard let document else { return [] }
+        var values: [String] = []
+        for index in 0..<document.pageCount {
+            guard let page = document.page(at: index) else { continue }
+            for annotation in page.annotations where annotation.type == "Widget" {
+                let text = annotation.widgetStringValue ?? ""
+                values.append("\(index):\(annotation.fieldName ?? ""):\(annotation.buttonWidgetState.rawValue):\(text)")
+            }
+        }
+        return values
+    }
+
+    /// Only a PDF that already has a lasting file saves itself after an edit.
+    private var canAutosave: Bool {
+        guard let fileURL, !OfficeSaveFolder.isTemporary(fileURL) else { return false }
+        guard let folder = OfficeSaveFolder.shared.folderURL else { return true }
+        return !OfficeSaveFolder.isTemporary(folder)
+    }
+
     func save() {
         guard let document else { return }
         let suggested = fileName.isEmpty ? "Document.pdf" : (fileName.lowercased().hasSuffix(".pdf") ? fileName : fileName + ".pdf")
-        guard let url = OfficeSaveFolder.shared.saveURL(fileURL: fileURL, suggestedName: suggested) else {
+        guard let chosen = OfficeSaveFolder.shared.saveURL(fileURL: fileURL, suggestedName: suggested) else {
             guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
             save()
             return
         }
-        write(document, to: url)
+        guard let url = OfficeSaveFolder.shared.lastingSaveURL(chosen, suggestedName: suggested) else { return }
+        guard write(document, to: url) else { return }
         if fileURL != url {
             stopAccessing()
             if url.startAccessingSecurityScopedResource() {
@@ -1420,7 +1472,7 @@ final class PDFViewerSession: ObservableObject {
         panel.canCreateDirectories = true
         OfficeSaveFolder.shared.prepareSavePanel(panel)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        write(document, to: url)
+        guard write(document, to: url) else { return }
         if fileURL != url {
             stopAccessing()
             if url.startAccessingSecurityScopedResource() {
@@ -1684,12 +1736,9 @@ final class PDFViewerSession: ObservableObject {
 
     /// Form fields edit in place. Mark the document edited when one of those fields finishes.
     func noteFormEdit(from object: Any?) {
-        guard let pdfView, let view = object as? NSView else { return }
+        guard !endingFormEdit, let pdfView, let view = object as? NSView else { return }
         guard view === pdfView || view.isDescendant(of: pdfView) else { return }
-        isDirty = true
-        if fileURL != nil {
-            save()
-        }
+        markDirtyAndSave()
     }
 
     func refreshPageIndex() {
@@ -1707,7 +1756,8 @@ final class PDFViewerSession: ObservableObject {
         return document?.page(at: pageIndex)
     }
 
-    private func write(_ document: PDFDocument, to url: URL) {
+    @discardableResult
+    private func write(_ document: PDFDocument, to url: URL) -> Bool {
         let alreadyHolding = accessedURL?.standardizedFileURL == url.standardizedFileURL
         let started = alreadyHolding ? false : url.startAccessingSecurityScopedResource()
         let target: PDFDocument
@@ -1731,11 +1781,13 @@ final class PDFViewerSession: ObservableObject {
                 pdfView?.document = document
             }
             isDirty = false
+            savedFormValues = formValues()
             setStatus("Saved \(url.lastPathComponent).", error: false)
         } else {
             isDirty = true
             setStatus("Could not save \(url.lastPathComponent).", error: true)
         }
+        return wrote
     }
 
     func insertImage() {
@@ -1782,7 +1834,7 @@ final class PDFViewerSession: ObservableObject {
 
     private func markDirtyAndSave() {
         isDirty = true
-        if fileURL != nil {
+        if canAutosave {
             save()
         }
     }

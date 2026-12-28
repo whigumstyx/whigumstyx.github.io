@@ -522,7 +522,7 @@ struct WordProcessorView: View {
 }
 
 @MainActor
-final class WordProcessorSession: ObservableObject {
+final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     @Published var fileName = "Untitled"
     @Published var placedImages: [PlacedImageItem] = []
     @Published var selectedImageID: UUID?
@@ -550,9 +550,33 @@ final class WordProcessorSession: ObservableObject {
 
     func stashText() {
         guard let textView else { return }
-        pendingText = textView.attributedString()
+        pendingText = NSAttributedString(attributedString: textView.attributedString())
         TextViewUndoCleanup.clear(textView, manager: textView.undoManager)
         self.textView = nil
+    }
+
+    /// Keeps the document text when its editor leaves the window.
+    func detach(_ view: NSTextView) {
+        guard textView === view else { return }
+        pendingText = NSAttributedString(attributedString: view.attributedString())
+        textView = nil
+    }
+
+    var closePromptName: String { fileName }
+    var closeSaveError: String? { status }
+
+    /// An untitled document with nothing in it has nothing to save.
+    var hasUnsavedChanges: Bool {
+        guard isDirty else { return false }
+        guard fileURL == nil else { return true }
+        let length = textView?.textStorage?.length ?? pendingText?.length ?? 0
+        return length > 0 || !placedImages.isEmpty || !notes.isEmpty
+    }
+
+    func prepareForClose() {}
+
+    func discardUnsavedChanges() {
+        isDirty = false
     }
 
     func attach(_ textView: NSTextView) {
@@ -594,10 +618,7 @@ final class WordProcessorSession: ObservableObject {
     }
 
     func newDocument() {
-        if isDirty {
-            save()
-            if isDirty { return }
-        }
+        guard OfficeClosePrompt.confirmClose(self) else { return }
         stopAccessing()
         applying = true
         pendingText = nil
@@ -646,7 +667,7 @@ final class WordProcessorSession: ObservableObject {
     }
 
     func open(url: URL) {
-        if isDirty { save() }
+        guard OfficeClosePrompt.confirmClose(self) else { return }
         stopAccessing()
         let accessed = url.startAccessingSecurityScopedResource()
         do {
@@ -679,11 +700,12 @@ final class WordProcessorSession: ObservableObject {
 
     func save() {
         let suggested = saveName()
-        guard let url = OfficeSaveFolder.shared.saveURL(fileURL: fileURL, suggestedName: suggested, documents: true) else {
+        guard let chosen = OfficeSaveFolder.shared.saveURL(fileURL: fileURL, suggestedName: suggested, documents: true) else {
             guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
             save()
             return
         }
+        guard let url = OfficeSaveFolder.shared.lastingSaveURL(chosen, suggestedName: suggested) else { return }
         guard write(to: url) else { return }
         adopt(url)
     }
@@ -1358,6 +1380,7 @@ private struct WordTextView: NSViewRepresentable {
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
         guard let textView = scroll.documentView as? NSTextView else { return }
+        coordinator.session.detach(textView)
         TextViewUndoCleanup.clear(textView, manager: coordinator.undoManager)
         textView.delegate = nil
         textView.undoManager?.removeAllActions(withTarget: textView)
@@ -1396,7 +1419,8 @@ private struct WordTextView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            Task { @MainActor in
+            let session = session
+            MainActor.assumeIsolated {
                 session.noteEdit()
             }
         }
