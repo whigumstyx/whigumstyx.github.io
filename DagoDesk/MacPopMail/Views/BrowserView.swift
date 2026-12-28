@@ -165,6 +165,11 @@ struct BrowserView: View {
             relatedSearchTask?.cancel()
             BrowserAddressBarMenu.shared.stop()
         }
+        .onChange(of: savedWebsites.siteSaveProgress == nil) { _, finished in
+            if finished, let status = savedWebsites.lastStatusMessage {
+                showPrivacyStatus(status)
+            }
+        }
         .onChange(of: session.selectedTabID) { _, _ in
             syncAddressFromActiveTab()
             let tabID = session.selectedTabID
@@ -279,7 +284,21 @@ struct BrowserView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let privacyStatus {
+            if let progress = savedWebsites.siteSaveProgress {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(progress)
+                        .font(.callout)
+                    Button("Stop") {
+                        savedWebsites.stopSavingEntireWebsite()
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(12)
+            } else if let privacyStatus {
                 Text(privacyStatus)
                     .font(.caption)
                     .padding(.horizontal, 12)
@@ -478,6 +497,14 @@ struct BrowserView: View {
         }
         .disabled(isActiveTabBlank)
 
+        Button("Save Entire Website…") {
+            savedWebsites.saveEntireWebsite(
+                title: session.activeTab?.displayTitle ?? activeBridge.pageTitle,
+                urlString: activePageURL
+            )
+        }
+        .disabled(!Self.canSaveEntireWebsite(activePageURL) || savedWebsites.siteSaveProgress != nil)
+
         if isCurrentPageFavorited {
             Button("Remove Current Page from Favorites", role: .destructive) {
                 if let existing = favorites.favorite(matchingURL: activePageURL) {
@@ -596,6 +623,10 @@ struct BrowserView: View {
                     )
                 }
             }
+            Button("Save Entire Website…") {
+                savedWebsites.saveEntireWebsite(title: favorite.displayTitle, urlString: favorite.urlString)
+            }
+            .disabled(!Self.canSaveEntireWebsite(favorite.urlString) || savedWebsites.siteSaveProgress != nil)
             Divider()
             Button("Remove from Favorites", role: .destructive) {
                 favorites.remove(id: favorite.id)
@@ -643,6 +674,13 @@ struct BrowserView: View {
                 ? (session.activeTab?.title ?? "")
                 : activeBridge.pageTitle
         )
+    }
+
+    private static func canSaveEntireWebsite(_ urlString: String) -> Bool {
+        guard !isBlankURL(urlString),
+              let scheme = URL(string: BrowserFavoritesStore.normalizedURLString(urlString))?.scheme?.lowercased()
+        else { return false }
+        return scheme == "http" || scheme == "https"
     }
 
     private func saveCurrentWebsiteToFolder() {
@@ -1363,6 +1401,12 @@ struct BrowserView: View {
         }
         .disabled(Self.isBlankURL(tab.urlString))
 
+        Button("Save Entire Website…") {
+            let urlString = tab.id == session.selectedTabID ? activePageURL : tab.urlString
+            savedWebsites.saveEntireWebsite(title: tab.displayTitle, urlString: urlString)
+        }
+        .disabled(!Self.canSaveEntireWebsite(tab.urlString) || savedWebsites.siteSaveProgress != nil)
+
         Button("Duplicate Tab") {
             session.duplicateTab(tab.id, select: true)
             syncAddressFromActiveTab()
@@ -1744,6 +1788,14 @@ struct BrowserView: View {
             }
             .disabled(isActiveTabBlank)
 
+            Button("Save Entire Website…") {
+                savedWebsites.saveEntireWebsite(
+                    title: session.activeTab?.displayTitle ?? activeBridge.pageTitle,
+                    urlString: activePageURL
+                )
+            }
+            .disabled(!Self.canSaveEntireWebsite(activePageURL) || savedWebsites.siteSaveProgress != nil)
+
             Button("Copy Address") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(activePageURL, forType: .string)
@@ -1917,6 +1969,14 @@ struct BrowserView: View {
                 saveCurrentWebsiteToFolder()
             }
             .disabled(isActiveTabBlank)
+
+            Button("Save Entire Website…") {
+                savedWebsites.saveEntireWebsite(
+                    title: session.activeTab?.displayTitle ?? activeBridge.pageTitle,
+                    urlString: activePageURL
+                )
+            }
+            .disabled(!Self.canSaveEntireWebsite(activePageURL) || savedWebsites.siteSaveProgress != nil)
 
             Divider()
             Button("Clear History…") {

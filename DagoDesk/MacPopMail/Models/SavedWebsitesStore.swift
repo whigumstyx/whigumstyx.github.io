@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import WebKit
 
 enum SavedWebsiteFormat: String, CaseIterable, Identifiable {
     case webArchive = "webArchive"
@@ -169,6 +170,9 @@ final class SavedWebsitesStore: ObservableObject {
 
     @Published private(set) var folderDisplayPath: String = ""
     @Published var lastStatusMessage: String?
+    /// Progress text while a whole website is being saved.
+    @Published private(set) var siteSaveProgress: String?
+    private var siteMirror: WebsiteMirror?
 
     private var folderBookmark: Data? {
         didSet {
@@ -506,6 +510,108 @@ final class SavedWebsitesStore: ObservableObject {
             lastStatusMessage = "Download failed: \(error.localizedDescription)"
             return nil
         }
+    }
+
+    /// Copies the pages linked on the same website into one saved folder.
+    func saveEntireWebsite(title: String, urlString: String) {
+        guard siteSaveProgress == nil else { return }
+        let normalized = BrowserFavoritesStore.normalizedURLString(urlString)
+        guard let url = URL(string: normalized), url.scheme == "http" || url.scheme == "https",
+              let host = url.host else {
+            lastStatusMessage = "Not a valid website URL."
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "Save the entire website \(host)?"
+        alert.informativeText = "DagoDesk copies this page and the other pages linked on the same website, along with their images and styles. Up to \(WebsiteMirror.pageLimit) pages are saved. You can stop at any time and keep what was saved."
+        alert.addButton(withTitle: "Save Website")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        if !hasSaveFolder {
+            guard chooseSaveFolder() else {
+                lastStatusMessage = "Choose a save folder in Settings → Saved websites."
+                return
+            }
+        }
+
+        siteSaveProgress = "Saving website…"
+        Task {
+            defer {
+                siteMirror = nil
+                siteSaveProgress = nil
+            }
+            let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+            do {
+                let mirror = try WebsiteMirror(cookies: cookies) { message in
+                    Task { @MainActor in
+                        let store = SavedWebsitesStore.shared
+                        if store.siteSaveProgress != nil { store.siteSaveProgress = message }
+                    }
+                }
+                siteMirror = mirror
+                let result = try await Task.detached(priority: .userInitiated) {
+                    try await mirror.run(from: url)
+                }.value
+                defer { try? FileManager.default.removeItem(at: result.folder) }
+                installSite(result, title: title, urlString: normalized, host: host)
+            } catch {
+                lastStatusMessage = "Save failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func stopSavingEntireWebsite() {
+        siteMirror?.stop()
+        if siteSaveProgress != nil { siteSaveProgress = "Finishing saved website…" }
+    }
+
+    private func installSite(_ result: WebsiteMirror.Result, title: String, urlString: String, host: String) {
+        guard let root = resolvedFolderURL(accessing: true) else {
+            lastStatusMessage = "Could not open the save folder."
+            return
+        }
+        defer { root.stopAccessingSecurityScopedResource() }
+
+        let displayTitle = "\(Self.preferredTitle(title, urlString: urlString)) (Entire Website)"
+        let folderName = uniqueFolderName(
+            base: Self.sanitizedFileBaseName(title: "\(host)-site", urlString: urlString),
+            in: root
+        )
+        let siteFolder = root.appendingPathComponent(folderName, isDirectory: true)
+        let meta: [String: String] = [
+            "title": displayTitle,
+            "url": urlString,
+            "format": SavedWebsiteFormat.html.rawValue,
+            "pages": String(result.pageCount)
+        ]
+        if let metaData = try? JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted]) {
+            try? metaData.write(to: result.folder.appendingPathComponent("info.json"), options: .atomic)
+        }
+        do {
+            try FileManager.default.moveItem(at: result.folder, to: siteFolder)
+        } catch {
+            lastStatusMessage = "Save failed: \(error.localizedDescription)"
+            return
+        }
+
+        let record = SavedWebsiteRecord(
+            title: displayTitle,
+            urlString: urlString,
+            folderName: folderName,
+            fileName: SavedWebsiteFormat.html.pageFileName,
+            format: .html
+        )
+        records.insert(record, at: 0)
+        let pages = result.pageCount == 1 ? "1 page" : "\(result.pageCount) pages"
+        var message = "Saved \(pages) from \(host)."
+        if result.stopped {
+            message += " Stopped early."
+        } else if result.reachedLimit {
+            message += " Reached the save limit."
+        }
+        lastStatusMessage = message
     }
 
     private func pageDirectoryURL(for record: SavedWebsiteRecord, in root: URL) -> URL? {
