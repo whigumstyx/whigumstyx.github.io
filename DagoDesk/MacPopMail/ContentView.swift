@@ -597,6 +597,7 @@ struct ContentView: View {
                     .fill(appearance.themeTemplate.hairline)
                     .frame(height: 1)
             }
+            .lineShadow()
 
             HStack(spacing: 0) {
                 workspaceCanvas
@@ -776,6 +777,7 @@ struct ContentView: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+        .lineShadow()
     }
 
     /// Unread Inbox messages (Email workspace tab badge + Dock badge).

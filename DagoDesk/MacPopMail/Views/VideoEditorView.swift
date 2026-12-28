@@ -34,13 +34,14 @@ struct VideoEditorView: View {
                 VStack(spacing: 0) {
                     previewPane
                         .frame(minHeight: 180)
-                    Divider().overlay(appearance.themeTemplate.hairline)
+                    Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
                     transportBar
-                    Divider().overlay(appearance.themeTemplate.hairline)
+                    Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
                     timelinePane
                         .frame(minHeight: 220)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .innerLineShadow(.right, inset: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -112,6 +113,7 @@ struct VideoEditorView: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+        .lineShadow()
     }
 
     private var projectBin: some View {
@@ -127,7 +129,7 @@ struct VideoEditorView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
 
             if session.bin.isEmpty {
                 VStack(spacing: 10) {

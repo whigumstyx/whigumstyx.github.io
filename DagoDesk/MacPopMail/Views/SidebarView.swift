@@ -127,6 +127,7 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity, alignment: .center)
         .background(appearance.sidebarBackground)
         .overlay(alignment: .bottom) { Divider() }
+        .lineShadow()
     }
 
     /// Flattened visible custom folders — avoids recursive `some View` opaque types.

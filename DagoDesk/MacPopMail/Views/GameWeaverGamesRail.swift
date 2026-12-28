@@ -103,6 +103,7 @@ struct GameWeaverGamesRail: View {
 
             Divider()
                 .overlay(isTron ? ForecastPalette.line : Color(nsColor: .separatorColor))
+                .lineShadow()
 
             gamesScroll
         }

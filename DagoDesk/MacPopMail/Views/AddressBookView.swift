@@ -353,7 +353,7 @@ struct AddressBookView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
 
-            Divider()
+            Divider().lineShadow()
 
             if filteredContacts.isEmpty {
                 ContentUnavailableView(
@@ -907,7 +907,7 @@ private struct ContactMessageDialogView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
 
-            Divider()
+            Divider().lineShadow()
 
             if store.selectedChat == nil {
                 Text("That Messages conversation is not available right now.")

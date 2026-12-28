@@ -77,7 +77,7 @@ struct ContactCardView: View {
                 Spacer(minLength: 0)
             }
 
-            Divider()
+            Divider().lineShadow()
 
             ScrollView {
                 ContactInfoFieldsView(
@@ -89,7 +89,7 @@ struct ContactCardView: View {
             }
             .frame(maxHeight: 420)
 
-            Divider()
+            Divider().lineShadow()
 
             HStack {
                 if contact == nil {

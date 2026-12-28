@@ -102,6 +102,7 @@ struct WebsiteWorkspaceView: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+        .lineShadow()
     }
 }
 

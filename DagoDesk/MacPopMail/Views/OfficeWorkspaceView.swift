@@ -286,7 +286,8 @@ struct OfficeWorkspaceView: View {
                 maxWidth: 560,
                 growsWithPositiveTranslation: false,
                 hairline: appearance.themeTemplate.hairline,
-                helpText: "Drag to resize file search"
+                helpText: "Drag to resize file search",
+                castsShadow: false
             )
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
@@ -329,7 +330,7 @@ struct OfficeWorkspaceView: View {
                     .lineLimit(1)
                     .padding(.horizontal, 10)
 
-                Divider().padding(.top, 6)
+                Divider().lineShadow().padding(.top, 6)
 
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {

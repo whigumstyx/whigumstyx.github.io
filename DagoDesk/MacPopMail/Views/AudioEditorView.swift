@@ -17,7 +17,7 @@ struct AudioEditorView: View {
         VStack(spacing: 0) {
             chromeBar
             transportBar
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             if session.tracks.isEmpty {
                 emptyState
             } else {
@@ -89,6 +89,7 @@ struct AudioEditorView: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+        .lineShadow()
     }
 
     private static let audioFileEntries = [
@@ -370,6 +371,7 @@ struct AudioEditorView: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+        .lineShadow()
     }
 
     private func trackRow(_ track: AudioTrack) -> some View {
@@ -577,6 +579,7 @@ private struct AudioTrackRow: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(width: 1)
         }
+        .lineShadow(.right)
     }
 
     private var waveform: some View {

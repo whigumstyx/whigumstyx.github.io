@@ -36,7 +36,7 @@ struct MessageDetailView: View {
                         .padding(.bottom, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Divider()
+                    Divider().lineShadow()
 
                     if message.hasHTML, let html = message.htmlBody {
                         HTMLMailView(
@@ -77,6 +77,7 @@ struct MessageDetailView: View {
                         .frame(minHeight: 56)
                         .background(appearance.themeTemplate.listBackground.opacity(0.92))
                         .overlay(alignment: .top) { Divider() }
+                        .innerLineShadow()
                     }
                 }
                 // Reply / Flag / Trash live on the main customizable toolbar only (no duplicates).
@@ -143,6 +144,7 @@ struct MessageDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.92))
         .overlay(alignment: .bottom) { Divider() }
+        .lineShadow()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("This message is from a mailing list")
     }

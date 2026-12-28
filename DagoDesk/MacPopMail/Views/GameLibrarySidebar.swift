@@ -426,6 +426,7 @@ struct GameLibrarySidebar: View {
             }
 
             Divider()
+                .lineShadow()
                 .padding(.top, 8)
 
             if visibleGames.isEmpty {
@@ -471,6 +472,7 @@ struct GameLibrarySidebar: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(width: 1)
         }
+        .lineShadow(.right)
     }
 
     private var listStatus: String? {

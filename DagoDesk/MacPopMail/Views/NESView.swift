@@ -126,6 +126,7 @@ struct NESView: View {
                     .fill(appearance.themeTemplate.hairline)
                     .frame(height: 1)
             }
+            .lineShadow()
 
             }
 
@@ -270,6 +271,7 @@ struct NESView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .help("Upload a Nintendo ROM, or drop one onto this area")
+        .lineShadow()
     }
 }
 

@@ -230,14 +230,14 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            Divider().lineShadow()
             HStack(spacing: 0) {
                 settingsTabList
                     .frame(width: 196)
                     .frame(maxHeight: .infinity)
                     .background(Color(nsColor: .controlBackgroundColor))
 
-                Divider()
+                Divider().lineShadow(.right)
 
                 VStack(spacing: 0) {
                     ScrollView {
@@ -248,7 +248,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     if showsAccountFooter {
-                        Divider()
+                        Divider().lineShadow()
                         settingsAccountFooter
                             .padding(.horizontal, 20)
                             .padding(.vertical, 12)
@@ -648,7 +648,7 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if authMethod == .password {
-                Divider().padding(.vertical, 4)
+                Divider().lineShadow().padding(.vertical, 4)
 
                 Text("Yahoo Mail (app password)")
                     .font(.subheadline.weight(.semibold))
@@ -672,7 +672,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Divider().padding(.vertical, 4)
+                Divider().lineShadow().padding(.vertical, 4)
 
                 Text("Proton Mail")
                     .font(.subheadline.weight(.semibold))
@@ -1055,7 +1055,7 @@ struct SettingsView: View {
                 }
             }
 
-            Divider().padding(.vertical, 4)
+            Divider().lineShadow().padding(.vertical, 4)
 
             Text("New calendar")
                 .font(.subheadline.weight(.semibold))

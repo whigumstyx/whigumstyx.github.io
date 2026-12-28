@@ -189,7 +189,7 @@ struct MailComposeView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
-            Divider()
+            Divider().lineShadow()
 
             VStack(alignment: .leading, spacing: 0) {
                 RecipientAddressField(
@@ -198,16 +198,16 @@ struct MailComposeView: View {
                     addressBook: savedAddresses,
                     font: appearance.bodyFont
                 )
-                Divider().padding(.leading, 72)
+                Divider().lineShadow().padding(.leading, 72)
                 composeField(label: "Subject", text: $subjectText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Divider()
+            Divider().lineShadow()
 
             if showsSignaturePicker {
                 signaturePickerBar
-                Divider()
+                Divider().lineShadow()
             }
 
             ComposeFormatBar(
@@ -217,7 +217,7 @@ struct MailComposeView: View {
                     _ = appendAttachment(attachment)
                 }
             )
-            Divider()
+            Divider().lineShadow()
 
             if let quotedSource {
                 // Reply/forward: fixed compose height (drag separator) + flexible original pane
@@ -453,6 +453,7 @@ struct MailComposeView: View {
                 .fill(Color(nsColor: .separatorColor))
                 .frame(height: 1)
                 .frame(maxWidth: .infinity)
+                .lineShadow()
             Color.clear
                 .contentShape(Rectangle())
                 .onHover { hovering in
@@ -482,6 +483,7 @@ struct MailComposeView: View {
         }
         .frame(maxWidth: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .zIndex(1)
     }
 
     private func originalMessagePane(_ message: MailMessage) -> some View {
@@ -530,7 +532,7 @@ struct MailComposeView: View {
             .padding(.top, 12)
             .padding(.bottom, 10)
 
-            Divider()
+            Divider().lineShadow()
 
             Group {
                 if message.hasHTML, let html = message.htmlBody {

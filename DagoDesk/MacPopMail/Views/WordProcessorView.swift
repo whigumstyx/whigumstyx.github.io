@@ -21,11 +21,11 @@ struct WordProcessorView: View {
     var body: some View {
         VStack(spacing: 0) {
             fileBar
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             OfficeSaveArea(usesDocumentsFolder: true, save: { session.save() }, saveAs: { session.saveAs() })
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             formatBar
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             ZStack {
                 Color(white: 0.90)
                 ZStack {
@@ -188,7 +188,7 @@ struct WordProcessorView: View {
     private var formatBar: some View {
         VStack(alignment: .leading, spacing: 0) {
             standardToolRow
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             formatToolRow
         }
         .background(appearance.themeTemplate.chromeBackground)

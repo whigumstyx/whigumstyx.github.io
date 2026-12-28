@@ -1657,7 +1657,7 @@ struct BrowserView: View {
             }
             .padding(14)
 
-            Divider()
+            Divider().lineShadow()
 
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: trackingProtectionOn ? "checkmark.shield.fill" : "shield")
@@ -1684,7 +1684,7 @@ struct BrowserView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.accentColor.opacity(0.12))
 
-            Divider()
+            Divider().lineShadow()
 
             Toggle(isOn: $trackingProtectionOn) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1713,7 +1713,7 @@ struct BrowserView: View {
                 }
             }
 
-            Divider()
+            Divider().lineShadow()
 
             VStack(spacing: 0) {
                 Button {
@@ -1734,7 +1734,7 @@ struct BrowserView: View {
                 .buttonStyle(.plain)
                 .disabled(currentPageHost == nil)
 
-                Divider().padding(.leading, 14)
+                Divider().lineShadow().padding(.leading, 14)
 
                 Button {
                     showSiteSecurityPopover = false
@@ -2040,7 +2040,8 @@ struct BrowserView: View {
                     maxWidth: ColumnLayoutStorage.savedWebsitesMax,
                     growsWithPositiveTranslation: false,
                     hairline: appearance.themeTemplate.hairline,
-                    helpText: "Drag to resize saved websites"
+                    helpText: "Drag to resize saved websites",
+                    castsShadow: false
                 )
 
                 VStack(alignment: .leading, spacing: 0) {
@@ -2067,7 +2068,7 @@ struct BrowserView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
 
-                    Divider().overlay(appearance.themeTemplate.hairline)
+                    Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
 
                     Picker(
                         "Sort",
@@ -2109,7 +2110,7 @@ struct BrowserView: View {
                     }
 
                     if let status = savedWebsites.lastStatusMessage {
-                        Divider().overlay(appearance.themeTemplate.hairline)
+                        Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
                         Text(status)
                             .font(appearance.rightSidebarFont(delta: -1))
                             .foregroundStyle(.secondary)

@@ -48,6 +48,7 @@ struct CalculatorView: View {
                     .fill(appearance.themeTemplate.hairline)
                     .frame(height: 1)
             }
+            .lineShadow()
 
             CalculatorWebView(bridge: bridge, isActive: isWorkspaceVisible)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

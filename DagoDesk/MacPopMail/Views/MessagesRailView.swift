@@ -35,7 +35,7 @@ struct MessagesRailView: View {
             VStack(spacing: 0) {
                 if let chat = store.selectedChat {
                     threadHeader(chat)
-                    Divider()
+                    Divider().lineShadow()
                     threadList
                     editorResizeHandle
                     MessagesEditorView(store: store, height: editorHeight)
@@ -150,6 +150,7 @@ struct MessagesRailView: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
                 .frame(maxWidth: .infinity)
+                .lineShadow()
             Color.clear
                 .contentShape(Rectangle())
                 .onHover { hovering in
@@ -177,6 +178,7 @@ struct MessagesRailView: View {
         }
         .frame(height: 8)
         .frame(maxWidth: .infinity)
+        .zIndex(1)
     }
 
     private func threadHeader(_ chat: MessageChat) -> some View {

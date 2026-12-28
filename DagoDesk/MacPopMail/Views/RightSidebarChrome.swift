@@ -97,6 +97,63 @@ extension View {
     }
 }
 
+enum LineShadowDirection {
+    case down
+    case right
+}
+
+/// Soft shadow that falls away from a divider line, matching the right columns’ shadow.
+struct LineShadow: View {
+    static let depth: CGFloat = 7
+    var direction: LineShadowDirection = .down
+
+    var body: some View {
+        let gradient = LinearGradient(
+            stops: [
+                .init(color: Color.black.opacity(0.26), location: 0),
+                .init(color: Color.black.opacity(0.14), location: 0.3),
+                .init(color: Color.black.opacity(0.05), location: 0.65),
+                .init(color: Color.black.opacity(0), location: 1)
+            ],
+            startPoint: direction == .down ? .top : .leading,
+            endPoint: direction == .down ? .bottom : .trailing
+        )
+        Group {
+            if direction == .down {
+                gradient.frame(height: Self.depth)
+            } else {
+                gradient.frame(width: Self.depth)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Casts a shadow past the bottom or trailing edge of this view.
+    func lineShadow(_ direction: LineShadowDirection = .down, enabled: Bool = true) -> some View {
+        overlay(alignment: direction == .down ? .bottom : .trailing) {
+            if enabled {
+                LineShadow(direction: direction)
+                    .offset(
+                        x: direction == .right ? LineShadow.depth : 0,
+                        y: direction == .down ? LineShadow.depth : 0
+                    )
+            }
+        }
+        .zIndex(enabled ? 1 : 0)
+    }
+
+    /// Draws the shadow inside this view, starting at its top or leading edge.
+    func innerLineShadow(_ direction: LineShadowDirection = .down, inset: CGFloat = 1) -> some View {
+        overlay(alignment: direction == .down ? .top : .leading) {
+            LineShadow(direction: direction)
+                .padding(direction == .down ? .top : .leading, inset)
+        }
+    }
+}
+
 /// Stored names for the right-hand sidebar bars.
 enum RightSidebarTitles {
     static let savedKey = "dagomail.savedWebsitesBarTitle"
@@ -544,6 +601,7 @@ struct RightSidebarFontControls: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+        .innerLineShadow()
     }
 }
 

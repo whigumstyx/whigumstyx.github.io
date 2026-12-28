@@ -13,6 +13,7 @@ struct ColumnResizeHandle: View {
     var helpText: String = "Drag to resize"
     /// Width of the drag strip. The drawn line stays one point wide.
     var hitWidth: CGFloat = 5
+    var castsShadow: Bool = true
 
     @State private var dragOrigin: CGFloat?
 
@@ -20,6 +21,7 @@ struct ColumnResizeHandle: View {
         Rectangle()
             .fill(hairline)
             .frame(width: 1)
+            .lineShadow(.right, enabled: castsShadow)
             .frame(width: max(hitWidth, 5))
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
@@ -48,6 +50,7 @@ struct ColumnResizeHandle: View {
             }
             .help(helpText)
             .accessibilityLabel(helpText)
+            .zIndex(castsShadow ? 1 : 0)
     }
 }
 

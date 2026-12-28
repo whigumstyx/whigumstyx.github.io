@@ -32,16 +32,16 @@ struct SpreadsheetView: View {
     var body: some View {
         VStack(spacing: 0) {
             fileBar
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             OfficeSaveArea(usesDocumentsFolder: true, save: { session.save() }, saveAs: { session.saveAs() })
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             toolBar
             if showFind {
                 findBar
             }
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             formulaBar
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             ZStack(alignment: .topLeading) {
                 Color(white: 0.90)
                 ZStack(alignment: .topLeading) {
@@ -71,7 +71,7 @@ struct SpreadsheetView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(8)
             }
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             sheetTabBar
         }
         .opacity(isWorkspaceVisible ? 1 : 1)
@@ -437,7 +437,7 @@ struct SpreadsheetView: View {
     private var toolBar: some View {
         VStack(alignment: .leading, spacing: 0) {
             standardToolRow
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             formatToolRow
         }
         .background(appearance.themeTemplate.chromeBackground)

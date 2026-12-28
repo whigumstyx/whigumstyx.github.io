@@ -66,6 +66,7 @@ struct MailTopToolbar: View {
                 .fill(hairline)
                 .frame(height: 1)
         }
+        .lineShadow()
         .foregroundStyle(iconTint)
     }
 

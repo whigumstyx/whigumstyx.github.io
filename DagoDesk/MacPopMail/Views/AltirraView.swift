@@ -117,6 +117,7 @@ struct AltirraView: View {
                     .fill(appearance.themeTemplate.hairline)
                     .frame(height: 1)
             }
+            .lineShadow()
 
             }
 
@@ -240,6 +241,7 @@ struct AltirraView: View {
             session.openDroppedProviders(providers)
         }
         .help("Upload a ROM, or drop one onto this area")
+        .lineShadow()
     }
 
     private func dropHighlight(_ text: String) -> some View {

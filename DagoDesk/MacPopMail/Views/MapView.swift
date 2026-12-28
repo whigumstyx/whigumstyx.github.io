@@ -87,6 +87,7 @@ struct MapWorkspaceView: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+        .lineShadow()
     }
 
     private func goToSearch() {

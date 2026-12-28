@@ -108,15 +108,15 @@ struct PDFViewerPane: View {
     var body: some View {
         VStack(spacing: 0) {
             chromeBar
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             OfficeSaveArea(
                 canSave: session.document != nil,
                 save: { session.save() },
                 saveAs: { session.saveAs() }
             )
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             toolBar
-            Divider().overlay(appearance.themeTemplate.hairline)
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             HStack(spacing: 0) {
                 pageSidebar
                 if pageSidebarExpanded {
@@ -133,7 +133,7 @@ struct PDFViewerPane: View {
                     )
                     .zIndex(2)
                 } else {
-                    Divider().overlay(appearance.themeTemplate.hairline)
+                    Divider().overlay(appearance.themeTemplate.hairline).lineShadow(.right)
                 }
                 ZStack {
                     if session.document == nil {

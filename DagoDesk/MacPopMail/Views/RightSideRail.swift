@@ -147,7 +147,8 @@ struct RightSideRail: View {
                 maxWidth: ColumnLayoutStorage.rightRailMax,
                 growsWithPositiveTranslation: false,
                 hairline: leadingHairline,
-                helpText: "Drag to resize Weather, Games, and Messages"
+                helpText: "Drag to resize Weather, Games, and Messages",
+                castsShadow: false
             )
 
             VStack(alignment: .leading, spacing: 0) {
@@ -186,6 +187,7 @@ struct RightSideRail: View {
 
                 Divider()
                     .overlay(isTron ? ForecastPalette.line : Color(nsColor: .separatorColor))
+                    .lineShadow()
 
                 Group {
                     switch selectedTab {

@@ -229,6 +229,7 @@ struct CalendarView: View {
             .fill(appearance.themeTemplate.hairline)
             .frame(width: 1)
             .frame(maxHeight: .infinity)
+            .lineShadow(.right)
     }
 
     /// Horizontal rule between stacked calendar panes (fixed 1pt — never grows).
@@ -238,6 +239,7 @@ struct CalendarView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 1)
             .fixedSize(horizontal: false, vertical: true)
+            .lineShadow()
     }
 
     // MARK: - Sidebar (mini calendar stays at bottom)

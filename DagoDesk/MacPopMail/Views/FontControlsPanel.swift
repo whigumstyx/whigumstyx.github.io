@@ -131,6 +131,7 @@ struct FontControlsPanel: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(height: 1)
         }
+        .innerLineShadow()
         .animation(.easeInOut(duration: 0.18), value: fontControlsExpanded)
     }
 

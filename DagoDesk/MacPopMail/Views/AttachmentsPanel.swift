@@ -46,6 +46,7 @@ struct AttachmentsPanel: View {
         .overlay(alignment: .top) {
             Divider()
         }
+        .innerLineShadow()
     }
 
     private func attachmentChip(_ attachment: MailAttachment) -> some View {
@@ -188,7 +189,7 @@ struct AttachmentsSheet: View {
             }
             .padding()
 
-            Divider()
+            Divider().lineShadow()
 
             if attachments.isEmpty {
                 ContentUnavailableView(
