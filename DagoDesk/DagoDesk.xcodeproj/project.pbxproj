@@ -91,6 +91,7 @@
 		2C2A683A04E04111AF31E6D6 /* ImmediateTabClick.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */; };
 		E7A1C0D2B3F4456A9C8D7E62 /* EmulatorGamepad.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */; };
 		2C2A683A04E04111AF31E6D7 /* PDFViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC57 /* PDFViewerView.swift */; };
+		B0C5E1A7D2F44A6B8C9D0E22 /* PDFBoxEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0C5E1A7D2F44A6B8C9D0E21 /* PDFBoxEditor.swift */; };
 		2C2A683A04E04111AF31E6D8 /* StockQuoteService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC58 /* StockQuoteService.swift */; };
 		2C2A683A04E04111AF31E6D9 /* StocksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */; };
 		2C2A683A04E04111AF31E6DE /* OfficeWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */; };
@@ -196,6 +197,7 @@
 		A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmediateTabClick.swift; sourceTree = "<group>"; };
 		E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorGamepad.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC57 /* PDFViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFViewerView.swift; sourceTree = "<group>"; };
+		B0C5E1A7D2F44A6B8C9D0E21 /* PDFBoxEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFBoxEditor.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC58 /* StockQuoteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockQuoteService.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StocksView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeWorkspaceView.swift; sourceTree = "<group>"; };
@@ -379,6 +381,7 @@
 				A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */,
 				E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */,
 				A2B3C4D5E6F74899AABBCC57 /* PDFViewerView.swift */,
+				B0C5E1A7D2F44A6B8C9D0E21 /* PDFBoxEditor.swift */,
 				A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */,
 				A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */,
 				A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */,
@@ -572,6 +575,7 @@
 				2C2A683A04E04111AF31E6D6 /* ImmediateTabClick.swift in Sources */,
 				E7A1C0D2B3F4456A9C8D7E62 /* EmulatorGamepad.swift in Sources */,
 				2C2A683A04E04111AF31E6D7 /* PDFViewerView.swift in Sources */,
+				B0C5E1A7D2F44A6B8C9D0E22 /* PDFBoxEditor.swift in Sources */,
 				2C2A683A04E04111AF31E6D8 /* StockQuoteService.swift in Sources */,
 				2C2A683A04E04111AF31E6D9 /* StocksView.swift in Sources */,
 				2C2A683A04E04111AF31E6DE /* OfficeWorkspaceView.swift in Sources */,

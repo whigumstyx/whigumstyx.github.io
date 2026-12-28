@@ -70,9 +70,6 @@ struct PDFViewerPane: View {
     @AppStorage(ColumnLayoutStorage.pdfPagesWidthKey) private var pageSidebarWidthStorage = ColumnLayoutStorage.pdfPagesDefault
     @AppStorage("dagomail.pdf.pageSidebarExpanded") private var pageSidebarExpanded = true
     @State private var dropTargeted = false
-    @State private var pendingText = ""
-    @State private var showTextSheet = false
-    @State private var showNoteComposer = false
     @State private var confirmDeletePage = false
     @State private var pendingDeleteIndex: Int?
     @State private var pageDropTarget: Int?
@@ -121,7 +118,7 @@ struct PDFViewerPane: View {
             PDFPageDeleteMonitor.install()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailPDFDeletePage)) { _ in
-            guard isWorkspaceVisible, !showTextSheet, !showNoteComposer else { return }
+            guard isWorkspaceVisible, !session.isEditingBox else { return }
             if let id = session.selectedImageID {
                 session.placedImages.removeAll { $0.id == id }
                 session.selectedImageID = nil
@@ -134,9 +131,6 @@ struct PDFViewerPane: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { notification in
             session.noteFormEdit(from: notification.object)
-        }
-        .sheet(isPresented: $showTextSheet) {
-            textSheet
         }
         .confirmationDialog(
             "Delete this page?",
@@ -153,19 +147,6 @@ struct PDFViewerPane: View {
             }
             Button("Cancel", role: .cancel) {
                 pendingDeleteIndex = nil
-            }
-        }
-        .onChange(of: session.wantsTextEntry) { _, wants in
-            if wants {
-                pendingText = session.pendingEditText
-                if session.pendingEntryIsNote {
-                    showNoteComposer = true
-                    showTextSheet = false
-                } else {
-                    showTextSheet = true
-                    showNoteComposer = false
-                }
-                session.wantsTextEntry = false
             }
         }
     }
@@ -233,24 +214,6 @@ struct PDFViewerPane: View {
                     .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
                     .padding(10)
                     .allowsHitTesting(false)
-            }
-            if showNoteComposer {
-                VStack {
-                    Spacer(minLength: 0)
-                    NoteComposerBar(
-                        text: $pendingText,
-                        noteCount: session.noteCount,
-                        onSubmit: {
-                            session.placePendingText(pendingText)
-                            showNoteComposer = false
-                        },
-                        onCancel: {
-                            session.cancelPendingPlacement()
-                            showNoteComposer = false
-                        }
-                    )
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             PDFFileDropCatcher(
                 ignorePageDrags: false,
@@ -468,7 +431,7 @@ struct PDFViewerPane: View {
                 .foregroundStyle(appearance.mailboxIconColor)
             Text("Open a PDF to read and edit it")
                 .font(appearance.uiFontHeadline)
-            Text("Drop a PDF onto the page sidebar, or choose Open. Once a PDF is open, drop more PDFs onto the page sidebar to add their pages at the end. Drag a page out of that sidebar to save a copy. Click a thumbnail to open that page, and drag a thumbnail to change its place. Highlight text, add a note or text, draw, fill form fields, drag a note to move it, and click a note or text mark to edit it.")
+            Text("Drop a PDF onto the page sidebar, or choose Open. Once a PDF is open, drop more PDFs onto the page sidebar to add their pages at the end. Drag a page out of that sidebar to save a copy. Click a thumbnail to open that page, and drag a thumbnail to change its place. Highlight text, add a note or text, draw, fill form fields, right-click the page to add text or a note, drag a text box or note to move it, and click one to edit it in place.")
                 .font(appearance.uiFont)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -477,32 +440,6 @@ struct PDFViewerPane: View {
                 .buttonStyle(EmulatorBarButtonStyle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var textSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(session.textSheetTitle)
-                .font(appearance.uiFontHeadline)
-            TextField(session.textSheetTitle, text: $pendingText, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(3...6)
-            HStack {
-                Spacer()
-                Button("Cancel") {
-                    showTextSheet = false
-                    session.cancelPendingPlacement()
-                }
-                .keyboardShortcut(.cancelAction)
-                Button(session.isEditingAnnotation ? "Save" : "Add") {
-                    session.placePendingText(pendingText)
-                    showTextSheet = false
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(pendingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 360)
     }
 
     private var pageSidebar: some View {
@@ -816,12 +753,12 @@ struct PDFViewerPane: View {
 
     private func toolHelp(_ tool: PDFEditTool) -> String {
         switch tool {
-        case .select: return "Select text, fill in form fields, drag a note to move it, and click a note or text mark to edit it"
+        case .select: return "Select text, fill in form fields, drag a text box or note to move it, and click one to edit it in place"
         case .highlight: return "Select text to highlight it"
         case .underline: return "Select text to underline it"
         case .strike: return "Select text to strike it through"
-        case .text: return "Click the page to add text"
-        case .note: return "Click the page to add a note, or drag a note to move it"
+        case .text: return "Click the page to place a text box and type in it"
+        case .note: return "Click the page to place a note and type in it, or drag a note to move it"
         case .draw: return "Drag on the page to draw"
         case .image: return "Choose an image to place on the page"
         }
@@ -959,7 +896,15 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     @Published var document: PDFDocument?
     @Published var fileName = ""
     @Published var fileURL: URL?
-    @Published var tool: PDFEditTool = .select
+    @Published var tool: PDFEditTool = .select {
+        didSet {
+            guard tool != oldValue else { return }
+            finishBoxEditing()
+            if tool == .text || tool == .note {
+                setStatus(tool == .note ? "Click the page to place a note." : "Click the page to place a text box.", error: false)
+            }
+        }
+    }
     @Published var pageIndex = 0
     @Published var pageCount = 0
     /// Bumps when pages are added, removed, rotated, or reordered so thumbnails redraw.
@@ -967,45 +912,18 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     @Published var isDirty = false
     @Published var statusMessage: String?
     @Published var statusIsError = false
-    @Published var wantsTextEntry = false
-    /// Text shown when the note or text sheet opens, including an existing mark being edited.
-    @Published var pendingEditText = ""
     @Published var placedImages: [PDFPlacedImage] = []
     @Published var selectedImageID: UUID?
 
     weak var pdfView: PDFView?
 
-    private var pendingPage: PDFPage?
-    private var pendingPoint: CGPoint?
-    private var editingAnnotation: PDFAnnotation?
-    private var editingPage: PDFPage?
+    var isEditingBox: Bool { (pdfView as? EditingPDFView)?.isEditingBox == true }
 
-    var isEditingAnnotation: Bool { editingAnnotation != nil }
-
-    var textSheetTitle: String {
-        if isEditingAnnotation {
-            return editingAnnotation?.type == "Text" ? "Edit note" : "Edit text"
-        }
-        return tool == .note ? "Note" : "Text"
+    /// Keeps what was typed in an open text box or note and closes its editor.
+    func finishBoxEditing(saveChange: Bool = true) {
+        (pdfView as? EditingPDFView)?.finishBoxEditing(saveChange: saveChange)
     }
 
-    /// A note uses the note box. A text mark keeps the text sheet.
-    var pendingEntryIsNote: Bool {
-        if isEditingAnnotation {
-            return editingAnnotation?.type == "Text"
-        }
-        return tool == .note
-    }
-
-    var noteCount: Int {
-        guard let document else { return 0 }
-        var count = 0
-        for index in 0..<document.pageCount {
-            guard let page = document.page(at: index) else { continue }
-            count += page.annotations.filter { $0.type == "Text" }.count
-        }
-        return count
-    }
     private var accessedURL: URL?
     /// In-memory PDFs whose pages were appended. Copied pages share their data with these documents.
     private var appendedSources: [PDFDocument] = []
@@ -1127,6 +1045,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     }
 
     private func applyDroppedPDFs(_ files: [PDFDropFile]) {
+        finishBoxEditing()
         var seen = Set<String>()
         let pdfs = files.filter { file in
             file.isPDF && seen.insert(file.url.standardizedFileURL.path).inserted
@@ -1176,6 +1095,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         pageCount = document.pageCount
         pageRevision += 1
         thumbnailCache.removeAll()
+        PDFBoxMarks.hideNotes(in: document)
         reloadPDFView(showing: firstAdded)
         refreshPageIndex()
         if pdfView == nil { pageIndex = firstAdded }
@@ -1309,6 +1229,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         if accessed {
             accessedURL = url
         }
+        PDFBoxMarks.hideNotes(in: loaded)
         appendedSources.removeAll()
         document = loaded
         fileURL = url
@@ -1337,6 +1258,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     /// Finishes a form field still being edited and notices form values that changed.
     func prepareForClose() {
         guard document != nil else { return }
+        finishBoxEditing()
         if let pdfView, let window = pdfView.window,
            let responder = window.firstResponder as? NSView,
            responder is NSTextView || responder is NSControl,
@@ -1352,6 +1274,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     }
 
     func discardUnsavedChanges() {
+        finishBoxEditing(saveChange: false)
         isDirty = false
         savedFormValues = formValues()
     }
@@ -1407,6 +1330,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     @MainActor
     func exportToWord() {
         guard document != nil else { return }
+        finishBoxEditing()
         let stem = ((fileName as NSString).deletingPathExtension)
         let suggested = (stem.isEmpty ? "Document" : stem) + ".rtf"
         let text = extractedText()
@@ -1438,6 +1362,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     @MainActor
     func exportToSpreadsheet() {
         guard document != nil else { return }
+        finishBoxEditing()
         let stem = ((fileName as NSString).deletingPathExtension)
         let suggested = (stem.isEmpty ? "Document" : stem) + ".csv"
         let rows = OfficeExport.rows(fromText: extractedText())
@@ -1466,6 +1391,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
 
     func saveAs() {
         guard let document else { return }
+        finishBoxEditing(saveChange: false)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = fileName.isEmpty ? "Document.pdf" : fileName
@@ -1526,6 +1452,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         guard target >= 0, target <= document.pageCount else { return }
         guard source != target, source + 1 != target else { return }
         guard let page = document.page(at: source) else { return }
+        finishBoxEditing()
         document.removePage(at: source)
         let destination = target > source ? target - 1 : target
         document.insert(page, at: min(destination, document.pageCount))
@@ -1569,6 +1496,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
 
     func rotateCurrentPage() {
         guard let page = currentPage else { return }
+        finishBoxEditing()
         page.rotation = (page.rotation + 90) % 360
         pageRevision += 1
         thumbnailCache.removeAll()
@@ -1584,6 +1512,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     func deletePage(at index: Int) {
         guard let document, canDeletePage else { return }
         guard index >= 0, index < document.pageCount else { return }
+        finishBoxEditing()
         document.removePage(at: index)
         pageCount = document.pageCount
         pageRevision += 1
@@ -1635,92 +1564,35 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         setStatus("\(tool.title) added.", error: false)
     }
 
-    func beginPlacement(at viewPoint: CGPoint) {
-        guard tool == .text || tool == .note, let pdfView, let page = pdfView.page(for: viewPoint, nearest: true) else { return }
-        editingAnnotation = nil
-        editingPage = nil
-        pendingEditText = ""
-        pendingPage = page
-        pendingPoint = pdfView.convert(viewPoint, to: page)
-        wantsTextEntry = true
-    }
-
-    /// Opens an existing note or text mark so its words can be changed.
-    @discardableResult
-    func beginAnnotationEdit(at viewPoint: CGPoint) -> Bool {
-        guard let pdfView, let page = pdfView.page(for: viewPoint, nearest: true) else { return false }
-        let pagePoint = pdfView.convert(viewPoint, to: page)
-        guard let annotation = page.annotation(at: pagePoint) else { return false }
-        return beginAnnotationEdit(annotation, on: page)
-    }
-
-    /// Opens one note or text mark so its words can be changed.
-    @discardableResult
-    func beginAnnotationEdit(_ annotation: PDFAnnotation, on page: PDFPage) -> Bool {
-        let kind = annotation.type ?? ""
-        guard kind == "Text" || kind == "FreeText" else { return false }
-        editingAnnotation = annotation
-        editingPage = page
-        pendingPage = nil
-        pendingPoint = nil
-        pendingEditText = annotation.contents ?? ""
-        wantsTextEntry = true
-        return true
-    }
-
-    /// Saves the PDF after a note has been dragged to a new place.
-    func noteWasMoved() {
-        pdfView?.layoutDocumentView()
+    /// Records a change to a text box or note once its editor closes or a drag ends.
+    func boxWasChanged(_ message: String, saveChange: Bool = true) {
         pageRevision += 1
         thumbnailCache.removeAll()
-        markDirtyAndSave()
-        setStatus("Note moved.", error: false)
-    }
-
-    func placePendingText(_ raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let annotation = editingAnnotation, !text.isEmpty {
-            annotation.contents = text
-            editingAnnotation = nil
-            editingPage = nil
-            pendingEditText = ""
-            pdfView?.layoutDocumentView()
-            pageRevision += 1
-            thumbnailCache.removeAll()
+        if saveChange {
             markDirtyAndSave()
-            setStatus(annotation.type == "Text" ? "Note updated." : "Text updated.", error: false)
-            return
-        }
-        guard !text.isEmpty, let page = pendingPage, let point = pendingPoint else {
-            cancelPendingPlacement()
-            return
-        }
-        if tool == .note {
-            let bounds = CGRect(x: point.x, y: point.y - 18, width: 22, height: 22)
-            let annotation = PDFAnnotation(bounds: bounds, forType: .text, withProperties: nil)
-            annotation.contents = text
-            annotation.color = NSColor.systemYellow
-            page.addAnnotation(annotation)
         } else {
-            let bounds = CGRect(x: point.x, y: point.y - 20, width: 220, height: 28)
-            let annotation = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
-            annotation.contents = text
-            annotation.font = NSFont.systemFont(ofSize: 14)
-            annotation.fontColor = .black
-            annotation.color = .clear
-            page.addAnnotation(annotation)
+            isDirty = true
         }
-        cancelPendingPlacement()
-        markDirtyAndSave()
-        setStatus(tool == .note ? "Note added." : "Text added.", error: false)
+        setStatus(message, error: false)
     }
 
-    func cancelPendingPlacement() {
-        pendingPage = nil
-        pendingPoint = nil
-        editingAnnotation = nil
-        editingPage = nil
-        pendingEditText = ""
+    func recordBoxEdit(_ message: String?, wasDirty: Bool, saveChange: Bool) {
+        if let message {
+            boxWasChanged(message, saveChange: saveChange)
+        } else if isDirty != wasDirty {
+            isDirty = wasDirty
+        }
+    }
+
+    func deleteBox(_ annotation: PDFAnnotation, on page: PDFPage) {
+        finishBoxEditing()
+        let isNote = PDFBoxMarks.isNote(annotation)
+        if let popup = annotation.popup, page.annotations.contains(where: { $0 === popup }) {
+            page.removeAnnotation(popup)
+        }
+        page.removeAnnotation(annotation)
+        if let pdfView { PDFBoxMarks.redraw(page, in: pdfView) }
+        boxWasChanged(isNote ? "Note deleted." : "Text deleted.")
     }
 
     func addInk(path: NSBezierPath, bounds: CGRect, on page: PDFPage) {
@@ -1758,19 +1630,27 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
 
     @discardableResult
     private func write(_ document: PDFDocument, to url: URL) -> Bool {
+        finishBoxEditing(saveChange: false)
         let alreadyHolding = accessedURL?.standardizedFileURL == url.standardizedFileURL
         let started = alreadyHolding ? false : url.startAccessingSecurityScopedResource()
-        let target: PDFDocument
-        if placedImages.isEmpty {
-            target = document
-        } else if let data = document.dataRepresentation(), let copy = PDFDocument(data: data) {
-            stampPlacedImages(onto: copy)
-            target = copy
-        } else {
-            target = document
-            stampPlacedImages(onto: document)
+        let wrote = PDFBoxMarks.revealingNotes(in: document) { () -> Bool in
+            let target: PDFDocument
+            if placedImages.isEmpty {
+                target = document
+            } else if let data = document.dataRepresentation(), let copy = PDFDocument(data: data) {
+                stampPlacedImages(onto: copy)
+                target = copy
+            } else {
+                target = document
+                stampPlacedImages(onto: document)
+            }
+            return target.write(to: url)
         }
-        let wrote = target.write(to: url)
+        if let pdfView, pdfView.document === document {
+            for page in pdfView.visiblePages where page.annotations.contains(where: PDFBoxMarks.isNote) {
+                PDFBoxMarks.redraw(page, in: pdfView)
+            }
+        }
         if started { url.stopAccessingSecurityScopedResource() }
         if wrote {
             if !placedImages.isEmpty {
@@ -1859,7 +1739,10 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     }
 
     private func temporaryPagePDF(at index: Int) -> URL? {
-        guard let page = document?.page(at: index), let copy = page.copy() as? PDFPage else { return nil }
+        finishBoxEditing()
+        guard let page = document?.page(at: index) else { return nil }
+        let copied = PDFBoxMarks.revealingNotes(on: page) { page.copy() as? PDFPage }
+        guard let copy = copied else { return nil }
         let outgoing = PDFDocument()
         outgoing.insert(copy, at: 0)
         let stem = (fileName as NSString).deletingPathExtension
@@ -1869,11 +1752,12 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
 
     private func temporaryDocumentPDF() -> URL? {
         guard let document else { return nil }
+        finishBoxEditing()
         if !isDirty, let fileURL, FileManager.default.fileExists(atPath: fileURL.path) {
             return fileURL
         }
         let name = fileName.isEmpty ? "Document.pdf" : fileName
-        return writeTemporaryPDF(document, named: name)
+        return PDFBoxMarks.revealingNotes(in: document) { writeTemporaryPDF(document, named: name) }
     }
 
     private func writeTemporaryPDF(_ document: PDFDocument, named name: String) -> URL? {
@@ -1966,16 +1850,21 @@ private struct PDFKitView: NSViewRepresentable {
         context.coordinator.session = session
         session.pdfView = view
         if view.document !== session.document {
+            view.finishBoxEditing(deferred: true)
             view.document = session.document
         }
         if view.isHidden == isActive {
+            if !isActive { view.finishBoxEditing(deferred: true) }
             view.isHidden = !isActive
         }
         view.needsDisplay = true
+        view.refreshNoteIcons()
         view.refreshPageCornerMasks()
     }
 
     static func dismantleNSView(_ view: EditingPDFView, coordinator: Coordinator) {
+        view.finishBoxEditing(deferred: true)
+        view.stopWatchingScroll()
         coordinator.stop()
         if view.session?.pdfView === view {
             view.session?.pdfView = nil
@@ -2414,7 +2303,7 @@ private final class PageCornerMaskView: NSView {
 
 /// PDF view that applies the current markup tool to clicks, selections, and drags.
 @MainActor
-private final class EditingPDFView: PDFView {
+private final class EditingPDFView: PDFView, PDFBoxEditorHost {
     weak var session: PDFViewerSession?
     var roundsPageCorners = false
     private var cornerMasks: [PageCornerMaskView] = []
@@ -2422,6 +2311,16 @@ private final class EditingPDFView: PDFView {
     private var inkPoints: [CGPoint] = []
     private var imageDrag: ImageDrag?
     private var noteDrag: NoteDrag?
+    private var boxEditor: PDFBoxEditor?
+    private var boxLayer: PDFBoxEditorLayer?
+    private let iconLayer = PDFNoteIconLayer(frame: .zero)
+    private var scrollObservers: [NSObjectProtocol] = []
+    private weak var observedClip: NSClipView?
+    private var positioningOverlays = false
+    private var boxClickMonitor: Any?
+    private var boxMenuActions: [PDFImageMenuAction] = []
+    private var pendingPlacement: (tool: PDFEditTool, point: CGPoint)?
+    private var swallowsMouseUp = false
     private var imageMenuActions: [PDFImageMenuAction] = []
     private var croppingImageID: UUID?
     private var cropStart: CGPoint?
@@ -2438,7 +2337,7 @@ private final class EditingPDFView: PDFView {
     private struct NoteDrag {
         var annotation: PDFAnnotation
         var page: PDFPage
-        /// Page point where the drag started, relative to the note's origin.
+        /// View point where the drag started, relative to the mark's top-left corner.
         var grabOffset: CGPoint
         var startViewPoint: CGPoint
         var moved = false
@@ -2446,7 +2345,64 @@ private final class EditingPDFView: PDFView {
 
     override func layout() {
         super.layout()
+        watchScrolling()
         refreshPageCornerMasks()
+        positionOverlays()
+    }
+
+    private func watchScrolling() {
+        if iconLayer.pdfView == nil {
+            iconLayer.pdfView = self
+            iconLayer.frame = bounds
+            addSubview(iconLayer, positioned: .above, relativeTo: nil)
+            let center = NotificationCenter.default
+            for name: Notification.Name in [.PDFViewScaleChanged, .PDFViewPageChanged, .PDFViewDocumentChanged, .PDFViewVisiblePagesChanged] {
+                scrollObservers.append(center.addObserver(forName: name, object: self, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.watchScrolling()
+                        self?.positionOverlays()
+                    }
+                })
+            }
+        }
+        guard let clip = documentView?.enclosingScrollView?.contentView, clip !== observedClip else { return }
+        observedClip = clip
+        clip.postsBoundsChangedNotifications = true
+        scrollObservers.append(NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.positionOverlays() }
+        })
+    }
+
+    func refreshNoteIcons() {
+        watchScrolling()
+        positionOverlays()
+    }
+
+    func stopWatchingScroll() {
+        for observer in scrollObservers { NotificationCenter.default.removeObserver(observer) }
+        scrollObservers.removeAll()
+        observedClip = nil
+        iconLayer.pdfView = nil
+        iconLayer.removeFromSuperview()
+    }
+
+    private func positionOverlays() {
+        guard !positioningOverlays else { return }
+        positioningOverlays = true
+        defer { positioningOverlays = false }
+        if iconLayer.frame != bounds { iconLayer.frame = bounds }
+        if document != nil {
+            for page in visiblePages {
+                var changed = false
+                for annotation in page.annotations where PDFBoxMarks.isNote(annotation) && annotation.shouldDisplay {
+                    PDFBoxMarks.hide(annotation)
+                    if !annotation.shouldDisplay { changed = true }
+                }
+                if changed { annotationsChanged(on: page) }
+            }
+        }
+        iconLayer.needsDisplay = true
+        positionBoxEditor()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -2486,23 +2442,112 @@ private final class EditingPDFView: PDFView {
             mask.radius = 8
             mask.fill = backgroundColor
             mask.needsDisplay = true
-            addSubview(mask, positioned: .above, relativeTo: nil)
+            if iconLayer.superview === self {
+                addSubview(mask, positioned: .below, relativeTo: iconLayer)
+            } else {
+                addSubview(mask, positioned: .above, relativeTo: nil)
+            }
+        }
+    }
+
+    /// Sends context clicks and clicks meant for text boxes and notes here, instead of to PDFKit's inner views.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let found = super.hitTest(point)
+        guard let hit = found, hit !== self, let event = NSApp.currentEvent else { return found }
+        if let boxLayer, hit.isDescendant(of: boxLayer) { return hit }
+        if hit is NSScroller { return hit }
+        let local = convert(point, from: superview)
+        switch event.type {
+        case .rightMouseDown:
+            if hit is NSTextView || hit is NSTextField { return hit }
+            return self
+        case .leftMouseDown:
+            if event.modifierFlags.contains(.control) {
+                return hit is NSTextView || hit is NSTextField ? hit : self
+            }
+            if boxEditor != nil || session?.tool == .text || session?.tool == .note { return self }
+            if session?.tool != .draw, mark(at: local) != nil { return self }
+            return hit
+        default:
+            return hit
         }
     }
 
     override func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        finishBoxEditing()
         if let id = imageID(at: point) {
             session?.selectedImageID = id
             needsDisplay = true
             showImageMenu(for: id, event: event)
             return
         }
-        super.rightMouseDown(with: event)
+        if let menu = menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        } else {
+            super.rightMouseDown(with: event)
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let base = super.menu(for: event)
+        let point = convert(event.locationInWindow, from: nil)
+        let hit = mark(at: point)
+        guard document != nil, let page = page(for: point, nearest: false) ?? hit?.page else { return base }
+        let menu = base ?? NSMenu()
+        let tag = 0x44_44_42
+        for item in menu.items where item.tag == tag { menu.removeItem(item) }
+        boxMenuActions.removeAll()
+        var added: [NSMenuItem] = []
+        func add(_ title: String, _ run: @escaping () -> Void) {
+            let action = PDFImageMenuAction {
+                DispatchQueue.main.async(execute: run)
+            }
+            boxMenuActions.append(action)
+            let item = NSMenuItem(title: title, action: #selector(PDFImageMenuAction.invoke), keyEquivalent: "")
+            item.target = action
+            item.tag = tag
+            added.append(item)
+        }
+
+        let pagePoint = convert(point, to: page)
+        if let hit {
+            let annotation = hit.annotation
+            let markPage = hit.page
+            let name = PDFBoxMarks.isNote(annotation) ? "Note" : "Text"
+            add("Edit \(name)") { [weak self] in self?.editBox(annotation, on: markPage, isNew: false) }
+            add("Delete \(name)") { [weak self] in self?.session?.deleteBox(annotation, on: markPage) }
+            let separator = NSMenuItem.separator()
+            separator.tag = tag
+            added.append(separator)
+        }
+        add("Add Text") { [weak self] in self?.placeBox(.text, on: page, at: pagePoint) }
+        add("Add Note") { [weak self] in self?.placeBox(.note, on: page, at: pagePoint) }
+        if !menu.items.isEmpty {
+            let separator = NSMenuItem.separator()
+            separator.tag = tag
+            added.append(separator)
+        }
+        for (index, item) in added.enumerated() {
+            menu.insertItem(item, at: index)
+        }
+        return menu
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        pendingPlacement = nil
+        swallowsMouseUp = false
+        if event.modifierFlags.contains(.control), croppingImageID == nil {
+            swallowsMouseUp = true
+            rightMouseDown(with: event)
+            return
+        }
+        if boxEditor != nil {
+            finishBoxEditing()
+            swallowsMouseUp = true
+            return
+        }
         if croppingImageID != nil {
             cropStart = point
             cropEnd = point
@@ -2513,15 +2558,13 @@ private final class EditingPDFView: PDFView {
             session?.selectedImageID = nil
             needsDisplay = true
         }
-        if beginNoteDrag(at: point) { return }
+        if session?.tool != .draw, beginNoteDrag(at: point) { return }
         switch session?.tool {
         case .text, .note:
-            session?.beginPlacement(at: point)
-        case .select:
-            if session?.beginAnnotationEdit(at: point) == true {
-                return
+            if let tool = session?.tool, page(for: point, nearest: false) != nil {
+                pendingPlacement = (tool, point)
             }
-            super.mouseDown(with: event)
+            swallowsMouseUp = true
         case .draw:
             inkPage = page(for: point, nearest: true)
             if let inkPage {
@@ -2533,6 +2576,7 @@ private final class EditingPDFView: PDFView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if swallowsMouseUp { return }
         if croppingImageID != nil {
             cropEnd = convert(event.locationInWindow, from: nil)
             needsDisplay = true
@@ -2556,6 +2600,15 @@ private final class EditingPDFView: PDFView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if swallowsMouseUp {
+            swallowsMouseUp = false
+            if let placement = pendingPlacement, let page = page(for: placement.point, nearest: false) {
+                pendingPlacement = nil
+                placeBox(placement.tool, on: page, at: convert(placement.point, to: page))
+            }
+            pendingPlacement = nil
+            return
+        }
         if croppingImageID != nil {
             finishCrop()
             return
@@ -2567,10 +2620,11 @@ private final class EditingPDFView: PDFView {
         }
         if let drag = noteDrag {
             noteDrag = nil
+            NSCursor.arrow.set()
             if drag.moved {
-                session?.noteWasMoved()
+                session?.boxWasChanged(PDFBoxMarks.isNote(drag.annotation) ? "Note moved." : "Text moved.")
             } else {
-                session?.beginAnnotationEdit(drag.annotation, on: drag.page)
+                editBox(drag.annotation, on: drag.page, isNew: false)
             }
             return
         }
@@ -2579,11 +2633,6 @@ private final class EditingPDFView: PDFView {
             finishInk()
         case .text, .note:
             break
-        case .select:
-            if session?.isEditingAnnotation == true || session?.wantsTextEntry == true {
-                return
-            }
-            super.mouseUp(with: event)
         case .highlight, .underline, .strike:
             super.mouseUp(with: event)
             session?.applyMarkupFromSelection()
@@ -2677,17 +2726,33 @@ private final class EditingPDFView: PDFView {
         return points.map { CGRect(x: $0.x - 5, y: $0.y - 5, width: 10, height: 10) }
     }
 
-    /// Starts a note drag when the click lands on a note. A click that does not move still opens the note.
+    /// The text box or note under `point`. A small note icon gets a little extra room to click.
+    private func mark(at point: CGPoint) -> (annotation: PDFAnnotation, page: PDFPage)? {
+        guard let page = page(for: point, nearest: true) else { return nil }
+        let annotations = page.annotations
+        for annotation in annotations.reversed() where PDFBoxMarks.isNote(annotation) && PDFBoxMarks.isShown(annotation) {
+            if markFrame(annotation, on: page).insetBy(dx: -5, dy: -5).contains(point) { return (annotation, page) }
+        }
+        for annotation in annotations.reversed() where PDFBoxMarks.isText(annotation) {
+            if convert(annotation.bounds, from: page).contains(point) { return (annotation, page) }
+        }
+        return nil
+    }
+
+    /// Where a text box or note icon is drawn in this view.
+    private func markFrame(_ annotation: PDFAnnotation, on page: PDFPage) -> CGRect {
+        let rect = convert(PDFBoxMarks.visibleRect(for: annotation), from: page)
+        return PDFBoxMarks.isNote(annotation) ? PDFBoxMarks.iconFrame(at: rect) : rect
+    }
+
+    /// Starts a drag on a text box or note. A click that does not move opens it for editing.
     private func beginNoteDrag(at point: CGPoint) -> Bool {
-        guard let page = page(for: point, nearest: true) else { return false }
-        let pagePoint = convert(point, to: page)
-        guard let annotation = page.annotation(at: pagePoint) else { return false }
-        let kind = annotation.type ?? ""
-        guard kind == "Text" || kind == "/Text" else { return false }
+        guard let hit = mark(at: point) else { return false }
+        let rect = markFrame(hit.annotation, on: hit.page)
         noteDrag = NoteDrag(
-            annotation: annotation,
-            page: page,
-            grabOffset: CGPoint(x: pagePoint.x - annotation.bounds.origin.x, y: pagePoint.y - annotation.bounds.origin.y),
+            annotation: hit.annotation,
+            page: hit.page,
+            grabOffset: CGPoint(x: point.x - rect.minX, y: point.y - rect.maxY),
             startViewPoint: point
         )
         return true
@@ -2698,22 +2763,213 @@ private final class EditingPDFView: PDFView {
         let distance = hypot(point.x - drag.startViewPoint.x, point.y - drag.startViewPoint.y)
         guard drag.moved || distance > 3 else { return }
         drag.moved = true
+        NSCursor.closedHand.set()
         let targetPage = page(for: point, nearest: true) ?? drag.page
         if targetPage !== drag.page {
             drag.page.removeAnnotation(drag.annotation)
+            PDFBoxMarks.redraw(drag.page, in: self)
             targetPage.addAnnotation(drag.annotation)
             drag.page = targetPage
         }
-        let pagePoint = convert(point, to: drag.page)
-        var bounds = drag.annotation.bounds
-        bounds.origin = CGPoint(
-            x: pagePoint.x - drag.grabOffset.x,
-            y: pagePoint.y - drag.grabOffset.y
-        )
-        drag.annotation.bounds = bounds
+        moveMark(drag.annotation, on: drag.page, topLeft: CGPoint(x: point.x - drag.grabOffset.x, y: point.y - drag.grabOffset.y))
         noteDrag = drag
-        needsDisplay = true
-        session?.pdfView?.layoutDocumentView()
+    }
+
+    /// Puts the top-left corner of a mark at `topLeft`, keeping it on its page.
+    private func moveMark(_ annotation: PDFAnnotation, on page: PDFPage, topLeft: CGPoint) {
+        let anchor = convert(PDFBoxMarks.visibleRect(for: annotation), from: page)
+        let shown = PDFBoxMarks.isNote(annotation) ? PDFBoxMarks.iconFrame(at: anchor).size : anchor.size
+        let pageView = convert(page.bounds(for: displayBox), from: page)
+        let placed = PDFBoxMarks.clamp(CGRect(x: topLeft.x, y: topLeft.y - shown.height, width: shown.width, height: shown.height), in: pageView)
+        let viewRect = CGRect(x: placed.minX, y: placed.maxY - anchor.height, width: anchor.width, height: anchor.height)
+        PDFBoxMarks.move(annotation, toVisible: convert(viewRect, to: page))
+        PDFBoxMarks.redraw(page, in: self)
+    }
+
+    var isEditingBox: Bool { boxEditor != nil }
+
+    private func placeBox(_ tool: PDFEditTool, on page: PDFPage, at pagePoint: CGPoint) {
+        guard let document, page.document === document else { return }
+        finishBoxEditing()
+        if session?.tool == .text || session?.tool == .note { session?.tool = .select }
+        let point = convert(pagePoint, from: page)
+        let scale = max(0.1, scaleFactor)
+        let area = page.bounds(for: displayBox)
+        let pageView = convert(area, from: page)
+        let annotation: PDFAnnotation
+        if tool == .note {
+            let side = PDFBoxMarks.noteIconSide
+            let icon = PDFBoxMarks.clamp(CGRect(x: point.x, y: point.y - side, width: side, height: side), in: pageView)
+            let viewRect = CGRect(x: icon.minX, y: icon.maxY - side * scale, width: side * scale, height: side * scale)
+            annotation = PDFAnnotation(bounds: convert(viewRect, to: page), forType: .text, withProperties: nil)
+            annotation.color = NSColor.systemYellow
+            annotation.iconType = .note
+            let anchorRect = PDFBoxMarks.iconRect(for: annotation)
+            annotation.bounds = CGRect(x: anchorRect.minX, y: anchorRect.maxY - 20, width: 20, height: 20)
+            PDFBoxMarks.hide(annotation)
+        } else {
+            let width = min(PDFBoxMarks.textWidth * scale, pageView.width)
+            let height = 22 * scale
+            let viewRect = PDFBoxMarks.clamp(CGRect(x: point.x, y: point.y - height, width: width, height: height), in: pageView)
+            annotation = PDFAnnotation(bounds: convert(viewRect, to: page), forType: .freeText, withProperties: nil)
+            annotation.font = NSFont.systemFont(ofSize: PDFBoxMarks.textFontSize)
+            annotation.fontColor = .black
+            annotation.color = .clear
+            let border = PDFBorder()
+            border.lineWidth = 0
+            annotation.border = border
+        }
+        annotation.contents = ""
+        page.addAnnotation(annotation)
+        PDFBoxMarks.redraw(page, in: self)
+        editBox(annotation, on: page, isNew: true)
+    }
+
+    private func editBox(_ annotation: PDFAnnotation, on page: PDFPage, isNew: Bool) {
+        guard let session, let document, page.document === document else { return }
+        finishBoxEditing()
+        guard page.annotations.contains(where: { $0 === annotation }) else { return }
+        if !isNew { clearSelection() }
+        let editor = PDFBoxEditor(annotation: annotation, page: page, isNew: isNew, wasDirty: session.isDirty)
+        editor.host = self
+        boxEditor = editor
+        let holder = PDFBoxEditorLayer(frame: bounds)
+        addSubview(holder, positioned: .above, relativeTo: nil)
+        holder.addSubview(editor)
+        boxLayer = holder
+        positionBoxEditor()
+        watchBoxEditor()
+        editor.focus()
+        DispatchQueue.main.async { [weak self, weak editor] in
+            guard let self, let editor, self.boxEditor === editor else { return }
+            editor.focus()
+        }
+    }
+
+    private func watchBoxEditor() {
+        watchScrolling()
+        boxClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, let editor = self.boxEditor, let window = self.window else { return }
+                guard event.window === window else { return }
+                let inside = editor.bounds.contains(editor.convert(event.locationInWindow, from: nil))
+                let onView = self.bounds.contains(self.convert(event.locationInWindow, from: nil))
+                if !inside && !onView { self.finishBoxEditing() }
+            }
+            return event
+        }
+    }
+
+    private func positionBoxEditor() {
+        guard let editor = boxEditor else { return }
+        if let boxLayer, boxLayer.frame != bounds { boxLayer.frame = bounds }
+        let anchor = markFrame(editor.annotation, on: editor.page)
+        let base = boxLayer?.convert(anchor, from: self) ?? anchor
+        if editor.isNote {
+            let content = CGRect(x: base.minX, y: base.maxY - 120, width: 220, height: 120)
+            editor.place(PDFBoxEditor.outerFrame(around: content), scale: 1)
+        } else {
+            editor.place(PDFBoxEditor.outerFrame(around: base), scale: scaleFactor)
+        }
+    }
+
+    func boxEditorTextChanged(_ editor: PDFBoxEditor) {
+        guard boxEditor === editor, let session else { return }
+        editor.annotation.contents = editor.text
+        if !editor.isNote { fitTextBox(editor) }
+        PDFBoxMarks.redraw(editor.page, in: self)
+        let changed = editor.textChanged || editor.moved
+        let dirty = editor.wasDirty || (changed && !(editor.isNew && editor.isEmpty))
+        if session.isDirty != dirty { session.isDirty = dirty }
+    }
+
+    /// Grows or shrinks a text box downward so its words fit.
+    private func fitTextBox(_ editor: PDFBoxEditor) {
+        let scale = max(0.1, scaleFactor)
+        var rect = convert(editor.annotation.bounds, from: editor.page)
+        let pageView = convert(editor.page.bounds(for: displayBox), from: editor.page)
+        let line = (editor.pageFont.pointSize + 8) * scale
+        var wanted = max(line, editor.neededTextHeight + 6 * scale)
+        if !editor.isNew {
+            wanted = max(wanted, convert(editor.originalBounds, from: editor.page).height)
+        }
+        wanted = min(wanted, pageView.height)
+        guard abs(wanted - rect.height) > 0.5 else { return }
+        rect.origin.y = rect.maxY - wanted
+        rect.size.height = wanted
+        editor.annotation.bounds = convert(PDFBoxMarks.clamp(rect, in: pageView), to: editor.page)
+        positionBoxEditor()
+    }
+
+    func boxEditorDragged(_ editor: PDFBoxEditor, by delta: CGPoint) {
+        guard boxEditor === editor else { return }
+        let rect = markFrame(editor.annotation, on: editor.page)
+        let dy = isFlipped ? -delta.y : delta.y
+        moveMark(editor.annotation, on: editor.page, topLeft: CGPoint(x: rect.minX + delta.x, y: rect.maxY + dy))
+        editor.moved = editor.annotation.bounds != editor.originalBounds
+        positionBoxEditor()
+        if editor.moved, !editor.isEmpty, session?.isDirty == false { session?.isDirty = true }
+    }
+
+    func boxEditorDragEnded(_ editor: PDFBoxEditor) {
+        guard boxEditor === editor else { return }
+        positionBoxEditor()
+    }
+
+    func boxEditorWantsToFinish(_ editor: PDFBoxEditor) {
+        guard boxEditor === editor else { return }
+        finishBoxEditing()
+    }
+
+    func finishBoxEditing(saveChange: Bool = true, deferred: Bool = false) {
+        guard let editor = boxEditor else { return }
+        boxEditor = nil
+        if let boxClickMonitor { NSEvent.removeMonitor(boxClickMonitor) }
+        boxClickMonitor = nil
+
+        let name = editor.isNote ? "Note" : "Text"
+        let annotation = editor.annotation
+        let page = editor.page
+        let text = editor.text
+        let empty = editor.isEmpty
+        let edited = editor.textChanged
+        let moved = editor.moved
+        editor.close()
+        boxLayer?.removeFromSuperview()
+        boxLayer = nil
+
+        var message: String?
+        if empty, editor.isNew || edited {
+            if let popup = annotation.popup, page.annotations.contains(where: { $0 === popup }) {
+                page.removeAnnotation(popup)
+            }
+            page.removeAnnotation(annotation)
+            if !editor.isNew { message = "\(name) deleted." }
+        } else {
+            if edited { annotation.contents = text }
+            if edited || moved || editor.isNew { annotation.modificationDate = Date() }
+            if editor.isNew {
+                message = "\(name) added."
+            } else if edited {
+                message = "\(name) updated."
+            } else if moved {
+                message = "\(name) moved."
+            }
+        }
+        PDFBoxMarks.redraw(page, in: self)
+
+        guard let session else { return }
+        let result = message
+        let wasDirty = editor.wasDirty
+        if deferred {
+            let owner = document
+            DispatchQueue.main.async {
+                guard session.document === owner else { return }
+                session.recordBoxEdit(result, wasDirty: wasDirty, saveChange: saveChange)
+            }
+        } else {
+            session.recordBoxEdit(result, wasDirty: wasDirty, saveChange: saveChange)
+        }
     }
 
     private func beginImageDrag(at point: CGPoint) -> Bool {
