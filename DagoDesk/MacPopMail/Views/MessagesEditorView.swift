@@ -343,6 +343,20 @@ struct MessagesEditorView: View {
 
     private var replyBar: some View {
         HStack(spacing: 6) {
+            if store.isEditingMessage {
+                Text("Sends with \(MessagesStore.editedNote)")
+                    .font(appearance.rightSidebarFont(delta: -1))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Button {
+                    store.cancelEditingMessage()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Send without \(MessagesStore.editedNote)")
+            }
             Spacer(minLength: 0)
             Button {
                 store.sendDraft()

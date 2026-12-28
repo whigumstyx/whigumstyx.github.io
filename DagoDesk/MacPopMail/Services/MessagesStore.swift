@@ -40,7 +40,14 @@ final class MessagesStore: ObservableObject {
     @Published private(set) var status: String?
     @Published private(set) var needsPrivacyAccess = false
     @Published private(set) var needsMessagesFolderAccess = false
-    @Published var draft = ""
+    @Published var draft = "" {
+        didSet {
+            if isEditingMessage, draft.isEmpty { isEditingMessage = false }
+        }
+    }
+    /// True while the reply box holds a message chosen with Edit and Resend.
+    @Published private(set) var isEditingMessage = false
+    static let editedNote = "(edited)"
     /// Changes when the reply editor should take the keyboard.
     @Published private(set) var draftFocusRequest = 0
     @Published private(set) var attachments: [MessagesAttachment] = []
@@ -76,6 +83,7 @@ final class MessagesStore: ObservableObject {
 
     func selectChat(_ id: Int64?) {
         selectedChatID = id
+        isEditingMessage = false
         draft = ""
         attachments = []
         refresh()
@@ -150,13 +158,25 @@ final class MessagesStore: ObservableObject {
 
     /// Puts a message’s text in the reply box so it can be changed and sent again.
     func editAndResend(_ bubble: MessageBubble) {
-        draft = bubble.text
+        var text = bubble.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasSuffix(Self.editedNote) {
+            text = String(text.dropLast(Self.editedNote.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        draft = text
+        isEditingMessage = !text.isEmpty
         draftFocusRequest += 1
     }
 
+    func cancelEditingMessage() {
+        isEditingMessage = false
+    }
+
     func sendDraft() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSend, let chat = selectedChat else { return }
+        if isEditingMessage, !text.isEmpty, !text.hasSuffix(Self.editedNote) {
+            text += " " + Self.editedNote
+        }
         isSending = true
         status = nil
         // AppleScript to Messages has to run on the main thread.
