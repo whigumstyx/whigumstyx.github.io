@@ -51,7 +51,7 @@ struct RightSideRail: View {
     }
 
     private var collapsedStripWidth: CGFloat {
-        max(collapsedWidth, appearance.rightSidebarFontSize + 34)
+        max(collapsedWidth, appearance.sidebarBarFontSize(.rightRail) + 34)
     }
 
     /// Width shown in the window. The stored width returns when the window is wide enough.
@@ -116,7 +116,7 @@ struct RightSideRail: View {
 
                     EmbeddedSidebarName(
                         text: displayName(for: selectedTab),
-                        font: appearance.rightSidebarFont(weight: .semibold),
+                        font: appearance.sidebarBarFont(.rightRail, weight: .semibold),
                         vertical: true
                     )
                     .frame(height: 140, alignment: .top)
@@ -232,7 +232,7 @@ struct RightSideRail: View {
             HStack(spacing: 4) {
                 tabIcon(tab)
                 Text(displayName(for: tab))
-                    .font(appearance.rightSidebarFont(weight: active ? .semibold : .regular))
+                    .font(appearance.sidebarBarFont(.rightRail, weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -266,7 +266,7 @@ struct RightSideRail: View {
 
     @ViewBuilder
     private func tabIcon(_ tab: RightRailTab) -> some View {
-        let size = max(10, appearance.rightSidebarFontSize - 1)
+        let size = max(10, appearance.sidebarBarFontSize(.rightRail) - 1)
         switch tab {
         case .weather:
             // cloud.sun.fill paints the cloud with the first color and the sun with the second.
@@ -298,7 +298,7 @@ struct RightSideRail: View {
                 resetName(tab)
             }
         }
-        RightSidebarFontMenu(appearance: appearance)
+        RightSidebarFontMenu(appearance: appearance, column: .rightRail)
     }
 
     private func displayName(for tab: RightRailTab) -> String {

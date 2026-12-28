@@ -2015,7 +2015,7 @@ struct BrowserView: View {
 
     /// Trailing pop-out listing websites copied into the local save folder.
     private var savedWebsitesPopOutColumn: some View {
-        let collapsedWidth = max(48, appearance.rightSidebarFontSize + 34)
+        let collapsedWidth = max(48, appearance.sidebarBarFontSize(.savedWebsites) + 34)
         // Resize handle is 1pt plus 2pt of padding on each side.
         let expandedWidth = displayedSavedWebsitesWidth + 5
         return RightSidebarSlide(
@@ -2049,7 +2049,7 @@ struct BrowserView: View {
                             .foregroundStyle(localTabGreen)
                         EmbeddedSidebarName(
                             text: RightSidebarTitles.savedExpandedName(savedWebsitesBarTitle),
-                            font: appearance.rightSidebarFont(weight: .semibold)
+                            font: appearance.sidebarBarFont(.savedWebsites, weight: .semibold)
                         )
                         Spacer(minLength: 0)
                         Button {
@@ -2144,7 +2144,7 @@ struct BrowserView: View {
                         .padding(.top, 10)
                     EmbeddedSidebarName(
                         text: RightSidebarTitles.savedCollapsedName(savedWebsitesBarTitle),
-                        font: appearance.rightSidebarFont(weight: .semibold),
+                        font: appearance.sidebarBarFont(.savedWebsites, weight: .semibold),
                         vertical: true
                     )
                     .frame(height: 140, alignment: .top)
@@ -2153,7 +2153,7 @@ struct BrowserView: View {
                         .foregroundStyle(localTabGreen)
                     Spacer(minLength: 0)
                 }
-                .frame(width: max(48, appearance.rightSidebarFontSize + 34))
+                .frame(width: max(48, appearance.sidebarBarFontSize(.savedWebsites) + 34))
                 .frame(maxHeight: .infinity)
                 .background(appearance.themeTemplate.chromeBackground)
                 .overlay {
@@ -2178,7 +2178,7 @@ struct BrowserView: View {
                 savedWebsitesBarTitle = ""
             }
         }
-        RightSidebarFontMenu(appearance: appearance)
+        RightSidebarFontMenu(appearance: appearance, column: .savedWebsites)
     }
 
     @ViewBuilder

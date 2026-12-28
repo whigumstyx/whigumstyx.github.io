@@ -266,7 +266,7 @@ struct OfficeWorkspaceView: View {
     }
 
     private var filesColumn: some View {
-        let collapsed = max(48, appearance.rightSidebarFontSize + 34)
+        let collapsed = max(48, appearance.sidebarBarFontSize(.files) + 34)
         return RightSidebarSlide(
             isExpanded: filesExpanded,
             collapsedWidth: collapsed,
@@ -292,7 +292,7 @@ struct OfficeWorkspaceView: View {
                 HStack(spacing: 8) {
                     EmbeddedSidebarName(
                         text: "Files",
-                        font: appearance.rightSidebarFont(weight: .semibold)
+                        font: appearance.sidebarBarFont(.files, weight: .semibold)
                     )
                     Spacer(minLength: 0)
                     Button {
@@ -309,7 +309,7 @@ struct OfficeWorkspaceView: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
                 .contextMenu {
-                    RightSidebarFontMenu(appearance: appearance)
+                    RightSidebarFontMenu(appearance: appearance, column: .files)
                 }
 
                 HStack(spacing: 6) {
@@ -370,13 +370,13 @@ struct OfficeWorkspaceView: View {
                     .padding(.top, 10)
                 EmbeddedSidebarName(
                     text: "Files",
-                    font: appearance.rightSidebarFont(weight: .semibold),
+                    font: appearance.sidebarBarFont(.files, weight: .semibold),
                     vertical: true
                 )
                 .frame(height: 140, alignment: .top)
                 Spacer(minLength: 0)
             }
-            .frame(width: max(48, appearance.rightSidebarFontSize + 34))
+            .frame(width: max(48, appearance.sidebarBarFontSize(.files) + 34))
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
         }
@@ -384,7 +384,7 @@ struct OfficeWorkspaceView: View {
         .help("Open file search")
         .background(appearance.themeTemplate.chromeBackground)
         .contextMenu {
-            RightSidebarFontMenu(appearance: appearance)
+            RightSidebarFontMenu(appearance: appearance, column: .files)
         }
     }
 }

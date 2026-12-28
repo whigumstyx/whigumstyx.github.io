@@ -547,9 +547,10 @@ struct RightSidebarFontControls: View {
     }
 }
 
-/// Font family and size for a right sidebar, chosen from that column’s menu.
+/// Font family and size for one side column's bar name, chosen from that column’s menu.
 struct RightSidebarFontMenu: View {
     @ObservedObject var appearance: AppearanceSettings
+    let column: SidebarBarColumn
 
     var body: some View {
         Menu("Font") {
@@ -568,18 +569,18 @@ struct RightSidebarFontMenu: View {
 
     private func familyBinding(_ name: String) -> Binding<Bool> {
         Binding(
-            get: { appearance.rightSidebarFontName == name },
+            get: { appearance.sidebarBarFontName(column) == name },
             set: { on in
-                if on { appearance.rightSidebarFontName = name }
+                if on { appearance.setSidebarBarFont(column, name: name) }
             }
         )
     }
 
     private func sizeBinding(_ value: Double) -> Binding<Bool> {
         Binding(
-            get: { appearance.rightSidebarFontSize == value },
+            get: { appearance.sidebarBarFontSize(column) == value },
             set: { on in
-                if on { appearance.rightSidebarFontSize = value }
+                if on { appearance.setSidebarBarFont(column, size: value) }
             }
         )
     }

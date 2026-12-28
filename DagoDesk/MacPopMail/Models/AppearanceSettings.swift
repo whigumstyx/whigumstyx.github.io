@@ -2,6 +2,18 @@ import AppKit
 import Combine
 import SwiftUI
 
+/// A side column whose bar name has its own font.
+enum SidebarBarColumn: String, CaseIterable {
+    case rightRail
+    case savedWebsites
+    case files
+}
+
+struct SidebarBarFont: Codable, Equatable {
+    var name: String
+    var size: Double
+}
+
 /// Persisted font choices for mailbox UI, message headers, and reading body.
 @MainActor
 final class AppearanceSettings: ObservableObject {
@@ -108,6 +120,14 @@ final class AppearanceSettings: ObservableObject {
     @Published var rightSidebarFontSize: Double {
         didSet { UserDefaults.standard.set(rightSidebarFontSize, forKey: Keys.rightSidebarFontSize) }
     }
+    /// Font of each side column's own name and tabs, separate from the content inside the column.
+    @Published var sidebarBarFonts: [String: SidebarBarFont] {
+        didSet {
+            if let data = try? JSONEncoder().encode(sidebarBarFonts) {
+                UserDefaults.standard.set(data, forKey: Keys.sidebarBarFonts)
+            }
+        }
+    }
     /// Family of the large DagoDesk wordmark in the mailbox sidebar.
     @Published var brandFontName: String {
         didSet { UserDefaults.standard.set(brandFontName, forKey: Keys.brandFontName) }
@@ -184,6 +204,7 @@ final class AppearanceSettings: ObservableObject {
         static let browserFavoriteFontSize = "dagomail.browserFavoriteFontSize"
         static let rightSidebarFontName = "dagomail.rightSidebarFontName"
         static let rightSidebarFontSize = "dagomail.rightSidebarFontSize"
+        static let sidebarBarFonts = "dagomail.sidebarBarFonts"
         static let brandFontName = "dagomail.brandFontName"
         static let brandFontSize = "dagomail.brandFontSize"
         static let themeTemplate = "dagomail.themeTemplate"
@@ -247,6 +268,19 @@ final class AppearanceSettings: ObservableObject {
         rightSidebarFontName = defaults.string(forKey: Keys.rightSidebarFontName) ?? "System"
         let rightSidebarSize = defaults.double(forKey: Keys.rightSidebarFontSize)
         rightSidebarFontSize = rightSidebarSize > 0 ? rightSidebarSize : 11
+        var barFonts = defaults.data(forKey: Keys.sidebarBarFonts)
+            .flatMap { try? JSONDecoder().decode([String: SidebarBarFont].self, from: $0) } ?? [:]
+        let startingBarFont = SidebarBarFont(
+            name: defaults.string(forKey: Keys.rightSidebarFontName) ?? "System",
+            size: rightSidebarSize > 0 ? rightSidebarSize : 11
+        )
+        for column in SidebarBarColumn.allCases where barFonts[column.rawValue] == nil {
+            barFonts[column.rawValue] = startingBarFont
+        }
+        sidebarBarFonts = barFonts
+        if let data = try? JSONEncoder().encode(barFonts) {
+            defaults.set(data, forKey: Keys.sidebarBarFonts)
+        }
         brandFontName = defaults.string(forKey: Keys.brandFontName) ?? "System"
         let brandSize = defaults.double(forKey: Keys.brandFontSize)
         brandFontSize = brandSize > 0 ? brandSize : 36
@@ -325,6 +359,25 @@ final class AppearanceSettings: ObservableObject {
     }
 
     /// Text in the right sidebars, including collapsed bar labels.
+    func sidebarBarFontName(_ column: SidebarBarColumn) -> String {
+        sidebarBarFonts[column.rawValue]?.name ?? rightSidebarFontName
+    }
+
+    func sidebarBarFontSize(_ column: SidebarBarColumn) -> Double {
+        sidebarBarFonts[column.rawValue]?.size ?? rightSidebarFontSize
+    }
+
+    func sidebarBarFont(_ column: SidebarBarColumn, weight: Font.Weight = .regular) -> Font {
+        font(named: sidebarBarFontName(column), size: sidebarBarFontSize(column), weight: weight)
+    }
+
+    func setSidebarBarFont(_ column: SidebarBarColumn, name: String? = nil, size: Double? = nil) {
+        sidebarBarFonts[column.rawValue] = SidebarBarFont(
+            name: name ?? sidebarBarFontName(column),
+            size: size ?? sidebarBarFontSize(column)
+        )
+    }
+
     func rightSidebarFont(weight: Font.Weight = .regular) -> Font {
         font(named: rightSidebarFontName, size: rightSidebarFontSize, weight: weight)
     }
