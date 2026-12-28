@@ -28,7 +28,7 @@ struct AddressBookView: View {
             case .withPhotos: return "person.crop.square"
             case .withCompany: return "building.2"
             case .fromReceivedEmail: return "envelope.fill"
-            case .notFromEmail: return "envelope.slash"
+            case .notFromEmail: return "person.3"
             case .notCompanies: return "person"
             }
         }
@@ -249,16 +249,26 @@ struct AddressBookView: View {
                     selectedList = list
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: list.systemImage)
-                            .font(appearance.uiFont.weight(.medium))
-                            .foregroundStyle(
-                                active
-                                    ? Color.white
-                                    : (list == .fromReceivedEmail
-                                        ? appearance.mailboxIconColor
-                                        : Color.primary)
-                            )
-                            .frame(width: 18)
+                        Group {
+                            if list == .notFromEmail {
+                                Image(systemName: list.systemImage)
+                                    .resizable()
+                                    .fontWeight(.medium)
+                                    .scaledToFit()
+                                    .frame(width: 18, height: appearance.uiFontSize)
+                            } else {
+                                Image(systemName: list.systemImage)
+                                    .font(appearance.uiFont.weight(.medium))
+                            }
+                        }
+                        .foregroundStyle(
+                            active
+                                ? Color.white
+                                : (list == .fromReceivedEmail
+                                    ? appearance.mailboxIconColor
+                                    : Color.primary)
+                        )
+                        .frame(width: 18)
                         Text(list.rawValue)
                             .font(appearance.uiFont.weight(active ? .semibold : .regular))
                             .lineLimit(1)
