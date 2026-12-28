@@ -2145,6 +2145,7 @@ struct BrowserView: View {
             title: record.displayTitle,
             fileURL: urls.fileURL,
             readAccessURL: urls.readAccessURL,
+            savedWebsiteID: record.id,
             select: true
         )
         addressText = urls.fileURL.absoluteString
@@ -3205,6 +3206,8 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var isLocal: Bool
     /// Tab group this page belongs to, if any.
     var groupID: UUID?
+    /// Saved website this tab was opened from, if any.
+    var savedWebsiteID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -3212,7 +3215,8 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         title: String = "New Tab",
         isPinned: Bool = false,
         isLocal: Bool = false,
-        groupID: UUID? = nil
+        groupID: UUID? = nil,
+        savedWebsiteID: UUID? = nil
     ) {
         self.id = id
         self.urlString = urlString
@@ -3220,10 +3224,11 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         self.isPinned = isPinned
         self.isLocal = isLocal
         self.groupID = groupID
+        self.savedWebsiteID = savedWebsiteID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, urlString, title, isPinned, isLocal, groupID
+        case id, urlString, title, isPinned, isLocal, groupID, savedWebsiteID
     }
 
     init(from decoder: Decoder) throws {
@@ -3234,6 +3239,7 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         isLocal = try c.decodeIfPresent(Bool.self, forKey: .isLocal) ?? false
         groupID = try c.decodeIfPresent(UUID.self, forKey: .groupID)
+        savedWebsiteID = try c.decodeIfPresent(UUID.self, forKey: .savedWebsiteID)
     }
 
     var displayTitle: String {
@@ -3451,13 +3457,15 @@ final class BrowserSessionController: ObservableObject {
         title: String,
         fileURL: URL,
         readAccessURL: URL,
+        savedWebsiteID: UUID? = nil,
         select: Bool = true
     ) {
         let tab = BrowserTabItem(
             urlString: fileURL.absoluteString,
             title: title,
             isPinned: false,
-            isLocal: true
+            isLocal: true,
+            savedWebsiteID: savedWebsiteID
         )
         tabs.append(tab)
         tabs = Self.orderedTabs(tabs)
@@ -3479,7 +3487,8 @@ final class BrowserSessionController: ObservableObject {
             title: source.title,
             isPinned: false,
             isLocal: source.isLocal,
-            groupID: source.isPinned ? nil : source.groupID
+            groupID: source.isPinned ? nil : source.groupID,
+            savedWebsiteID: source.savedWebsiteID
         )
         let insertAt: Int
         if source.isPinned {
@@ -3555,6 +3564,27 @@ final class BrowserSessionController: ObservableObject {
         }
         pruneEmptyTabGroups()
         persist()
+    }
+
+    /// Closes every tab opened from a saved website that was removed.
+    func closeTabs(forSavedWebsite record: SavedWebsiteRecord, location: URL?) {
+        let locationPath = location?.standardizedFileURL.path
+        let matches = tabs.filter { tab in
+            if let savedID = tab.savedWebsiteID { return savedID == record.id }
+            guard tab.isLocal, let url = URL(string: tab.urlString) else { return false }
+            if url.isFileURL, let locationPath {
+                let path = url.standardizedFileURL.path
+                return path == locationPath || path.hasPrefix(locationPath + "/")
+            }
+            return !url.isFileURL && tab.urlString == record.urlString
+        }
+        guard !matches.isEmpty else { return }
+        if matches.count == tabs.count {
+            addHomeTab(select: true)
+        }
+        for tab in matches {
+            closeTab(tab.id)
+        }
     }
 
     func closeTab(_ id: UUID) {

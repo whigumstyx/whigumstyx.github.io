@@ -306,6 +306,10 @@ final class SavedWebsitesStore: ObservableObject {
     }
 
     func remove(_ record: SavedWebsiteRecord, deleteFile: Bool = true) {
+        let location = resolvedFolderURL(accessing: false).map { root in
+            pageDirectoryURL(for: record, in: root) ?? contentFileURL(for: record, in: root)
+        }
+        BrowserSessionController.shared.closeTabs(forSavedWebsite: record, location: location)
         if deleteFile, let root = resolvedFolderURL(accessing: true) {
             defer { root.stopAccessingSecurityScopedResource() }
             if let dir = pageDirectoryURL(for: record, in: root),
