@@ -145,6 +145,13 @@ struct BrowserView: View {
             syncAddressFromActiveTab()
             trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
             Task { await BrowserPrivacy.ensureTrackingRuleList() }
+            BrowserAddressBarMenu.shared.start(
+                frame: { addressFieldWindowFrame },
+                onRightClick: {
+                    holdAddressSuggestionsClosed = true
+                    dismissAddressSuggestions()
+                }
+            )
         }
         .task {
             await session.preloadRemainingTabs()
@@ -152,6 +159,7 @@ struct BrowserView: View {
         .onDisappear {
             addressSuggestionKeys.stop()
             relatedSearchTask?.cancel()
+            BrowserAddressBarMenu.shared.stop()
         }
         .onChange(of: session.selectedTabID) { _, _ in
             syncAddressFromActiveTab()
@@ -872,6 +880,17 @@ struct BrowserView: View {
         max(44, CGFloat(appearance.browserTabFontSize) + 31)
     }
 
+    /// Pinned tabs and green saved-page tabs sit a little taller than the regular tabs.
+    private var tallerPageTabExtra: CGFloat { 6 }
+
+    private var regularPageTabBarHeight: CGFloat {
+        regularPageTabs.contains(where: \.isPinned) ? pageTabBarHeight + tallerPageTabExtra : pageTabBarHeight
+    }
+
+    private var greenPageTabBarHeight: CGFloat {
+        pageTabBarHeight + tallerPageTabExtra
+    }
+
     private var pageTabBar: some View {
         // The green row is omitted entirely when no local saved-page tabs are open —
         // no reserved empty strip. Regular tabs stay on the lower row.
@@ -894,7 +913,7 @@ struct BrowserView: View {
                     }
                     .scrollClipDisabled()
                 }
-                .frame(height: pageTabBarHeight)
+                .frame(height: greenPageTabBarHeight)
             }
 
             // Bottom row: normal + pinned tabs grow from the left; Create New Tab stays with them.
@@ -913,7 +932,7 @@ struct BrowserView: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
             .scrollClipDisabled()
-            .frame(height: pageTabBarHeight)
+            .frame(height: regularPageTabBarHeight)
         }
         // Height follows content: one row when no green tabs, two when any are open.
         .fixedSize(horizontal: false, vertical: true)
@@ -1238,7 +1257,7 @@ struct BrowserView: View {
         }
         .padding(.leading, FolderTabShape.defaultFlare + 6)
         .padding(.trailing, FolderTabShape.defaultFlare + (tab.isPinned ? 8 : 12))
-        .padding(.vertical, 8)
+        .padding(.vertical, (tab.isPinned || tab.isLocal) ? 11 : 8)
         .background {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
@@ -1417,9 +1436,6 @@ struct BrowserView: View {
             TextField("Search or enter address", text: $addressText)
                 .textFieldStyle(.plain)
                 .font(appearance.browserFont)
-                .contextMenu {
-                    addressSearchMenu
-                }
                 .focused($addressFocused)
                 .onTapGesture {
                     // A new tab leaves the field focused with the list closed.
@@ -1437,7 +1453,10 @@ struct BrowserView: View {
                 .onChange(of: addressFocused) { _, focused in
                     if focused {
                         addressQueryEdited = false
-                        if !holdAddressSuggestionsClosed {
+                        if addressFocusCameFromRightClick {
+                            holdAddressSuggestionsClosed = true
+                            dismissAddressSuggestions()
+                        } else if !holdAddressSuggestionsClosed {
                             presentAddressSuggestions()
                         }
                         // Select the current URL so the next keystroke replaces it.
@@ -1498,11 +1517,11 @@ struct BrowserView: View {
         }
         .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
         .help("Search or enter an address. Shield/lock open site security. Copy copies the URL. Star saves the page.")
-        .contextMenu {
-            addressSearchMenu
-        }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BrowserWindowFrameReader { addressFieldWindowFrame = $0 })
+        .background(BrowserWindowFrameReader { frame in
+            addressFieldWindowFrame = frame
+            BrowserAddressBarMenu.shared.noteFrame(frame)
+        })
         .background {
             GeometryReader { geo in
                 Color.clear
@@ -1523,23 +1542,11 @@ struct BrowserView: View {
         .zIndex(showAddressSuggestions ? 40 : 0)
     }
 
-    /// Editing actions and the address-bar font, shown when the search bar is right-clicked.
-    @ViewBuilder
-    private var addressSearchMenu: some View {
-        Button("Cut") {
-            NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil)
-        }
-        Button("Copy") {
-            NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
-        }
-        Button("Paste") {
-            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
-        }
-        Button("Select All") {
-            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
-        }
-        Divider()
-        BrowserSearchFontMenu(appearance: appearance)
+    /// A right-click focuses the address field. That focus should leave the suggestion list closed.
+    private var addressFocusCameFromRightClick: Bool {
+        guard let event = NSApp.currentEvent else { return false }
+        if event.type == .rightMouseDown { return true }
+        return event.type == .leftMouseDown && event.modifierFlags.contains(.control)
     }
 
     @ViewBuilder
@@ -2629,6 +2636,118 @@ private enum BrowserAddressSuggestion: Identifiable, Hashable {
         case .tab: return "macwindow"
         case .section: return ""
         }
+    }
+}
+
+/// Right-click in the Browser address bar keeps the suggestion list closed and adds Font to the text menu.
+@MainActor
+private final class BrowserAddressBarMenu: NSObject {
+    static let shared = BrowserAddressBarMenu()
+
+    private var mouseMonitor: Any?
+    private var menuObserver: NSObjectProtocol?
+    private var frame: () -> CGRect = { .zero }
+    private var latestFrame = CGRect.zero
+    private var onRightClick: () -> Void = {}
+    private var menuPending = false
+
+    func noteFrame(_ frame: CGRect) {
+        latestFrame = frame
+    }
+
+    func start(frame: @escaping () -> CGRect, onRightClick: @escaping () -> Void) {
+        self.frame = frame
+        self.onRightClick = onRightClick
+        if mouseMonitor == nil {
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                self?.noteMouseDown(event)
+                return event
+            }
+        }
+        if menuObserver == nil {
+            menuObserver = NotificationCenter.default.addObserver(
+                forName: NSMenu.didBeginTrackingNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                guard let menu = notification.object as? NSMenu else { return }
+                self?.addFontMenu(to: menu)
+            }
+        }
+    }
+
+    func stop() {
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+        }
+        if let menuObserver {
+            NotificationCenter.default.removeObserver(menuObserver)
+        }
+        mouseMonitor = nil
+        menuObserver = nil
+        menuPending = false
+        frame = { .zero }
+        onRightClick = {}
+    }
+
+    private func noteMouseDown(_ event: NSEvent) {
+        let rightClick = event.type == .rightMouseDown
+            || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        guard rightClick else { return }
+        let current = latestFrame.width > 1 ? latestFrame : frame()
+        let hit = current.insetBy(dx: -2, dy: -2).contains(event.locationInWindow)
+        menuPending = hit
+        if hit {
+            onRightClick()
+        }
+    }
+
+    private func addFontMenu(to menu: NSMenu) {
+        guard menuPending else { return }
+        menuPending = false
+        let looksLikeTextMenu = menu.items.contains { $0.action == #selector(NSText.cut(_:)) }
+            && menu.items.contains { $0.action == #selector(NSText.paste(_:)) }
+        guard looksLikeTextMenu else { return }
+        guard !menu.items.contains(where: { $0.title == "Font" }) else { return }
+
+        let appearance = AppearanceSettings.shared
+        let fontItem = NSMenuItem(title: "Font", action: nil, keyEquivalent: "")
+        let fontMenu = NSMenu(title: "Font")
+
+        let familyItem = NSMenuItem(title: "Family", action: nil, keyEquivalent: "")
+        let familyMenu = NSMenu(title: "Family")
+        for name in AppearanceSettings.fontChoices {
+            let item = NSMenuItem(title: name, action: #selector(setFamily(_:)), keyEquivalent: "")
+            item.target = self
+            item.state = appearance.browserFontName == name ? .on : .off
+            familyMenu.addItem(item)
+        }
+        familyItem.submenu = familyMenu
+        fontMenu.addItem(familyItem)
+
+        let sizeItem = NSMenuItem(title: "Size", action: nil, keyEquivalent: "")
+        let sizeMenu = NSMenu(title: "Size")
+        for value in AppearanceSettings.browserSizes {
+            let item = NSMenuItem(title: "\(Int(value)) pt", action: #selector(setSize(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = Int(value)
+            item.state = appearance.browserFontSize == value ? .on : .off
+            sizeMenu.addItem(item)
+        }
+        sizeItem.submenu = sizeMenu
+        fontMenu.addItem(sizeItem)
+
+        fontItem.submenu = fontMenu
+        menu.addItem(.separator())
+        menu.addItem(fontItem)
+    }
+
+    @objc private func setFamily(_ sender: NSMenuItem) {
+        AppearanceSettings.shared.browserFontName = sender.title
+    }
+
+    @objc private func setSize(_ sender: NSMenuItem) {
+        AppearanceSettings.shared.browserFontSize = Double(sender.tag)
     }
 }
 
@@ -4059,44 +4178,6 @@ private struct BrowserWebView: NSViewRepresentable {
             }
             return nil
         }
-    }
-}
-
-/// Font family and size for the Browser search bar.
-struct BrowserSearchFontMenu: View {
-    @ObservedObject var appearance: AppearanceSettings
-
-    var body: some View {
-        Menu("Font") {
-            Menu("Family") {
-                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
-                    Toggle(name, isOn: familyBinding(name))
-                }
-            }
-            Menu("Size") {
-                ForEach(AppearanceSettings.browserSizes, id: \.self) { value in
-                    Toggle("\(Int(value)) pt", isOn: sizeBinding(value))
-                }
-            }
-        }
-    }
-
-    private func familyBinding(_ name: String) -> Binding<Bool> {
-        Binding(
-            get: { appearance.browserFontName == name },
-            set: { on in
-                if on { appearance.browserFontName = name }
-            }
-        )
-    }
-
-    private func sizeBinding(_ value: Double) -> Binding<Bool> {
-        Binding(
-            get: { appearance.browserFontSize == value },
-            set: { on in
-                if on { appearance.browserFontSize = value }
-            }
-        )
     }
 }
 
