@@ -35,6 +35,7 @@ struct MessagesEditorView: View {
     @State private var giphyQuery = ""
     @State private var giphyBusy = false
     @State private var dropTargeted = false
+    @FocusState private var draftFocused: Bool
 
     private var tabOverlap: CGFloat { FolderTabShape.defaultFlare * 2 }
     private let outlineBlue = Color(red: 0, green: 122 / 255, blue: 1)
@@ -139,6 +140,16 @@ struct MessagesEditorView: View {
         TextEditor(text: $store.draft)
             .font(appearance.rightSidebarFont())
             .scrollContentBackground(.hidden)
+            .focused($draftFocused)
+            .overlay(alignment: .topLeading) {
+                if store.draft.isEmpty {
+                    Text("Reply")
+                        .font(appearance.rightSidebarFont())
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
+            }
             .frame(minHeight: 64, maxHeight: height == nil ? 110 : .infinity)
             .padding(4)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -327,11 +338,7 @@ struct MessagesEditorView: View {
 
     private var replyBar: some View {
         HStack(spacing: 6) {
-            TextField("Reply", text: $store.draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(appearance.rightSidebarFont())
-                .lineLimit(1...4)
-                .onSubmit { store.sendDraft() }
+            Spacer(minLength: 0)
             Button {
                 store.sendDraft()
             } label: {
@@ -340,7 +347,8 @@ struct MessagesEditorView: View {
             }
             .buttonStyle(.plain)
             .disabled(!store.canSend)
-            .help("Send with Messages")
+            .keyboardShortcut(draftFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
+            .help("Send with Messages (Command-Return)")
         }
         .padding(8)
     }
