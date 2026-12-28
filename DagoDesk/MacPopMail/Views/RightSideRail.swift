@@ -230,9 +230,7 @@ struct RightSideRail: View {
             tabRaw = tab.rawValue
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: tab.systemImage)
-                    .font(.system(size: max(10, appearance.rightSidebarFontSize - 1), weight: .semibold))
-                    .foregroundStyle(active ? Color.primary : Color.secondary)
+                tabIcon(tab)
                 Text(displayName(for: tab))
                     .font(appearance.rightSidebarFont(weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
@@ -263,6 +261,30 @@ struct RightSideRail: View {
         .help(displayName(for: tab))
         .contextMenu {
             barMenu(for: tab)
+        }
+    }
+
+    @ViewBuilder
+    private func tabIcon(_ tab: RightRailTab) -> some View {
+        let size = max(10, appearance.rightSidebarFontSize - 1)
+        switch tab {
+        case .weather:
+            // cloud.sun.fill paints the cloud with the first color and the sun with the second.
+            Image(systemName: tab.systemImage)
+                .font(.system(size: size, weight: .semibold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(
+                    Color(red: 0.78, green: 0.79, blue: 0.81),
+                    Color(red: 1.0, green: 0.62, blue: 0.12)
+                )
+        case .games:
+            Image(systemName: tab.systemImage)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(Color(red: 1.0, green: 0.48, blue: 0.08))
+        case .messages:
+            Image(systemName: tab.systemImage)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(Color(red: 0.16, green: 0.48, blue: 0.96))
         }
     }
 
