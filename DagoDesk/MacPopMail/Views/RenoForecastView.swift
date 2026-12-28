@@ -8,6 +8,8 @@ struct RenoForecastView: View {
     }
 
     var layout: Layout = .horizontal
+    /// Extra space inside the panel on its trailing side.
+    var trailingInset: CGFloat = 0
 
     @ObservedObject private var weather = RenoWeatherService.shared
 
@@ -23,7 +25,7 @@ struct RenoForecastView: View {
             top: layout == .vertical ? 8 : 5,
             leading: 8,
             bottom: layout == .vertical ? 8 : 5,
-            trailing: 8
+            trailing: 8 + trailingInset
         ))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(ForecastPalette.panel)

@@ -158,21 +158,10 @@ struct RightSideRail: View {
                     .overlay(isTron ? ForecastPalette.line : Color(nsColor: .separatorColor))
                     .lineShadow()
 
-                Group {
-                    switch selectedTab {
-                    case .weather:
-                        RenoForecastView(layout: .vertical)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    case .games:
-                        GameWeaverGamesRail(embedded: true)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    case .messages:
-                        MessagesRailView()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
+                tabContent
 
                 RightSidebarFontControls(appearance: appearance)
+                    .padding(.trailing, windowEdgeInset)
             }
             .frame(width: displayedExpandedWidth)
             .frame(maxHeight: .infinity)
@@ -184,6 +173,27 @@ struct RightSideRail: View {
         )
     }
 
+    /// Extra room between the column’s content and the right edge of the window,
+    /// about the same as the Mailboxes sidebar’s left inset.
+    private let windowEdgeInset: CGFloat = 16
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch selectedTab {
+        case .weather:
+            RenoForecastView(layout: .vertical, trailingInset: windowEdgeInset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .games:
+            GameWeaverGamesRail(embedded: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.trailing, windowEdgeInset)
+        case .messages:
+            MessagesRailView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.trailing, windowEdgeInset)
+        }
+    }
+
     /// Tabs on the left, and a fixed slot for the close arrow on their right.
     private var header: some View {
         HStack(spacing: RightRailHeaderMetrics.spacing) {
@@ -191,7 +201,7 @@ struct RightSideRail: View {
             closeButton
         }
         .padding(.leading, RightRailHeaderMetrics.leadingInset)
-        .padding(.trailing, RightRailHeaderMetrics.inset)
+        .padding(.trailing, RightRailHeaderMetrics.inset + windowEdgeInset)
         .padding(.top, 8)
         .frame(maxWidth: .infinity)
         .contextMenu {
@@ -200,7 +210,7 @@ struct RightSideRail: View {
     }
 
     private var tabRowWidth: CGFloat {
-        RightRailHeaderMetrics.tabRowWidth(in: displayedExpandedWidth)
+        RightRailHeaderMetrics.tabRowWidth(in: displayedExpandedWidth - windowEdgeInset)
     }
 
     private var tabStrip: some View {
