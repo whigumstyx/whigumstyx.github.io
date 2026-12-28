@@ -390,11 +390,10 @@ struct BrowserView: View {
             }
             .scrollClipDisabled()
 
-            OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
+            HStack(spacing: 6) {
                 favoritesBarButton(systemImage: "xmark", help: "Close favorites bar") {
                     favoritesBarVisible = false
                 }
-                .zIndex(1)
                 favoritesBarButton(systemImage: "list.bullet", help: "Manage favorites") {
                     showFavoritesManager = true
                 }
@@ -402,7 +401,8 @@ struct BrowserView: View {
             .fixedSize()
             .padding(.leading, 6)
             .padding(.trailing, 8)
-            .padding(.top, 8)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
             .frame(maxHeight: .infinity, alignment: .bottom)
             .background(appearance.themeTemplate.chromeBackground)
         }
@@ -435,48 +435,29 @@ struct BrowserView: View {
         .help("Drop a web address to save it. Drag favorites to rearrange.")
     }
 
-    /// A favorites bar control drawn at the same height and shape as a favorite tab.
+    /// A rounded-square favorites bar control about the height of a favorite tab.
     private func favoritesBarButton(systemImage: String, help: String, action: @escaping () -> Void) -> some View {
-        let shape = FolderTabShape()
+        let shape = RoundedRectangle(cornerRadius: FolderTabShape.defaultCornerRadius, style: .continuous)
         let fontSize = CGFloat(appearance.browserFavoriteFontSize)
+        let side = min(favoritesBarHeight - 8, max(13, fontSize * 1.2) + 18)
         return Button(action: action) {
-            ZStack {
-                Text("Ag")
-                    .font(appearance.font(
-                        named: appearance.browserFavoriteFontName,
-                        size: appearance.browserFavoriteFontSize,
-                        weight: .regular
-                    ))
-                    .frame(width: 0)
-                    .hidden()
-                Image(systemName: "star.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 0)
-                    .hidden()
-                Image(systemName: systemImage)
-                    .resizable()
-                    .scaledToFit()
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.primary.opacity(0.85))
-                    .frame(width: max(18, fontSize + 4), height: max(13, fontSize * 0.85))
-            }
-            .padding(.horizontal, FolderTabShape.defaultFlare + 10)
-            .padding(.vertical, 9)
-            .contentShape(shape)
+            Image(systemName: systemImage)
+                .resizable()
+                .scaledToFit()
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.primary.opacity(0.85))
+                .frame(width: side * 0.45, height: side * 0.45)
+                .frame(width: side, height: side)
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .background {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
                 shape.fill(Color.primary.opacity(0.1 / 3))
-                FolderTabOutline()
-                    .stroke(
-                        Color.white.opacity(0.82),
-                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                    )
+                shape.strokeBorder(Color.white.opacity(0.82), lineWidth: 1.5)
             }
         }
-        .folderTabRightShadow()
         .help(help)
         .accessibilityLabel(help)
     }
