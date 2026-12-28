@@ -185,6 +185,8 @@ struct PlacedImageBoard: View {
     /// Word keeps the picture’s size ratio and resizes only from a corner.
     var cornerResizeOnly: Bool = false
     var onChange: () -> Void = {}
+    /// Messages pictures can be dragged out as files and double-clicked into the photo editor.
+    var isFileExportable = false
 
     @State private var canvasSize: CGSize = .zero
 
@@ -205,7 +207,9 @@ struct PlacedImageBoard: View {
                             onCopy: { copy(image.id) },
                             onPaste: { paste() },
                             onDelete: { delete(image.id) },
-                            onArrange: { arrange(image.id, $0) }
+                            onArrange: { arrange(image.id, $0) },
+                            isFileExportable: isFileExportable,
+                            onDeselect: { selectedID = nil }
                         )
                     }
                 }
@@ -223,6 +227,7 @@ struct PlacedImageBoard: View {
 
     private func copy(_ id: UUID) {
         PlacedImageClipboard.item = images.first(where: { $0.id == id })
+        if isFileExportable, let item = PlacedImageClipboard.item { MessagesImageExport.copy(item) }
     }
 
     private func cut(_ id: UUID) {
@@ -285,6 +290,8 @@ private struct PlacedImageEditor: View {
     var onPaste: () -> Void
     var onDelete: () -> Void
     var onArrange: (String) -> Void
+    var isFileExportable = false
+    var onDeselect: () -> Void = {}
 
     @State private var dragStart: PlacedImageItem?
     @State private var cornerArrowShowing = false
@@ -296,7 +303,7 @@ private struct PlacedImageEditor: View {
         let frame = image.frame
         VStack(spacing: 2) {
             ZStack {
-                if let nsImage = NSImage(data: image.imageData) {
+                if let nsImage = isFileExportable ? MessagesThreadImages.shared.displayImage(for: image) : NSImage(data: image.imageData) {
                     Image(nsImage: nsImage)
                         .resizable()
                         .scaleEffect(x: image.flippedHorizontally ? -1 : 1, y: image.flippedVertically ? -1 : 1)
@@ -326,6 +333,7 @@ private struct PlacedImageEditor: View {
                         .gesture(cropGesture)
                 }
             }
+            .overlay { if isFileExportable { exportOverlay } }
             if !image.caption.isEmpty {
                 Text(image.caption)
                     .font(.caption)
@@ -335,7 +343,7 @@ private struct PlacedImageEditor: View {
         .rotationEffect(.degrees(image.rotation))
         .position(x: frame.midX, y: frame.midY)
         .gesture(moveGesture, including: cropping ? .none : .all)
-        .onTapGesture { onSelect() }
+        .onTapGesture { tapped() }
         .contextMenu {
             imageMenu
         }
@@ -347,8 +355,70 @@ private struct PlacedImageEditor: View {
         }
     }
 
+    private func tapped() {
+        guard isFileExportable else {
+            onSelect()
+            return
+        }
+        if PhotoEditorDoubleClick.register(image.id) {
+            onSelect()
+            openPhotoEditor()
+        } else if selected {
+            onDeselect()
+        } else {
+            onSelect()
+        }
+    }
+
+    private func openPhotoEditor() {
+        let contents = MessagesThreadImages.shared.contents(of: image)
+        let binding = $image
+        PhotoEditor.open(data: contents.data, name: contents.name) { data in
+            guard let thumbnail = MessagesImageCodec.thumbnail(data: data, maxPixels: 800) else { return }
+            var next = binding.wrappedValue
+            next.imageData = thumbnail.data
+            next.height = Double(CGFloat(next.width) * thumbnail.size.height / max(thumbnail.size.width, 1))
+            MessagesThreadImages.shared.recordEdit(data, for: next)
+            binding.wrappedValue = next
+        }
+    }
+
+    private static let exportHelp = "Drag to copy this picture to a folder or the Desktop. Click to select and move it. Double-click to edit."
+
+    @ViewBuilder
+    private var exportOverlay: some View {
+        if !selected {
+            MessagesImageDragSource(item: image, toolTip: Self.exportHelp, onClick: { tapped() })
+                .allowsHitTesting(!cropping)
+                .help(Self.exportHelp)
+        } else if !cropping, image.width >= 60, image.height >= 60 {
+            exportGrip
+        }
+    }
+
+    private var exportGrip: some View {
+        Image(systemName: "arrow.up.forward.app.fill")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(Color.white, Color.black.opacity(0.65))
+            .frame(width: 24, height: 24)
+            .overlay {
+                MessagesImageDragSource(
+                    item: image,
+                    toolTip: "Drag this picture out to a folder or the Desktop",
+                    onClick: {}
+                )
+            }
+            .help("Drag this picture out to a folder or the Desktop")
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     @ViewBuilder
     private var imageMenu: some View {
+        if isFileExportable {
+            Button("Open in Photo Editor…") { openPhotoEditor() }
+            Divider()
+        }
         Button("Cut", action: onCut)
         Button("Copy", action: onCopy)
         Button("Paste", action: onPaste)

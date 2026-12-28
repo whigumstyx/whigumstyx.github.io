@@ -27,6 +27,9 @@ struct MessagesAttachment: Identifiable, Hashable {
     var id: UUID
     var url: URL
     var name: String
+    /// Where a dropped or chosen file came from, so the same file is attached once.
+    var source: URL? = nil
+    var preview: Data? = nil
 }
 
 /// Reads the Mac Messages history and sends replies through Messages.app.
@@ -53,7 +56,14 @@ final class MessagesStore: ObservableObject {
     @Published private(set) var attachments: [MessagesAttachment] = []
     @Published private(set) var isSending = false
 
+    @Published private(set) var isLoadingThread = false
+
     private var refreshTask: Task<Void, Never>?
+    private var loadingChatID: Int64?
+    private var refreshQueued = false
+    /// Pictures the user moved or edited. They survive the periodic reload of the thread.
+    private var editedImages: [Int64: [PlacedImageItem]] = [:]
+    private var loadedImageIDs: [Int64: Set<UUID>] = [:]
 
     var selectedChat: MessageChat? {
         guard let selectedChatID else { return nil }
@@ -61,28 +71,59 @@ final class MessagesStore: ObservableObject {
     }
 
     func refresh() {
+        let selected = selectedChatID
+        if refreshTask != nil, loadingChatID == selected {
+            // Let the running load land, then catch up once.
+            refreshQueued = true
+            return
+        }
         refreshTask?.cancel()
+        refreshQueued = false
+        loadingChatID = selected
         refreshTask = Task { [weak self] in
-            guard let self else { return }
-            let selected = self.selectedChatID
-            let result = await Task.detached(priority: .utility) {
+            let result = await Task.detached(priority: .userInitiated) {
                 MessagesLibrary.load(selectedChatID: selected)
             }.value
-            guard !Task.isCancelled else { return }
-            self.chats = result.chats
-            self.bubbles = result.bubbles
-            self.status = result.status
-            self.needsPrivacyAccess = result.needsPrivacyAccess
-            self.needsMessagesFolderAccess = result.needsMessagesFolderAccess
+            guard let self, !Task.isCancelled else { return }
+            self.refreshTask = nil
+            guard self.selectedChatID == selected else {
+                self.refresh()
+                return
+            }
+            if self.chats != result.chats { self.chats = result.chats }
+            let next = self.mergingEdits(into: result.bubbles)
+            if self.bubbles != next { self.bubbles = next }
+            if self.isLoadingThread { self.isLoadingThread = false }
+            if self.status != result.status { self.status = result.status }
+            if self.needsPrivacyAccess != result.needsPrivacyAccess { self.needsPrivacyAccess = result.needsPrivacyAccess }
+            if self.needsMessagesFolderAccess != result.needsMessagesFolderAccess {
+                self.needsMessagesFolderAccess = result.needsMessagesFolderAccess
+            }
             if let selected, !result.chats.contains(where: { $0.id == selected }) {
                 self.selectedChatID = nil
                 self.bubbles = []
             }
+            if self.refreshQueued {
+                self.refreshQueued = false
+                self.refresh()
+            }
         }
     }
 
+    /// Periodic reload. Skips a turn while a load is still running.
+    func poll() {
+        guard refreshTask == nil else { return }
+        refresh()
+    }
+
     func selectChat(_ id: Int64?) {
+        if selectedChatID != id {
+            bubbles = []
+            isLoadingThread = id != nil
+        }
         selectedChatID = id
+        editedImages = [:]
+        loadedImageIDs = [:]
         isEditingMessage = false
         draft = ""
         attachments = []
@@ -96,12 +137,38 @@ final class MessagesStore: ObservableObject {
 
     func attach(urls: [URL]) {
         for url in urls {
+            guard url.isFileURL else { continue }
             let file = url.standardizedFileURL
-            guard file.isFileURL else { continue }
-            if attachments.contains(where: { $0.url == file }) { continue }
+            if attachments.contains(where: { $0.url == file || $0.source == file }) { continue }
+            if MessagesImageCodec.isImage(at: file) {
+                let accessed = file.startAccessingSecurityScopedResource()
+                let data = try? Data(contentsOf: file)
+                if accessed { file.stopAccessingSecurityScopedResource() }
+                if let data, attachImage(data: data, name: file.lastPathComponent, source: file) {
+                    continue
+                }
+            }
             attachments.append(
                 MessagesAttachment(id: UUID(), url: file, name: file.lastPathComponent)
             )
+        }
+    }
+
+    /// Saves image data where Messages can read it and attaches it with a preview.
+    @discardableResult
+    func attachImage(data: Data, name: String? = nil, source: URL? = nil) -> Bool {
+        guard let image = MessagesImageCodec.outgoing(data) else { return false }
+        let fileName = MessagesImageCodec.fileName(name, extension: image.ext)
+        do {
+            let file = try MessagesLibrary.saveOutgoingImage(data: image.data, name: fileName)
+            let preview = MessagesImageCodec.thumbnail(data: image.data, maxPixels: 240)?.data
+            attachments.append(
+                MessagesAttachment(id: UUID(), url: file, name: fileName, source: source, preview: preview)
+            )
+            return true
+        } catch {
+            status = error.localizedDescription
+            return false
         }
     }
 
@@ -215,11 +282,26 @@ final class MessagesStore: ObservableObject {
         guard let bubbleIndex = bubbles.firstIndex(where: { $0.id == bubbleID }),
               let imageIndex = bubbles[bubbleIndex].images.firstIndex(where: { $0.id == image.id }) else { return }
         bubbles[bubbleIndex].images[imageIndex] = image
+        editedImages[bubbleID] = bubbles[bubbleIndex].images
     }
 
     func replaceBubbleImages(bubbleID: Int64, images: [PlacedImageItem]) {
         guard let bubbleIndex = bubbles.firstIndex(where: { $0.id == bubbleID }) else { return }
         bubbles[bubbleIndex].images = images
+        editedImages[bubbleID] = images
+    }
+
+    private func mergingEdits(into loaded: [MessageBubble]) -> [MessageBubble] {
+        loaded.map { bubble in
+            let known = loadedImageIDs[bubble.id] ?? []
+            loadedImageIDs[bubble.id] = known.union(bubble.images.map(\.id))
+            guard var edited = editedImages[bubble.id] else { return bubble }
+            edited.append(contentsOf: bubble.images.filter { !known.contains($0.id) })
+            editedImages[bubble.id] = edited
+            var next = bubble
+            next.images = edited
+            return next
+        }
     }
 
     func openPrivacySettings() {
@@ -372,6 +454,17 @@ private enum MessagesLibrary {
         return file
     }
 
+    static func saveOutgoingImage(data: Data, name: String) throws -> URL {
+        let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let directory = DagoDeskStorage.folder(in: folder, named: "DagoDesk Messages", legacyName: "DagoMail Messages")
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(name)
+        try data.write(to: file, options: .atomic)
+        return file
+    }
+
     private struct OpenedDatabase {
         var db: OpaquePointer?
         var status: String
@@ -479,7 +572,7 @@ private enum MessagesLibrary {
     private static func loadChats(_ db: OpaquePointer) throws -> [MessageChat] {
         let sql = """
         SELECT c.ROWID, c.guid, c.chat_identifier, IFNULL(c.display_name, ''), IFNULL(c.service_name, ''),
-               m.text, m.attributedBody, m.date, m.is_from_me
+               m.text, m.attributedBody, m.date, m.is_from_me, IFNULL(m.ROWID, 0)
         FROM chat c
         LEFT JOIN message m ON m.ROWID = (
             SELECT cmj.message_id
@@ -497,6 +590,7 @@ private enum MessagesLibrary {
             throw MessagesLibraryError.query
         }
         defer { sqlite3_finalize(statement) }
+        let columns = AttachmentColumns(db)
 
         var chats: [MessageChat] = []
         while sqlite3_step(statement) == SQLITE_ROW {
@@ -505,11 +599,14 @@ private enum MessagesLibrary {
             let handle = stringColumn(statement, 2)
             let display = stringColumn(statement, 3)
             let service = stringColumn(statement, 4)
-            let preview = messageText(
+            var preview = messageText(
                 text: optionalStringColumn(statement, 5),
                 attributed: dataColumn(statement, 6),
                 hasAttachment: false
             )
+            if preview.isEmpty {
+                preview = attachmentLabel(attachmentRows(db, messageID: sqlite3_column_int64(statement, 9), columns: columns))
+            }
             let date = appleDate(sqlite3_column_int64(statement, 7))
             let title = display.isEmpty ? (handle.isEmpty ? "Conversation" : handle) : display
             chats.append(
@@ -530,9 +627,13 @@ private enum MessagesLibrary {
     private static func loadBubbles(_ db: OpaquePointer, chatID: Int64) throws -> [MessageBubble] {
         let hasAssociated = columnExists(db, table: "message", column: "associated_message_type")
         let associatedFilter = hasAssociated ? "AND IFNULL(m.associated_message_type, 0) = 0" : ""
+        let columns = AttachmentColumns(db)
+        let joinFilter = columns.exists
+            ? "OR EXISTS (SELECT 1 FROM message_attachment_join maj WHERE maj.message_id = m.ROWID)"
+            : ""
         let sql = """
         SELECT m.ROWID, m.text, m.attributedBody, m.date, m.is_from_me,
-               IFNULL(m.cache_has_attachments, 0), IFNULL(h.id, '')
+               (IFNULL(m.cache_has_attachments, 0) != 0 \(joinFilter)), IFNULL(h.id, '')
         FROM chat_message_join cmj
         JOIN message m ON m.ROWID = cmj.message_id
         LEFT JOIN handle h ON h.ROWID = m.handle_id
@@ -551,50 +652,140 @@ private enum MessagesLibrary {
         var bubbles: [MessageBubble] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             let hasAttachment = sqlite3_column_int(statement, 5) != 0
-            let text = messageText(
+            let messageID = sqlite3_column_int64(statement, 0)
+            let rows = hasAttachment ? attachmentRows(db, messageID: messageID, columns: columns) : []
+            var text = messageText(
                 text: optionalStringColumn(statement, 1),
                 attributed: dataColumn(statement, 2),
-                hasAttachment: hasAttachment
+                hasAttachment: false
             )
-            let messageID = sqlite3_column_int64(statement, 0)
+            let images = imageAttachments(rows)
+            if text.isEmpty, images.isEmpty {
+                text = attachmentLabel(rows)
+            }
             bubbles.append(
                 MessageBubble(
                     id: messageID,
-                    text: text == "Attachment" ? "" : text,
+                    text: text,
                     date: appleDate(sqlite3_column_int64(statement, 3)),
                     isFromMe: sqlite3_column_int(statement, 4) != 0,
                     sender: stringColumn(statement, 6),
-                    images: hasAttachment ? imageAttachments(db, messageID: messageID) : []
+                    images: images
                 )
             )
         }
         return bubbles.reversed()
     }
 
-    /// Image files attached to one Messages row.
-    private static func imageAttachments(_ db: OpaquePointer, messageID: Int64) -> [PlacedImageItem] {
+    private struct AttachmentColumns {
+        var exists: Bool
+        var uti: String
+        var transferName: String
+        var visible: String
+
+        init(_ db: OpaquePointer) {
+            exists = MessagesLibrary.columnExists(db, table: "message_attachment_join", column: "attachment_id")
+            func column(_ name: String, _ fallback: String) -> String {
+                MessagesLibrary.columnExists(db, table: "attachment", column: name)
+                    ? "IFNULL(a.\(name), \(fallback))"
+                    : fallback
+            }
+            uti = column("uti", "''")
+            transferName = column("transfer_name", "''")
+            visible = "AND \(column("hide_attachment", "0")) = 0"
+        }
+    }
+
+    private struct AttachmentRow {
+        var filename: String
+        var mime: String
+        var uti: String
+        var transferName: String
+
+        var name: String {
+            transferName.isEmpty ? (filename as NSString).lastPathComponent : transferName
+        }
+
+        var isImage: Bool {
+            if mime.hasPrefix("image/") { return true }
+            if let type = UTType(uti), !uti.isEmpty, type.conforms(to: .image) { return true }
+            return [filename, transferName].contains { path in
+                MessagesImageCodec.isImageExtension((path as NSString).pathExtension)
+            }
+        }
+
+        var isUnknownType: Bool {
+            mime.isEmpty && (uti.isEmpty || uti == "public.data" || uti == "public.item")
+        }
+    }
+
+    private static func attachmentRows(_ db: OpaquePointer, messageID: Int64, columns: AttachmentColumns) -> [AttachmentRow] {
+        guard columns.exists, messageID != 0 else { return [] }
         let sql = """
-        SELECT a.filename, IFNULL(a.mime_type, '')
+        SELECT IFNULL(a.filename, ''), IFNULL(a.mime_type, ''), \(columns.uti), \(columns.transferName)
         FROM message_attachment_join maj
         JOIN attachment a ON a.ROWID = maj.attachment_id
-        WHERE maj.message_id = ?
+        WHERE maj.message_id = ? \(columns.visible)
+        ORDER BY a.ROWID
         """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_int64(statement, 1, messageID)
-        var images: [PlacedImageItem] = []
+        var rows: [AttachmentRow] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            let filename = stringColumn(statement, 0)
-            let mime = stringColumn(statement, 1).lowercased()
-            let path = (filename as NSString).expandingTildeInPath
-            let url = URL(fileURLWithPath: path)
-            guard mime.hasPrefix("image/") || PlacedImageItem.isImageFile(url) else { continue }
-            guard let item = PlacedImageItem.load(url: url, at: CGPoint(x: 0, y: CGFloat(images.count) * 8)) else { continue }
-            var sized = item
-            sized.width = min(item.width, 180)
-            sized.height = item.height * (sized.width / max(item.width, 1))
-            images.append(sized)
+            let row = AttachmentRow(
+                filename: stringColumn(statement, 0),
+                mime: stringColumn(statement, 1).lowercased(),
+                uti: stringColumn(statement, 2),
+                transferName: stringColumn(statement, 3)
+            )
+            if row.name.lowercased().hasSuffix(".pluginpayloadattachment") { continue }
+            rows.append(row)
+        }
+        return rows
+    }
+
+    private static func attachmentLabel(_ rows: [AttachmentRow]) -> String {
+        guard !rows.isEmpty else { return "" }
+        let photos = rows.filter(\.isImage).count
+        if photos == rows.count { return photos == 1 ? "Photo" : "\(photos) Photos" }
+        return rows.count == 1 ? "Attachment" : "\(rows.count) Attachments"
+    }
+
+    /// Messages stores paths as ~/Library/Messages/Attachments/..., relative to the real home folder.
+    private static func attachmentURL(_ filename: String) -> URL? {
+        let raw = filename.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        let messages = messagesDirectoryURL().path
+        var candidates: [String] = []
+        if raw.hasPrefix("~/") {
+            candidates.append(realHomeDirectory().path + String(raw.dropFirst(1)))
+        } else if raw.hasPrefix("file://"), let url = URL(string: raw) {
+            candidates.append(url.path)
+        } else if raw.hasPrefix("/") {
+            candidates.append(raw)
+        } else {
+            candidates.append(messages + "/" + raw)
+        }
+        if let range = raw.range(of: "Library/Messages/") {
+            candidates.append(messages + "/" + String(raw[range.upperBound...]))
+        }
+        guard let found = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
+        return URL(fileURLWithPath: found)
+    }
+
+    /// Image files attached to one Messages row, stacked down the thread.
+    private static func imageAttachments(_ rows: [AttachmentRow]) -> [PlacedImageItem] {
+        var images: [PlacedImageItem] = []
+        var top = 0.0
+        for row in rows where row.isImage || row.isUnknownType {
+            guard let url = attachmentURL(row.filename),
+                  var item = MessagesThreadImages.shared.item(for: url, name: row.name, requireImageType: !row.isImage)
+            else { continue }
+            item.y = top
+            top += item.height + 20
+            images.append(item)
         }
         return images
     }
@@ -612,13 +803,22 @@ private enum MessagesLibrary {
         return false
     }
 
+    /// Removes the placeholder characters Messages puts where an attachment sits.
+    private static func visibleText(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\u{FFFC}", with: "")
+            .replacingOccurrences(of: "\u{FFFD}", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func messageText(text: String?, attributed: Data?, hasAttachment: Bool) -> String {
         if let text {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = visibleText(text)
             if !trimmed.isEmpty { return trimmed }
+            if text.contains("\u{FFFC}") { return hasAttachment ? "Attachment" : "" }
         }
-        if let attributed, let decoded = textFromAttributedBody(attributed), !decoded.isEmpty {
-            return decoded
+        if let attributed, let decoded = textFromAttributedBody(attributed) {
+            let trimmed = visibleText(decoded)
+            if !trimmed.isEmpty { return trimmed }
         }
         return hasAttachment ? "Attachment" : ""
     }

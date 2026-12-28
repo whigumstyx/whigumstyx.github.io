@@ -1,4 +1,5 @@
 import AppKit
+import PhotosUI
 import SwiftUI
 
 private enum MessageEditorTab: String, CaseIterable, Identifiable {
@@ -27,6 +28,8 @@ struct MessagesEditorView: View {
     @ObservedObject var store: MessagesStore
     /// When set, the editor fills this height and the panels grow with it.
     var height: CGFloat? = nil
+    /// Off when the surrounding conversation already accepts drops.
+    var acceptsDrops = true
 
     @State private var selectedTab: MessageEditorTab?
     @State private var giphyLink = ""
@@ -34,8 +37,7 @@ struct MessagesEditorView: View {
     @State private var giphyResults: [GiphyService.GIF] = []
     @State private var giphyQuery = ""
     @State private var giphyBusy = false
-    @State private var dropTargeted = false
-    @FocusState private var draftFocused: Bool
+    @State private var photoPicks: [PhotosPickerItem] = []
 
     private var tabOverlap: CGFloat { FolderTabShape.defaultFlare * 2 }
     private let outlineBlue = Color(red: 0, green: 122 / 255, blue: 1)
@@ -60,22 +62,7 @@ struct MessagesEditorView: View {
             replyBar
         }
         .frame(height: height, alignment: .top)
-        .background(dropTargeted ? outlineBlue.opacity(0.12) : Color.clear)
-        .dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter(\.isFileURL)
-            store.attach(urls: files)
-            return !files.isEmpty
-        } isTargeted: { targeted in
-            dropTargeted = targeted
-        }
-        .overlay {
-            if dropTargeted {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(outlineBlue, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-                    .padding(4)
-                    .allowsHitTesting(false)
-            }
-        }
+        .messagesImageDrop(store: store, isEnabled: acceptsDrops)
     }
 
     private var tabStrip: some View {
@@ -137,15 +124,12 @@ struct MessagesEditorView: View {
     }
 
     private var textEditor: some View {
-        TextEditor(text: $store.draft)
-            .font(appearance.rightSidebarFont())
-            .scrollContentBackground(.hidden)
-            .focused($draftFocused)
-            .onChange(of: store.draftFocusRequest) { _, _ in
-                DispatchQueue.main.async {
-                    draftFocused = true
-                }
-            }
+        MessagesReplyTextView(
+            text: $store.draft,
+            font: appearance.rightSidebarNSFont,
+            focusRequest: store.draftFocusRequest,
+            store: store
+        )
             .overlay(alignment: .topLeading) {
                 if store.draft.isEmpty {
                     Text("Reply")
@@ -155,7 +139,7 @@ struct MessagesEditorView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .frame(minHeight: 64, maxHeight: height == nil ? 110 : .infinity)
+            .frame(minHeight: store.attachments.isEmpty ? 64 : 40, maxHeight: height == nil ? 110 : .infinity)
             .padding(4)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
@@ -174,11 +158,7 @@ struct MessagesEditorView: View {
                 imagesOnly: false
             )
         case .photo:
-            filePanel(
-                title: "Drop photos here, or choose photos to send with Messages.",
-                button: "Choose Photos…",
-                imagesOnly: true
-            )
+            photoPanel
         case .link:
             linkPanel
         case nil:
@@ -276,6 +256,44 @@ struct MessagesEditorView: View {
         }
     }
 
+    private var photoPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Drag pictures into the conversation, paste one into the reply, or choose some.")
+                .font(appearance.rightSidebarFont())
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                PhotosPicker(selection: $photoPicks, matching: .images) {
+                    Text("Photos…")
+                }
+                Button("Files…") { store.chooseFiles(imagesOnly: true) }
+                Button("Paste") {
+                    if !MessagesImageTransfer.paste(.general, into: store) {
+                        store.noteStatus("Copy a picture first, then choose Paste.")
+                    }
+                }
+            }
+            .font(appearance.rightSidebarFont())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+        .onChange(of: photoPicks) { _, picks in
+            guard !picks.isEmpty else { return }
+            photoPicks = []
+            Task { await attachPhotos(picks) }
+        }
+    }
+
+    private func attachPhotos(_ picks: [PhotosPickerItem]) async {
+        let chat = store.selectedChatID
+        for pick in picks {
+            let data = try? await pick.loadTransferable(type: Data.self)
+            guard store.selectedChatID == chat else { return }
+            if let data, store.attachImage(data: data, name: "Photo") { continue }
+            store.noteStatus("A photo from the library could not be attached.")
+        }
+    }
+
     private func filePanel(title: String, button: String, imagesOnly: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
@@ -304,40 +322,64 @@ struct MessagesEditorView: View {
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
+    @ViewBuilder
     private var attachmentStrip: some View {
-        Group {
-            if !store.attachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(store.attachments) { attachment in
-                            HStack(spacing: 4) {
-                                if PlacedImageItem.isImageFile(attachment.url), let image = NSImage(contentsOf: attachment.url) {
-                                    Image(nsImage: image)
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(width: 36, height: 36)
-                                }
-                                Text(attachment.name)
-                                    .font(appearance.rightSidebarFont(delta: -1))
-                                    .lineLimit(1)
-                                Button {
-                                    store.removeAttachment(attachment.id)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 8, weight: .bold))
-                                }
-                                .buttonStyle(.plain)
-                                .help("Remove \(attachment.name)")
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.primary.opacity(0.08), in: Capsule())
-                        }
+        if !store.attachments.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(store.attachments) { attachment in
+                        attachmentChip(attachment)
                     }
-                    .padding(.horizontal, 8)
                 }
-                .padding(.top, 6)
+                .padding(.horizontal, 8)
             }
+            .frame(height: attachmentStripHeight)
+            .padding(.top, 6)
+        }
+    }
+
+    private var attachmentStripHeight: CGFloat {
+        store.attachments.contains { $0.preview != nil } ? 56 : 22
+    }
+
+    @ViewBuilder
+    private func attachmentChip(_ attachment: MessagesAttachment) -> some View {
+        if let data = attachment.preview, let image = NSImage(data: data) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(alignment: .topTrailing) {
+                    Button {
+                        store.removeAttachment(attachment.id)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color.white, Color.black.opacity(0.7))
+                            .padding(2)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove \(attachment.name)")
+                }
+                .help(attachment.name)
+        } else {
+            HStack(spacing: 4) {
+                Text(attachment.name)
+                    .font(appearance.rightSidebarFont(delta: -1))
+                    .lineLimit(1)
+                Button {
+                    store.removeAttachment(attachment.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                }
+                .buttonStyle(.plain)
+                .help("Remove \(attachment.name)")
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Color.primary.opacity(0.08), in: Capsule())
         }
     }
 
@@ -372,7 +414,6 @@ struct MessagesEditorView: View {
             }
             .buttonStyle(.plain)
             .disabled(!store.canSend)
-            .keyboardShortcut(draftFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
             .help("Send with Messages (Command-Return)")
         }
         .padding(8)

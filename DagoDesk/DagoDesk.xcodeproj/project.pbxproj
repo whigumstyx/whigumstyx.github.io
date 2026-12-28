@@ -63,9 +63,12 @@
 		2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */; };
 		2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */; };
 		2C2A683A04E04111AF31E6D0 /* MessagesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC50 /* MessagesStore.swift */; };
+		7DB7A0000000000000000002 /* MessagesImages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7A0000000000000000001 /* MessagesImages.swift */; };
 		2C2A683A04E04111AF31E6D1 /* MessagesRailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC51 /* MessagesRailView.swift */; };
 		2C2A683A04E04111AF31E6D2 /* RightSidebarChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC52 /* RightSidebarChrome.swift */; };
 		2C2A683A04E04111AF31E6D3 /* MessagesEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC53 /* MessagesEditorView.swift */; };
+		7DB7A0000000000000000022 /* MessagesReplyTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7A0000000000000000021 /* MessagesReplyTextView.swift */; };
+		7DB7A0000000000000000012 /* MessagesImageDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7A0000000000000000011 /* MessagesImageDrop.swift */; };
 		2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */; };
 		2C2A683A04E04111AF31E6C1 /* CalendarICSImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC39 /* CalendarICSImporter.swift */; };
 		2C2A683A04E04111AF31E6C2 /* BrowserDragPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3A /* BrowserDragPayload.swift */; };
@@ -111,6 +114,7 @@
 		2C2A683A04E04111AF31E69E /* BrowserVisitHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC25 /* BrowserVisitHistoryStore.swift */; };
 		2C2A683A04E04111AF31E6CA /* BrowserSearchHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC42 /* BrowserSearchHistoryStore.swift */; };
 		2C2A683A04E04111AF31E69F /* ContactPhotoEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */; };
+		7DB7A0000000000000000032 /* PhotoEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7A0000000000000000031 /* PhotoEditorView.swift */; };
 		2C2A683A04E04111AF31E6A0 /* MailImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC27 /* MailImportService.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
@@ -179,9 +183,12 @@
 		A2B3C4D5E6F74899AABBCC14 /* RenoWeatherService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenoWeatherService.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightSideRail.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC50 /* MessagesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesStore.swift; sourceTree = "<group>"; };
+		7DB7A0000000000000000001 /* MessagesImages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesImages.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC51 /* MessagesRailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesRailView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC52 /* RightSidebarChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightSidebarChrome.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC53 /* MessagesEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesEditorView.swift; sourceTree = "<group>"; };
+		7DB7A0000000000000000021 /* MessagesReplyTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesReplyTextView.swift; sourceTree = "<group>"; };
+		7DB7A0000000000000000011 /* MessagesImageDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesImageDrop.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC19 /* CalendarEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarEvent.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
@@ -219,6 +226,7 @@
 		A2B3C4D5E6F74899AABBCC25 /* BrowserVisitHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserVisitHistoryStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC42 /* BrowserSearchHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSearchHistoryStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPhotoEditorView.swift; sourceTree = "<group>"; };
+		7DB7A0000000000000000031 /* PhotoEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoEditorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC27 /* MailImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailImportService.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
@@ -338,6 +346,7 @@
 				A2B3C4D5E6F74899AABBCC58 /* StockQuoteService.swift */,
 				A2B3C4D5E6F74899AABBCC31 /* GiphyService.swift */,
 				A2B3C4D5E6F74899AABBCC50 /* MessagesStore.swift */,
+				7DB7A0000000000000000001 /* MessagesImages.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -366,6 +375,8 @@
 				A2B3C4D5E6F74899AABBCC52 /* RightSidebarChrome.swift */,
 				A2B3C4D5E6F74899AABBCC51 /* MessagesRailView.swift */,
 				A2B3C4D5E6F74899AABBCC53 /* MessagesEditorView.swift */,
+				7DB7A0000000000000000021 /* MessagesReplyTextView.swift */,
+				7DB7A0000000000000000011 /* MessagesImageDrop.swift */,
 				A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */,
 				A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */,
 				A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */,
@@ -398,6 +409,7 @@
 				A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */,
 				A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */,
 				A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */,
+				7DB7A0000000000000000031 /* PhotoEditorView.swift */,
 				3A5D73032F33461C9D002AF7 /* MailComposeView.swift */,
 				34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */,
 			);
@@ -552,8 +564,11 @@
 				2C2A683A04E04111AF31E68F /* RenoWeatherService.swift in Sources */,
 				2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */,
 				2C2A683A04E04111AF31E6D0 /* MessagesStore.swift in Sources */,
+				7DB7A0000000000000000002 /* MessagesImages.swift in Sources */,
 				2C2A683A04E04111AF31E6D1 /* MessagesRailView.swift in Sources */,
 				2C2A683A04E04111AF31E6D3 /* MessagesEditorView.swift in Sources */,
+				7DB7A0000000000000000022 /* MessagesReplyTextView.swift in Sources */,
+				7DB7A0000000000000000012 /* MessagesImageDrop.swift in Sources */,
 				2C2A683A04E04111AF31E6D2 /* RightSidebarChrome.swift in Sources */,
 				2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */,
 				2C2A683A04E04111AF31E6C1 /* CalendarICSImporter.swift in Sources */,
@@ -600,6 +615,7 @@
 				2C2A683A04E04111AF31E69E /* BrowserVisitHistoryStore.swift in Sources */,
 				2C2A683A04E04111AF31E6CA /* BrowserSearchHistoryStore.swift in Sources */,
 				2C2A683A04E04111AF31E69F /* ContactPhotoEditorView.swift in Sources */,
+				7DB7A0000000000000000032 /* PhotoEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E6A0 /* MailImportService.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,

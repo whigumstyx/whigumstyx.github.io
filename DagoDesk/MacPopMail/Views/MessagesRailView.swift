@@ -7,6 +7,7 @@ struct MessagesRailView: View {
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @ObservedObject private var store = MessagesStore.shared
     @AppStorage("dagomail.layout.messagesEditorHeight") private var editorHeightStorage = 0.0
+    @AppStorage("dagomail.linksColumnExpanded") private var isRailOpen = true
     @State private var pageHeight: CGFloat = 0
     @State private var editorDragStart: CGFloat?
     @State private var createContactChat: MessageChat?
@@ -17,7 +18,7 @@ struct MessagesRailView: View {
     @State private var contactPickerQuery = ""
     @State private var threadQuery = ""
 
-    private var editorMinHeight: CGFloat { 132 }
+    private var editorMinHeight: CGFloat { store.attachments.isEmpty ? 132 : 176 }
 
     private var editorMaxHeight: CGFloat {
         let half = pageHeight > 0 ? pageHeight / 2 : 280
@@ -36,9 +37,7 @@ struct MessagesRailView: View {
                 if let chat = store.selectedChat {
                     threadHeader(chat)
                     Divider().lineShadow()
-                    threadList
-                    editorResizeHandle
-                    MessagesEditorView(store: store, height: editorHeight)
+                    conversationBody
                 } else {
                     conversationList
                 }
@@ -60,8 +59,12 @@ struct MessagesRailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { store.refresh() }
-        .onReceive(Timer.publish(every: 4, on: .main, in: .common).autoconnect()) { _ in
-            store.refresh()
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled else { break }
+                store.poll()
+            }
         }
         .sheet(item: $createContactChat) { chat in
             createContactSheet(chat)
@@ -77,6 +80,15 @@ struct MessagesRailView: View {
             )
             .environmentObject(savedAddresses)
         }
+    }
+
+    private var conversationBody: some View {
+        VStack(spacing: 0) {
+            threadList
+            editorResizeHandle
+            MessagesEditorView(store: store, height: editorHeight, acceptsDrops: false)
+        }
+        .messagesImageDrop(store: store)
     }
 
     private var conversationList: some View {
@@ -258,106 +270,241 @@ struct MessagesRailView: View {
     }
 
     private var threadList: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    if visibleBubbles.isEmpty, !threadQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("No matching messages.")
-                            .font(appearance.rightSidebarFont())
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.top, 16)
-                    }
-                    ForEach(visibleBubbles) { bubble in
-                        bubbleRow(bubble)
-                            .id(bubble.id)
-                    }
-                    Color.clear
-                        .frame(height: 1)
-                        .id(Self.threadBottomID)
+        let bubbles = visibleBubbles
+        return ScrollView {
+            // Every bubble is laid out up front. The thread holds at most 150, and a lazy stack
+            // could stay blank after it was scrolled to the bottom.
+            VStack(alignment: .leading, spacing: 14) {
+                if bubbles.isEmpty {
+                    emptyThreadNote
                 }
-                .padding(8)
-            }
-            .defaultScrollAnchor(.bottom)
-            .onAppear { scrollToLatest(proxy) }
-            .onChange(of: store.selectedChatID) { _, _ in
-                scrollToLatest(proxy)
-            }
-            .onChange(of: store.bubbles.last?.id) { _, _ in
-                scrollToLatest(proxy)
-            }
-            .onChange(of: threadQuery) { _, query in
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    scrollToLatest(proxy)
+                ForEach(bubbles) { bubble in
+                    bubbleRow(bubble)
                 }
             }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                MessagesThreadScroller(
+                    chatID: store.selectedChatID,
+                    latestID: store.bubbles.last?.id,
+                    isSearching: !threadQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    isRailOpen: isRailOpen
+                )
+            }
+        }
+        .defaultScrollAnchor(.bottom)
+        .id(store.selectedChatID)
+    }
+
+    @ViewBuilder
+    private var emptyThreadNote: some View {
+        let searching = !threadQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if searching || store.isLoadingThread {
+            Text(searching ? "No matching messages." : "Loading conversation…")
+                .font(appearance.rightSidebarFont())
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 16)
         }
     }
 
-    private static let threadBottomID = "messages-thread-bottom"
+    private static let bubbleAvatarSize: CGFloat = 22
 
-    /// Opens the thread on the newest message, including when the conversation is first selected.
-    private func scrollToLatest(_ proxy: ScrollViewProxy) {
-        guard threadQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        proxy.scrollTo(Self.threadBottomID, anchor: .bottom)
-        DispatchQueue.main.async {
-            proxy.scrollTo(Self.threadBottomID, anchor: .bottom)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            proxy.scrollTo(Self.threadBottomID, anchor: .bottom)
-        }
-    }
-
+    /// The message, with its avatar and time on their own line underneath.
     private func bubbleRow(_ bubble: MessageBubble) -> some View {
+        let avatarContact: SavedContact? = bubble.isFromMe ? nil : contact(for: bubble)
+        return VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 10) {
+            if !bubble.text.isEmpty || !bubble.images.isEmpty {
+                bubbleLine(bubble, hasAvatar: avatarContact != nil)
+            }
+            bubbleFooter(bubble, contact: avatarContact)
+        }
+        .frame(maxWidth: .infinity, alignment: bubble.isFromMe ? .trailing : .leading)
+    }
+
+    private func bubbleLine(_ bubble: MessageBubble, hasAvatar: Bool) -> some View {
         HStack(alignment: .bottom, spacing: 6) {
             if bubble.isFromMe {
                 Spacer(minLength: 24)
-            } else if let contact = contact(for: bubble) {
+            } else if hasAvatar {
+                Color.clear.frame(width: Self.bubbleAvatarSize, height: 0)
+            }
+            bubbleContent(bubble)
+            if !bubble.isFromMe { Spacer(minLength: 24) }
+        }
+    }
+
+    private func bubbleFooter(_ bubble: MessageBubble, contact: SavedContact?) -> some View {
+        HStack(alignment: .center, spacing: 6) {
+            if let contact {
                 ContactAvatarView(
                     contact: contact,
                     emailFallback: contact.email,
-                    size: 22,
+                    size: Self.bubbleAvatarSize,
                     showsContactMenu: true,
                     allowsPhotoDrop: false
                 )
                 .environmentObject(savedAddresses)
             }
-            VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 2) {
-                if !bubble.text.isEmpty {
-                    Text(bubble.text)
-                        .font(appearance.rightSidebarFont())
-                        .foregroundStyle(bubble.isFromMe ? Color.white : Color.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(bubble.isFromMe ? Color.accentColor : Color.primary.opacity(0.08))
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .contextMenu {
-                            Button("Edit and Resend") {
-                                store.editAndResend(bubble)
-                            }
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(bubble.text, forType: .string)
-                            }
-                        }
-                }
-                if !bubble.images.isEmpty {
-                    MessageImageBoard(bubbleID: bubble.id, images: bubble.images)
-                }
-                Text(bubble.date.formatted(date: .omitted, time: .shortened))
-                    .font(appearance.rightSidebarFont(delta: -2))
-                    .foregroundStyle(.secondary)
-            }
-            if !bubble.isFromMe { Spacer(minLength: 24) }
+            Text(bubble.date.formatted(date: .omitted, time: .shortened))
+                .font(appearance.rightSidebarFont(delta: -2))
+                .foregroundStyle(.secondary)
         }
     }
 
+    private func bubbleContent(_ bubble: MessageBubble) -> some View {
+        VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 2) {
+            if !bubble.text.isEmpty {
+                Text(bubble.text)
+                    .font(appearance.rightSidebarFont())
+                    .foregroundStyle(bubble.isFromMe ? Color.white : Color.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(bubble.isFromMe ? Color.accentColor : Color.primary.opacity(0.08))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contextMenu {
+                        Button("Edit and Resend") {
+                            store.editAndResend(bubble)
+                        }
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(bubble.text, forType: .string)
+                        }
+                    }
+            }
+            if !bubble.images.isEmpty {
+                MessageImageBoard(bubbleID: bubble.id, images: bubble.images)
+            }
+        }
+    }
+}
+
+/// Shows the newest message when a conversation opens and keeps it in view while the layout settles.
+private struct MessagesThreadScroller: NSViewRepresentable {
+    var chatID: Int64?
+    var latestID: Int64?
+    var isSearching: Bool
+    var isRailOpen: Bool
+
+    func makeNSView(context: Context) -> MessagesThreadScrollerView {
+        let view = MessagesThreadScrollerView()
+        updateNSView(view, context: context)
+        return view
     }
 
-/// Images in one Messages bubble. Drag to move, drag an edge or corner to resize, and drag the top handle to rotate.
+    func updateNSView(_ view: MessagesThreadScrollerView, context: Context) {
+        let opened = view.chatID != chatID || (!view.isRailOpen && isRailOpen) || (view.isSearching && !isSearching)
+        let newMessage = view.latestID != latestID && latestID != nil
+        view.chatID = chatID
+        view.latestID = latestID
+        view.isSearching = isSearching
+        view.isRailOpen = isRailOpen
+        if opened || newMessage {
+            view.pinToBottom()
+        }
+    }
+}
+
+private final class MessagesThreadScrollerView: NSView {
+    var chatID: Int64?
+    var latestID: Int64?
+    var isSearching = false
+    var isRailOpen = true
+
+    private weak var observed: NSScrollView?
+    private var observers: [NSObjectProtocol] = []
+    private var followsBottom = true
+    private var settlingUntil: TimeInterval = 0
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stopObserving()
+        guard window != nil else { return }
+        observe()
+        pinToBottom()
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    private func stopObserving() {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        observed = nil
+    }
+
+    private func observe() {
+        guard observed == nil, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+        observed = scroll
+        let center = NotificationCenter.default
+        document.postsFrameChangedNotifications = true
+        scroll.contentView.postsFrameChangedNotifications = true
+        observers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: document, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async { self?.layoutChanged() }
+        })
+        observers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async { self?.layoutChanged() }
+        })
+        observers.append(center.addObserver(forName: NSScrollView.didLiveScrollNotification, object: scroll, queue: .main) { [weak self] _ in
+            self?.userScrolled()
+        })
+        observers.append(center.addObserver(forName: NSScrollView.willStartLiveScrollNotification, object: scroll, queue: .main) { [weak self] _ in
+            self?.settlingUntil = 0
+        })
+    }
+
+    func pinToBottom() {
+        guard !isSearching else { return }
+        followsBottom = true
+        settlingUntil = ProcessInfo.processInfo.systemUptime + 0.8
+        DispatchQueue.main.async { [weak self] in
+            self?.observe()
+            self?.layoutChanged()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.layoutChanged() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.layoutChanged() }
+    }
+
+    private func userScrolled() {
+        settlingUntil = 0
+        followsBottom = distanceFromBottom() < 40
+    }
+
+    private func layoutChanged() {
+        guard !isSearching, followsBottom else { return }
+        guard ProcessInfo.processInfo.systemUptime < settlingUntil || distanceFromBottom() < 400 else { return }
+        scrollToBottom()
+    }
+
+    private func bottomOrigin(_ scroll: NSScrollView, _ document: NSView) -> CGFloat {
+        let clip = scroll.contentView.bounds.height
+        let height = document.frame.height
+        return document.isFlipped ? max(0, height - clip) : 0
+    }
+
+    private func distanceFromBottom() -> CGFloat {
+        guard let scroll = enclosingScrollView, let document = scroll.documentView else { return 0 }
+        return abs(scroll.contentView.bounds.origin.y - bottomOrigin(scroll, document))
+    }
+
+    private func scrollToBottom() {
+        guard let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+        let clip = scroll.contentView
+        let y = bottomOrigin(scroll, document)
+        guard abs(clip.bounds.origin.y - y) > 0.5 else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+        scroll.reflectScrolledClipView(clip)
+    }
+}
+
+/// Images in one Messages bubble. Drag a picture out as a file, or select it to move, resize, or rotate it.
 private struct MessageImageBoard: View {
     let bubbleID: Int64
     let images: [PlacedImageItem]
@@ -374,7 +521,8 @@ private struct MessageImageBoard: View {
                     store.replaceBubbleImages(bubbleID: bubbleID, images: next)
                 }
             ),
-            selectedID: $selectedID
+            selectedID: $selectedID,
+            isFileExportable: true
         )
         .frame(width: width, height: height, alignment: .topLeading)
         .onAppear { MessageImageDeleteMonitor.install() }
@@ -405,7 +553,7 @@ private enum MessageImageDeleteMonitor {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 .subtracting([.capsLock, .numericPad, .function])
             guard flags.isEmpty, NSApp.modalWindow == nil, selectedID != nil else { return event }
-            if textInputHasFocus() { return event }
+            if textInputHasFocus() || PhotoEditor.owns(event.window) { return event }
             deleteSelected?()
             selectedID = nil
             return nil

@@ -382,6 +382,18 @@ final class AppearanceSettings: ObservableObject {
         font(named: rightSidebarFontName, size: rightSidebarFontSize, weight: weight)
     }
 
+    var rightSidebarNSFont: NSFont {
+        let size = CGFloat(rightSidebarFontSize)
+        let name = rightSidebarFontName
+        let system = NSFont.systemFont(ofSize: size)
+        if name.isEmpty || name == "System" { return system }
+        if name == "System Rounded" {
+            guard let rounded = system.fontDescriptor.withDesign(.rounded) else { return system }
+            return NSFont(descriptor: rounded, size: size) ?? system
+        }
+        return NSFont(name: Self.postScriptName(for: name), size: size) ?? NSFont(name: name, size: size) ?? system
+    }
+
     func rightSidebarFont(delta: Double, weight: Font.Weight = .regular) -> Font {
         font(named: rightSidebarFontName, size: max(9, rightSidebarFontSize + delta), weight: weight)
     }

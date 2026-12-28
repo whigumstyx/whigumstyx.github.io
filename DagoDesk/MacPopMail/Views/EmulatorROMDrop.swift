@@ -30,6 +30,11 @@ enum EmulatorROMDrop {
 
     /// True only while a file is being dragged. Clicks and scrolls always pass through.
     static var isFileDragActive: Bool {
+        isDragActive && canAccept(NSPasteboard(name: .drag))
+    }
+
+    /// True while any drag that began after the last press is still going.
+    static var isDragActive: Bool {
         let pasteboard = NSPasteboard(name: .drag)
         guard NSEvent.pressedMouseButtons & 1 != 0 else {
             idleChangeCount = pasteboard.changeCount
@@ -45,8 +50,7 @@ enum EmulatorROMDrop {
                 break
             }
         }
-        guard pasteboard.changeCount != idleChangeCount else { return false }
-        return canAccept(pasteboard)
+        return pasteboard.changeCount != idleChangeCount
     }
 
     static func canAccept(_ pasteboard: NSPasteboard) -> Bool {
