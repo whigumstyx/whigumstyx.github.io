@@ -474,6 +474,345 @@ private struct FolderTabPerimeter {
     }
 }
 
+struct TopTabBoundsKey: PreferenceKey {
+    static var defaultValue: [Anchor<CGRect>] = []
+
+    static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+/// Three light balls that wander at random over the outlines of the top tabs.
+struct TopTabLights: View {
+    let frames: [CGRect]
+
+    @State private var swarm = TopTabLightSwarm()
+
+    private let headRadius: CGFloat = 1.7
+    private let tailCount = 14
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
+            Canvas { context, _ in
+                let time = timeline.date.timeIntervalSinceReferenceDate
+                swarm.advance(frames: frames, time: time)
+                for ball in swarm.balls {
+                    drawComet(in: &context, ball: ball, time: time)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func drawComet(in context: inout GraphicsContext, ball: TopTabLightSwarm.Ball, time: TimeInterval) {
+        let pulse = 0.5 + 0.5 * sin((time / 1.5) * .pi * 2 + ball.phase)
+        let head = headRadius * (0.84 + 0.28 * pulse)
+        let spacing: CGFloat = 1.2
+        for step in stride(from: tailCount, through: 0, by: -1) {
+            guard let point = ball.trailPoint(back: CGFloat(step) * spacing) else { continue }
+            if step == 0 {
+                let glow = head * (1.4 + 0.45 * pulse)
+                var halo = context
+                halo.addFilter(.blur(radius: 1.7))
+                halo.fill(
+                    Path(ellipseIn: CGRect(x: point.x - glow, y: point.y - glow, width: glow * 2, height: glow * 2)),
+                    with: .color(Color(red: 0.45, green: 0.68, blue: 1).opacity(0.4 + 0.35 * pulse))
+                )
+                context.fill(
+                    Path(ellipseIn: CGRect(x: point.x - head, y: point.y - head, width: head * 2, height: head * 2)),
+                    with: .color(.white.opacity(0.78 + 0.22 * pulse))
+                )
+            } else {
+                let t = CGFloat(step) / CGFloat(tailCount)
+                let radius = head * (1 - t) + 0.26 * t
+                let fade = (1 - t) * (1 - t)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)),
+                    with: .color(.white.opacity(0.72 * fade + 0.04))
+                )
+            }
+        }
+    }
+}
+
+private final class TopTabLightSwarm {
+    struct Ball {
+        var edge: Int
+        var forward: Bool
+        var distance: CGFloat
+        var speed: CGFloat
+        var phase: Double
+        var heading: CGFloat
+        var trail: [CGPoint]
+
+        func trailPoint(back: CGFloat) -> CGPoint? {
+            guard var current = trail.last else { return nil }
+            var remaining = back
+            var index = trail.count - 1
+            while index > 0 {
+                let previous = trail[index - 1]
+                let piece = hypot(current.x - previous.x, current.y - previous.y)
+                if piece >= remaining, piece > 0 {
+                    let t = remaining / piece
+                    return CGPoint(x: current.x + (previous.x - current.x) * t, y: current.y + (previous.y - current.y) * t)
+                }
+                remaining -= piece
+                current = previous
+                index -= 1
+            }
+            return back == 0 ? trail.last : nil
+        }
+    }
+
+    private(set) var balls: [Ball] = []
+    private var graph = TopTabGraph(frames: [])
+    private var frames: [CGRect] = []
+    private var lastTime: TimeInterval?
+
+    func advance(frames newFrames: [CGRect], time: TimeInterval) {
+        let changed = newFrames.count != frames.count || zip(newFrames, frames).contains { new, old in
+            abs(new.minX - old.minX) > 0.5 || abs(new.minY - old.minY) > 0.5
+                || abs(new.width - old.width) > 0.5 || abs(new.height - old.height) > 0.5
+        }
+        if changed {
+            let next = TopTabGraph(frames: newFrames)
+            let sameShape = next.edges.count == graph.edges.count && !balls.isEmpty
+            graph = next
+            frames = newFrames
+            if sameShape {
+                for index in balls.indices {
+                    let length = graph.edges[balls[index].edge].length
+                    balls[index].distance = min(balls[index].distance, length)
+                    balls[index].trail = [position(of: balls[index])]
+                }
+            } else {
+                spawn()
+            }
+        }
+        let elapsed = min(max(time - (lastTime ?? time), 0), 0.1)
+        lastTime = time
+        guard !graph.edges.isEmpty else { return }
+        for index in balls.indices {
+            var ball = balls[index]
+            var remaining = ball.speed * CGFloat(elapsed)
+            while remaining > 0 {
+                let step = min(remaining, 1)
+                remaining -= step
+                move(&ball, by: step)
+                ball.trail.append(position(of: ball))
+            }
+            if ball.trail.count > 40 {
+                ball.trail.removeFirst(ball.trail.count - 40)
+            }
+            balls[index] = ball
+        }
+    }
+
+    private func spawn() {
+        balls = []
+        let count = graph.tabCount
+        guard count > 0 else { return }
+        for slot in 0..<3 {
+            let tab = min(count - 1, (slot * count) / 3 + Int.random(in: 0..<max(1, count / 3)))
+            let edge = graph.topEdges[tab]
+            let length = graph.edges[edge].length
+            var ball = Ball(
+                edge: edge,
+                forward: Bool.random(),
+                distance: CGFloat.random(in: 0...max(length, 0.001)),
+                speed: CGFloat.random(in: 85...125),
+                phase: Double(slot) * 2.1,
+                heading: 1,
+                trail: []
+            )
+            ball.heading = ball.forward ? 1 : -1
+            ball.trail = [position(of: ball)]
+            balls.append(ball)
+        }
+    }
+
+    private func position(of ball: Ball) -> CGPoint {
+        let edge = graph.edges[ball.edge]
+        return edge.point(at: ball.forward ? ball.distance : edge.length - ball.distance)
+    }
+
+    private func move(_ ball: inout Ball, by amount: CGFloat) {
+        ball.distance += amount
+        var guardCount = 0
+        while ball.distance > graph.edges[ball.edge].length, guardCount < 8 {
+            guardCount += 1
+            let edge = graph.edges[ball.edge]
+            ball.distance -= edge.length
+            let node = ball.forward ? edge.end : edge.start
+            let options = graph.links[node].filter { $0 != ball.edge }
+            guard let next = choose(from: options, at: node, ball: ball) else {
+                ball.forward.toggle()
+                continue
+            }
+            ball.edge = next
+            ball.forward = graph.edges[next].start == node
+            if graph.edges[next].kind != .side {
+                ball.heading = ball.forward ? 1 : -1
+            }
+            if Double.random(in: 0..<1) < 0.18 {
+                ball.speed = CGFloat.random(in: 80...130)
+            }
+        }
+        ball.distance = min(ball.distance, graph.edges[ball.edge].length)
+    }
+
+    private func choose(from options: [Int], at node: Int, ball: Ball) -> Int? {
+        guard !options.isEmpty else { return nil }
+        let weights: [Double] = options.map { index in
+            let edge = graph.edges[index]
+            if edge.kind == .side { return 1.0 }
+            let direction: CGFloat = edge.start == node ? 1 : -1
+            return direction == ball.heading ? 1.8 : 0.8
+        }
+        var pick = Double.random(in: 0..<weights.reduce(0, +))
+        for (index, weight) in weights.enumerated() {
+            pick -= weight
+            if pick <= 0 { return options[index] }
+        }
+        return options.last
+    }
+}
+
+/// The joined outlines of the top tabs: each tab’s top and bottom, and the sides between them.
+private struct TopTabGraph {
+    enum Kind { case top, bottom, side }
+
+    struct Edge {
+        let start: Int
+        let end: Int
+        let kind: Kind
+        let points: [CGPoint]
+        let cumulative: [CGFloat]
+        let length: CGFloat
+
+        init(start: Int, end: Int, kind: Kind, points: [CGPoint]) {
+            self.start = start
+            self.end = end
+            self.kind = kind
+            self.points = points
+            var distances: [CGFloat] = [0]
+            var total: CGFloat = 0
+            for index in points.indices.dropFirst() {
+                total += hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y)
+                distances.append(total)
+            }
+            cumulative = distances
+            length = max(total, 0.001)
+        }
+
+        func point(at distance: CGFloat) -> CGPoint {
+            guard points.count > 1 else { return points.first ?? .zero }
+            let traveled = min(max(distance, 0), length)
+            var low = 0
+            var high = cumulative.count - 1
+            while low < high {
+                let mid = (low + high) / 2
+                if cumulative[mid] < traveled { low = mid + 1 } else { high = mid }
+            }
+            let index = max(1, low)
+            let span = max(0.001, cumulative[index] - cumulative[index - 1])
+            let t = min(1, (traveled - cumulative[index - 1]) / span)
+            let a = points[index - 1]
+            let b = points[index]
+            return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        }
+    }
+
+    private(set) var edges: [Edge] = []
+    private(set) var links: [[Int]] = []
+    private(set) var topEdges: [Int] = []
+    private(set) var tabCount = 0
+
+    init(frames: [CGRect]) {
+        let tabs = frames
+            .filter { $0.width > 16 && $0.height > 12 }
+            .sorted { $0.minX < $1.minX }
+            .map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height - 1.5) }
+        guard let first = tabs.first else { return }
+        tabCount = tabs.count
+        links = Array(repeating: [], count: (tabs.count + 1) * 2)
+
+        func flare(_ rect: CGRect) -> CGFloat { min(max(FolderTabShape.defaultFlare, 4), rect.width * 0.32) }
+        func radius(_ rect: CGRect) -> CGFloat {
+            let body = max(0, rect.width - 2 * flare(rect))
+            return min(FolderTabShape.defaultCornerRadius, rect.height / 2.4, body / 2)
+        }
+        func upper(_ seam: Int) -> Int { seam * 2 }
+        func lower(_ seam: Int) -> Int { seam * 2 + 1 }
+
+        var uppers = [CGPoint(x: first.minX + flare(first), y: first.minY + radius(first))]
+        var lowers = [CGPoint(x: first.minX, y: first.maxY)]
+        for rect in tabs {
+            uppers.append(CGPoint(x: rect.maxX - flare(rect), y: rect.minY + radius(rect)))
+            lowers.append(CGPoint(x: rect.maxX, y: rect.maxY))
+        }
+
+        let f0 = flare(first)
+        add(Edge(start: upper(0), end: lower(0), kind: .side, points: Self.curve(
+            from: uppers[0],
+            control1: CGPoint(x: uppers[0].x, y: first.maxY - f0 * 0.42),
+            control2: CGPoint(x: first.minX + f0 * 0.12, y: first.maxY),
+            to: lowers[0]
+        )))
+
+        for (index, rect) in tabs.enumerated() {
+            let f = flare(rect)
+            let r = radius(rect)
+            let left = rect.minX + f
+            let right = rect.maxX - f
+            var top = [uppers[index]]
+            let leftStart = CGPoint(x: left, y: rect.minY + r)
+            if leftStart != uppers[index] { top.append(leftStart) }
+            top += Self.quad(from: leftStart, control: CGPoint(x: left, y: rect.minY), to: CGPoint(x: left + r, y: rect.minY))
+            top.append(CGPoint(x: right - r, y: rect.minY))
+            top += Self.quad(from: CGPoint(x: right - r, y: rect.minY), control: CGPoint(x: right, y: rect.minY), to: uppers[index + 1])
+            topEdges.append(edges.count)
+            add(Edge(start: upper(index), end: upper(index + 1), kind: .top, points: top))
+            add(Edge(start: lower(index), end: lower(index + 1), kind: .bottom, points: [lowers[index], lowers[index + 1]]))
+            add(Edge(start: upper(index + 1), end: lower(index + 1), kind: .side, points: Self.curve(
+                from: uppers[index + 1],
+                control1: CGPoint(x: right, y: rect.maxY - f * 0.42),
+                control2: CGPoint(x: rect.maxX - f * 0.12, y: rect.maxY),
+                to: lowers[index + 1]
+            )))
+        }
+    }
+
+    private mutating func add(_ edge: Edge) {
+        links[edge.start].append(edges.count)
+        links[edge.end].append(edges.count)
+        edges.append(edge)
+    }
+
+    private static func curve(from: CGPoint, control1: CGPoint, control2: CGPoint, to: CGPoint) -> [CGPoint] {
+        (0...10).map { step in
+            let t = CGFloat(step) / 10
+            let u = 1 - t
+            return CGPoint(
+                x: u * u * u * from.x + 3 * u * u * t * control1.x + 3 * u * t * t * control2.x + t * t * t * to.x,
+                y: u * u * u * from.y + 3 * u * u * t * control1.y + 3 * u * t * t * control2.y + t * t * t * to.y
+            )
+        }
+    }
+
+    private static func quad(from: CGPoint, control: CGPoint, to: CGPoint) -> [CGPoint] {
+        (1...8).map { step in
+            let t = CGFloat(step) / 8
+            let u = 1 - t
+            return CGPoint(
+                x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
+                y: u * u * from.y + 2 * u * t * control.y + t * t * to.y
+            )
+        }
+    }
+}
+
 /// Column name pressed into the sidebar, with a dark cut and a light lower lip.
 struct EmbeddedSidebarName: View {
     let text: String

@@ -798,6 +798,7 @@ struct ContentView: View {
         OverlappingTabLayout(overlap: workspaceTabOverlap) {
             ForEach(Array(orderedChromeTabs.enumerated()), id: \.element.id) { index, tab in
                 chromeTabChip(tab, isLeftmost: index == 0)
+                    .anchorPreference(key: TopTabBoundsKey.self, value: .bounds) { [$0] }
                     .zIndex(chromeTabStackZIndex(for: tab, index: index))
             }
 
@@ -814,6 +815,12 @@ struct ContentView: View {
         .padding(.trailing, 10)
         .padding(.top, 4)
         .padding(.bottom, 0)
+        .overlayPreferenceValue(TopTabBoundsKey.self) { anchors in
+            GeometryReader { proxy in
+                TopTabLights(frames: anchors.map { proxy[$0] })
+            }
+            .allowsHitTesting(false)
+        }
         .background {
             // Whole strip accepts Browser favorite / page-tab drops.
             Color.clear
