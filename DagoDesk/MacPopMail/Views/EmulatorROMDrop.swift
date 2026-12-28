@@ -11,8 +11,42 @@ enum EmulatorROMDrop {
         .URL
     ]
 
-    static func dragPasteboardHasFiles() -> Bool {
-        canAccept(NSPasteboard(name: .drag))
+    /// The drag pasteboard keeps its files after a drop, so only a drag that started since the last press counts.
+    private static var idleChangeCount = NSPasteboard(name: .drag).changeCount
+    private static var monitor: Any?
+
+    static func startWatchingDrags() {
+        guard monitor == nil else { return }
+        idleChangeCount = NSPasteboard(name: .drag).changeCount
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            idleChangeCount = NSPasteboard(name: .drag).changeCount
+            return event
+        }
+    }
+
+    static func noteDragFinished() {
+        idleChangeCount = NSPasteboard(name: .drag).changeCount
+    }
+
+    /// True only while a file is being dragged. Clicks and scrolls always pass through.
+    static var isFileDragActive: Bool {
+        let pasteboard = NSPasteboard(name: .drag)
+        guard NSEvent.pressedMouseButtons & 1 != 0 else {
+            idleChangeCount = pasteboard.changeCount
+            return false
+        }
+        if let event = NSApp.currentEvent, ProcessInfo.processInfo.systemUptime - event.timestamp < 0.5 {
+            switch event.type {
+            case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+                 .otherMouseDown, .otherMouseUp, .mouseMoved, .scrollWheel,
+                 .keyDown, .keyUp, .flagsChanged:
+                return false
+            default:
+                break
+            }
+        }
+        guard pasteboard.changeCount != idleChangeCount else { return false }
+        return canAccept(pasteboard)
     }
 
     static func canAccept(_ pasteboard: NSPasteboard) -> Bool {
@@ -113,10 +147,11 @@ final class EmulatorROMDropView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         registerForDraggedTypes(EmulatorROMDrop.draggedTypes)
+        EmulatorROMDrop.startWatchingDrags()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard isEnabled, !isHidden, EmulatorROMDrop.dragPasteboardHasFiles() else { return nil }
+        guard isEnabled, !isHidden, EmulatorROMDrop.isFileDragActive else { return nil }
         let local = convert(point, from: superview)
         return bounds.contains(local) ? self : nil
     }
@@ -137,6 +172,7 @@ final class EmulatorROMDropView: NSView {
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
         onTargeted?(false)
+        EmulatorROMDrop.noteDragFinished()
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {

@@ -349,18 +349,7 @@ private final class NESFileDropView: NSView {
 /// A Finder or games-list drag is underway. Ordinary clicks and keys are left for the emulator.
 private enum NESFileDrag {
     static var isActive: Bool {
-        guard NESLocalFileDrop.canAccept(NSPasteboard(name: .drag)) else { return false }
-        guard let type = NSApp.currentEvent?.type else {
-            return NSEvent.pressedMouseButtons != 0
-        }
-        switch type {
-        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
-             .otherMouseDown, .otherMouseUp, .mouseMoved, .scrollWheel,
-             .keyDown, .keyUp, .flagsChanged:
-            return false
-        default:
-            return true
-        }
+        EmulatorROMDrop.isFileDragActive
     }
 }
 

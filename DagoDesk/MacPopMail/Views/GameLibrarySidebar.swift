@@ -265,20 +265,32 @@ private struct GameFolderPath: View {
                             .font(appearance.uiFontCaption)
                             .foregroundStyle(.secondary)
                     }
-                    Button(part.name) {
-                        NSWorkspace.shared.open(part.url)
+                    Button {
+                        Self.open(part.url)
+                    } label: {
+                        Text(part.name)
+                            .font(appearance.uiFontCaption)
+                            .foregroundStyle(Color.accentColor)
+                            .underline()
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .font(appearance.uiFontCaption)
-                    .foregroundStyle(Color.accentColor)
                     .help("Open \(part.url.path) in Finder")
                 }
             }
-            .help(url.path)
+            .fixedSize(horizontal: false, vertical: true)
         } else {
             Text("No folder chosen")
                 .font(appearance.uiFontCaption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private static func open(_ url: URL) {
+        let folder = URL(fileURLWithPath: url.path, isDirectory: true)
+        if !NSWorkspace.shared.open(folder) {
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
         }
     }
 
@@ -304,7 +316,8 @@ private struct GameFolderPathLayout: Layout {
     var spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 180
+        let proposed = proposal.width ?? 180
+        let width = proposed.isFinite ? proposed : 180
         var x: CGFloat = 0
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
