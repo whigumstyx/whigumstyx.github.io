@@ -1108,6 +1108,8 @@ struct ContactAvatarView: View {
     var allowsPhotoDrop: Bool = false
     /// Optional left-click (inbox row selection, etc.).
     var onTap: (() -> Void)? = nil
+    /// Optional Delete item on the avatar’s right-click menu.
+    var onDelete: (() -> Void)? = nil
 
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @State private var showContactCard = false
@@ -1177,6 +1179,9 @@ struct ContactAvatarView: View {
                     Button("View Contact Card") {
                         showContactCard = true
                     }
+                }
+                if let onDelete {
+                    Button("Delete", role: .destructive, action: onDelete)
                 }
             }
             // Always use the same Binding — swapping `$photoDropTargeted` for

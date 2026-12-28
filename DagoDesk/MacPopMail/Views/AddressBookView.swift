@@ -402,7 +402,8 @@ struct AddressBookView: View {
                     contact: contact,
                     emailFallback: contact.email,
                     size: 34,
-                    showsContactMenu: false
+                    showsContactMenu: false,
+                    onDelete: { deleteContact(contact) }
                 )
                 .environmentObject(savedAddresses)
 
@@ -450,6 +451,18 @@ struct AddressBookView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             selectedContactID = contact.id
+        }
+        .contextMenu {
+            Button("Delete", role: .destructive) {
+                deleteContact(contact)
+            }
+        }
+    }
+
+    private func deleteContact(_ contact: SavedContact) {
+        savedAddresses.removeContact(id: contact.id)
+        if selectedContactID == contact.id {
+            selectedContactID = filteredContacts.first?.id
         }
     }
 
