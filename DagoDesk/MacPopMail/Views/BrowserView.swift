@@ -122,7 +122,20 @@ struct BrowserView: View {
                 if favoritesBarVisible {
                     favoritesBar
                 }
-                pageTabBar
+                HStack(alignment: .top, spacing: 0) {
+                    pageTabBar
+                        .frame(maxWidth: .infinity)
+                    if !favoritesBarVisible {
+                        favoritesBarButton(systemImage: "arrow.down", title: "Expand", help: "Expand favorites") {
+                            favoritesBarVisible = true
+                        }
+                        .fixedSize()
+                        .padding(.leading, 6)
+                        .padding(.trailing, 8)
+                        .frame(height: localPageTabs.isEmpty ? regularPageTabBarHeight : greenPageTabBarHeight)
+                    }
+                }
+                .background(appearance.themeTemplate.chromeBackground)
                 webStack
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -410,7 +423,7 @@ struct BrowserView: View {
             .scrollClipDisabled()
 
             HStack(spacing: 6) {
-                favoritesBarButton(systemImage: "xmark", help: "Close favorites bar") {
+                favoritesBarButton(systemImage: "arrow.up", title: "Hide", help: "Hide favorites") {
                     favoritesBarVisible = false
                 }
                 favoritesBarButton(systemImage: "list.bullet", help: "Manage favorites") {
@@ -454,20 +467,38 @@ struct BrowserView: View {
         .help("Drop a web address to save it. Drag favorites to rearrange.")
     }
 
-    /// A rounded-square favorites bar control about the height of a favorite tab.
-    private func favoritesBarButton(systemImage: String, help: String, action: @escaping () -> Void) -> some View {
+    /// A rounded favorites bar control about the height of a favorite tab.
+    private func favoritesBarButton(
+        systemImage: String,
+        title: String? = nil,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
         let shape = RoundedRectangle(cornerRadius: FolderTabShape.defaultCornerRadius, style: .continuous)
         let fontSize = CGFloat(appearance.browserFavoriteFontSize)
         let side = min(favoritesBarHeight - 8, max(13, fontSize * 1.2) + 18)
+        let iconSide = title == nil ? side * 0.45 : max(12, fontSize * 0.85)
         return Button(action: action) {
-            Image(systemName: systemImage)
-                .resizable()
-                .scaledToFit()
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.primary.opacity(0.85))
-                .frame(width: side * 0.45, height: side * 0.45)
-                .frame(width: side, height: side)
-                .contentShape(shape)
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .resizable()
+                    .scaledToFit()
+                    .fontWeight(.semibold)
+                    .frame(width: iconSide, height: iconSide)
+                if let title {
+                    Text(title)
+                        .font(appearance.font(
+                            named: appearance.browserFavoriteFontName,
+                            size: appearance.browserFavoriteFontSize,
+                            weight: .regular
+                        ))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(Color.primary.opacity(0.85))
+            .padding(.horizontal, title == nil ? 0 : 10)
+            .frame(width: title == nil ? side : nil, height: side)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .background {
@@ -1754,19 +1785,6 @@ struct BrowserView: View {
                 ProgressView()
                     .controlSize(.small)
                     .padding(.leading, 2)
-            }
-
-            if !favoritesBarVisible {
-                Button {
-                    favoritesBarVisible = true
-                } label: {
-                    Image(systemName: "star")
-                        .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
-                        .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
-                        .contentShape(Rectangle())
-                }
-                .help("Show favorites bar")
-                .accessibilityLabel("Show favorites bar")
             }
         }
         .buttonStyle(EmulatorBarButtonStyle())
