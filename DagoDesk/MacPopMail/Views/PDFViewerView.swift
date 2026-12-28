@@ -110,6 +110,7 @@ struct PDFViewerPane: View {
         }
         .background(appearance.windowBackground)
         .onAppear {
+            if isWorkspaceVisible { session.editorWasShown = true }
             OfficeSaveFolder.shared.restore()
             session.restoreLastDocumentIfNeeded()
             if let url = session.fileURL {
@@ -128,6 +129,9 @@ struct PDFViewerPane: View {
             guard session.canDeletePage else { return }
             pendingDeleteIndex = session.pageIndex
             confirmDeletePage = true
+        }
+        .onChange(of: isWorkspaceVisible) { _, visible in
+            if visible { session.editorWasShown = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { notification in
             session.noteFormEdit(from: notification.object)
@@ -907,7 +911,21 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
 
     /// Keeps what was typed in an open text box or note and closes its editor.
     func finishBoxEditing(saveChange: Bool = true) {
+        applyPendingBoxEdits()
         (pdfView as? EditingPDFView)?.finishBoxEditing(saveChange: saveChange)
+    }
+
+    /// Box edits that finished while the view was updating. They are applied before any close or save.
+    func deferBoxEdit(_ apply: @escaping () -> Void) {
+        pendingBoxEdits.append(apply)
+        DispatchQueue.main.async { [weak self] in self?.applyPendingBoxEdits() }
+    }
+
+    private func applyPendingBoxEdits() {
+        guard !pendingBoxEdits.isEmpty else { return }
+        let pending = pendingBoxEdits
+        pendingBoxEdits.removeAll()
+        for apply in pending { apply() }
     }
 
     private var accessedURL: URL?
@@ -916,9 +934,13 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     private var thumbnailCache: [Int: NSImage] = [:]
     private var thumbnailCacheRevision = -1
     private let bookmarkKey = "dagomail.pdf.bookmark"
-    /// Form field values as they were when the PDF was opened or last saved.
-    private var savedFormValues: [String] = []
+    /// Form field values as they were when the user started filling the form or the PDF was last saved.
+    private var savedFormValues: [ObjectIdentifier: String] = [:]
+    /// True after the user clicks or types in this PDF. Until then, form values are not compared.
+    private var formTouched = false
     private var endingFormEdit = false
+    private var pendingBoxEdits: [() -> Void] = []
+    var editorWasShown = false
 
     var pageLabel: String {
         guard pageCount > 0 else { return "No PDF" }
@@ -945,7 +967,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         pageRevision += 1
         thumbnailCache.removeAll()
         isDirty = false
-        savedFormValues = formValues()
+        resetFormValues()
         tool = .select
         pdfView?.document = document
         resetMagnification()
@@ -1226,7 +1248,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         pageRevision += 1
         thumbnailCache.removeAll()
         isDirty = false
-        savedFormValues = formValues()
+        resetFormValues()
         tool = .select
         placedImages = []
         selectedImageID = nil
@@ -1245,6 +1267,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
     func prepareForClose() {
         guard document != nil else { return }
         finishBoxEditing()
+        guard editorWasShown, formTouched else { return }
         if let pdfView, let window = pdfView.window,
            let responder = window.firstResponder as? NSView,
            responder is NSTextView || responder is NSControl,
@@ -1253,16 +1276,37 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
             window.makeFirstResponder(nil)
             endingFormEdit = false
         }
-        if formValues() != savedFormValues {
-            savedFormValues = formValues()
-            markDirtyAndSave()
-        }
+        noticeFormChanges()
     }
 
     func discardUnsavedChanges() {
         finishBoxEditing(saveChange: false)
         isDirty = false
+        resetFormValues()
+    }
+
+    private func resetFormValues() {
+        formTouched = false
+        savedFormValues = [:]
+    }
+
+    /// Called before the user clicks or types in the visible PDF.
+    func userWillTouchForm() {
+        guard document != nil, editorWasShown, !formTouched else { return }
         savedFormValues = formValues()
+        formTouched = !savedFormValues.isEmpty
+    }
+
+    private func noticeFormChanges() {
+        guard formTouched else { return }
+        let current = formValues()
+        let changed = savedFormValues.contains { key, value in
+            guard let now = current[key] else { return false }
+            return now != value
+        }
+        guard changed else { return }
+        savedFormValues = current
+        markDirtyAndSave()
     }
 
     /// Stops the next empty PDF workspace from reopening a PDF the user closed.
@@ -1270,14 +1314,23 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
     }
 
-    private func formValues() -> [String] {
-        guard let document else { return [] }
-        var values: [String] = []
+    private func formValues() -> [ObjectIdentifier: String] {
+        guard let document else { return [:] }
+        var values: [ObjectIdentifier: String] = [:]
         for index in 0..<document.pageCount {
             guard let page = document.page(at: index) else { continue }
-            for annotation in page.annotations where annotation.type == "Widget" {
-                let text = annotation.widgetStringValue ?? ""
-                values.append("\(index):\(annotation.fieldName ?? ""):\(annotation.buttonWidgetState.rawValue):\(text)")
+            for annotation in page.annotations where PDFBoxMarks.kind(of: annotation) == "Widget" {
+                let value: String
+                switch annotation.widgetFieldType {
+                case .button:
+                    guard annotation.widgetControlType != .pushButtonControl else { continue }
+                    value = annotation.buttonWidgetState == .onState ? "on" : "off"
+                default:
+                    value = (annotation.widgetStringValue ?? "")
+                        .replacingOccurrences(of: "\r\n", with: "\n")
+                        .replacingOccurrences(of: "\r", with: "\n")
+                }
+                values[ObjectIdentifier(annotation)] = value
             }
         }
         return values
@@ -1567,6 +1620,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
             setStatus("Select text, then choose \(tool.title).", error: false)
             return
         }
+        var added = false
         for line in lines {
             for page in line.pages {
                 let bounds = line.bounds(for: page)
@@ -1587,8 +1641,10 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
                 let annotation = PDFAnnotation(bounds: bounds, forType: subtype, withProperties: nil)
                 annotation.color = color
                 page.addAnnotation(annotation)
+                added = true
             }
         }
+        guard added else { return }
         pdfView.clearSelection()
         markDirtyAndSave()
         setStatus("\(tool.title) added.", error: false)
@@ -1638,9 +1694,13 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
 
     /// Form fields edit in place. Mark the document edited when one of those fields finishes.
     func noteFormEdit(from object: Any?) {
-        guard !endingFormEdit, let pdfView, let view = object as? NSView else { return }
+        guard !endingFormEdit, formTouched, let pdfView, let view = object as? NSView else { return }
         guard view === pdfView || view.isDescendant(of: pdfView) else { return }
-        markDirtyAndSave()
+        let owner = document
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.document === owner else { return }
+            self.noticeFormChanges()
+        }
     }
 
     func refreshPageIndex() {
@@ -1694,7 +1754,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
                 }
             }
             isDirty = false
-            savedFormValues = formValues()
+            resetFormValues()
             setStatus("Saved \(url.lastPathComponent).", error: false)
         } else {
             isDirty = true
@@ -1967,6 +2027,9 @@ private struct PDFKitView: NSViewRepresentable {
         view.roundsPageCorners = true
         view.session = session
         session.pdfView = view
+        view.isHidden = !isActive
+        if isActive { session.editorWasShown = true }
+        view.watchFormInput()
         view.document = session.document
         session.applyMagnification(to: view)
         context.coordinator.observe(view)
@@ -1977,6 +2040,7 @@ private struct PDFKitView: NSViewRepresentable {
         view.session = session
         context.coordinator.session = session
         session.pdfView = view
+        if isActive { session.editorWasShown = true }
         if view.document !== session.document {
             view.finishBoxEditing(deferred: true)
             view.document = session.document
@@ -1992,6 +2056,7 @@ private struct PDFKitView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: EditingPDFView, coordinator: Coordinator) {
+        view.stopWatchingFormInput()
         view.finishBoxEditing(deferred: true)
         view.stopWatchingScroll()
         coordinator.stop()
@@ -2467,6 +2532,7 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
     private var pendingPlacement: (tool: PDFEditTool, point: CGPoint)?
     private var swallowsMouseUp = false
     private var imageMenuActions: [PDFImageMenuAction] = []
+    private var formInputMonitor: Any?
     private var croppingImageID: UUID?
     private var cropStart: CGPoint?
     private var cropEnd: CGPoint?
@@ -2486,6 +2552,34 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
         var grabOffset: CGPoint
         var startViewPoint: CGPoint
         var moved = false
+    }
+
+    /// Notices clicks and typing in the PDF, which PDFKit's inner views otherwise keep to themselves.
+    func watchFormInput() {
+        guard formInputMonitor == nil else { return }
+        formInputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
+            self?.noteFormInput(event)
+            return event
+        }
+    }
+
+    func stopWatchingFormInput() {
+        if let formInputMonitor { NSEvent.removeMonitor(formInputMonitor) }
+        formInputMonitor = nil
+    }
+
+    private func noteFormInput(_ event: NSEvent) {
+        guard let window, event.window === window, !isHiddenOrHasHiddenAncestor, NSApp.modalWindow == nil,
+              let session, session.pdfView === self else { return }
+        if event.type == .keyDown {
+            // Quitting or closing with a shortcut is not form input, but pasting is.
+            let closes = event.modifierFlags.contains(.command) && (event.keyCode == 12 || event.keyCode == 13)
+            guard !closes,
+                  let responder = window.firstResponder as? NSView, responder.isDescendant(of: self) else { return }
+        } else {
+            guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        }
+        session.userWillTouchForm()
     }
 
     override func viewDidMoveToWindow() {
@@ -2783,9 +2877,11 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
             finishCrop()
             return
         }
-        if imageDrag != nil {
+        if let drag = imageDrag {
             imageDrag = nil
-            session?.isDirty = true
+            if let current = session?.placedImages.first(where: { $0.id == drag.id })?.item, current != drag.start {
+                session?.isDirty = true
+            }
             return
         }
         if let drag = noteDrag {
@@ -2997,7 +3093,7 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
 
     private func editBox(_ annotation: PDFAnnotation, on page: PDFPage, isNew: Bool) {
         guard let session, let document, page.document === document else { return }
-        finishBoxEditing()
+        session.finishBoxEditing()
         guard page.annotations.contains(where: { $0 === annotation }) else { return }
         if !isNew { clearSelection() }
         let editor = PDFBoxEditor(annotation: annotation, page: page, isNew: isNew, wasDirty: session.isDirty)
@@ -3117,6 +3213,9 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
             if !editor.isNew { message = "\(name) deleted." }
         } else {
             if edited { annotation.contents = text }
+            if !edited, !editor.isNew, Self.boxText(annotation.contents) != Self.boxText(editor.originalText) {
+                annotation.contents = editor.originalText
+            }
             if edited || moved || editor.isNew { annotation.modificationDate = Date() }
             if editor.isNew {
                 message = "\(name) added."
@@ -3133,13 +3232,17 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
         let wasDirty = editor.wasDirty
         if deferred {
             let owner = document
-            DispatchQueue.main.async {
-                guard session.document === owner else { return }
+            session.deferBoxEdit { [weak session] in
+                guard let session, session.document === owner else { return }
                 session.recordBoxEdit(result, wasDirty: wasDirty, saveChange: saveChange)
             }
         } else {
             session.recordBoxEdit(result, wasDirty: wasDirty, saveChange: saveChange)
         }
+    }
+
+    private static func boxText(_ text: String?) -> String {
+        (text ?? "").replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     }
 
     private func beginImageDrag(at point: CGPoint) -> Bool {

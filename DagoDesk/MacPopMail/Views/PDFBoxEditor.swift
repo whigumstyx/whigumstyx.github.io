@@ -241,7 +241,7 @@ final class PDFBoxEditor: NSView, NSTextViewDelegate {
     var page: PDFPage
     let isNote: Bool
     let isNew: Bool
-    let originalText: String
+    private(set) var originalText: String
     let originalBounds: CGRect
     let wasDirty: Bool
     var moved = false
@@ -252,9 +252,14 @@ final class PDFBoxEditor: NSView, NSTextViewDelegate {
     private let placeholder = NSTextField(labelWithString: "")
     private var dragStart: CGPoint?
     private var closing = false
+    private var reportedText = ""
 
     var text: String { textView.string }
-    var textChanged: Bool { textView.string != originalText }
+    var textChanged: Bool { Self.comparable(textView.string) != Self.comparable(originalText) }
+
+    private static func comparable(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    }
     var isEmpty: Bool { textView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     init(annotation: PDFAnnotation, page: PDFPage, isNew: Bool, wasDirty: Bool) {
@@ -276,7 +281,6 @@ final class PDFBoxEditor: NSView, NSTextViewDelegate {
 
         appearance = NSAppearance(named: .aqua)
         textView.editor = self
-        textView.delegate = self
         textView.isRichText = false
         textView.importsGraphics = false
         textView.allowsUndo = true
@@ -292,6 +296,9 @@ final class PDFBoxEditor: NSView, NSTextViewDelegate {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainerInset = isNote ? NSSize(width: 4, height: 4) : NSSize(width: 1, height: 1)
         textView.string = originalText
+        originalText = textView.string
+        reportedText = originalText
+        textView.delegate = self
 
         scrollView.passesScrollThrough = !isNote
         scrollView.borderType = .noBorder
@@ -455,6 +462,8 @@ final class PDFBoxEditor: NSView, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         placeholder.isHidden = !textView.string.isEmpty
+        guard !closing, textView.string != reportedText else { return }
+        reportedText = textView.string
         host?.boxEditorTextChanged(self)
     }
 

@@ -2936,13 +2936,14 @@ private final class BrowserAddressSuggestionKeys {
         self.onMouseDown = onMouseDown
         if mouseMonitor == nil {
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard NSApp.modalWindow == nil else { return event }
                 self?.onMouseDown?(event.locationInWindow)
                 return event
             }
         }
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
+            guard let self, NSApp.modalWindow == nil else { return event }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             if modifiers.contains(.command) || modifiers.contains(.option) || modifiers.contains(.control) {
                 return event

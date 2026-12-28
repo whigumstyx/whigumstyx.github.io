@@ -73,6 +73,7 @@ struct WordProcessorView: View {
             placeOrOpenDropped(providers)
         }
         .onAppear {
+            if isWorkspaceVisible { session.editorWasShown = true }
             OfficeSaveFolder.shared.restore()
             openPendingWord()
             WordImageDeleteMonitor.session = session
@@ -80,6 +81,7 @@ struct WordProcessorView: View {
             WordImageDeleteMonitor.install()
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
+            if visible { session.editorWasShown = true }
             WordImageDeleteMonitor.session = session
             WordImageDeleteMonitor.isActive = visible
         }
@@ -300,7 +302,7 @@ struct WordProcessorView: View {
             .labelsHidden()
             .frame(width: 132)
             .controlSize(.large)
-            .onChange(of: session.styleName) { _, name in session.applyStyle(name) }
+            .onChange(of: session.styleName) { _, name in if isWorkspaceVisible { session.applyStyle(name) } }
             .help("Paragraph style")
         case "font":
             Picker("Font", selection: $session.fontName) {
@@ -311,7 +313,7 @@ struct WordProcessorView: View {
             .labelsHidden()
             .frame(width: 152)
             .controlSize(.large)
-            .onChange(of: session.fontName) { _, name in session.applyFont(name) }
+            .onChange(of: session.fontName) { _, name in if isWorkspaceVisible { session.applyFont(name) } }
             .help("Font")
         case "size":
             Picker("Size", selection: $session.fontSize) {
@@ -322,7 +324,7 @@ struct WordProcessorView: View {
             .labelsHidden()
             .frame(width: 80)
             .controlSize(.large)
-            .onChange(of: session.fontSize) { _, size in session.applyFontSize(size) }
+            .onChange(of: session.fontSize) { _, size in if isWorkspaceVisible { session.applyFontSize(size) } }
             .help("Font size")
         case "bold": toolButton("bold", "Bold") { session.toggleTrait(.boldFontMask) }
         case "italic": toolButton("italic", "Italic") { session.toggleTrait(.italicFontMask) }
@@ -375,7 +377,7 @@ struct WordProcessorView: View {
             .labelsHidden()
             .frame(width: 72)
             .controlSize(.large)
-            .onChange(of: session.lineSpacing) { _, spacing in session.applyLineSpacing(spacing) }
+            .onChange(of: session.lineSpacing) { _, spacing in if isWorkspaceVisible { session.applyLineSpacing(spacing) } }
             .help("Line spacing")
         default: EmptyView()
         }
@@ -486,6 +488,18 @@ struct WordProcessorView: View {
         .help(help)
     }
 
+    /// Applies a custom color only when the user picks one.
+    private func customColor(_ selection: Binding<Color>, apply: @escaping (Color?) -> Void) -> Binding<Color> {
+        Binding(
+            get: { selection.wrappedValue },
+            set: { color in
+                guard isWorkspaceVisible, color != selection.wrappedValue else { return }
+                selection.wrappedValue = color
+                apply(color)
+            }
+        )
+    }
+
     private func colorMenu(
         title: String,
         systemImage: String,
@@ -502,10 +516,7 @@ struct WordProcessorView: View {
                 Button(clearTitle) { apply(nil) }
             }
             Divider()
-            ColorPicker("Custom", selection: selection, supportsOpacity: false)
-                .onChange(of: selection.wrappedValue) { _, color in
-                    apply(color)
-                }
+            ColorPicker("Custom", selection: customColor(selection, apply: apply), supportsOpacity: false)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: systemImage)
@@ -543,7 +554,8 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
 
     weak var textView: NSTextView?
     private var accessedURL: URL?
-    private var applying = false
+    private(set) var applying = false
+    var editorWasShown = false
     private var pendingText: NSAttributedString?
     private var copiedFormat: [NSAttributedString.Key: Any]?
     private var formatPainterActive = false
@@ -581,21 +593,29 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
 
     func attach(_ textView: NSTextView) {
         self.textView = textView
-        applyImageWrap()
-        if let pendingText {
-            applying = true
-            textView.textStorage?.setAttributedString(pendingText)
-            applying = false
-            self.pendingText = nil
-        } else if textView.string.isEmpty {
-            textView.font = NSFont.systemFont(ofSize: 14)
-            textView.textColor = .black
-            textView.typingAttributes[.foregroundColor] = NSColor.black
+        quietly {
+            applyImageWrap()
+            if let pendingText {
+                textView.textStorage?.setAttributedString(pendingText)
+                self.pendingText = nil
+            } else if textView.string.isEmpty {
+                textView.font = NSFont.systemFont(ofSize: 14)
+                textView.textColor = .black
+                textView.typingAttributes[.foregroundColor] = NSColor.black
+            }
         }
     }
 
-    func noteEdit() {
-        guard !applying else { return }
+    /// Changes the text view without counting it as an edit by the user.
+    func quietly(_ change: () -> Void) {
+        let wasApplying = applying
+        applying = true
+        change()
+        applying = wasApplying
+    }
+
+    func noteEdit(in view: NSTextView) {
+        guard !applying, editorWasShown, textView === view, view.window != nil, !view.isHiddenOrHasHiddenAncestor else { return }
         isDirty = true
     }
 
@@ -1358,7 +1378,6 @@ private struct WordTextView: NSViewRepresentable {
         textView.wordSession = session
         textView.isRichText = true
         textView.allowsUndo = true
-        textView.delegate = context.coordinator
         textView.isEditable = true
         textView.isSelectable = true
         textView.usesFindBar = true
@@ -1374,15 +1393,19 @@ private struct WordTextView: NSViewRepresentable {
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
         scroll.documentView = textView
+        scroll.isHidden = !isActive
+        context.coordinator.isActive = isActive
+        if isActive { session.editorWasShown = true }
         session.attach(textView)
+        textView.delegate = context.coordinator
         return scroll
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
         guard let textView = scroll.documentView as? NSTextView else { return }
+        textView.delegate = nil
         coordinator.session.detach(textView)
         TextViewUndoCleanup.clear(textView, manager: coordinator.undoManager)
-        textView.delegate = nil
         textView.undoManager?.removeAllActions(withTarget: textView)
         if let storage = textView.textStorage {
             textView.undoManager?.removeAllActions(withTarget: storage)
@@ -1391,15 +1414,19 @@ private struct WordTextView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.session = session
+        context.coordinator.isActive = isActive
+        if isActive { session.editorWasShown = true }
         (scroll.documentView as? WordBodyTextView)?.wordSession = session
         scroll.backgroundColor = .white
-        scroll.isHidden = !isActive
+        if scroll.isHidden == isActive { scroll.isHidden = !isActive }
         if let textView = scroll.documentView as? NSTextView {
             session.attach(textView)
-            textView.backgroundColor = .white
-            textView.textColor = .black
-            textView.insertionPointColor = .black
-            textView.isHidden = !isActive
+            session.quietly {
+                textView.backgroundColor = .white
+                textView.textColor = .black
+                textView.insertionPointColor = .black
+                if textView.isHidden == isActive { textView.isHidden = !isActive }
+            }
             if !isActive, textView.window?.firstResponder === textView {
                 textView.window?.makeFirstResponder(nil)
             }
@@ -1408,6 +1435,7 @@ private struct WordTextView: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var session: WordProcessorSession
+        var isActive = false
         let undoManager = UndoManager()
 
         init(session: WordProcessorSession) {
@@ -1419,9 +1447,10 @@ private struct WordTextView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
+            guard isActive, let view = notification.object as? NSTextView else { return }
             let session = session
             MainActor.assumeIsolated {
-                session.noteEdit()
+                session.noteEdit(in: view)
             }
         }
 

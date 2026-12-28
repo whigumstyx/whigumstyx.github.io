@@ -629,8 +629,9 @@ private struct PlacedImageEditor: View {
                 image.y = start.y + value.translation.height
             }
             .onEnded { _ in
+                let changed = dragStart.map { $0 != image } ?? false
                 dragStart = nil
-                onChange()
+                if changed { onChange() }
             }
     }
 
@@ -649,8 +650,9 @@ private struct PlacedImageEditor: View {
                 }
             }
             .onEnded { _ in
+                let changed = dragStart.map { $0 != image } ?? false
                 dragStart = nil
-                onChange()
+                if changed { onChange() }
                 if cornerResizeOnly, !cornerArrowShowing {
                     NSCursor.arrow.set()
                 }
@@ -672,8 +674,9 @@ private struct PlacedImageEditor: View {
                 image.rotation = angle
             }
             .onEnded { _ in
+                let changed = dragStart.map { $0 != image } ?? false
                 dragStart = nil
-                onChange()
+                if changed { onChange() }
             }
     }
 }

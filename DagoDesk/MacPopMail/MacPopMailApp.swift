@@ -23,8 +23,7 @@ final class DagoDeskAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let mayQuit = MainActor.assumeIsolated { OfficeClosePrompt.confirmQuit() }
-        return mayQuit ? .terminateNow : .terminateCancel
+        MainActor.assumeIsolated { OfficeQuitReview.shared.begin() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -1262,6 +1262,8 @@ protocol OfficeClosableDocument: AnyObject {
     var closePromptName: String { get }
     var closeSaveError: String? { get }
     var hasUnsavedChanges: Bool { get }
+    /// True once this document's editor has been on screen. Preloaded editors start false.
+    var editorWasShown: Bool { get set }
     func prepareForClose()
     func save()
     func discardUnsavedChanges()
@@ -1293,12 +1295,14 @@ enum OfficeClosePrompt {
         dontSave.hasDestructiveAction = true
         let cancel = alert.addButton(withTitle: "Cancel")
         cancel.keyEquivalent = "\u{1b}"
+        cancel.keyEquivalentModifierMask = []
 
-        switch alert.runModal() {
+        switch runInFront(alert) {
         case .alertFirstButtonReturn:
             let earlierError = document.statusIsError
             let earlierMessage = document.closeSaveError
             document.statusIsError = false
+            bringAppForward()
             document.save()
             if !document.isDirty { return true }
             if !document.statusIsError, earlierError, document.closeSaveError == earlierMessage {
@@ -1311,7 +1315,7 @@ enum OfficeClosePrompt {
                 failure.messageText = document.closeSaveError ?? "Could not save “\(name)”."
                 failure.informativeText = "The document is still open. Try Save As… to choose another place."
                 failure.addButton(withTitle: "OK")
-                failure.runModal()
+                _ = runInFront(failure)
             }
             return false
         case .alertSecondButtonReturn:
@@ -1322,22 +1326,181 @@ enum OfficeClosePrompt {
         }
     }
 
+    /// Shows an alert on screen, above every DagoDesk window, and gives it the keyboard.
+    private static func runInFront(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        bringAppForward()
+        alert.layout()
+        let window = alert.window
+        let level = NSWindow.Level(rawValue: frontLevel() + 1)
+        window.level = level
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.hidesOnDeactivate = false
+        window.canHide = false
+        centerOnScreen(window)
+
+        // NSAlert places its window when it starts, so place and raise it again inside the modal loop.
+        let raise = Timer(
+            timeInterval: 0,
+            target: OfficeClosePromptRaiser.shared,
+            selector: #selector(OfficeClosePromptRaiser.raise(_:)),
+            userInfo: OfficeClosePromptRaiser.Request(window: window, level: level),
+            repeats: false
+        )
+        RunLoop.main.add(raise, forMode: .modalPanel)
+        RunLoop.main.add(raise, forMode: .common)
+        OfficeClosePromptRaiser.shared.requestAttentionIfNeeded()
+        let response = alert.runModal()
+        raise.invalidate()
+        return response
+    }
+
+    private static func bringAppForward() {
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        NSApp.activate()
+        _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
+        let main = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isMiniaturized && $0.styleMask.contains(.titled) })
+        if let main {
+            if main.isMiniaturized { main.deminiaturize(nil) }
+            if main.isVisible { main.orderFront(nil) }
+        }
+    }
+
+    /// The highest level DagoDesk uses, and never below the modal panel level of a pending quit.
+    private static func frontLevel() -> Int {
+        let highest = NSApp.windows.filter { $0.isVisible }.map { $0.level.rawValue }.max() ?? 0
+        return min(max(highest, NSWindow.Level.modalPanel.rawValue), NSWindow.Level.statusBar.rawValue)
+    }
+
+    static func centerOnScreen(_ window: NSWindow) {
+        let host = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0 !== window && $0.canBecomeMain })
+        guard let screen = host?.screen ?? NSScreen.main ?? NSScreen.screens.first else {
+            window.center()
+            return
+        }
+        let area = screen.visibleFrame
+        let size = window.frame.size
+        var anchor = area
+        if let host, host !== window, host.isVisible {
+            let shared = host.frame.intersection(area)
+            if !shared.isNull, shared.width >= size.width, shared.height >= size.height { anchor = shared }
+        }
+        let x = min(max(anchor.midX - size.width / 2, area.minX), max(area.minX, area.maxX - size.width))
+        let y = min(max(anchor.midY - size.height / 2, area.minY), max(area.minY, area.maxY - size.height))
+        window.setFrameOrigin(CGPoint(x: x, y: y))
+    }
+
+    /// Documents the user has seen, from stores that already exist.
+    private static func openDocuments() -> [OfficeClosableDocument] {
+        var documents: [OfficeClosableDocument] = []
+        if let office = OfficeDocumentStore.existing {
+            for tab in office.wordTabs {
+                if let session = tab.word { documents.append(session) }
+            }
+            for tab in office.sheetTabs {
+                if let session = tab.sheet { documents.append(session) }
+            }
+        }
+        if let pdfs = PDFTabStore.existing {
+            for tab in pdfs.tabs { documents.append(tab.session) }
+        }
+        return documents.filter { $0.editorWasShown }
+    }
+
+    /// True when quitting DagoDesk has to ask about at least one unsaved document.
+    static func hasDocumentsToReview() -> Bool {
+        var found = false
+        for document in openDocuments() {
+            document.prepareForClose()
+            if document.hasUnsavedChanges { found = true }
+        }
+        return found
+    }
+
     /// Before DagoDesk quits, asks about every open document that has unsaved changes.
     static func confirmQuit() -> Bool {
-        let office = OfficeDocumentStore.shared
-        for tab in office.wordTabs {
-            guard let session = tab.word else { continue }
-            guard confirmClose(session, reveal: { office.selectWord(tab.id) }) else { return false }
-        }
-        for tab in office.sheetTabs {
-            guard let session = tab.sheet else { continue }
-            guard confirmClose(session, reveal: { office.selectSheet(tab.id) }) else { return false }
-        }
-        let pdfs = PDFTabStore.shared
-        for tab in pdfs.tabs {
-            guard confirmClose(tab.session, reveal: { pdfs.select(tab.id) }) else { return false }
+        for document in openDocuments() where document.hasUnsavedChanges {
+            guard confirmClose(document) else { return false }
         }
         return true
+    }
+}
+
+/// Asks about unsaved documents after AppKit's quit request returns, then answers that request.
+@MainActor
+final class OfficeQuitReview: NSObject {
+    static let shared = OfficeQuitReview()
+
+    private var pending = false
+    private var asking = false
+
+    func begin() -> NSApplication.TerminateReply {
+        if pending { return .terminateLater }
+        guard OfficeClosePrompt.hasDocumentsToReview() else { return .terminateNow }
+        pending = true
+        asking = false
+        // While it waits for the answer, AppKit runs in the modal panel mode.
+        perform(
+            #selector(review),
+            with: nil,
+            afterDelay: 0,
+            inModes: [.common, .modalPanel, .default, .eventTracking]
+        )
+        return .terminateLater
+    }
+
+    @objc private func review() {
+        guard pending, !asking else { return }
+        asking = true
+        let mayQuit = OfficeClosePrompt.confirmQuit()
+        pending = false
+        asking = false
+        NSApp.reply(toApplicationShouldTerminate: mayQuit)
+    }
+}
+
+/// Raises the save prompt once its modal loop is running.
+@MainActor
+private final class OfficeClosePromptRaiser: NSObject {
+    @MainActor
+    final class Request: NSObject {
+        let window: NSWindow
+        let level: NSWindow.Level
+
+        init(window: NSWindow, level: NSWindow.Level) {
+            self.window = window
+            self.level = level
+        }
+    }
+
+    static let shared = OfficeClosePromptRaiser()
+
+    func requestAttentionIfNeeded() {
+        if !NSApp.isActive { _ = NSApp.requestUserAttention(.criticalRequest) }
+    }
+
+    @objc func raise(_ timer: Timer) {
+        guard let request = timer.userInfo as? Request else { return }
+        let window = request.window
+        guard NSApp.modalWindow === window else { return }
+        window.level = request.level
+        window.alphaValue = 1
+        OfficeClosePrompt.centerOnScreen(window)
+        window.orderFrontRegardless()
+        window.makeKeyAndOrderFront(nil)
+        let later = Timer(timeInterval: 0.2, target: self, selector: #selector(keepInFront(_:)), userInfo: request, repeats: false)
+        RunLoop.main.add(later, forMode: .modalPanel)
+    }
+
+    @objc private func keepInFront(_ timer: Timer) {
+        guard let request = timer.userInfo as? Request else { return }
+        let window = request.window
+        guard NSApp.modalWindow === window else { return }
+        window.level = request.level
+        let onScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(window.frame) }
+        if !onScreen { OfficeClosePrompt.centerOnScreen(window) }
+        if !NSApp.isActive { NSApp.activate() }
+        window.orderFrontRegardless()
+        window.makeKey()
     }
 }
 
@@ -1350,7 +1513,17 @@ struct PDFTab: Identifiable {
 /// Open PDF tabs. Opening a PDF selects its tab or adds a new one.
 @MainActor
 final class PDFTabStore: ObservableObject {
-    static let shared = PDFTabStore()
+    private static var instance: PDFTabStore?
+
+    static var shared: PDFTabStore {
+        if let instance { return instance }
+        let store = PDFTabStore()
+        instance = store
+        return store
+    }
+
+    /// The store when it already exists. Reading this never creates one.
+    static var existing: PDFTabStore? { instance }
 
     @Published private(set) var tabs: [PDFTab]
     @Published var selectedID: UUID
@@ -1457,7 +1630,17 @@ struct OfficeDocumentTab: Identifiable {
 /// Open document and spreadsheet tabs.
 @MainActor
 final class OfficeDocumentStore: ObservableObject {
-    static let shared = OfficeDocumentStore()
+    private static var instance: OfficeDocumentStore?
+
+    static var shared: OfficeDocumentStore {
+        if let instance { return instance }
+        let store = OfficeDocumentStore()
+        instance = store
+        return store
+    }
+
+    /// The store when it already exists. Reading this never creates one.
+    static var existing: OfficeDocumentStore? { instance }
 
     @Published private(set) var wordTabs: [OfficeDocumentTab]
     @Published private(set) var sheetTabs: [OfficeDocumentTab]
@@ -1524,7 +1707,7 @@ final class OfficeDocumentStore: ObservableObject {
             selectedSheetID = existing.id
             return
         }
-        activeSheet.commitFormula()
+        activeSheet.prepareForClose()
         if activeSheet.fileURL == nil && !activeSheet.isDirty {
             activeSheet.open(url: url)
             objectWillChange.send()

@@ -79,6 +79,7 @@ struct SpreadsheetView: View {
             placeOrOpenDropped(providers)
         }
         .onAppear {
+            if isWorkspaceVisible { session.editorWasShown = true }
             OfficeSaveFolder.shared.restore()
             openPendingSheet()
             SpreadsheetRowDeleteMonitor.isActive = isWorkspaceVisible
@@ -92,6 +93,7 @@ struct SpreadsheetView: View {
             SpreadsheetRowDeleteMonitor.isActive = visible
             SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = visible
             if visible {
+                session.editorWasShown = true
                 leaveCellEditing()
             } else {
                 isEditingCell = false
@@ -190,7 +192,7 @@ struct SpreadsheetView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailBeginSheetEdit)) { note in
             guard isWorkspaceVisible, session.selectionKind == .cell else { return }
             if let text = note.userInfo?["text"] as? String {
-                session.formulaText = text
+                session.editFormula(text)
             }
             isEditingCell = true
             focusCellEditor()
@@ -667,35 +669,55 @@ struct SpreadsheetView: View {
     private var styleNameBinding: Binding<String> {
         Binding(
             get: { session.selectedStyleName },
-            set: { session.applyStyle($0) }
+            set: { if isWorkspaceVisible, $0 != session.selectedStyleName || session.selectionKind != .cell { session.applyStyle($0) } }
         )
     }
 
     private var fontNameBinding: Binding<String> {
         Binding(
             get: { session.selectedStyle.fontName },
-            set: { session.setFontName($0) }
+            set: { if isWorkspaceVisible, $0 != session.selectedStyle.fontName || session.selectionKind != .cell { session.setFontName($0) } }
         )
     }
 
     private var fontSizeBinding: Binding<Double> {
         Binding(
             get: { session.selectedStyle.fontSize },
-            set: { session.setFontSize($0) }
+            set: { if isWorkspaceVisible, $0 != session.selectedStyle.fontSize || session.selectionKind != .cell { session.setFontSize($0) } }
         )
     }
 
     private var textColorBinding: Binding<Color> {
         Binding(
             get: { SpreadsheetCellStyle.color(from: session.selectedStyle.textColorHex) ?? Color.black },
-            set: { session.setTextColor($0) }
+            set: { color in
+                if isWorkspaceVisible, color != (SpreadsheetCellStyle.color(from: session.selectedStyle.textColorHex) ?? Color.black) {
+                    session.setTextColor(color)
+                }
+            }
         )
     }
 
     private var fillColorBinding: Binding<Color> {
         Binding(
             get: { SpreadsheetCellStyle.color(from: session.selectedStyle.fillColorHex) ?? Color.clear },
-            set: { session.setFillColor($0) }
+            set: { color in
+                if isWorkspaceVisible, color != (SpreadsheetCellStyle.color(from: session.selectedStyle.fillColorHex) ?? Color.clear) {
+                    session.setFillColor(color)
+                }
+            }
+        )
+    }
+
+    /// Text typed for the selected cell. An editor left from a cell that is no longer selected is ignored.
+    private func formulaBinding(for address: String?) -> Binding<String> {
+        Binding(
+            get: { session.formulaText },
+            set: { text in
+                guard isWorkspaceVisible else { return }
+                if let address, address != session.selectedAddress { return }
+                session.editFormula(text)
+            }
         )
     }
 
@@ -734,7 +756,7 @@ struct SpreadsheetView: View {
                 .padding(.vertical, 2)
                 .background(Color.white)
             FormulaTextView(
-                text: $session.formulaText,
+                text: formulaBinding(for: nil),
                 highlights: session.formulaHighlights(),
                 focusToken: formulaFocusToken,
                 isActive: isWorkspaceVisible,
@@ -897,7 +919,7 @@ struct SpreadsheetView: View {
         let formulaColor = session.formulaColor(row: row, column: column)
         return Group {
             if editing {
-                TextField("", text: $session.formulaText)
+                TextField("", text: formulaBinding(for: session.selectedAddress))
                     .textFieldStyle(.plain)
                     .font(cellFont(style))
                     .foregroundStyle(textColor ?? Color.black)
@@ -1296,6 +1318,9 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     @Published var selectionEndColumn = 0
     @Published var selectionKind = SheetSelection.cell
     @Published var formulaText = ""
+    var editorWasShown = false
+    /// The cell whose formula text the user changed and has not committed yet.
+    private var editedFormulaAddress: String?
     @Published var zoom: CGFloat = 1
     @Published private var columnWidths: [Int: CGFloat] = [:]
     @Published private var rowHeights: [Int: CGFloat] = [:]
@@ -1625,7 +1650,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         selectionKind = .cell
         selectionEndRow = selectedRow
         selectionEndColumn = selectedColumn
-        formulaText = range.isEmpty ? "=\(name)()" : "=\(name)(\(range))"
+        editFormula(range.isEmpty ? "=\(name)()" : "=\(name)(\(range))")
     }
 
     private func suggestedFunctionRange() -> String {
@@ -1729,12 +1754,19 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         } else {
             text += reference
         }
+        editFormula(text)
+    }
+
+    func editFormula(_ text: String) {
+        guard text != formulaText else { return }
         formulaText = text
+        editedFormulaAddress = selectedAddress
     }
 
     func commitFormula() {
         let key = selectedAddress
         let trimmed = formulaText
+        editedFormulaAddress = nil
         if (values[key] ?? "") != trimmed {
             recordUndo()
             if trimmed.isEmpty {
@@ -2191,6 +2223,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         selectionEndColumn = 0
         selectionKind = .cell
         formulaText = ""
+        editedFormulaAddress = nil
         fileURL = nil
         fileName = "Untitled"
         isDirty = false
@@ -2285,6 +2318,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     /// Text still being typed in a cell or the formula bar counts as an edit.
     func prepareForClose() {
+        guard editorWasShown, editedFormulaAddress == selectedAddress else { return }
         commitFormula()
     }
 
@@ -2311,6 +2345,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
             selectionEndColumn = 0
             selectionKind = .cell
             formulaText = values[selectedAddress] ?? ""
+            editedFormulaAddress = nil
             isDirty = false
             undoStack = []
             redoStack = []
@@ -2844,6 +2879,14 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     private func updateStyle(_ change: (inout SpreadsheetCellStyle) -> Void) {
         commitFormula()
+        let addresses = selectedAddresses()
+        let changes = addresses.contains { address in
+            let style = styles[address] ?? SpreadsheetCellStyle()
+            var next = style
+            change(&next)
+            return next != style
+        }
+        guard changes else { return }
         recordUndo()
         for address in selectedAddresses() {
             var style = styles[address] ?? SpreadsheetCellStyle()
@@ -3073,7 +3116,8 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         selectionEndRow = min(stored.selectionEndRow, rowCount - 1)
         selectionEndColumn = min(stored.selectionEndColumn, columnCount - 1)
         selectionKind = stored.selectionKind
-        formulaText = stored.formulaText
+        formulaText = values[selectedAddress] ?? ""
+        editedFormulaAddress = nil
         placedImages = stored.images
         selectedImageID = stored.selectedImageID
         undoStack = stored.undoStack
@@ -3390,7 +3434,6 @@ private struct FormulaTextView: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.appearance = NSAppearance(named: .aqua)
         let textView = FormulaEditorTextView()
-        textView.delegate = context.coordinator
         textView.allowsUndo = true
         textView.isRichText = true
         textView.drawsBackground = true
@@ -3408,6 +3451,8 @@ private struct FormulaTextView: NSViewRepresentable {
         textView.textContainerInset = NSSize(width: 4, height: 3)
         textView.isAutomaticQuoteSubstitutionEnabled = false
         scroll.documentView = textView
+        scroll.isHidden = !isActive
+        textView.delegate = context.coordinator
         SpreadsheetRowDeleteMonitor.formulaTextView = textView
         return scroll
     }
@@ -3423,6 +3468,8 @@ private struct FormulaTextView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.updating = true
+        defer { context.coordinator.updating = false }
         if scroll.window != nil {
             SpreadsheetRowDeleteMonitor.formulaBarFrameInWindow = scroll.convert(scroll.bounds, to: nil)
         }
@@ -3452,6 +3499,7 @@ private struct FormulaTextView: NSViewRepresentable {
                     .foregroundColor: NSColor.black
                 ])
                 textView.textStorage?.setAttributedString(attributed)
+                context.coordinator.undoManager.removeAllActions()
                 let limit = (text as NSString).length
                 let location = min(selected.location, limit)
                 let length = min(selected.length, limit - location)
@@ -3489,6 +3537,7 @@ private struct FormulaTextView: NSViewRepresentable {
         var parent: FormulaTextView
         var lastFocusToken = 0
         var lastSignature = ""
+        var updating = false
         let undoManager = UndoManager()
 
         init(_ parent: FormulaTextView) {
@@ -3505,7 +3554,8 @@ private struct FormulaTextView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
+            guard !updating, parent.isActive, let textView = notification.object as? NSTextView else { return }
+            guard textView.window != nil, textView.string != parent.text else { return }
             textView.textColor = .black
             textView.typingAttributes[.foregroundColor] = NSColor.black
             FormulaTextView.paintFormulaText(textView, highlights: parent.highlights)
@@ -4294,7 +4344,7 @@ private enum SpreadsheetRowDeleteMonitor {
     static func install() {
         if mouseMonitor == nil {
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-                guard spreadsheetIsShowing() else { return event }
+                guard NSApp.modalWindow == nil, spreadsheetIsShowing() else { return event }
                 let point = event.locationInWindow
                 if !formulaBarFrameInWindow.isNull, formulaBarFrameInWindow.contains(point) {
                     focusFormulaBar()
