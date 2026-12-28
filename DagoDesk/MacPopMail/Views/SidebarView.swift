@@ -18,6 +18,7 @@ struct SidebarView: View {
     @State private var renameText = ""
     @State private var folderError: String?
     @State private var dropTargetedFolder: MailFolder?
+    @State private var hoveredFolder: MailFolder?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -217,9 +218,9 @@ struct SidebarView: View {
             }
         }
         .padding(.leading, CGFloat(row.depth) * 10)
-        .sidebarRowHover()
+        .onHover { setFolderHovered(folder, $0) }
         .tag(folder)
-        .listRowBackground(folderDropBackground(for: folder))
+        .listRowBackground(folderRowBackground(for: folder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
             let ids = payloads.flatMap(\.messageIDs)
             guard !ids.isEmpty else { return false }
@@ -339,7 +340,7 @@ struct SidebarView: View {
         .padding(.leading, CGFloat(depth) * 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .sidebarRowHover()
+        .onHover { setFolderHovered(folder, $0) }
         .onTapGesture(count: 2) {
             selection = folder
         }
@@ -347,7 +348,7 @@ struct SidebarView: View {
             selection = folder
         }
         .tag(folder)
-        .listRowBackground(folderDropBackground(for: folder))
+        .listRowBackground(folderRowBackground(for: folder))
         .dropDestination(for: MailDragPayload.self) { payloads, _ in
             let ids = payloads.flatMap(\.messageIDs)
             guard !ids.isEmpty, !folder.isAccountMailbox else { return false }
@@ -373,15 +374,33 @@ struct SidebarView: View {
         }
     }
 
+    private func setFolderHovered(_ folder: MailFolder, _ hovering: Bool) {
+        if hovering {
+            hoveredFolder = folder
+        } else if hoveredFolder == folder {
+            hoveredFolder = nil
+        }
+    }
+
+    /// Hover and the clicked folder use the same rounded highlight.
     @ViewBuilder
-    private func folderDropBackground(for folder: MailFolder) -> some View {
-        if dropTargetedFolder == folder {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(appearance.themeTemplate.listRowSelection.opacity(0.85))
-                .padding(.horizontal, 2)
-                .padding(.vertical, 1)
-        } else {
+    private func folderRowBackground(for folder: MailFolder) -> some View {
+        ZStack {
             Color.clear
+            SuppressListSelectionHighlight()
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            if dropTargetedFolder == folder {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(appearance.themeTemplate.listRowSelection.opacity(0.85))
+            } else if hoveredFolder == folder {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(appearance.mailboxIconColor.opacity(0.16))
+            } else if selection == folder {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.16))
+            }
         }
     }
 
