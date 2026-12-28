@@ -483,7 +483,7 @@ struct VideoEditorView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             if session.channelOrder.isEmpty {
                                 Text("Drag a Project Bin file here, or drop a video or audio file, to add a channel")
-                                    .font(appearance.timelineCaptionFont)
+                                    .font(appearance.font(named: appearance.timelineFontName, size: 14))
                                     .foregroundStyle(.secondary)
                                     .padding(.leading, 12)
                                     .padding(.top, 32)
