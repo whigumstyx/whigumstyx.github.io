@@ -391,18 +391,11 @@ struct ContentView: View {
             }
     }
 
-    private var workspaceLifecycle: some View {
+    private var workspaceNotifications: some View {
         workspaceSheets
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab), perform: handleOpenSettings)
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL), perform: handleOpenBrowserURL)
-            .onReceive(NotificationCenter.default.publisher(for: .dagoDeskOpenContact)) { _ in
-                searchTextByWorkspace[AppWorkspace.contacts.rawValue] = ""
-                if workspaceRaw == AppWorkspace.contacts.rawValue {
-                    searchText = ""
-                } else {
-                    workspace = .contacts
-                }
-            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoDeskOpenContact), perform: handleOpenContact)
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenMapAddress)) { _ in
                 workspace = .map
             }
@@ -422,6 +415,10 @@ struct ContentView: View {
                 workspace = .calendar
                 importCalendarFilesFromPanel()
             }
+    }
+
+    private var workspaceLifecycle: some View {
+        workspaceNotifications
             .onSubmit(of: .search) {
                 handleSearchSubmit()
             }
@@ -447,6 +444,15 @@ struct ContentView: View {
                 searchTextByWorkspace[workspaceRaw] = newValue
             }
             .onChange(of: workspaceRaw, handleWorkspaceChange)
+    }
+
+    private func handleOpenContact(_ note: Notification) {
+        searchTextByWorkspace[AppWorkspace.contacts.rawValue] = ""
+        if workspaceRaw == AppWorkspace.contacts.rawValue {
+            searchText = ""
+        } else {
+            workspace = .contacts
+        }
     }
 
     private func handleOpenSettings(_ note: Notification) {
@@ -794,11 +800,11 @@ struct ContentView: View {
     }
 
     /// Email / Calendar / Browser / Calculator / Map / pinned websites — folder-card tabs.
-    private var workspaceTabs: some View {
+    private var workspaceTabRow: some View {
         OverlappingTabLayout(overlap: workspaceTabOverlap) {
             ForEach(Array(orderedChromeTabs.enumerated()), id: \.element.id) { index, tab in
                 chromeTabChip(tab, isLeftmost: index == 0)
-                    .anchorPreference(key: TopTabBoundsKey.self, value: .bounds) { [$0] }
+                    .topTabBounds()
                     .zIndex(chromeTabStackZIndex(for: tab, index: index))
             }
 
@@ -811,26 +817,25 @@ struct ContentView: View {
                     handleChromeTabBarDrop(providers: providers, before: nil)
                 }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 10)
-        .padding(.top, 4)
-        .padding(.bottom, 0)
-        .overlayPreferenceValue(TopTabBoundsKey.self) { anchors in
-            GeometryReader { proxy in
-                TopTabLights(frames: anchors.map { proxy[$0] })
+    }
+
+    private var workspaceTabs: some View {
+        workspaceTabRow
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            .padding(.top, 4)
+            .padding(.bottom, 0)
+            .topTabLights()
+            .background {
+                // Whole strip accepts Browser favorite / page-tab drops.
+                Color.clear
+                    .onDrop(
+                        of: [.plainText, .text, .utf8PlainText, .url],
+                        isTargeted: .constant(false)
+                    ) { providers in
+                        handleChromeTabBarDrop(providers: providers, before: nil)
+                    }
             }
-            .allowsHitTesting(false)
-        }
-        .background {
-            // Whole strip accepts Browser favorite / page-tab drops.
-            Color.clear
-                .onDrop(
-                    of: [.plainText, .text, .utf8PlainText, .url],
-                    isTargeted: .constant(false)
-                ) { providers in
-                    handleChromeTabBarDrop(providers: providers, before: nil)
-                }
-        }
     }
 
     private func chromeTabStackZIndex(for tab: ChromeTabItem, index: Int) -> Double {
@@ -870,7 +875,7 @@ struct ContentView: View {
             return appearance.themeTemplate.hairline.opacity(0.8)
         }()
 
-        return Button {
+        let chip = Button {
             selectChromeTab(tab)
         } label: {
             HStack(spacing: 6) {
@@ -905,59 +910,67 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .folderTabRightShadow()
         .help(chromeTabHelp(for: tab))
-        .contextMenu {
-            Button("Rename…") {
-                beginRenameChromeTab(tab)
-            }
-            if chromeTabHasCustomTitle(tab) {
-                Button("Reset Name") {
-                    resetChromeTabTitle(tab)
+        .contextMenu { chromeTabMenu(tab) }
+        return chromeTabInteractions(chip, tab: tab)
+    }
+
+    private func chromeTabInteractions<Content: View>(_ chip: Content, tab: ChromeTabItem) -> some View {
+        chip
+            .overlay {
+                ImmediateTabClick(stackOrder: chromeTabStackZIndex(for: tab, index: orderedChromeTabs.firstIndex(of: tab) ?? 0)) {
+                    selectChromeTab(tab)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
             }
-            Divider()
-            Button("Active Tab Color…") {
-                chromeTabColorEdit = ChromeTabColorEdit(tab: tab, active: true)
+            .onDrag {
+                makeChromeTabDragProvider(for: tab)
             }
-            Button("Inactive Tab Color…") {
-                chromeTabColorEdit = ChromeTabColorEdit(tab: tab, active: false)
-            }
-            if appearance.hasCustomWorkspaceTabColors(for: tab.storageToken) {
-                Button("Reset Tab Colors") {
-                    appearance.resetWorkspaceTabColors(for: tab.storageToken)
-                }
-            }
-            if case .website(let id) = tab {
-                Divider()
-                Button("Remove from Top Tabs", role: .destructive) {
-                    removeWebsiteChromeTab(id)
-                }
-            }
-        }
-        .overlay {
-            ImmediateTabClick(stackOrder: chromeTabStackZIndex(for: tab, index: orderedChromeTabs.firstIndex(of: tab) ?? 0)) {
-                selectChromeTab(tab)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(false)
-        }
-        .onDrag {
-            makeChromeTabDragProvider(for: tab)
-        }
-        .onDrop(
-            of: [.plainText, .text, .utf8PlainText, .url],
-            isTargeted: Binding(
-                get: { workspaceTabReorderDropID == tab.id },
-                set: { targeted in
-                    if targeted {
-                        workspaceTabReorderDropID = tab.id
-                        workspaceTabDropAtEnd = false
-                    } else if workspaceTabReorderDropID == tab.id {
-                        workspaceTabReorderDropID = nil
+            .onDrop(
+                of: [.plainText, .text, .utf8PlainText, .url],
+                isTargeted: Binding(
+                    get: { workspaceTabReorderDropID == tab.id },
+                    set: { targeted in
+                        if targeted {
+                            workspaceTabReorderDropID = tab.id
+                            workspaceTabDropAtEnd = false
+                        } else if workspaceTabReorderDropID == tab.id {
+                            workspaceTabReorderDropID = nil
+                        }
                     }
-                }
-            )
-        ) { providers in
-            handleChromeTabBarDrop(providers: providers, before: tab)
+                )
+            ) { providers in
+                handleChromeTabBarDrop(providers: providers, before: tab)
+            }
+    }
+
+    @ViewBuilder
+    private func chromeTabMenu(_ tab: ChromeTabItem) -> some View {
+        Button("Rename…") {
+            beginRenameChromeTab(tab)
+        }
+        if chromeTabHasCustomTitle(tab) {
+            Button("Reset Name") {
+                resetChromeTabTitle(tab)
+            }
+        }
+        Divider()
+        Button("Active Tab Color…") {
+            chromeTabColorEdit = ChromeTabColorEdit(tab: tab, active: true)
+        }
+        Button("Inactive Tab Color…") {
+            chromeTabColorEdit = ChromeTabColorEdit(tab: tab, active: false)
+        }
+        if appearance.hasCustomWorkspaceTabColors(for: tab.storageToken) {
+            Button("Reset Tab Colors") {
+                appearance.resetWorkspaceTabColors(for: tab.storageToken)
+            }
+        }
+        if case .website(let id) = tab {
+            Divider()
+            Button("Remove from Top Tabs", role: .destructive) {
+                removeWebsiteChromeTab(id)
+            }
         }
     }
 
@@ -1480,55 +1493,7 @@ struct ContentView: View {
                 helpText: "Drag to resize mailboxes"
             )
 
-            VStack(spacing: 0) {
-                inboxColumnHeader
-                MessageListView(
-                    folder: folder,
-                    messages: store.messages(in: folder),
-                    searchText: searchText,
-                    selectedIDs: $store.selectedMessageIDs,
-                    onMove: { ids, destination in
-                        _ = moveMessages(ids, to: destination)
-                    },
-                    onMoveToTrash: trashMessages,
-                    onMarkSpam: markSpam,
-                    onDeleteForever: deleteForever,
-                    onToggleRead: { id, isRead in
-                        try? store.markRead(id, isRead: isRead)
-                    },
-                    onSetFlag: { id, color in
-                        try? mailService.setFlag(id, color: color)
-                    },
-                    onToggleFlag: { id in
-                        try? mailService.toggleFlag(id)
-                    },
-                    onReply: { message in
-                        presentCompose(.reply(message))
-                    },
-                    onReplyAll: { message in
-                        presentCompose(.replyAll(message))
-                    },
-                    onForward: { message in
-                        presentCompose(.forward(message))
-                    }
-                )
-                .id(folder.id)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(width: listWidth)
-            .frame(maxHeight: .infinity)
-            .background(appearance.themeTemplate.listBackground)
-            .dagoLayoutOutline(
-                appearance.themeTemplate.contentOutline,
-                enabled: appearance.showsLayoutOutlines
-            )
-            .onChange(of: store.selectedFolder) { _, _ in
-                if let first = store.messages(in: store.selectedFolder).first?.id {
-                    store.selectMessages([first], focusing: first)
-                } else {
-                    store.clearMessageSelection()
-                }
-            }
+            mailListColumn(width: listWidth)
 
             ColumnResizeHandle(
                 width: Binding(
@@ -1541,33 +1506,89 @@ struct ContentView: View {
                 helpText: "Drag to resize message list"
             )
 
-            MessageDetailView(
-                message: selectedMessage,
-                isWorkspaceVisible: isShowingBuiltin(.email),
-                onReply: { _ in startReply() },
-                onReplyAll: { _ in startReplyAll() },
-                onForward: { _ in startForward() },
-                onSetFlag: { message, color in
-                    try? mailService.setFlag(message.id, color: color)
-                },
-                onToggleFlag: { message in
-                    try? mailService.toggleFlag(message.id)
-                },
-                onMarkSpam: { message in
-                    markSpam([message.id])
-                },
-                onTrash: { message in
-                    trashMessages([message.id])
-                },
-                onDeleteForever: { message in
-                    deleteForever([message.id])
-                }
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(appearance.themeTemplate.readerBackground)
+            mailDetailColumn
             // No full-box outline on detail — that drew the dark bar across list + reading pane.
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func mailListColumn(width listWidth: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            inboxColumnHeader
+            MessageListView(
+                folder: folder,
+                messages: store.messages(in: folder),
+                searchText: searchText,
+                selectedIDs: $store.selectedMessageIDs,
+                onMove: { ids, destination in
+                    _ = moveMessages(ids, to: destination)
+                },
+                onMoveToTrash: trashMessages,
+                onMarkSpam: markSpam,
+                onDeleteForever: deleteForever,
+                onToggleRead: { id, isRead in
+                    try? store.markRead(id, isRead: isRead)
+                },
+                onSetFlag: { id, color in
+                    try? mailService.setFlag(id, color: color)
+                },
+                onToggleFlag: { id in
+                    try? mailService.toggleFlag(id)
+                },
+                onReply: { message in
+                    presentCompose(.reply(message))
+                },
+                onReplyAll: { message in
+                    presentCompose(.replyAll(message))
+                },
+                onForward: { message in
+                    presentCompose(.forward(message))
+                }
+            )
+            .id(folder.id)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: listWidth)
+        .frame(maxHeight: .infinity)
+        .background(appearance.themeTemplate.listBackground)
+        .dagoLayoutOutline(
+            appearance.themeTemplate.contentOutline,
+            enabled: appearance.showsLayoutOutlines
+        )
+        .onChange(of: store.selectedFolder) { _, _ in
+            if let first = store.messages(in: store.selectedFolder).first?.id {
+                store.selectMessages([first], focusing: first)
+            } else {
+                store.clearMessageSelection()
+            }
+        }
+    }
+
+    private var mailDetailColumn: some View {
+        MessageDetailView(
+            message: selectedMessage,
+            isWorkspaceVisible: isShowingBuiltin(.email),
+            onReply: { _ in startReply() },
+            onReplyAll: { _ in startReplyAll() },
+            onForward: { _ in startForward() },
+            onSetFlag: { message, color in
+                try? mailService.setFlag(message.id, color: color)
+            },
+            onToggleFlag: { message in
+                try? mailService.toggleFlag(message.id)
+            },
+            onMarkSpam: { message in
+                markSpam([message.id])
+            },
+            onTrash: { message in
+                trashMessages([message.id])
+            },
+            onDeleteForever: { message in
+                deleteForever([message.id])
+            }
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(appearance.themeTemplate.readerBackground)
     }
 
     private func printSelectedMessage() {

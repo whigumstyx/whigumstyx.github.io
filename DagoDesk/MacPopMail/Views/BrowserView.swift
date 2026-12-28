@@ -2793,7 +2793,9 @@ private final class BrowserAddressBarMenu: NSObject {
                 queue: .main
             ) { [weak self] notification in
                 guard let menu = notification.object as? NSMenu else { return }
-                self?.addFontMenu(to: menu)
+                MainActor.assumeIsolated {
+                    self?.addFontMenu(to: menu)
+                }
             }
         }
     }

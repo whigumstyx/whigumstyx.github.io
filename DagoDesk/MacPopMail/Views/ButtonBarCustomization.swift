@@ -68,7 +68,7 @@ final class ButtonBarLayout: ObservableObject {
         "dagodesk.buttonbar:\(bar):\(id)"
     }
 
-    static func draggedID(from payload: String, bar: String) -> String? {
+    nonisolated static func draggedID(from payload: String, bar: String) -> String? {
         let prefix = "dagodesk.buttonbar:\(bar):"
         guard payload.hasPrefix(prefix) else { return nil }
         let id = String(payload.dropFirst(prefix.count))

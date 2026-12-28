@@ -109,7 +109,7 @@ struct WordProcessorView: View {
                 if PlacedImageItem.isImageFile(url) {
                     session.placeImage(at: url)
                 } else {
-                    OfficeDocumentStore.shared.openDropped(providers)
+                    _ = OfficeDocumentStore.shared.openDropped(providers)
                 }
             }
         }
@@ -898,7 +898,7 @@ final class WordProcessorSession: ObservableObject {
     }
 
     func insertImage() {
-        guard let textView else { return }
+        guard textView != nil else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg, .tiff, .gif, .heic]
         panel.allowsMultipleSelection = false

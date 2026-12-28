@@ -482,6 +482,35 @@ struct TopTabBoundsKey: PreferenceKey {
     }
 }
 
+extension View {
+    func topTabBounds() -> some View {
+        anchorPreference(key: TopTabBoundsKey.self, value: .bounds) { anchor -> [Anchor<CGRect>] in
+            [anchor]
+        }
+    }
+
+    func topTabLights() -> some View {
+        overlayPreferenceValue(TopTabBoundsKey.self) { (anchors: [Anchor<CGRect>]) in
+            TopTabLightsOverlay(anchors: anchors)
+        }
+    }
+}
+
+private struct TopTabLightsOverlay: View {
+    let anchors: [Anchor<CGRect>]
+
+    var body: some View {
+        GeometryReader { proxy in
+            TopTabLights(frames: frames(in: proxy))
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func frames(in proxy: GeometryProxy) -> [CGRect] {
+        anchors.map { proxy[$0] }
+    }
+}
+
 /// Three light balls that wander at random over the outlines of the top tabs.
 struct TopTabLights: View {
     let frames: [CGRect]

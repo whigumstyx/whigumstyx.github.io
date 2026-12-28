@@ -221,7 +221,7 @@ struct SpreadsheetView: View {
                 if PlacedImageItem.isImageFile(url) {
                     session.placeImage(at: url)
                 } else {
-                    OfficeDocumentStore.shared.openDropped(providers)
+                    _ = OfficeDocumentStore.shared.openDropped(providers)
                 }
             }
         }
@@ -2620,7 +2620,7 @@ final class SpreadsheetSession: ObservableObject {
                 self.values = previous
                 return .formula(String(raw.dropFirst()), cached: result)
             }
-            if let number = Double(raw), raw.rangeOfCharacter(from: CharacterSet.letters) == nil {
+            if Double(raw) != nil, raw.rangeOfCharacter(from: CharacterSet.letters) == nil {
                 return .number(raw)
             }
             return .text(raw)
