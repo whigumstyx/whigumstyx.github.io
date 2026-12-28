@@ -342,8 +342,14 @@ struct MessagesEditorView: View {
             Button {
                 store.sendDraft()
             } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 18))
+                Text("Send")
+                    .font(appearance.rightSidebarFont(weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 5)
+                    .background(outlineBlue, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .opacity(store.canSend ? 1 : 0.5)
             }
             .buttonStyle(.plain)
             .disabled(!store.canSend)
