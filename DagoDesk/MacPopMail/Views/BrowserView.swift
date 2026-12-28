@@ -1417,6 +1417,9 @@ struct BrowserView: View {
             TextField("Search or enter address", text: $addressText)
                 .textFieldStyle(.plain)
                 .font(appearance.browserFont)
+                .contextMenu {
+                    addressSearchMenu
+                }
                 .focused($addressFocused)
                 .onTapGesture {
                     // A new tab leaves the field focused with the list closed.
@@ -1495,6 +1498,9 @@ struct BrowserView: View {
         }
         .modifier(OptionalURLDragModifier(url: Self.favoriteURL(from: addressText) ?? activeDragURL))
         .help("Search or enter an address. Shield/lock open site security. Copy copies the URL. Star saves the page.")
+        .contextMenu {
+            addressSearchMenu
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BrowserWindowFrameReader { addressFieldWindowFrame = $0 })
         .background {
@@ -1515,6 +1521,25 @@ struct BrowserView: View {
             }
         }
         .zIndex(showAddressSuggestions ? 40 : 0)
+    }
+
+    /// Editing actions and the address-bar font, shown when the search bar is right-clicked.
+    @ViewBuilder
+    private var addressSearchMenu: some View {
+        Button("Cut") {
+            NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil)
+        }
+        Button("Copy") {
+            NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+        }
+        Button("Paste") {
+            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+        }
+        Button("Select All") {
+            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+        }
+        Divider()
+        BrowserSearchFontMenu(appearance: appearance)
     }
 
     @ViewBuilder
@@ -4034,6 +4059,44 @@ private struct BrowserWebView: NSViewRepresentable {
             }
             return nil
         }
+    }
+}
+
+/// Font family and size for the Browser search bar.
+struct BrowserSearchFontMenu: View {
+    @ObservedObject var appearance: AppearanceSettings
+
+    var body: some View {
+        Menu("Font") {
+            Menu("Family") {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Toggle(name, isOn: familyBinding(name))
+                }
+            }
+            Menu("Size") {
+                ForEach(AppearanceSettings.browserSizes, id: \.self) { value in
+                    Toggle("\(Int(value)) pt", isOn: sizeBinding(value))
+                }
+            }
+        }
+    }
+
+    private func familyBinding(_ name: String) -> Binding<Bool> {
+        Binding(
+            get: { appearance.browserFontName == name },
+            set: { on in
+                if on { appearance.browserFontName = name }
+            }
+        )
+    }
+
+    private func sizeBinding(_ value: Double) -> Binding<Bool> {
+        Binding(
+            get: { appearance.browserFontSize == value },
+            set: { on in
+                if on { appearance.browserFontSize = value }
+            }
+        )
     }
 }
 
