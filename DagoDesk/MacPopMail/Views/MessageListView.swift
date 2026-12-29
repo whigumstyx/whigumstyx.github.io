@@ -21,9 +21,8 @@ struct MessageListView: View {
     var onForward: (MailMessage) -> Void
 
     @State private var openSwipeID: UUID?
-    /// Finger-follow offset for the one row currently being swiped.
+    /// The one row currently being swiped. Its finger-follow offset lives in the row.
     @State private var liveSwipeID: UUID?
-    @State private var liveSwipeOffset: CGFloat = 0
     /// Cached so we don’t re-run conversation grouping on every body access.
     @State private var visibleConversations: [MailConversation] = []
     @State private var threadMembersByLatestID: [UUID: [UUID]] = [:]
@@ -98,7 +97,6 @@ struct MessageListView: View {
                 openSwipeID = nil
                 if liveSwipeID == open {
                     liveSwipeID = nil
-                    liveSwipeOffset = 0
                 }
             }
         }
@@ -130,7 +128,7 @@ struct MessageListView: View {
             showComposeActions: folder.storageFolder != .drafts,
             isSelected: selectedIDs.contains(message.id),
             isOpen: openSwipeID == message.id,
-            liveOffset: liveSwipeID == message.id ? liveSwipeOffset : nil,
+            isLive: liveSwipeID == message.id,
             dragPayload: dragPayload(for: message),
             dragPreview: { dragPreview(for: message) },
             onToggleThread: isThreadChild || conversation.count <= 1
@@ -144,13 +142,15 @@ struct MessageListView: View {
                         }
                     }
                 },
-            onLiveSwipe: { offset in
-                beginLiveSwipe(for: message.id, offset: offset)
+            onLiveSwipe: {
+                beginLiveSwipe(for: message.id)
             },
             onOpenChange: { open in
                 settleSwipe(for: message.id, open: open)
             },
             onSelectRow: {
+                // Rewriting the same selection still republishes the mail store.
+                guard selectedIDs != [message.id] else { return }
                 selectedIDs = [message.id]
             },
             onDelete: {
@@ -201,21 +201,20 @@ struct MessageListView: View {
     private func closeAllSwipes() {
         openSwipeID = nil
         liveSwipeID = nil
-        liveSwipeOffset = 0
     }
 
-    private func beginLiveSwipe(for id: UUID, offset: CGFloat) {
+    private func beginLiveSwipe(for id: UUID) {
         if let open = openSwipeID, open != id {
             openSwipeID = nil
         }
-        liveSwipeID = id
-        liveSwipeOffset = offset
+        if liveSwipeID != id {
+            liveSwipeID = id
+        }
     }
 
     private func settleSwipe(for id: UUID, open: Bool) {
         if liveSwipeID == id {
             liveSwipeID = nil
-            liveSwipeOffset = 0
         }
         if open {
             openSwipeID = id
@@ -526,7 +525,7 @@ private final class SwipeSlideModel: ObservableObject {
         scheduled = true
         // macOS List rows drop animations applied during the list's own update,
         // so animate a row-local value on the next run-loop turn.
-        DispatchQueue.main.async { [weak self] in
+        nextSwipeTurn { [weak self] in
             guard let self else { return }
             self.scheduled = false
             guard self.presented != self.target else { return }
@@ -575,12 +574,12 @@ private struct SwipeableMessageRow<Preview: View>: View {
     let showComposeActions: Bool
     let isSelected: Bool
     let isOpen: Bool
-    /// Non-nil while this row is the exclusive live swipe (finger-follow).
-    let liveOffset: CGFloat?
+    /// True while this row is the exclusive live swipe (finger-follow).
+    let isLive: Bool
     let dragPayload: MailDragPayload
     @ViewBuilder var dragPreview: () -> Preview
     var onToggleThread: (() -> Void)? = nil
-    var onLiveSwipe: (CGFloat) -> Void
+    var onLiveSwipe: () -> Void
     var onOpenChange: (Bool) -> Void
     var onSelectRow: () -> Void
     var onDelete: () -> Void
@@ -595,6 +594,8 @@ private struct SwipeableMessageRow<Preview: View>: View {
     /// Keeps the action panel and row backing drawn while the row eases shut.
     @State private var revealHeld = false
     @State private var revealHoldToken = 0
+    /// Finger-follow offset, kept here so dragging does not rebuild the whole list.
+    @State private var liveOffset: CGFloat = 0
 
     private var revealWidth: CGFloat {
         if showComposeActions {
@@ -604,7 +605,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
         return 52 + 16
     }
 
-    private var isDragging: Bool { liveOffset != nil }
+    private var isDragging: Bool { isLive }
 
     /// Actions exist in the tree only while this row is revealing/open.
     private var showsActions: Bool {
@@ -653,7 +654,8 @@ private struct SwipeableMessageRow<Preview: View>: View {
                         if dragCooldownUntil != .distantFuture {
                             dragCooldownUntil = .distantFuture
                         }
-                        onLiveSwipe(min(0, max(-revealWidth, translation)))
+                        liveOffset = min(0, max(-revealWidth, translation))
+                        onLiveSwipe()
                     },
                     onEnded: { translation, predicted in
                         finishSwipe(translation: translation, predicted: predicted)
@@ -689,7 +691,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 
     private var clampedOffset: CGFloat {
-        if let liveOffset {
+        if isLive {
             return min(0, max(-revealWidth, liveOffset))
         }
         return isOpen ? -revealWidth : 0

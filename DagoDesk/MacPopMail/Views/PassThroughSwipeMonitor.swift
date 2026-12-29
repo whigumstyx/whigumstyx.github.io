@@ -629,7 +629,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             let predicted = lastTranslation + velocityX * 0.12
             resetGestureState()
             guard wasLive else { return }
-            DispatchQueue.main.async {
+            nextSwipeTurn {
                 if let ended {
                     ended(translation, predicted)
                 } else {
@@ -640,7 +640,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
         func requestDismiss() {
             let dismiss = onDismiss
-            DispatchQueue.main.async {
+            nextSwipeTurn {
                 dismiss?()
             }
         }
@@ -652,7 +652,13 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             let rectInWindow = convert(bounds, to: nil)
             // Tight hit box — no padding — so adjacent rows don’t both claim the cursor.
             if let eventWindow = event.window, eventWindow !== window { return false }
-            return rectInWindow.contains(event.locationInWindow)
+            guard !isHiddenOrHasHiddenAncestor, rectInWindow.contains(event.locationInWindow) else { return false }
+            // A row scrolled partly out of the list keeps its full frame behind the
+            // inbox header and toolbar. Only the part inside the list counts.
+            if let clip = enclosingScrollView?.contentView {
+                return clip.bounds.contains(clip.convert(event.locationInWindow, from: nil))
+            }
+            return true
         }
 
         func isInActionStrip(_ event: NSEvent) -> Bool {
@@ -713,7 +719,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     swiping = true
                     pendingTapDismiss = false
                     let began = onSwipeBegan
-                    DispatchQueue.main.async {
+                    nextSwipeTurn {
                         began?()
                     }
                 } else if !isOpen && absDy > 6 && absDy > absDx * 1.25 {
@@ -768,7 +774,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             }
             guard wasSwiping else { return false }
             // Next run-loop turn so SwiftUI can clear isDragging before settle animation.
-            DispatchQueue.main.async {
+            nextSwipeTurn {
                 ended?(absolute, predicted)
             }
             return true
@@ -817,7 +823,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     swiping = true
                     step = scrollAccumX
                     let began = onSwipeBegan
-                    DispatchQueue.main.async {
+                    nextSwipeTurn {
                         began?()
                     }
                 } else if vertical || away || undecided {
@@ -842,7 +848,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             lastTranslation = wasSwiping ? absolute : (isOpen ? -revealWidth : 0)
             resetGestureState()
             guard wasSwiping else { return false }
-            DispatchQueue.main.async {
+            nextSwipeTurn {
                 ended?(absolute, predicted)
             }
             return true
@@ -861,4 +867,11 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             return event.isDirectionInvertedFromDevice ? raw : -raw
         }
     }
+}
+
+/// Runs `work` on the next main run-loop turn. `DispatchQueue.main` can be starved
+/// while swipe input is streaming in, which held the slide back until the gesture ended.
+func nextSwipeTurn(_ work: @escaping () -> Void) {
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue, work)
+    CFRunLoopWakeUp(CFRunLoopGetMain())
 }
