@@ -592,7 +592,7 @@ private struct OfficeTreeRowView: View {
                 library.toggle(folder)
             }
         case .file(let file):
-            OfficeTreeFileRow(file: file, depth: row.depth, selected: selected) {
+            OfficeTreeFileRow(file: file, depth: row.depth, selected: selected, dragsFileURL: library.kind != .documents) {
                 library.select(file)
             } onOpen: {
                 library.select(file)
@@ -678,6 +678,8 @@ private struct OfficeTreeFileRow: View {
     let file: OfficeLibraryFile
     let depth: Int
     let selected: Bool
+    /// The media editors' drop targets need the file's own URL, which a contents-only provider doesn't give them.
+    var dragsFileURL = false
     var onSelect: () -> Void
     var onOpen: () -> Void
 
@@ -706,7 +708,8 @@ private struct OfficeTreeFileRow: View {
         .onTapGesture(count: 2) { onOpen() }
         .simultaneousGesture(TapGesture().onEnded { onSelect() })
         .onDrag {
-            NSItemProvider(contentsOf: file.url) ?? NSItemProvider()
+            if dragsFileURL { return NSItemProvider(object: file.url as NSURL) }
+            return NSItemProvider(contentsOf: file.url) ?? NSItemProvider()
         }
         .contextMenu {
             if file.isCalendar {

@@ -105,13 +105,17 @@ struct ButtonBarItems<Content: View>: View {
     var entries: [ButtonBarEntry]
     var spacing: CGFloat = 4
     var showsDividers = false
+    var wraps = false
     @ViewBuilder var content: (String) -> Content
 
     @ObservedObject private var layout = ButtonBarLayout.shared
 
     var body: some View {
         let ids = layout.visibleIDs(bar: bar, entries: entries)
-        HStack(spacing: spacing) {
+        let row = wraps
+            ? AnyLayout(WrappingBarLayout(spacing: spacing, fillsWidth: false))
+            : AnyLayout(HStackLayout(spacing: spacing))
+        row {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 if showsDividers, index > 0, group(of: id) != group(of: ids[index - 1]) {
                     Divider().frame(height: 22)
@@ -124,6 +128,85 @@ struct ButtonBarItems<Content: View>: View {
 
     private func group(of id: String) -> Int {
         entries.first(where: { $0.id == id })?.group ?? 0
+    }
+}
+
+private struct WrappingBarGapKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// Takes the free space on a `WrappingBarLayout` row, like a `Spacer`, and disappears once the bar wraps.
+struct WrappingBarGap: View {
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0).layoutValue(key: WrappingBarGapKey.self, value: true)
+    }
+}
+
+/// Lays a button bar out on one row, and wraps its items onto more rows when the row is too narrow.
+struct WrappingBarLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat = 6
+    var fillsWidth = true
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // Split views probe with a zero width; answer with the one-row height so the bar stays short.
+        let limit = (proposal.width ?? 0) > 0 ? proposal.width! : .infinity
+        let result = arrange(subviews, width: limit)
+        let width = fillsWidth && limit.isFinite ? limit : result.size.width
+        return CGSize(width: width, height: result.size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(subviews, width: bounds.width)
+        for (index, subview) in subviews.enumerated() {
+            let frame = result.frames[index]
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        let sizes = subviews.map { subview -> CGSize in
+            let ideal = subview.sizeThatFits(.unspecified)
+            guard ideal.width > width else { return ideal }
+            return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }
+        let gaps = subviews.filter { $0[WrappingBarGapKey.self] }.count
+        let oneRow = sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(0, sizes.count - gaps - 1))
+        let gapWidth = oneRow <= width && width.isFinite && gaps > 0 ? (width - oneRow) / CGFloat(gaps) : 0
+        let wrapped = oneRow > width
+
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for (index, size) in sizes.enumerated() {
+            let isGap = subviews[index][WrappingBarGapKey.self]
+            if isGap && wrapped {
+                frames.append(CGRect(x: x, y: y, width: 0, height: 0))
+                continue
+            }
+            if x > 0, x + size.width > width + 0.5 {
+                x = 0
+                y += line + lineSpacing
+                line = 0
+            }
+            let itemWidth = isGap ? gapWidth : size.width
+            frames.append(CGRect(x: x, y: y, width: itemWidth, height: size.height))
+            x += isGap ? itemWidth : itemWidth + spacing
+            line = max(line, size.height)
+            widest = max(widest, x - spacing)
+        }
+        var start = 0
+        while start < frames.count {
+            var end = start
+            var height: CGFloat = 0
+            while end < frames.count, frames[end].minY == frames[start].minY {
+                height = max(height, frames[end].height)
+                end += 1
+            }
+            for i in start..<end { frames[i].origin.y += (height - frames[i].height) / 2 }
+            start = end
+        }
+        return (frames, CGSize(width: widest, height: y + line))
     }
 }
 

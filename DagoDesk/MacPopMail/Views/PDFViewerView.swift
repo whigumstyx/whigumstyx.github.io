@@ -242,7 +242,7 @@ struct PDFViewerPane: View {
     }
 
     private var chromeBar: some View {
-        HStack(spacing: 10) {
+        WrappingBarLayout(spacing: 10) {
             Image(systemName: "doc.richtext")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(appearance.mailboxIconColor)
@@ -257,9 +257,9 @@ struct PDFViewerPane: View {
                     .foregroundStyle(.secondary)
             }
 
-            Spacer(minLength: 8)
+            WrappingBarGap()
 
-            ButtonBarItems(bar: "pdf.file", entries: Self.pdfFileEntries, spacing: 10) { id in
+            ButtonBarItems(bar: "pdf.file", entries: Self.pdfFileEntries, spacing: 10, wraps: true) { id in
                 pdfFileButton(id)
             }
         }
@@ -350,12 +350,12 @@ struct PDFViewerPane: View {
     ]
 
     private var toolBar: some View {
-        HStack(spacing: 8) {
-            ButtonBarItems(bar: "pdf.tools", entries: Self.pdfToolEntries, spacing: 8) { id in
+        WrappingBarLayout(spacing: 8) {
+            ButtonBarItems(bar: "pdf.tools", entries: Self.pdfToolEntries, spacing: 8, wraps: true) { id in
                 pdfToolButton(id)
             }
 
-            Spacer(minLength: 8)
+            WrappingBarGap()
 
             if let status = session.statusMessage {
                 Text(status)

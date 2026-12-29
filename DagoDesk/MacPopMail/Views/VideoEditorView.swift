@@ -40,10 +40,11 @@ struct VideoEditorView: View {
                     timelinePane
                         .frame(minHeight: 220)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .innerLineShadow(.right, inset: 0)
+                .layoutPriority(1)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         }
         .background(appearance.windowBackground)
         .overlay {
@@ -75,7 +76,7 @@ struct VideoEditorView: View {
     }
 
     private var chromeBar: some View {
-        HStack(spacing: 10) {
+        WrappingBarLayout(spacing: 10) {
             Image(systemName: "film")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(appearance.mailboxIconColor)
@@ -95,7 +96,7 @@ struct VideoEditorView: View {
                     .help(status)
             }
 
-            Spacer(minLength: 0)
+            WrappingBarGap()
 
             fadeEffectChip(title: "Fade In", payload: FadeDrag.fadeIn)
             fadeEffectChip(title: "Fade Out", payload: FadeDrag.fadeOut)
@@ -370,23 +371,25 @@ struct VideoEditorView: View {
     }
 
     private var transportBar: some View {
-        HStack(spacing: 16) {
-            ButtonBarItems(bar: "video.transport", entries: Self.videoTransportEntries, spacing: 16) { id in
+        WrappingBarLayout(spacing: 16) {
+            ButtonBarItems(bar: "video.transport", entries: Self.videoTransportEntries, spacing: 16, wraps: true) { id in
                 videoTransportButton(id)
             }
 
-            EditorDigitalTimeText(text: VideoEditorSession.formatTime(session.playhead))
+            HStack(spacing: 16) {
+                EditorDigitalTimeText(text: VideoEditorSession.formatTime(session.playhead))
 
-            EditorDigitalTimeText(text: "/", color: .secondary)
+                EditorDigitalTimeText(text: "/", color: .secondary)
 
-            EditorDigitalTimeText(
-                text: VideoEditorSession.formatTime(session.timelineDuration),
-                color: .secondary
-            )
+                EditorDigitalTimeText(
+                    text: VideoEditorSession.formatTime(session.timelineDuration),
+                    color: .secondary
+                )
+            }
 
-            Spacer(minLength: 0)
+            WrappingBarGap()
 
-            ButtonBarItems(bar: "video.edit", entries: Self.videoEditEntries, spacing: 16) { id in
+            ButtonBarItems(bar: "video.edit", entries: Self.videoEditEntries, spacing: 16, wraps: true) { id in
                 videoEditButton(id)
             }
             .customizableButtonBar("video.edit", title: "Video Edit Buttons", entries: Self.videoEditEntries)
@@ -402,13 +405,15 @@ struct VideoEditorView: View {
             HStack(spacing: 8) {
                 Text("Timeline")
                     .font(appearance.uiFontHeadline)
+                    .lineLimit(1)
+                    .fixedSize()
                 Picker("Font", selection: $appearance.timelineFontName) {
                     ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                         Text(name).tag(name)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 148)
+                .frame(minWidth: 60, idealWidth: 148, maxWidth: 148)
                 .help("Timeline font")
 
                 Picker("Size", selection: $appearance.timelineFontSize) {
@@ -443,6 +448,7 @@ struct VideoEditorView: View {
                 Text(session.channelOrder.isEmpty ? "No channels" : "\(session.channelOrder.count) channel\(session.channelOrder.count == 1 ? "" : "s")")
                     .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -589,10 +595,11 @@ struct VideoEditorView: View {
             }
         }
         .onDrop(
-            of: [.plainText, .text, .utf8PlainText],
+            of: [.fileURL, .plainText, .text, .utf8PlainText],
             isTargeted: $isBinClipDropTargeted
         ) { providers in
-            handleBinClipTimelineDrop(providers)
+            if OfficeFilesDrag.loadFiles(providers, then: { _ = session.importDroppedURLs($0) }) { return true }
+            return handleBinClipTimelineDrop(providers)
         }
     }
 
@@ -895,10 +902,17 @@ struct VideoEditorView: View {
             session.seek(to: session.startTime(of: item.id) ?? session.playhead)
         }
         .overlay { fadeMarks(item, width: width, height: height, pixelsPerSecond: pixelsPerSecond) }
-        .dropDestination(for: String.self) { payloads, _ in
-            guard let payload = payloads.first else { return false }
-            return session.applyFadePayload(payload, to: item.id)
-        }
+        .fadeOrFileDrop(
+            fade: { payload in
+                if payload.hasPrefix(Self.binClipDragPrefix),
+                   let id = UUID(uuidString: String(payload.dropFirst(Self.binClipDragPrefix.count))) {
+                    session.addBinClipToTimeline(id)
+                } else {
+                    _ = session.applyFadePayload(payload, to: item.id)
+                }
+            },
+            files: { _ = session.importDroppedURLs($0) }
+        )
         .help("Drag sideways to move this clip. Drag onto another channel to place it there, or onto the line between channels to make a new channel. Drag either edge to shorten or lengthen it. Drop Fade In or Fade Out onto the clip.")
         .contextMenu {
             Button("Split at Playhead") { session.splitAtPlayhead() }

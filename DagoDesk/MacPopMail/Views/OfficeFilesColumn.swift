@@ -210,6 +210,40 @@ struct OfficeFilesDrop: ViewModifier {
     }
 }
 
+enum OfficeFilesDrag {
+    /// Loads the file URLs among dropped items. Returns false when none of them is a file.
+    static func loadFiles(_ providers: [NSItemProvider], then handle: @escaping @MainActor ([URL]) -> Void) -> Bool {
+        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !files.isEmpty else { return false }
+        Task { @MainActor in
+            var urls: [URL] = []
+            for provider in files {
+                let url: URL? = await withCheckedContinuation { done in
+                    _ = provider.loadObject(ofClass: URL.self) { url, _ in done.resume(returning: url) }
+                }
+                if let url { urls.append(url) }
+            }
+            if !urls.isEmpty { handle(urls) }
+        }
+        return true
+    }
+}
+
+extension View {
+    /// A clip's fade drop target, which also imports files dropped onto the clip.
+    func fadeOrFileDrop(fade: @escaping @MainActor (String) -> Void, files: @escaping @MainActor ([URL]) -> Void) -> some View {
+        onDrop(of: [.fileURL, .plainText, .utf8PlainText, .text], isTargeted: nil) { providers in
+            if OfficeFilesDrag.loadFiles(providers, then: files) { return true }
+            guard let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
+            _ = provider.loadObject(ofClass: NSString.self) { payload, _ in
+                guard let payload = payload as? String else { return }
+                Task { @MainActor in fade(payload) }
+            }
+            return true
+        }
+    }
+}
+
 /// Places the Files column to the right of the Photo, Video, Audio, or PDF workspace.
 struct WorkspaceFilesLayout<Content: View>: View {
     let kind: OfficeFilesKind
@@ -228,11 +262,11 @@ struct WorkspaceFilesLayout<Content: View>: View {
     var body: some View {
         WorkspacePaneReader {
             HStack(spacing: 0) {
-                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                content.frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 OfficeFilesColumn(
                     library: library,
                     width: 280,
-                    reserved: 520,
+                    reserved: 680,
                     drop: OfficeFilesDrop(isEnabled: isVisible, onDrop: openDropped),
                     onOpen: open
                 )

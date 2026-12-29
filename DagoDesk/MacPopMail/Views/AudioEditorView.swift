@@ -54,7 +54,7 @@ struct AudioEditorView: View {
     }
 
     private var chromeBar: some View {
-        HStack(spacing: 10) {
+        WrappingBarLayout(spacing: 10) {
             Image(systemName: "waveform")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(appearance.mailboxIconColor)
@@ -74,7 +74,7 @@ struct AudioEditorView: View {
                     .help(status)
             }
 
-            Spacer(minLength: 0)
+            WrappingBarGap()
 
             ButtonBarItems(bar: "audio.file", entries: Self.audioFileEntries, spacing: 8) { id in
                 audioFileButton(id)
@@ -195,21 +195,23 @@ struct AudioEditorView: View {
     }
 
     private var transportBar: some View {
-        HStack(spacing: 16) {
-            ButtonBarItems(bar: "audio.transport", entries: Self.audioTransportEntries, spacing: 16) { id in
+        WrappingBarLayout(spacing: 16) {
+            ButtonBarItems(bar: "audio.transport", entries: Self.audioTransportEntries, spacing: 16, wraps: true) { id in
                 audioTransportButton(id)
             }
 
-            EditorDigitalTimeText(text: AudioEditorSession.formatTime(session.playhead))
+            HStack(spacing: 16) {
+                EditorDigitalTimeText(text: AudioEditorSession.formatTime(session.playhead))
 
-            EditorDigitalTimeText(text: "/", color: .secondary)
+                EditorDigitalTimeText(text: "/", color: .secondary)
 
-            EditorDigitalTimeText(
-                text: AudioEditorSession.formatTime(session.projectDuration),
-                color: .secondary
-            )
+                EditorDigitalTimeText(
+                    text: AudioEditorSession.formatTime(session.projectDuration),
+                    color: .secondary
+                )
+            }
 
-            Spacer(minLength: 0)
+            WrappingBarGap()
 
             fadeEffectChip(title: "Fade In", payload: AudioFadeDrag.fadeIn)
             fadeEffectChip(title: "Fade Out", payload: AudioFadeDrag.fadeOut)
@@ -232,7 +234,7 @@ struct AudioEditorView: View {
             }
             .help("Master volume for the whole mix")
 
-            ButtonBarItems(bar: "audio.edit", entries: Self.audioEditEntries, spacing: 16) { id in
+            ButtonBarItems(bar: "audio.edit", entries: Self.audioEditEntries, spacing: 16, wraps: true) { id in
                 audioEditButton(id)
             }
             .customizableButtonBar("audio.edit", title: "Audio Edit Buttons", entries: Self.audioEditEntries)
@@ -653,10 +655,10 @@ private struct AudioTrackRow: View {
         .overlay { audioFadeMarks(clip, clipWidth: clipWidth, laneHeight: laneHeight) }
         .offset(x: startX)
         .contentShape(Rectangle())
-        .dropDestination(for: String.self) { payloads, _ in
-            guard let payload = payloads.first else { return false }
-            return onApplyFade(clip.id, payload)
-        }
+        .fadeOrFileDrop(
+            fade: { _ = onApplyFade(clip.id, $0) },
+            files: { _ = AudioEditorSession.shared.importDroppedURLs($0) }
+        )
         .gesture(
             SpatialTapGesture()
                 .onEnded { event in
