@@ -25,49 +25,61 @@ struct WordProcessorView: View {
             OfficeSaveArea(usesDocumentsFolder: true, save: { session.save() }, saveAs: { session.saveAs() })
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             formatBar
+            WordDrawBarSlot(session: session, extras: session.extras)
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             ZStack {
                 Color(white: 0.90)
-                ZStack {
-                    Color.white
-                    WordTextView(session: session, isActive: isWorkspaceVisible)
-                    PlacedImageBoard(
-                        images: $session.placedImages,
-                        selectedID: $session.selectedImageID,
-                        cornerResizeOnly: true,
-                        onChange: {
-                            session.isDirty = true
-                            session.applyImageWrap()
-                        }
-                    )
-                    if dropTargeted {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
-                            .padding(10)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if !session.notes.isEmpty || showNoteComposer {
-                        VStack(spacing: 8) {
-                            if !session.notes.isEmpty {
-                                wordNoteMarks
+                HStack(spacing: 0) {
+                    ZStack {
+                        Color.white
+                        WordTextView(session: session, isActive: isWorkspaceVisible)
+                        PlacedImageBoard(
+                            images: $session.placedImages,
+                            selectedID: $session.selectedImageID,
+                            cornerResizeOnly: true,
+                            onChange: {
+                                session.isDirty = true
+                                session.applyImageWrap()
                             }
-                            if showNoteComposer {
-                                NoteComposerBar(
-                                    text: $noteDraft,
-                                    noteCount: session.notes.count,
-                                    onSubmit: saveWordNote,
-                                    onCancel: closeWordNote
-                                )
-                            }
+                        )
+                        .onChange(of: session.selectedImageID) { _, id in
+                            if id != nil { session.deselectDrawing() }
                         }
-                        .fixedSize(horizontal: false, vertical: true)
+                        if dropTargeted {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
+                                .padding(10)
+                                .allowsHitTesting(false)
+                        }
                     }
+                    .overlay(alignment: .bottom) {
+                        if !session.notes.isEmpty || showNoteComposer {
+                            VStack(spacing: 8) {
+                                if !session.notes.isEmpty {
+                                    wordNoteMarks
+                                }
+                                if showNoteComposer {
+                                    NoteComposerBar(
+                                        text: $noteDraft,
+                                        noteCount: session.notes.count,
+                                        onSubmit: saveWordNote,
+                                        onCancel: closeWordNote
+                                    )
+                                }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(8)
+                    WordCommentPanel(session: session, extras: session.extras)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .padding(8)
+                WordPreviewSlot(session: session, extras: session.extras)
             }
+        }
+        .modifier(WordExtrasChrome(session: session, extras: session.extras, isActive: isWorkspaceVisible))
+        .onDisappear {
+            WordShortcuts.update(session: session, active: false)
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             placeOrOpenDropped(providers)
@@ -79,9 +91,11 @@ struct WordProcessorView: View {
             WordImageDeleteMonitor.session = session
             WordImageDeleteMonitor.isActive = isWorkspaceVisible
             WordImageDeleteMonitor.install()
+            WordShortcuts.update(session: session, active: isWorkspaceVisible)
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             if visible { session.editorWasShown = true }
+            WordShortcuts.update(session: session, active: visible)
             WordImageDeleteMonitor.session = session
             WordImageDeleteMonitor.isActive = visible
         }
@@ -196,37 +210,10 @@ struct WordProcessorView: View {
         .background(appearance.themeTemplate.chromeBackground)
     }
 
-    private static let toolBarEntries = [
-        ButtonBarEntry(id: "new", title: "New", group: 0),
-        ButtonBarEntry(id: "open", title: "Open", group: 0),
-        ButtonBarEntry(id: "save", title: "Save", group: 0),
-        ButtonBarEntry(id: "savePDF", title: "Save as PDF", group: 0),
-        ButtonBarEntry(id: "print", title: "Print", group: 0),
-        ButtonBarEntry(id: "cut", title: "Cut", group: 1),
-        ButtonBarEntry(id: "copy", title: "Copy", group: 1),
-        ButtonBarEntry(id: "paste", title: "Paste", group: 1),
-        ButtonBarEntry(id: "copyFormat", title: "Copy format", group: 1),
-        ButtonBarEntry(id: "clearFormat", title: "Clear formatting", group: 1),
-        ButtonBarEntry(id: "undo", title: "Undo", group: 2),
-        ButtonBarEntry(id: "redo", title: "Redo", group: 2),
-        ButtonBarEntry(id: "find", title: "Find", group: 3),
-        ButtonBarEntry(id: "spelling", title: "Spelling", group: 3),
-        ButtonBarEntry(id: "spellAsYouType", title: "Spell check as you type", group: 3),
-        ButtonBarEntry(id: "table", title: "Insert table", group: 4),
-        ButtonBarEntry(id: "image", title: "Insert image", group: 4),
-        ButtonBarEntry(id: "note", title: "Note", group: 4),
-        ButtonBarEntry(id: "exportSheet", title: "Export to Spreadsheet", group: 4)
-    ]
-
     private var standardToolRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            ButtonBarItems(bar: "word.tools", entries: Self.toolBarEntries, spacing: 2, showsDividers: true) { id in
-                wordToolButton(id)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+        WordToolRow { id in
+            wordToolButton(id)
         }
-        .customizableButtonBar("word.tools", title: "Word Toolbar", entries: Self.toolBarEntries)
     }
 
     @ViewBuilder
@@ -235,23 +222,23 @@ struct WordProcessorView: View {
         case "new": toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addWord() }
         case "open": toolButton("folder", "Open") { OfficeDocumentStore.shared.openWordFromPanel() }
         case "save": toolButton("square.and.arrow.down", "Save") { session.save() }
-        case "savePDF": toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
+        case "savePDF": toolButton("arrow.down.doc", "Export Directly as PDF") { session.saveAsPDF() }
         case "print": toolButton("printer", "Print") { session.printDocument() }
         case "cut": toolButton("scissors", "Cut") { session.cut() }
         case "copy": toolButton("doc.on.doc", "Copy") { session.copy() }
         case "paste": toolButton("clipboard", "Paste") { session.paste() }
-        case "copyFormat": toolButton("paintbrush", "Copy format") { session.copyFormat() }
+        case "copyFormat": WordExtraToolButton(id: id, session: session)
         case "clearFormat": toolButton("eraser", "Clear formatting") { session.clearFormatting() }
         case "undo": toolButton("arrow.uturn.backward", "Undo") { session.undo() }
         case "redo": toolButton("arrow.uturn.forward", "Redo") { session.redo() }
-        case "find": toolButton("magnifyingglass", "Find") { session.showFind() }
+        case "find": toolButton("magnifyingglass", "Find and Replace") { session.showFind() }
         case "spelling": toolButton("text.badge.checkmark", "Spelling") { session.checkSpelling() }
         case "spellAsYouType": toolButton("checkmark.circle", "Spell check as you type", active: session.spellChecking) { session.toggleSpellChecking() }
         case "table": tableInsertButton
         case "image": toolButton("photo", "Insert image") { session.insertImage() }
         case "note": toolButton("note.text", "Note", active: showNoteComposer) { beginWordNote(nil) }
         case "exportSheet": toolButton("square.and.arrow.up", "Export to Spreadsheet") { session.exportToSpreadsheet() }
-        default: EmptyView()
+        default: WordExtraToolButton(id: id, session: session)
         }
     }
 
@@ -408,6 +395,7 @@ struct WordProcessorView: View {
         }
         .buttonStyle(OfficeToolbarButtonStyle())
         .help("Insert table")
+        .accessibilityLabel("Insert table")
         .popover(isPresented: $showTablePicker, arrowEdge: .bottom) {
             WordTablePicker(
                 onPick: { columns, rows in
@@ -486,6 +474,7 @@ struct WordProcessorView: View {
         }
         .buttonStyle(OfficeToolbarButtonStyle())
         .help(help)
+        .accessibilityLabel(help)
     }
 
     /// Applies a custom color only when the user picks one.
@@ -557,11 +546,19 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     private(set) var applying = false
     var editorWasShown = false
     private var pendingText: NSAttributedString?
-    private var copiedFormat: [NSAttributedString.Key: Any]?
-    private var formatPainterActive = false
+    let extras = WordExtras()
+
+    var stashedText: NSAttributedString? { pendingText }
+
+    func report(_ message: String?, error: Bool = false) {
+        setStatus(message, error: error)
+    }
 
     func stashText() {
         guard let textView else { return }
+        commitDrawingEdit()
+        extras.preview = nil
+        extras.placing = nil
         pendingText = NSAttributedString(attributedString: textView.attributedString())
         TextViewUndoCleanup.clear(textView, manager: textView.undoManager)
         self.textView = nil
@@ -582,7 +579,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         guard isDirty else { return false }
         guard fileURL == nil else { return true }
         let length = textView?.textStorage?.length ?? pendingText?.length ?? 0
-        return length > 0 || !placedImages.isEmpty || !notes.isEmpty
+        return length > 0 || !placedImages.isEmpty || !notes.isEmpty || !extras.drawings.isEmpty
     }
 
     func prepareForClose() {}
@@ -592,6 +589,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func attach(_ textView: NSTextView) {
+        let reattached = self.textView !== textView
         self.textView = textView
         quietly {
             applyImageWrap()
@@ -603,7 +601,31 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
                 textView.textColor = .black
                 textView.typingAttributes[.foregroundColor] = NSColor.black
             }
+            normalizeTextColor(textView)
         }
+        if reattached {
+            DispatchQueue.main.async { [weak self] in
+                self?.fitCanvas()
+                self?.refreshDecorations()
+                self?.extras.canvas?.sync()
+            }
+        }
+    }
+
+    /// Gives runs without a fixed color black text, and leaves chosen colors alone.
+    private func normalizeTextColor(_ textView: NSTextView) {
+        guard let storage = textView.textStorage, storage.length > 0 else { return }
+        var runs: [NSRange] = []
+        storage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            let color = value as? NSColor
+            if color == nil || color == NSColor.textColor || color == NSColor.labelColor || color == NSColor.controlTextColor {
+                runs.append(range)
+            }
+        }
+        guard !runs.isEmpty else { return }
+        storage.beginEditing()
+        for range in runs { storage.addAttribute(.foregroundColor, value: NSColor.black, range: range) }
+        storage.endEditing()
     }
 
     /// Changes the text view without counting it as an edit by the user.
@@ -646,6 +668,12 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         placedImages = []
         selectedImageID = nil
         notes = []
+        extras.canvas?.endEditing()
+        extras.reset()
+        fitCanvas()
+        textView?.undoManager?.removeAllActions()
+        refreshDecorations()
+        extras.canvas?.sync()
         textView?.font = NSFont.systemFont(ofSize: 14)
         textView?.textColor = .black
         textView?.typingAttributes[.foregroundColor] = NSColor.black
@@ -691,20 +719,32 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         stopAccessing()
         let accessed = url.startAccessingSecurityScopedResource()
         do {
-            let attributed = try Self.readDocument(url)
+            let embedded = WordExtrasStore.embeddedRecord(at: url)
+            let attributed: NSAttributedString
+            if let embedded {
+                attributed = try NSAttributedString(data: embedded.data, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
+            } else {
+                attributed = try Self.readDocument(url)
+            }
             let extracted = Self.extractImages(from: attributed)
+            let record = embedded?.record ?? WordExtrasStore.load(for: url)
             applying = true
+            let restored = restoreExtras(record, into: extracted.text)
             if let textView {
-                textView.textStorage?.setAttributedString(extracted.text)
+                textView.undoManager?.removeAllActions()
+                textView.textStorage?.setAttributedString(restored)
+                normalizeTextColor(textView)
                 pendingText = nil
             } else {
-                pendingText = extracted.text
+                pendingText = restored
             }
             placedImages = extracted.images
             selectedImageID = nil
             notes = DocumentNoteSidecar.load([WordDocumentNote].self, beside: url) ?? []
             applyImageWrap()
             applying = false
+            refreshDecorations()
+            extras.canvas?.sync()
             if accessed { accessedURL = url }
             fileURL = url
             fileName = url.lastPathComponent
@@ -772,9 +812,10 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     func saveAsPDF() {
         let stem = (fileName as NSString).deletingPathExtension
         let suggested = (stem.isEmpty ? "Document" : stem) + ".pdf"
-        let text = textView?.attributedString() ?? NSAttributedString(string: "")
+        commitDrawingEdit()
+        let data = pdfDocumentData()
         OfficePDFExport.saveAndOpen(suggestedName: suggested) { url in
-            let wrote = OfficePDFExport.writeWordPDF(text, to: url)
+            let wrote = !data.isEmpty && (try? data.write(to: url, options: .atomic)) != nil
             setStatus(wrote ? "Saved \(url.lastPathComponent)." : "Could not save \(url.lastPathComponent).", error: !wrote)
             return wrote
         }
@@ -802,33 +843,81 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         }
     }
 
-    func undo() { textView?.undoManager?.undo() }
-    func redo() { textView?.undoManager?.redo() }
+    func undo() {
+        commitDrawingEdit()
+        guard let manager = textView?.undoManager, manager.canUndo else { return }
+        manager.undo()
+        isDirty = true
+        refreshDecorations()
+    }
 
-    func cut() { textView?.cut(nil) }
-    func copy() { textView?.copy(nil) }
-    func paste() { textView?.paste(nil) }
+    func redo() {
+        commitDrawingEdit()
+        guard let manager = textView?.undoManager, manager.canRedo else { return }
+        manager.redo()
+        isDirty = true
+        refreshDecorations()
+    }
+
+    var hasCopiedDrawing: Bool {
+        extras.clipboardDrawing != nil && extras.clipboardChangeCount == NSPasteboard.general.changeCount
+    }
+
+    func editSelectedDrawing() {
+        guard let drawing = extras.selectedDrawing else { return }
+        if drawing.kind == .chart {
+            present(.chart(id: drawing.id))
+        } else if drawing.kind.holdsText {
+            extras.editingDrawingID = drawing.id
+            extras.canvas?.sync()
+        }
+    }
+
+    func cut() {
+        if extras.selectedDrawing != nil {
+            copy()
+            deleteSelectedDrawing()
+            return
+        }
+        textView?.cut(nil)
+    }
+
+    func copy() {
+        if let drawing = extras.selectedDrawing {
+            NSPasteboard.general.clearContents()
+            extras.clipboardDrawing = drawing
+            extras.clipboardChangeCount = NSPasteboard.general.changeCount
+            return
+        }
+        textView?.copy(nil)
+    }
+
+    func paste() {
+        if hasCopiedDrawing, var drawing = extras.clipboardDrawing {
+            drawing.id = UUID()
+            drawing.frame.origin.x += 16
+            drawing.frame.origin.y += 16
+            extras.clipboardDrawing = drawing
+            addDrawing(drawing)
+            return
+        }
+        textView?.paste(nil)
+    }
 
     func printDocument() {
-        guard let textView else { return }
-        let printInfo = NSPrintInfo.shared
-        printInfo.horizontalPagination = .fit
-        printInfo.verticalPagination = .automatic
-        let operation = NSPrintOperation(view: textView, printInfo: printInfo)
-        operation.showsPrintPanel = true
-        operation.run()
+        printPages()
     }
 
     func showFind() {
         guard let textView else { return }
         textView.window?.makeFirstResponder(textView)
         let item = NSMenuItem()
-        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        item.tag = NSTextFinder.Action.showReplaceInterface.rawValue
         textView.performTextFinderAction(item)
     }
 
     func checkSpelling() {
-        textView?.checkSpelling(nil)
+        checkSpellingNow()
     }
 
     func toggleSpellChecking() {
@@ -867,24 +956,12 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func copyFormat() {
-        guard let textView else { return }
-        let range = textView.selectedRange()
-        if range.length > 0, let storage = textView.textStorage {
-            copiedFormat = storage.attributes(at: range.location, effectiveRange: nil)
-        } else {
-            copiedFormat = textView.typingAttributes
-        }
-        formatPainterActive = true
-        setStatus("Select text to apply the copied format.", error: false)
+        toggleClone()
     }
 
     func noteSelectionChange() {
-        guard formatPainterActive, let copiedFormat, let textView else { return }
-        let range = textView.selectedRange()
-        guard range.length > 0 else { return }
-        textView.textStorage?.addAttributes(copiedFormat, range: range)
-        formatPainterActive = false
-        isDirty = true
+        guard NSEvent.pressedMouseButtons == 0 else { return }
+        applyCloneIfReady()
     }
 
     func applyHighlight(_ color: NSColor) {
@@ -907,22 +984,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
 
     func applyStyle(_ name: String) {
         guard !applying else { return }
-        switch name {
-        case "Title":
-            applyFontSize(28)
-            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
-        case "Heading 1":
-            applyFontSize(22)
-            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
-        case "Heading 2":
-            applyFontSize(18)
-            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
-        case "Heading 3":
-            applyFontSize(16)
-            if !(currentFontTraits().contains(.boldFontMask)) { toggleTrait(.boldFontMask) }
-        default:
-            applyFontSize(14)
-        }
+        styleHeading(name)
     }
 
     func changeIndent(_ delta: CGFloat) {
@@ -1044,11 +1106,12 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
                 paragraph.textBlocks = [block]
                 result.append(NSAttributedString(string: "\n", attributes: [
                     .font: font,
+                    .foregroundColor: NSColor.black,
                     .paragraphStyle: paragraph
                 ]))
             }
         }
-        textView.insertText(result, replacementRange: textView.selectedRange())
+        edit(textView.selectedRange(), with: NSMutableAttributedString(attributedString: result), name: "Insert Table")
         isDirty = true
     }
 
@@ -1218,6 +1281,9 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
 
     @discardableResult
     private func write(to url: URL) -> Bool {
+        commitDrawingEdit()
+        updateFields(silent: true)
+        let extrasData = extrasRecord()
         let storage = NSMutableAttributedString(attributedString: textView?.textStorage ?? pendingText ?? NSAttributedString(string: ""))
         for item in placedImages {
             guard let rendered = item.renderedImage() else { continue }
@@ -1229,15 +1295,18 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         }
         let type = Self.documentType(for: url)
         do {
-            let data = try storage.data(
+            var data = try storage.data(
                 from: NSRange(location: 0, length: storage.length),
                 documentAttributes: [.documentType: type]
             )
+            let record = type == .rtf ? WordExtrasStore.trimmedForRTF(extrasData) : extrasData
+            if type == .rtf { data = WordExtrasStore.embed(record, inRTF: data) }
             let started = accessedURL?.standardizedFileURL == url.standardizedFileURL
                 ? false
                 : url.startAccessingSecurityScopedResource()
             try data.write(to: url, options: .atomic)
             DocumentNoteSidecar.save(notes, beside: url)
+            WordExtrasStore.save(record, contents: data, for: url)
             if started { url.stopAccessingSecurityScopedResource() }
             isDirty = false
             setStatus("Saved \(url.lastPathComponent).", error: false)
@@ -1331,10 +1400,119 @@ enum TextViewUndoCleanup {
 /// Clicking the document text clears the image selection, so Delete edits the text again.
 private final class WordBodyTextView: NSTextView {
     weak var wordSession: WordProcessorSession?
+    let canvas = WordDrawingCanvas()
 
     override func mouseDown(with event: NSEvent) {
-        wordSession?.selectedImageID = nil
+        guard let session = wordSession else { super.mouseDown(with: event); return }
+        session.selectedImageID = nil
+        session.deselectDrawing()
+        if event.modifierFlags.contains(.command), let storage = textStorage, storage.length > 0,
+           let layoutManager, let textContainer {
+            let point = convert(event.locationInWindow, from: nil)
+            let origin = textContainerOrigin
+            let local = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+            var fraction: CGFloat = 0
+            let glyph = layoutManager.glyphIndex(for: local, in: textContainer, fractionOfDistanceThroughGlyph: &fraction)
+            let box = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer)
+            let index = layoutManager.characterIndexForGlyph(at: glyph)
+            if box.insetBy(dx: -2, dy: -1).contains(local), session.followLink(at: index, external: true) { return }
+        }
         super.mouseDown(with: event)
+        if session.extras.formatPainter { session.applyCloneIfReady(clicked: true) }
+    }
+
+    override func paste(_ sender: Any?) {
+        guard let session = wordSession else { super.paste(sender); return }
+        let board = NSPasteboard.general
+        var rich: NSAttributedString?
+        if let data = board.data(forType: .rtf) { rich = NSAttributedString(rtf: data, documentAttributes: nil) }
+        if rich == nil, let string = board.string(forType: .string) {
+            rich = NSAttributedString(string: string, attributes: WordMark.strip(typingAttributes))
+        }
+        session.extras.pendingPaste = rich
+        defer { session.extras.pendingPaste = nil }
+        if session.extras.recordChanges, selectedRange().length > 0 {
+            _ = session.willChange(self, range: selectedRange(), replacement: "")
+        }
+        super.paste(sender)
+    }
+
+    override func cut(_ sender: Any?) {
+        guard let session = wordSession, session.extras.recordChanges, selectedRange().length > 0 else { super.cut(sender); return }
+        let range = selectedRange()
+        copy(sender)
+        _ = session.willChange(self, range: range, replacement: "")
+        setSelectedRange(NSRange(location: min(range.location, (string as NSString).length), length: 0))
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        canvas.frame = NSRect(origin: .zero, size: newSize)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawMarks(in: dirtyRect)
+    }
+
+    private func drawMarks(in dirtyRect: NSRect) {
+        guard let session = wordSession, let storage = textStorage, storage.length > 0,
+              let layout = layoutManager, let container = textContainer else { return }
+        let origin = textContainerOrigin
+        let ns = storage.string as NSString
+        var area = dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y)
+        area.origin.x = 0
+        area.size.width = max(container.size.width, 1)
+        let glyphs = layout.glyphRange(forBoundingRect: area, in: container)
+        let visible = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+
+        var search = visible
+        while search.length > 0 {
+            let found = ns.range(of: WordPagination.pageBreak, options: .literal, range: search)
+            if found.location == NSNotFound { break }
+            let glyph = layout.glyphIndexForCharacter(at: found.location)
+            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let y = origin.y + line.maxY - 1
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: origin.x, y: y))
+            path.line(to: CGPoint(x: bounds.width - origin.x, y: y))
+            path.setLineDash([6, 4], count: 2, phase: 0)
+            path.lineWidth = 1
+            NSColor.systemBlue.setStroke()
+            path.stroke()
+            let next = found.location + 1
+            search = NSRange(location: next, length: NSMaxRange(visible) - next)
+        }
+
+        guard session.extras.showFormattingMarks else { return }
+        let color = NSColor(srgbRed: 0.25, green: 0.45, blue: 0.85, alpha: 0.85)
+        for index in visible.location..<NSMaxRange(visible) {
+            let c = ns.character(at: index)
+            let symbol: String
+            switch c {
+            case 10, 13, 0x2029: symbol = "¶"
+            case 0x2028: symbol = "↵"
+            case 9: symbol = "→"
+            case 32: symbol = "·"
+            case 0xA0: symbol = "°"
+            default: continue
+            }
+            if !session.extras.showChanges, WordMark.value(WordMark.change, at: index, in: storage) == WordMark.changeDelete { continue }
+            let glyph = layout.glyphIndexForCharacter(at: index)
+            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let location = layout.location(forGlyphAt: glyph)
+            let font = (storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+            let markFont = NSFont.systemFont(ofSize: min(font.pointSize, 28))
+            let text = NSAttributedString(string: symbol, attributes: [.font: markFont, .foregroundColor: color])
+            let size = text.size()
+            var x = origin.x + line.minX + location.x
+            if c == 32 {
+                let box = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+                x = origin.x + box.midX - size.width / 2
+            }
+            let y = origin.y + line.minY + location.y - markFont.ascender
+            text.draw(at: CGPoint(x: x, y: y))
+        }
     }
 }
 
@@ -1374,8 +1552,23 @@ private struct WordTextView: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.drawsBackground = true
         scroll.backgroundColor = .white
-        let textView = WordBodyTextView()
+        let storage = NSTextStorage()
+        let layout = WordLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        layout.addTextContainer(container)
+        context.coordinator.storage = storage
+        let textView = WordBodyTextView(frame: NSRect(origin: .zero, size: scroll.contentSize), textContainer: container)
+        textView.appearance = NSAppearance(named: .aqua)
+        scroll.appearance = NSAppearance(named: .aqua)
         textView.wordSession = session
+        textView.canvas.session = session
+        session.extras.canvas = textView.canvas
+        textView.addSubview(textView.canvas)
+        textView.canvas.frame = textView.bounds
+        context.coordinator.observe(scroll)
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isRichText = true
         textView.allowsUndo = true
         textView.isEditable = true
@@ -1404,7 +1597,11 @@ private struct WordTextView: NSViewRepresentable {
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
         guard let textView = scroll.documentView as? NSTextView else { return }
         textView.delegate = nil
+        (textView as? WordBodyTextView)?.canvas.endEditing()
+        coordinator.session.extras.editOrigin = nil
+        coordinator.session.extras.editingDrawingID = nil
         coordinator.session.detach(textView)
+        coordinator.undoManager.removeAllActions(withTarget: coordinator.session)
         TextViewUndoCleanup.clear(textView, manager: coordinator.undoManager)
         textView.undoManager?.removeAllActions(withTarget: textView)
         if let storage = textView.textStorage {
@@ -1416,14 +1613,21 @@ private struct WordTextView: NSViewRepresentable {
         context.coordinator.session = session
         context.coordinator.isActive = isActive
         if isActive { session.editorWasShown = true }
-        (scroll.documentView as? WordBodyTextView)?.wordSession = session
+        if let body = scroll.documentView as? WordBodyTextView {
+            body.wordSession = session
+            body.canvas.session = session
+            session.extras.canvas = body.canvas
+            body.canvas.needsDisplay = true
+        }
         scroll.backgroundColor = .white
         if scroll.isHidden == isActive { scroll.isHidden = !isActive }
         if let textView = scroll.documentView as? NSTextView {
             session.attach(textView)
             session.quietly {
                 textView.backgroundColor = .white
-                textView.textColor = .black
+                if textView.typingAttributes[.foregroundColor] == nil {
+                    textView.typingAttributes[.foregroundColor] = NSColor.black
+                }
                 textView.insertionPointColor = .black
                 if textView.isHidden == isActive { textView.isHidden = !isActive }
             }
@@ -1437,6 +1641,39 @@ private struct WordTextView: NSViewRepresentable {
         var session: WordProcessorSession
         var isActive = false
         let undoManager = UndoManager()
+        var storage: NSTextStorage?
+        private var frameObserver: NSObjectProtocol?
+
+        func observe(_ scroll: NSScrollView) {
+            let clip = scroll.contentView
+            clip.postsFrameChangedNotifications = true
+            frameObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: clip, queue: .main) { [weak self, weak clip] _ in
+                guard let self, let clip, let textView = clip.documentView as? NSTextView else { return }
+                if textView.frame.width != clip.bounds.width {
+                    textView.setFrameSize(NSSize(width: clip.bounds.width, height: textView.frame.height))
+                }
+                let session = self.session
+                MainActor.assumeIsolated { session.fitCanvas() }
+            }
+        }
+
+        deinit {
+            if let frameObserver { NotificationCenter.default.removeObserver(frameObserver) }
+        }
+
+        func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+            let session = session
+            return MainActor.assumeIsolated {
+                guard !session.applying else { return true }
+                return session.willChange(textView, range: affectedCharRange, replacement: replacementString)
+            }
+        }
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            let session = session
+            MainActor.assumeIsolated { _ = session.followLink(at: charIndex, external: false) }
+            return true
+        }
 
         init(session: WordProcessorSession) {
             self.session = session
@@ -1447,10 +1684,12 @@ private struct WordTextView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard isActive, let view = notification.object as? NSTextView else { return }
+            guard let view = notification.object as? NSTextView else { return }
             let session = session
+            let active = isActive
             MainActor.assumeIsolated {
-                session.noteEdit(in: view)
+                if !session.applying { session.didChange() }
+                if active { session.noteEdit(in: view) }
             }
         }
 
