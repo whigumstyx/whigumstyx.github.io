@@ -123,7 +123,7 @@ private enum OfficeTreeScanner {
     private static func file(_ url: URL, _ kind: OfficeFilesKind, _ formatters: Formatters) -> OfficeLibraryFile {
         let values = try? url.resourceValues(forKeys: detailKeys)
         var parts = [url.pathExtension.uppercased()]
-        if let size = values?.fileSize {
+        if let size = values?.fileSize ?? packageSize(url) {
             parts.append(formatters.size.string(fromByteCount: Int64(size)))
         }
         if let created = values?.creationDate {
@@ -139,6 +139,16 @@ private enum OfficeTreeScanner {
             icon: kind.icon(for: url),
             isCalendar: kind == .documents && MessagesCalendarEvents.isCalendarFile(url)
         )
+    }
+
+    /// Packages such as `.rtfd` have no size of their own, so add up the files inside.
+    private static func packageSize(_ url: URL) -> Int? {
+        guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return nil }
+        var total = 0
+        for case let child as URL in walker {
+            total += (try? child.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        }
+        return total
     }
 
     private static func sorted(_ contents: OfficeFolderContents) -> OfficeFolderContents {
