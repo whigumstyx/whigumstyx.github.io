@@ -47,6 +47,7 @@ enum PhotoExportFormat: String, CaseIterable, Identifiable {
     case jpeg = "JPEG"
     case tiff = "TIFF"
     case bmp = "BMP"
+    case pdf = "PDF"
 
     var id: String { rawValue }
     var type: UTType {
@@ -55,6 +56,7 @@ enum PhotoExportFormat: String, CaseIterable, Identifiable {
         case .jpeg: return .jpeg
         case .tiff: return .tiff
         case .bmp: return .bmp
+        case .pdf: return .pdf
         }
     }
     var fileExtension: String {
@@ -63,6 +65,7 @@ enum PhotoExportFormat: String, CaseIterable, Identifiable {
         case .jpeg: return "jpg"
         case .tiff: return "tiff"
         case .bmp: return "bmp"
+        case .pdf: return "pdf"
         }
     }
 }
@@ -244,6 +247,18 @@ final class PhotoSession: ObservableObject {
             status = error.localizedDescription
             return false
         }
+    }
+
+    /// Sends the flattened image to the PDF workspace as a page.
+    func exportToPDF(_ document: PhotoDocument? = nil) {
+        guard let document = document ?? current else { return }
+        document.closeDialog()
+        let name = MessagesImageCodec.fileName(document.name, extension: "pdf")
+        guard let data = PhotoImageIO.pdfData(document.flattenedImage()), PDFOpening.openNewDocument(data, named: name) else {
+            status = "The image could not be sent to PDF."
+            return
+        }
+        status = "Sent to PDF."
     }
 
     func applyBack() {
@@ -453,11 +468,18 @@ private struct PhotoDocumentArea: View {
                     }
                 }
             }
+            Button { session.exportToPDF(document) } label: {
+                Label("Export to PDF", systemImage: "doc.richtext")
+            }
+            .help("Open this image as a new PDF in the PDF tab")
+            .fixedSize()
+            .padding(.horizontal, 6)
             if document.onApply != nil {
                 Button("Update in DagoDesk") { session.applyBack() }
                     .buttonStyle(.borderedProminent)
                     .help("Put the edited image back where it came from")
-                    .padding(.horizontal, 6)
+                    .fixedSize()
+                    .padding(.trailing, 6)
             }
         }
         .frame(height: 28)

@@ -216,7 +216,26 @@ enum PhotoImageIO {
         return out
     }
 
+    /// One PDF page the size of the image, at one point per pixel.
+    static func pdfData(_ raster: PhotoRaster) -> Data? {
+        let opaque = raster.flattened(onto: .white)
+        guard let jpeg = encode(opaque, type: .jpeg, quality: 0.92),
+              let provider = CGDataProvider(data: jpeg as CFData),
+              let image = CGImage(jpegDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return nil }
+        let out = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
+        guard let consumer = CGDataConsumer(data: out as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
+        context.beginPDFPage(nil)
+        context.draw(image, in: box)
+        context.endPDFPage()
+        context.closePDF()
+        return out.length > 0 ? out as Data : nil
+    }
+
     static func encode(_ raster: PhotoRaster, type: UTType, quality: Double = 0.9) -> Data? {
+        if type == .pdf { return pdfData(raster) }
         let source = type == .jpeg || type == .bmp ? raster.flattened(onto: .white) : raster
         guard let image = cgImage(source) else { return nil }
         let out = NSMutableData()

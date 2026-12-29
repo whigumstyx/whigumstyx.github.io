@@ -1561,6 +1561,31 @@ final class PDFTabStore: ObservableObject {
         selectedID = tab.id
     }
 
+    /// Starts a new unsaved PDF tab and leaves every open PDF as it is.
+    func openNewDocument(_ data: Data, named name: String) -> Bool {
+        active.prepareForClose()
+        active.restoreLastDocumentIfNeeded()
+        let base = (name as NSString).deletingPathExtension
+        let taken = Set(tabs.map { $0.session.fileName.lowercased() })
+        var title = base + ".pdf"
+        var number = 2
+        while taken.contains(title.lowercased()) {
+            title = "\(base) \(number).pdf"
+            number += 1
+        }
+        if active.document == nil {
+            guard active.loadNewDocument(data, named: title) else { return false }
+            objectWillChange.send()
+            return true
+        }
+        let session = PDFViewerSession()
+        guard session.loadNewDocument(data, named: title) else { return false }
+        let tab = PDFTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+        return true
+    }
+
     func open(url: URL) {
         active.prepareForClose()
         if let existing = tabs.first(where: { $0.session.fileURL?.standardizedFileURL == url.standardizedFileURL }) {

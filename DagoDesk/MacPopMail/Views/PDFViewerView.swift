@@ -823,6 +823,14 @@ enum PDFOpening {
         return true
     }
 
+    /// Opens in-memory pages as a new unsaved PDF in its own document tab and shows the PDF workspace.
+    @discardableResult
+    static func openNewDocument(_ data: Data, named name: String) -> Bool {
+        guard PDFTabStore.shared.openNewDocument(data, named: name) else { return false }
+        NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
+        return true
+    }
+
     private static func reveal(_ url: URL) {
         PDFTabStore.shared.open(url: url)
         NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
@@ -973,6 +981,27 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         resetMagnification()
         setStatus("New PDF.", error: false)
         refreshPageIndex()
+    }
+
+    /// Fills this empty session with unsaved pages that have no file yet.
+    func loadNewDocument(_ data: Data, named name: String) -> Bool {
+        guard document == nil, let loaded = PDFDocument(data: data), loaded.pageCount > 0 else { return false }
+        document = loaded
+        fileURL = nil
+        fileName = name.lowercased().hasSuffix(".pdf") ? name : name + ".pdf"
+        pageCount = loaded.pageCount
+        pageIndex = 0
+        pageRevision += 1
+        thumbnailCache.removeAll()
+        resetFormValues()
+        tool = .select
+        pdfView?.document = loaded
+        resetMagnification()
+        refreshPageIndex()
+        editorWasShown = true
+        isDirty = true
+        setStatus("New PDF. Save it to keep it.", error: false)
+        return true
     }
 
     func restoreLastDocumentIfNeeded() {

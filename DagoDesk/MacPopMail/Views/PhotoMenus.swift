@@ -154,7 +154,8 @@ enum PhotoCommands {
             .divider,
             doc("Save", "⌘S") { PhotoSession.shared.save($0) },
             doc("Save As…") { PhotoSession.shared.saveAs($0) },
-            doc("Export As…", "⇧⌘S") { $0.present(.export) }
+            doc("Export As…", "⇧⌘S") { $0.present(.export) },
+            doc("Export to PDF") { PhotoSession.shared.exportToPDF($0) }
         ]
         if session.current?.onApply != nil {
             items.append(doc("Update in DagoDesk") { _ in PhotoSession.shared.applyBack() })
@@ -531,6 +532,9 @@ private struct PhotoExportForm: View {
             .pickerStyle(.segmented)
             if session.exportFormat == .jpeg {
                 PhotoSlider(title: "Quality", value: $session.exportQuality, range: 0.1...1, scale: 100, suffix: "%")
+            }
+            if session.exportFormat == .pdf {
+                Button("Send to PDF Tab") { PhotoSession.shared.exportToPDF(document) }
             }
             PhotoDialogButtons(confirm: "Export…", onCancel: { document.closeDialog() }) {
                 PhotoSession.shared.export(document)
