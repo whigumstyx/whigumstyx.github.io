@@ -646,6 +646,7 @@ struct ContentView: View {
             websiteWorkspaceLayers
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .messagesCalendarDropShield(isEnabled: !isShowingBuiltin(.calendar) && !isShowingBuiltin(.documents))
         .zIndex(0)
     }
 

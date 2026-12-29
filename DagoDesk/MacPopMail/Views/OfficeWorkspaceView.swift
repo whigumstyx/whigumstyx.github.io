@@ -450,6 +450,8 @@ extension OfficeWorkspaceView {
     }
 
     private func openDropped(_ providers: [NSItemProvider]) -> Bool {
+        // A hidden Documents workspace must not take drops meant for the workspace on screen.
+        guard isWorkspaceVisible else { return false }
         let dragging = NSPasteboard(name: .drag)
         if MessagesImageExport.isDragging, MessagesCalendarDrop.isCalendarDrag(dragging) {
             return MessagesCalendarDrop.saveToDocuments(dragging)

@@ -254,6 +254,7 @@ struct MailMessagesDropCatcher: NSViewRepresentable {
     var types: [NSPasteboard.PasteboardType]
     var onTargeted: (Bool) -> Void
     var onDrop: (NSPasteboard) -> Bool
+    var refuses = false
 
     func makeNSView(context: Context) -> MailMessagesDropView {
         let view = MailMessagesDropView()
@@ -266,10 +267,12 @@ struct MailMessagesDropCatcher: NSViewRepresentable {
         view.accepts = accepts
         view.onTargeted = onTargeted
         view.onDrop = onDrop
+        view.refuses = refuses
     }
 }
 
 final class MailMessagesDropView: NSView {
+    var refuses = false
     var accepts: ((NSPasteboard) -> Bool)?
     var onTargeted: ((Bool) -> Void)?
     var onDrop: ((NSPasteboard) -> Bool)?
@@ -296,13 +299,13 @@ final class MailMessagesDropView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let accepted = canDrop(sender.draggingPasteboard)
+        let accepted = !refuses && canDrop(sender.draggingPasteboard)
         onTargeted?(accepted)
         return accepted ? .copy : []
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        canDrop(sender.draggingPasteboard) ? .copy : []
+        !refuses && canDrop(sender.draggingPasteboard) ? .copy : []
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -315,7 +318,7 @@ final class MailMessagesDropView: NSView {
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        canDrop(sender.draggingPasteboard)
+        !refuses && canDrop(sender.draggingPasteboard)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {

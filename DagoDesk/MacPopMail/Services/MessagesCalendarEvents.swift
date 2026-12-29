@@ -328,7 +328,10 @@ enum MessagesCalendarEvents {
             ("yyyy-MM-dd HH:mm", false, false),
             ("yyyy-MM-dd", true, false)
         ]
+        let endsInZ = text.hasSuffix("Z")
         for (format, allDay, isUTC) in formats {
+            // DateFormatter accepts the UTC patterns without their trailing Z.
+            if isUTC, !endsInZ { continue }
             formatter.dateFormat = format
             formatter.timeZone = isUTC ? utc : (allDay ? .current : zone)
             if let date = formatter.date(from: text) { return (date, allDay) }

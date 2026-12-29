@@ -267,7 +267,31 @@ private struct MessagesCalendarDropTarget: ViewModifier {
     }
 }
 
+/// Refuses Messages calendar events dropped where no calendar target is shown,
+/// so hidden workspaces underneath cannot take them.
+private struct MessagesCalendarDropShield: ViewModifier {
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isEnabled {
+                MailMessagesDropCatcher(
+                    accepts: MessagesCalendarDrop.isCalendarDrag,
+                    types: [MessagesCalendarDrop.markerType],
+                    onTargeted: { _ in },
+                    onDrop: { _ in false },
+                    refuses: true
+                )
+            }
+        }
+    }
+}
+
 extension View {
+    func messagesCalendarDropShield(isEnabled: Bool) -> some View {
+        modifier(MessagesCalendarDropShield(isEnabled: isEnabled))
+    }
+
     /// Takes a calendar event dragged out of Messages.
     func messagesCalendarDrop(
         isEnabled: Bool = true,

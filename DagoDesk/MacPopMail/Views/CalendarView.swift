@@ -169,6 +169,8 @@ struct CalendarView: View {
     }
 
     private func importDroppedCalendarProviders(_ providers: [NSItemProvider]) -> Bool {
+        // A hidden Calendar workspace must not take drops meant for the workspace on screen.
+        guard isWorkspaceVisible else { return false }
         var handled = false
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
