@@ -589,7 +589,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             if let pendingText {
                 textView.textStorage?.setAttributedString(pendingText)
                 self.pendingText = nil
-            } else if textView.string.isEmpty {
+            } else if reattached, textView.string.isEmpty {
                 textView.font = NSFont.systemFont(ofSize: 14)
                 textView.textColor = .black
                 textView.typingAttributes[.foregroundColor] = NSColor.black
@@ -742,7 +742,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
                 body = trimmed
             }
             applying = true
-            let restored = restoreExtras(record, into: body)
+            let restored = WordListLayout.restoringStyles(in: restoreExtras(record, into: body))
             if record == nil { extras.bands = WordExport.readBands(at: url) }
             if !extras.bands.isEmpty {
                 DispatchQueue.main.async { [weak self] in
@@ -1380,7 +1380,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             var data: Data
             if ext == "md" || ext == "markdown" || type == .html {
                 data = type == .html
-                    ? WordExport.html(storage, title: documentTitle, bands: bands, images: placedImages)
+                    ? WordExport.html(storage, title: documentTitle, bands: bands, images: placedImages, file: url.lastPathComponent)
                     : Data(WordExport.markdown(storage).utf8)
                 if !extrasData.isEmpty || Self.hasFormatting(storage) {
                     extrasData.richText = try storage.data(from: full, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
@@ -1390,7 +1390,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
                 if type == .plain { attributes[.characterEncoding] = String.Encoding.utf8.rawValue }
                 data = try storage.data(from: full, documentAttributes: attributes)
             }
-            if type == .officeOpenXML { data = WordExport.addingBands(bands, toDocx: data) }
+            if type == .officeOpenXML { data = WordExport.addingBands(bands, toDocx: WordExport.fixingHangingIndents(inDocx: data)) }
             if type == .openDocument { data = WordExport.addingBands(bands, toODT: data) }
             let record = type == .rtf ? WordExtrasStore.trimmedForRTF(extrasData) : extrasData
             if type == .rtf {
@@ -1561,14 +1561,20 @@ private final class WordBodyTextView: NSTextView {
     weak var wordSession: WordProcessorSession?
     let canvas = WordDrawingCanvas()
     let chrome = WordPageChrome()
+    private var selectionBeforeBandClick: NSRange?
 
     override func mouseDown(with event: NSEvent) {
         guard let session = wordSession else { super.mouseDown(with: event); return }
         let clicked = convert(event.locationInWindow, from: nil)
         if event.clickCount == 2, let footer = chrome.area(at: clicked) {
+            if let kept = selectionBeforeBandClick, NSMaxRange(kept) <= (string as NSString).length {
+                setSelectedRange(kept)
+            }
+            selectionBeforeBandClick = nil
             chrome.beginEditing(footer: footer)
             return
         }
+        selectionBeforeBandClick = event.clickCount == 1 && chrome.area(at: clicked) != nil ? selectedRange() : nil
         chrome.endEditing(refocus: false)
         session.selectedImageID = nil
         session.deselectDrawing()
@@ -1612,7 +1618,10 @@ private final class WordBodyTextView: NSTextView {
         setSelectedRange(NSRange(location: min(range.location, (string as NSString).length), length: 0))
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
+    override func setFrameSize(_ requested: NSSize) {
+        // The scroll view resets minSize when it resizes, so keep the page height here.
+        let page = WordPageGeometry.minimumHeight(width: requested.width)
+        let newSize = NSSize(width: requested.width, height: max(requested.height, page, chrome.minimumHeight))
         let changed = newSize != frame.size
         super.setFrameSize(newSize)
         canvas.frame = NSRect(origin: .zero, size: newSize)

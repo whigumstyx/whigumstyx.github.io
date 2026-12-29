@@ -98,6 +98,9 @@ final class WordPageChrome: NSObject, NSTextViewDelegate {
     private var editorBar: NSView?
     private(set) var editingFooter = false
     private var origin = WordPageBands()
+    /// The band as the editor encodes it before any change.
+    private var unchanged: Data?
+    var minimumHeight: CGFloat = 0
     private let undo = UndoManager()
     private var hover: Bool?
 
@@ -209,6 +212,7 @@ final class WordPageChrome: NSObject, NSTextViewDelegate {
         let defaults: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black, .paragraphStyle: style]
         let saved = WordPageBands.decode(footer ? origin.footer : origin.header)
         text.textStorage?.setAttributedString(saved)
+        unchanged = WordPageBands.encode(text.attributedString())
         text.typingAttributes = saved.length > 0 ? saved.attributes(at: saved.length - 1, effectiveRange: nil) : defaults
         text.setAccessibilityLabel(footer ? "Footer" : "Header")
         text.delegate = self
@@ -255,7 +259,8 @@ final class WordPageChrome: NSObject, NSTextViewDelegate {
 
     func store() {
         guard let editor, let session else { return }
-        let data = WordPageBands.encode(editor.attributedString())
+        var data = WordPageBands.encode(editor.attributedString())
+        if data == unchanged { data = editingFooter ? origin.footer : origin.header }
         var bands = session.extras.bands
         if editingFooter { bands.footer = data } else { bands.header = data }
         if bands != session.extras.bands {
@@ -388,6 +393,7 @@ struct WordFormatState: Equatable {
     var script = 0
     var alignment: NSTextAlignment = .natural
     var list: String?
+    var outline = false
 }
 
 extension WordProcessorSession {
@@ -411,7 +417,8 @@ extension WordProcessorSession {
         next.alignment = style?.alignment ?? .natural
         if view === textView, let line = listLineAtCaret() {
             if let mark = line.mark {
-                next.list = outline(mark.id).isBullet ? "bullets" : "numbers"
+                next.outline = !outline(mark.id).isBullet
+                next.list = next.outline ? "numbers" : "bullets"
             } else if let typed = line.typed {
                 next.list = typed.style == .bullet ? "bullets" : "numbers"
             }
@@ -440,7 +447,7 @@ struct WordFormatToggle: View {
         case "justify": align("text.justify", "Justify", .justified)
         case "bullets": WordIconButton(image: "list.bullet", help: "Bulleted list", active: state.list == "bullets") { session.toggleList(ordered: false) }
         case "numbers": WordIconButton(image: "list.number", help: "Numbered list", active: state.list == "numbers") { session.toggleList(ordered: true) }
-        case "outline": WordIconButton(image: "list.bullet.indent", help: "Multilevel list", active: session.currentOutline != nil) { session.present(.outline) }
+        case "outline": WordIconButton(image: "list.bullet.indent", help: "Multilevel list", active: state.outline) { session.present(.outline) }
         default: EmptyView()
         }
     }

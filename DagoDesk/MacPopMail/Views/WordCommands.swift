@@ -906,7 +906,16 @@ extension WordProcessorSession {
         extras.pendingTypingRange = nil
         extras.pendingInsertion = nil
         extras.pendingBody = false
+        extras.pendingListRemoval = nil
         if extras.bypassTracking { return true }
+        if range.length > 0, !extras.outlines.isEmpty, !extras.recordChanges, NSMaxRange(range) <= storage.length {
+            let ns = storage.string as NSString
+            let paragraph = ns.paragraphRange(for: NSRange(location: range.location, length: 0))
+            let start = paragraph.location == range.location ? range.location : NSMaxRange(paragraph)
+            if start < NSMaxRange(range), WordMark.value(WordMark.list, at: start, in: storage) != nil {
+                extras.pendingListRemoval = range.location
+            }
+        }
 
         var inside: [NSAttributedString.Key: String] = [:]
         for key in WordMark.extending {
@@ -1093,6 +1102,10 @@ extension WordProcessorSession {
             }
             sanitizeTypingAttributes()
         }
+        if let at = extras.pendingListRemoval {
+            extras.pendingListRemoval = nil
+            clearOrphanedListStyle(at: at)
+        }
         refreshDecorations()
         scheduleMaintenance()
         scheduleListUpdate()
@@ -1251,7 +1264,10 @@ extension WordProcessorSession {
         let visible = textView.enclosingScrollView?.contentSize.height ?? 0
         let page = WordPageGeometry.minimumHeight(width: textView.bounds.width)
         let wanted = max(visible, page, bottom > 0 ? bottom + WordPageGeometry.bandHeight + 24 : 0)
-        if abs(textView.minSize.height - wanted) > 0.5 {
+        let chrome = extras.pageChrome
+        let floorChanged = chrome.map { abs($0.minimumHeight - wanted) > 0.5 } ?? false
+        chrome?.minimumHeight = wanted
+        if floorChanged || abs(textView.minSize.height - wanted) > 0.5 || textView.frame.height < wanted - 0.5 {
             textView.minSize = NSSize(width: textView.minSize.width, height: wanted)
             textView.sizeToFit()
         }

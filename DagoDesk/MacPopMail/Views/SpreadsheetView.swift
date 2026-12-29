@@ -2848,12 +2848,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
             if let pages = saved.sheets, !pages.isEmpty {
                 installSavedPages(pages, active: saved.activeSheet ?? 0)
             } else {
-                if data.starts(with: SheetXLS.signature) {
-            guard let sheets = SheetXLS.sheets(from: data), !sheets.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-            installLoadedSheets(sheets)
-            return false
-        }
-        resetSheets()
+                resetSheets()
                 values = saved.values ?? [:]
                 styles = saved.styles ?? [:]
                 rowCount = max(saved.rowCount ?? 40, 1)
@@ -2868,6 +2863,11 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         }
         placedImages = []
         notes = [:]
+        if data.starts(with: SheetXLS.signature) {
+            guard let sheets = SheetXLS.sheets(from: data), !sheets.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            installLoadedSheets(sheets)
+            return false
+        }
         if ["xlsx", "xlsm", "xltx", "xltm"].contains(ext) || data.starts(with: [0x50, 0x4B]) && ext == "xls" {
             guard let sheets = OfficeSpreadsheetXLSX.namedSheets(from: data), !sheets.isEmpty else {
                 throw CocoaError(.fileReadCorruptFile)

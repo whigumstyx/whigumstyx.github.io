@@ -399,6 +399,29 @@ enum WordListLayout {
         return style
     }
 
+    /// Puts back the hanging indent and tab stop that some file formats lose.
+    static func restoringStyles(in text: NSAttributedString) -> NSAttributedString {
+        let spans = WordMark.spans(WordMark.list, in: text)
+        guard !spans.isEmpty else { return text }
+        let result = NSMutableAttributedString(attributedString: text)
+        let ns = text.string as NSString
+        for span in spans {
+            let paragraph = ns.paragraphRange(for: NSRange(location: span.range.location, length: 0))
+            guard paragraph.location == span.range.location, let (mark, length) = mark(at: paragraph, in: text) else { continue }
+            let marker = ns.substring(with: NSRange(location: paragraph.location, length: length)).replacingOccurrences(of: "\t", with: "")
+            let font = (text.attribute(.font, at: paragraph.location, effectiveRange: nil) as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+            let width = (marker as NSString).size(withAttributes: [.font: font]).width
+            let existing = text.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle
+            result.addAttribute(.paragraphStyle, value: style(from: existing, level: mark.level, markerWidth: width), range: paragraph)
+        }
+        return result
+    }
+
+    static func isListStyle(_ style: NSParagraphStyle?) -> Bool {
+        guard let style, style.defaultTabInterval == step, style.tabStops.count == 1 else { return false }
+        return style.headIndent > style.firstLineHeadIndent && abs(style.tabStops[0].location - style.headIndent) < 0.5
+    }
+
     static func inTable(_ paragraph: NSRange, _ text: NSAttributedString) -> Bool {
         guard paragraph.length > 0, let style = text.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle else { return false }
         return !style.textBlocks.isEmpty
@@ -563,6 +586,28 @@ extension WordProcessorSession {
         applyList(WordOutline.simple(bullet: !ordered))
     }
 
+    /// Drops the hanging indent left behind when a list marker was deleted.
+    func clearOrphanedListStyle(at location: Int) {
+        guard let textView, let storage = textView.textStorage else { return }
+        let undo = textView.undoManager
+        if undo?.isUndoing == true || undo?.isRedoing == true { return }
+        let ns = storage.string as NSString
+        let paragraph = ns.paragraphRange(for: NSRange(location: min(max(0, location), ns.length), length: 0))
+        guard WordListLayout.mark(at: paragraph, in: storage) == nil else { return }
+        var typing = textView.typingAttributes
+        if paragraph.length > 0, let style = storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle,
+           WordListLayout.isListStyle(style) {
+            let name = undo?.undoActionName ?? ""
+            mark(paragraph, name: name.isEmpty ? "Typing" : name) {
+                $0.addAttribute(.paragraphStyle, value: WordListLayout.plain(from: style), range: paragraph)
+            }
+        }
+        if let style = typing[.paragraphStyle] as? NSParagraphStyle, WordListLayout.isListStyle(style) {
+            typing[.paragraphStyle] = WordListLayout.plain(from: style)
+        }
+        textView.typingAttributes = typing
+    }
+
     func scheduleListUpdate() {
         guard let textView, !extras.bypassTracking, !extras.listUpdateScheduled, !textView.hasMarkedText() else { return }
         let undo = textView.undoManager
@@ -680,6 +725,11 @@ extension WordProcessorSession {
             }
             return true
         }
+        let movable = lines.contains { line in
+            guard let level = line.mark?.level else { return false }
+            return min(max(level + delta, 0), WordOutline.levelCount - 1) != level
+        }
+        guard movable else { return true }
         groupEdits("List Level") { shiftLevels(delta) }
         return true
     }

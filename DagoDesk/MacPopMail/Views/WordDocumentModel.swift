@@ -407,6 +407,7 @@ final class WordExtras: ObservableObject {
     var lastOutline: WordOutline?
     var pageCount = 1
     var listUpdateScheduled = false
+    var pendingListRemoval: Int?
     weak var pageChrome: WordPageChrome?
 
     weak var canvas: WordDrawingCanvas?
@@ -445,6 +446,7 @@ final class WordExtras: ObservableObject {
         changeCount = 0
         pendingInsertion = nil
         pendingTypingRange = nil
+        pendingListRemoval = nil
         pendingInside = [:]
     }
 

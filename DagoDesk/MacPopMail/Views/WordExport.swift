@@ -339,10 +339,13 @@ enum WordExport {
         return rep.representation(using: .png, properties: [:])
     }
 
-    static func html(_ source: NSAttributedString, title: String, bands: WordPageBands, images: [PlacedImageItem]) -> Data {
+    static func html(_ source: NSAttributedString, title: String, bands: WordPageBands, images: [PlacedImageItem], file: String = "") -> Data {
+        func band(_ data: Data?) -> String {
+            htmlBody(WordPageBands.filled(WordPageBands.decode(data), page: 1, pages: 1, title: title, file: file.isEmpty ? title : file))
+        }
         var body = ""
         if bands.header != nil {
-            body += "<header style=\"border-bottom:1px solid #ccc;margin-bottom:1em\">" + htmlBody(WordPageBands.decode(bands.header)) + "</header>\n"
+            body += "<header style=\"border-bottom:1px solid #ccc;margin-bottom:1em\">" + band(bands.header) + "</header>\n"
         }
         body += "<main>\n" + htmlBody(source)
         for item in images {
@@ -351,7 +354,7 @@ enum WordExport {
         }
         body += "</main>\n"
         if bands.footer != nil {
-            body += "<footer style=\"border-top:1px solid #ccc;margin-top:1em\">" + htmlBody(WordPageBands.decode(bands.footer)) + "</footer>\n"
+            body += "<footer style=\"border-top:1px solid #ccc;margin-top:1em\">" + band(bands.footer) + "</footer>\n"
         }
         let page = """
         <!DOCTYPE html>
@@ -497,6 +500,15 @@ enum WordExport {
         if let i = files.firstIndex(where: { $0.0 == name }) { files[i].1 = Data(xml.utf8) } else { files.append((name, Data(xml.utf8))) }
     }
 
+    /// Cocoa writes hanging indents as a negative first line, which Word readers ignore.
+    static func fixingHangingIndents(inDocx data: Data) -> Data {
+        rewrite(data) { files in
+            guard let document = text(files, "word/document.xml"), document.contains("w:first-line=\"-") else { return false }
+            put(&files, "word/document.xml", document.replacingOccurrences(of: "w:first-line=\"-", with: "w:hanging=\""))
+            return true
+        }
+    }
+
     static func addingBands(_ bands: WordPageBands, toDocx data: Data) -> Data {
         guard !bands.isEmpty else { return data }
         return rewrite(data) { files in
@@ -540,7 +552,7 @@ enum WordExport {
         }
     }
 
-    private static func odfParagraphs(_ text: NSAttributedString) -> String {
+    private static func odfParagraphs(_ text: NSAttributedString, styles: inout [String]) -> String {
         var out = ""
         for paragraph in paragraphs(text) {
             var style = "DagoBandLeft"
@@ -550,12 +562,24 @@ enum WordExport {
             default: break
             }
             out += "<text:p text:style-name=\"\(style)\">"
-            for (piece, isToken) in splitTokens(paragraph.text) {
-                if isToken {
-                    out += piece == "{page}" ? "<text:page-number text:select-page=\"current\">1</text:page-number>" : "<text:page-count>1</text:page-count>"
-                } else {
-                    out += OfficeXML.escape(piece).replacingOccurrences(of: "\t", with: "<text:tab/>")
+            for run in paragraph.runs where !run.text.isEmpty {
+                var props = " fo:font-size=\"\(run.font.pointSize)pt\""
+                if run.bold { props += " fo:font-weight=\"bold\"" }
+                if run.italic { props += " fo:font-style=\"italic\"" }
+                if run.underline { props += " style:text-underline-style=\"solid\" style:text-underline-width=\"auto\" style:text-underline-color=\"font-color\"" }
+                if run.strike { props += " style:text-line-through-style=\"solid\"" }
+                if let color = run.color { props += " fo:color=\"#\(OfficeXML.hex(color))\"" }
+                let name = "DagoBandRun\(styles.count + 1)"
+                styles.append("<style:style style:name=\"\(name)\" style:family=\"text\"><style:text-properties\(props)/></style:style>")
+                out += "<text:span text:style-name=\"\(name)\">"
+                for (piece, isToken) in splitTokens(run.text) {
+                    if isToken {
+                        out += piece == "{page}" ? "<text:page-number text:select-page=\"current\">1</text:page-number>" : "<text:page-count>1</text:page-count>"
+                    } else {
+                        out += OfficeXML.escape(piece).replacingOccurrences(of: "\t", with: "<text:tab/>")
+                    }
                 }
+                out += "</text:span>"
             }
             out += "</text:p>"
         }
@@ -566,11 +590,12 @@ enum WordExport {
         guard !bands.isEmpty else { return data }
         return rewrite(data) { files in
             var header = ""
-            if let h = bands.header { header += "<style:header>\(odfParagraphs(WordPageBands.decode(h)))</style:header>" }
-            if let f = bands.footer { header += "<style:footer>\(odfParagraphs(WordPageBands.decode(f)))</style:footer>" }
+            var runStyles: [String] = []
+            if let h = bands.header { header += "<style:header>\(odfParagraphs(WordPageBands.decode(h), styles: &runStyles))</style:header>" }
+            if let f = bands.footer { header += "<style:footer>\(odfParagraphs(WordPageBands.decode(f), styles: &runStyles))</style:footer>" }
             let bandStyles = [("DagoBandLeft", "start"), ("DagoBandCenter", "center"), ("DagoBandRight", "end")].map {
                 "<style:style style:name=\"\($0.0)\" style:family=\"paragraph\"><style:paragraph-properties fo:text-align=\"\($0.1)\"/><style:text-properties fo:font-size=\"11pt\"/></style:style>"
-            }.joined()
+            }.joined() + runStyles.joined()
             let layout = "<style:page-layout style:name=\"DagoPage\"><style:page-layout-properties fo:page-width=\"8.5in\" fo:page-height=\"11in\" fo:margin-top=\"0.5in\" fo:margin-bottom=\"0.5in\" fo:margin-left=\"0.75in\" fo:margin-right=\"0.75in\"/><style:header-style><style:header-footer-properties fo:min-height=\"0.3in\" fo:margin-bottom=\"0.1in\"/></style:header-style><style:footer-style><style:header-footer-properties fo:min-height=\"0.3in\" fo:margin-top=\"0.1in\"/></style:footer-style></style:page-layout>"
             let master = "<office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"DagoPage\">\(header)</style:master-page></office:master-styles>"
 
@@ -721,8 +746,10 @@ enum WordExport {
         guard ["docx", "odt"].contains(ext), let data = try? Data(contentsOf: url) else { return bands }
         let entries = OfficeSpreadsheetXLSX.packageEntries(in: data)
         if ext == "docx" {
-            for entry in entries where entry.name.hasPrefix("word/header") || entry.name.hasPrefix("word/footer") {
-                guard let xml = String(data: entry.data, encoding: .utf8) else { continue }
+            for entry in entries where entry.name.hasPrefix("word/") && entry.name.hasSuffix(".xml") {
+                let part = entry.name.hasPrefix("word/dago") ? "word/" + entry.name.dropFirst(9) : entry.name
+                guard part.hasPrefix("word/header") || part.hasPrefix("word/footer"),
+                      let xml = String(data: entry.data, encoding: .utf8) else { continue }
                 let text = xml.components(separatedBy: "</w:p>").map { part -> String in
                     var line = ""
                     var search = part.startIndex
@@ -736,8 +763,8 @@ enum WordExport {
                     return line
                 }.filter { !$0.isEmpty }.joined(separator: "\n")
                 let align: NSTextAlignment = xml.contains("w:val=\"center\"") ? .center : (xml.contains("w:val=\"right\"") ? .right : .left)
-                if entry.name.hasPrefix("word/header"), bands.header == nil { bands.header = WordPageBands.plain(text, alignment: align) }
-                if entry.name.hasPrefix("word/footer"), bands.footer == nil { bands.footer = WordPageBands.plain(text, alignment: align) }
+                if part.hasPrefix("word/header"), bands.header == nil { bands.header = WordPageBands.plain(text, alignment: align) }
+                if part.hasPrefix("word/footer"), bands.footer == nil { bands.footer = WordPageBands.plain(text, alignment: align) }
             }
         } else if let styles = entries.first(where: { $0.name == "styles.xml" }).flatMap({ String(data: $0.data, encoding: .utf8) }) {
             func section(_ tag: String) -> Data? {
