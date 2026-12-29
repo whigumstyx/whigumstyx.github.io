@@ -475,12 +475,15 @@ extension WordProcessorSession {
     }
 
     /// Turns the selected paragraphs into a managed list, or restyles the list they are in.
-    func applyList(_ definition: WordOutline) {
+    func applyList(_ definition: WordOutline, onlyListLines: Bool = false) {
         guard let textView, let storage = textView.textStorage else { return }
         var definition = definition
         let selection = textView.selectedRange()
         let ns = storage.string as NSString
-        let paragraphs = WordListLayout.paragraphs(in: selection, of: ns).filter { !WordListLayout.inTable($0, storage) }
+        let selected = WordListLayout.paragraphs(in: selection, of: ns)
+        let paragraphs = selected.filter {
+            !WordListLayout.inTable($0, storage) && (!onlyListLines || WordListLayout.line(at: $0, in: storage) != nil)
+        }
         guard !paragraphs.isEmpty else { return }
 
         let existing = paragraphs.compactMap { WordListLayout.mark(at: $0, in: storage)?.0 }
@@ -497,6 +500,7 @@ extension WordProcessorSession {
         extras.outlines[definition.id] = definition
 
         var caret = selection.location
+        let before = storage.length
         groupEdits(definition.isBullet ? "Bulleted List" : "Numbered List") {
             for paragraph in paragraphs.reversed() {
                 let line = WordListLayout.line(at: paragraph, in: storage)
@@ -524,6 +528,9 @@ extension WordProcessorSession {
                 target = max(probe, paragraph.location + length)
             }
             placeCaret(target)
+        } else if onlyListLines, let first = selected.first, let last = selected.last {
+            let end = min(storage.length, NSMaxRange(last) + storage.length - before)
+            textView.setSelectedRange(NSRange(location: first.location, length: max(0, end - first.location)))
         } else {
             let start = paragraphs[0].location
             let ns = storage.string as NSString
@@ -720,7 +727,7 @@ extension WordProcessorSession {
                                           count: WordOutline.levelCount)
             }
             groupEdits("List Level") {
-                applyList(definition)
+                applyList(definition, onlyListLines: true)
                 if delta > 0 { shiftLevels(1) }
             }
             return true

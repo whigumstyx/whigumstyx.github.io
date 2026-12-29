@@ -275,13 +275,14 @@ extension WordProcessorSession {
         }
         let base = (range.length > 0 ? storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont : nil)
             ?? (textView.typingAttributes[.font] as? NSFont) ?? NSFont.systemFont(ofSize: size)
-        let manager = NSFontManager.shared
-        var font = manager.convert(base, toSize: size)
-        font = name == "Body" ? manager.convert(font, toNotHaveTrait: .boldFontMask) : manager.convert(font, toHaveTrait: .boldFontMask)
+        let styled: (NSFont) -> NSFont = { font in
+            WordRunFormat.font(WordRunFormat.font(font, size: size), trait: .boldFontMask, on: name != "Body")
+        }
+        let font = styled(base)
         fontSize = size
         if range.length > 0 {
             mark(range, name: "Paragraph Style") { storage in
-                storage.addAttribute(.font, value: font, range: range)
+                WordRunFormat.updateFonts(in: storage, range: range, fallback: base, styled)
                 if name == "Body" {
                     storage.removeAttribute(WordMark.heading, range: range)
                 } else {

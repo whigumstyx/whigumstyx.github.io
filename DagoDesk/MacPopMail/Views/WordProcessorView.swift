@@ -279,7 +279,7 @@ struct WordProcessorView: View {
     private func wordFormatButton(_ id: String) -> some View {
         switch id {
         case "style":
-            Picker("Style", selection: $session.styleName) {
+            Picker("Style", selection: formatChoice(\.styleName) { session.applyStyle($0) }) {
                 ForEach(WordProcessorSession.styleChoices, id: \.self) { name in
                     Text(name).tag(name)
                 }
@@ -287,10 +287,9 @@ struct WordProcessorView: View {
             .labelsHidden()
             .frame(width: 132)
             .controlSize(.large)
-            .onChange(of: session.styleName) { _, name in if isWorkspaceVisible { session.applyStyle(name) } }
             .help("Paragraph style")
         case "font":
-            Picker("Font", selection: $session.fontName) {
+            Picker("Font", selection: formatChoice(\.fontName) { session.applyFont($0) }) {
                 ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
                     Text(name).tag(name)
                 }
@@ -298,10 +297,9 @@ struct WordProcessorView: View {
             .labelsHidden()
             .frame(width: 152)
             .controlSize(.large)
-            .onChange(of: session.fontName) { _, name in if isWorkspaceVisible { session.applyFont(name) } }
             .help("Font")
         case "size":
-            Picker("Size", selection: $session.fontSize) {
+            Picker("Size", selection: formatChoice(\.fontSize) { session.applyFontSize($0) }) {
                 ForEach([9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36], id: \.self) { size in
                     Text("\(size) pt").tag(CGFloat(size))
                 }
@@ -309,7 +307,6 @@ struct WordProcessorView: View {
             .labelsHidden()
             .frame(width: 80)
             .controlSize(.large)
-            .onChange(of: session.fontSize) { _, size in if isWorkspaceVisible { session.applyFontSize(size) } }
             .help("Font size")
         case "bold", "italic", "underline", "strike", "superscript", "subscript":
             WordFormatToggle(id: id, session: session)
@@ -345,7 +342,7 @@ struct WordProcessorView: View {
         case "outdent": toolButton("decrease.indent", "Decrease indent") { session.changeIndent(-18) }
         case "indent": toolButton("increase.indent", "Increase indent") { session.changeIndent(18) }
         case "lineSpacing":
-            Picker("Line spacing", selection: $session.lineSpacing) {
+            Picker("Line spacing", selection: formatChoice(\.lineSpacing) { session.applyLineSpacing($0) }) {
                 Text("1.0").tag(1.0)
                 Text("1.15").tag(1.15)
                 Text("1.5").tag(1.5)
@@ -354,7 +351,6 @@ struct WordProcessorView: View {
             .labelsHidden()
             .frame(width: 72)
             .controlSize(.large)
-            .onChange(of: session.lineSpacing) { _, spacing in if isWorkspaceVisible { session.applyLineSpacing(spacing) } }
             .help("Line spacing")
         default: EmptyView()
         }
@@ -464,6 +460,21 @@ struct WordProcessorView: View {
         .buttonStyle(OfficeToolbarButtonStyle(active: active))
         .help(help)
         .accessibilityLabel(help)
+    }
+
+    /// Applies a picker choice only when the user makes it, so updating the shown value leaves the text alone.
+    private func formatChoice<Value: Equatable>(
+        _ keyPath: ReferenceWritableKeyPath<WordProcessorSession, Value>,
+        apply: @escaping (Value) -> Void
+    ) -> Binding<Value> {
+        Binding(
+            get: { session[keyPath: keyPath] },
+            set: { value in
+                guard isWorkspaceVisible, value != session[keyPath: keyPath] else { return }
+                session[keyPath: keyPath] = value
+                apply(value)
+            }
+        )
     }
 
     /// Applies a custom color only when the user picks one.
@@ -1037,17 +1048,29 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     func applyStyle(_ name: String) {
         guard !applying else { return }
         styleHeading(name)
+        refreshFormatState()
     }
 
     func changeIndent(_ delta: CGFloat) {
-        if formatView === textView, changeListLevel(delta > 0 ? 1 : -1) {
-            refreshFormatState()
-            return
-        }
-        updateParagraph { style in
+        let shift: (NSMutableParagraphStyle) -> Void = { style in
             style.headIndent = max(0, style.headIndent + delta)
             style.firstLineHeadIndent = max(0, style.firstLineHeadIndent + delta)
         }
+        if let textView, formatView === textView, let storage = textView.textStorage {
+            // List items change level, and any plain paragraphs selected with them keep their own indent.
+            let paragraphs = WordListLayout.paragraphs(in: textView.selectedRange(), of: storage.string as NSString)
+            let plain = paragraphs.filter { WordListLayout.inTable($0, storage) || WordListLayout.line(at: $0, in: storage) == nil }
+            if plain.count < paragraphs.count {
+                for paragraph in plain where paragraph.length > 0 {
+                    WordRunFormat.updateParagraphStyle(in: storage, range: paragraph, shift)
+                }
+                if !plain.isEmpty { isDirty = true }
+                changeListLevel(delta > 0 ? 1 : -1)
+                refreshFormatState()
+                return
+            }
+        }
+        updateParagraph(shift)
     }
 
     func applyLineSpacing(_ multiple: Double) {
@@ -1194,38 +1217,16 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func applyFont(_ name: String) {
-        guard let textView = formatView else { return }
-        defer { formatChanged(textView) }
-        let size = currentFont()?.pointSize ?? fontSize
-        let font: NSFont
-        if name == "System" {
-            font = NSFont.systemFont(ofSize: size)
-        } else if name == "System Rounded" {
-            font = NSFont.systemFont(ofSize: size)
-        } else {
-            font = NSFont(name: name, size: size) ?? NSFont.systemFont(ofSize: size)
-        }
-        applyFont(font, in: textView)
+        updateFonts { WordRunFormat.font($0, family: name) }
     }
 
     func applyFontSize(_ size: CGFloat) {
-        guard let textView = formatView else { return }
-        defer { formatChanged(textView) }
-        let current = currentFont() ?? NSFont.systemFont(ofSize: size)
-        let resized = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
-        applyFont(resized, in: textView)
+        updateFonts { WordRunFormat.font($0, size: size) }
     }
 
     func toggleTrait(_ trait: NSFontTraitMask) {
-        guard let textView = formatView else { return }
-        defer { formatChanged(textView) }
-        let range = textView.selectedRange()
-        let font = currentFont() ?? NSFont.systemFont(ofSize: fontSize)
-        let manager = NSFontManager.shared
-        let next = manager.traits(of: font).contains(trait)
-            ? manager.convert(font, toNotHaveTrait: trait)
-            : manager.convert(font, toHaveTrait: trait)
-        applyFont(next, in: textView, range: range)
+        let on = !currentFontTraits().contains(trait)
+        updateFonts { WordRunFormat.font($0, trait: trait, on: on) }
     }
 
     func toggleUnderline() {
@@ -1269,18 +1270,35 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             isDirty = true
             return
         }
-        let current = textView.textStorage?.attribute(key, at: range.location, effectiveRange: nil) as? Int ?? 0
-        textView.textStorage?.addAttribute(key, value: current == 0 ? onValue : 0, range: range)
+        guard let storage = textView.textStorage, NSMaxRange(range) <= storage.length else { return }
+        let current = storage.attribute(key, at: range.location, effectiveRange: nil) as? Int ?? 0
+        if current != 0 {
+            storage.addAttribute(key, value: 0, range: range)
+        } else {
+            // Runs that already have their own line style keep it.
+            var runs: [NSRange] = []
+            storage.enumerateAttribute(key, in: range) { value, run, _ in
+                if (value as? Int ?? 0) == 0 { runs.append(run) }
+            }
+            storage.beginEditing()
+            for run in runs { storage.addAttribute(key, value: onValue, range: run) }
+            storage.endEditing()
+        }
         isDirty = true
     }
 
-    private func applyFont(_ font: NSFont, in textView: NSTextView, range: NSRange? = nil) {
-        let target = range ?? textView.selectedRange()
+    /// Changes each selected run's own font, leaving its other attributes alone.
+    private func updateFonts(_ change: (NSFont) -> NSFont) {
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
+        let target = textView.selectedRange()
+        let fallback = NSFont.systemFont(ofSize: fontSize)
         if target.length == 0 {
+            let font = change(currentFont() ?? fallback)
             textView.typingAttributes[.font] = font
             if (textView.textStorage?.length ?? 0) == 0 { textView.font = font }
-        } else {
-            textView.textStorage?.addAttribute(.font, value: font, range: target)
+        } else if let storage = textView.textStorage {
+            WordRunFormat.updateFonts(in: storage, range: target, fallback: fallback, change)
         }
         isDirty = true
     }
@@ -1315,14 +1333,28 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         } else {
             current = textView.typingAttributes[.superscript] as? Int ?? 0
         }
-        if current == direction {
-            textView.unscript(nil)
-        } else if direction > 0 {
-            if current < 0 { textView.unscript(nil) }
-            textView.superscript(nil)
-        } else {
-            if current > 0 { textView.unscript(nil) }
-            textView.subscript(nil)
+        let next = current == direction ? 0 : direction
+        if range.length == 0 {
+            if next == 0 {
+                textView.typingAttributes.removeValue(forKey: .superscript)
+            } else {
+                textView.typingAttributes[.superscript] = next
+            }
+        } else if let storage = textView.textStorage, NSMaxRange(range) <= storage.length {
+            // Footnote and endnote markers stay raised.
+            var runs: [NSRange] = []
+            storage.enumerateAttributes(in: range) { attributes, run, _ in
+                if attributes[WordMark.noteRef] == nil, attributes[WordMark.noteNumber] == nil { runs.append(run) }
+            }
+            storage.beginEditing()
+            for run in runs {
+                if next == 0 {
+                    storage.removeAttribute(.superscript, range: run)
+                } else {
+                    storage.addAttribute(.superscript, value: next, range: run)
+                }
+            }
+            storage.endEditing()
         }
         isDirty = true
     }
@@ -1346,10 +1378,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         } else if let storage = textView.textStorage {
             let ns = storage.string as NSString
             for paragraph in WordListLayout.paragraphs(in: range, of: ns) where paragraph.length > 0 {
-                let own = (storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
-                    ?? NSMutableParagraphStyle()
-                change(own)
-                storage.addAttribute(.paragraphStyle, value: own.copy(), range: paragraph)
+                WordRunFormat.updateParagraphStyle(in: storage, range: paragraph, change)
             }
             if textView.selectedRange().length == 0 { textView.typingAttributes[.paragraphStyle] = style }
         }
@@ -2008,5 +2037,65 @@ private struct WordTableOptionsSheet: View {
         }
         .padding(20)
         .frame(width: 280)
+    }
+}
+
+/// Formatting changes that adjust each run of text on its own.
+enum WordRunFormat {
+    static func updateFonts(in text: NSMutableAttributedString, range: NSRange, fallback: NSFont, _ change: (NSFont) -> NSFont) {
+        guard range.length > 0, NSMaxRange(range) <= text.length else { return }
+        var runs: [(NSRange, NSFont)] = []
+        text.enumerateAttribute(.font, in: range) { value, run, _ in
+            let current = (value as? NSFont) ?? fallback
+            runs.append((run, change(current)))
+        }
+        text.beginEditing()
+        for (run, font) in runs { text.addAttribute(.font, value: font, range: run) }
+        text.endEditing()
+    }
+
+    static func updateParagraphStyle(in text: NSMutableAttributedString, range: NSRange, _ change: (NSMutableParagraphStyle) -> Void) {
+        guard range.length > 0, NSMaxRange(range) <= text.length else { return }
+        var runs: [(NSRange, NSParagraphStyle)] = []
+        text.enumerateAttribute(.paragraphStyle, in: range) { value, run, _ in
+            let style = ((value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            change(style)
+            runs.append((run, (style.copy() as? NSParagraphStyle) ?? style))
+        }
+        text.beginEditing()
+        for (run, style) in runs { text.addAttribute(.paragraphStyle, value: style, range: run) }
+        text.endEditing()
+    }
+
+    static func font(_ font: NSFont, size: CGFloat) -> NSFont {
+        guard font.pointSize != size else { return font }
+        return NSFontManager.shared.convert(font, toSize: size)
+    }
+
+    static func font(_ font: NSFont, trait: NSFontTraitMask, on: Bool) -> NSFont {
+        let manager = NSFontManager.shared
+        guard manager.traits(of: font).contains(trait) != on else { return font }
+        return on ? manager.convert(font, toHaveTrait: trait) : manager.convert(font, toNotHaveTrait: trait)
+    }
+
+    /// Moves a font to another family with the same size, weight, and slant.
+    static func font(_ font: NSFont, family name: String) -> NSFont {
+        let manager = NSFontManager.shared
+        let size = font.pointSize
+        let base: NSFont
+        if name == "System" || name == "System Rounded" {
+            base = NSFont.systemFont(ofSize: size)
+        } else {
+            base = NSFont(name: name, size: size)
+                ?? manager.font(withFamily: name, traits: [], weight: 5, size: size)
+                ?? NSFont.systemFont(ofSize: size)
+        }
+        if base.familyName == font.familyName { return font }
+        let traits = manager.traits(of: font)
+        var next = base
+        for trait: NSFontTraitMask in [.boldFontMask, .italicFontMask] where traits.contains(trait) {
+            next = manager.convert(next, toHaveTrait: trait)
+        }
+        return next
     }
 }
