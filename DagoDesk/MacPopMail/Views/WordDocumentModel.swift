@@ -378,13 +378,17 @@ final class WordExtras: ObservableObject {
     @Published var drawings: [WordDrawing] = []
     @Published var selectedDrawingID: UUID?
     @Published var editingDrawingID: UUID?
-    @Published var placing: WordDrawingKind?
+    @Published var placing: WordDrawingKind? {
+        didSet { if placing == nil, heldDrawBar != nil { heldDrawBar = nil } }
+    }
     @Published var comments: [String: WordComment] = [:]
     @Published var showComments = true
     @Published var recordChanges = false
     @Published var showChanges = true
     @Published var showFormattingMarks = false
     @Published var showDrawBar = false
+    /// Holds the draw bar's visibility while an object is being dragged, so the page stays put.
+    @Published var heldDrawBar: Bool?
     @Published var formatPainter = false
     @Published var dialog: WordDialog?
     @Published var preview: Data?
@@ -402,6 +406,7 @@ final class WordExtras: ObservableObject {
     var pendingInsertion: NSRange?
     var pendingInside: [NSAttributedString.Key: String] = [:]
     var pendingTypingRange: NSRange?
+    var pendingBody = false
     var clipboardDrawing: WordDrawing?
     var clipboardChangeCount = -1
     var pendingPaste: NSAttributedString?
@@ -412,6 +417,7 @@ final class WordExtras: ObservableObject {
         selectedDrawingID = nil
         editingDrawingID = nil
         placing = nil
+        heldDrawBar = nil
         comments = [:]
         showComments = true
         recordChanges = false
@@ -424,6 +430,10 @@ final class WordExtras: ObservableObject {
         pendingInsertion = nil
         pendingTypingRange = nil
         pendingInside = [:]
+    }
+
+    var drawBarVisible: Bool {
+        heldDrawBar ?? (showDrawBar || selectedDrawingID != nil)
     }
 
     var selectedDrawing: WordDrawing? {
@@ -458,8 +468,9 @@ enum WordExtrasStore {
         var recordChanges = false
         var showChanges = true
         var title = ""
+        var images: [PlacedImageItem]?
 
-        var isEmpty: Bool { drawings.isEmpty && spans.isEmpty && !recordChanges && title.isEmpty }
+        var isEmpty: Bool { drawings.isEmpty && spans.isEmpty && !recordChanges && title.isEmpty && (images ?? []).isEmpty }
     }
 
     private static let rtfTag = "{\\*\\dagodeskword "
@@ -707,7 +718,9 @@ enum WordExtrasStore {
     }
 
     static func load(for file: URL) -> Record? {
-        guard let contents = try? Data(contentsOf: file, options: [.mappedIfSafe]) else { return nil }
+        let packaged = file.appendingPathComponent("TXT.rtf")
+        guard let contents = (try? Data(contentsOf: file, options: [.mappedIfSafe]))
+            ?? (try? Data(contentsOf: packaged, options: [.mappedIfSafe])) else { return nil }
         let fingerprint = hash(contents)
         var sideData: Data?
         accessing(file) { sideData = try? Data(contentsOf: sidecar(for: file)) }

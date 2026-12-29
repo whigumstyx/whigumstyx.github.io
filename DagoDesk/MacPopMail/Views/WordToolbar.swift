@@ -78,37 +78,53 @@ struct WordFlowLayout: Layout {
             line = max(line, size.height)
             widest = max(widest, x - spacing)
         }
+        var start = 0
+        while start < frames.count {
+            var end = start
+            var height: CGFloat = 0
+            let top = frames[start].minY
+            while end < frames.count, frames[end].minY == top {
+                height = max(height, frames[end].height)
+                end += 1
+            }
+            for i in start..<end { frames[i].origin.y += (height - frames[i].height) / 2 }
+            start = end
+        }
         return (frames, CGSize(width: widest, height: y + line))
     }
 }
 
 /// The Word command row, wrapping so every command stays in view.
 struct WordToolRow<Content: View>: View {
+    var bar = "word.tools"
+    var title = "Word Toolbar"
+    var entries = WordToolCatalog.entries
+    var spacing: CGFloat = 2
     @ViewBuilder var content: (String) -> Content
     @ObservedObject private var layout = ButtonBarLayout.shared
 
     var body: some View {
-        let ids = layout.visibleIDs(bar: "word.tools", entries: WordToolCatalog.entries)
-        WordFlowLayout(spacing: 2, lineSpacing: 2) {
+        let ids = layout.visibleIDs(bar: bar, entries: entries)
+        WordFlowLayout(spacing: spacing, lineSpacing: 2) {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                HStack(spacing: 2) {
+                HStack(spacing: spacing) {
                     if index > 0, group(id) != group(ids[index - 1]) {
                         Divider().frame(height: 22)
                     }
                     content(id)
-                        .buttonBarDragReorder(bar: "word.tools", id: id, entries: WordToolCatalog.entries)
+                        .buttonBarDragReorder(bar: bar, id: id, entries: entries)
                 }
-                .frame(height: 30)
+                .frame(minHeight: 30)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .customizableButtonBar("word.tools", title: "Word Toolbar", entries: WordToolCatalog.entries)
+        .customizableButtonBar(bar, title: title, entries: entries)
     }
 
     private func group(_ id: String) -> Int {
-        WordToolCatalog.entries.first(where: { $0.id == id })?.group ?? 0
+        entries.first(where: { $0.id == id })?.group ?? 0
     }
 }
 
@@ -488,7 +504,7 @@ struct WordDrawBarSlot: View {
     @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
-        if extras.showDrawBar || extras.selectedDrawingID != nil {
+        if extras.drawBarVisible {
             VStack(spacing: 0) {
                 Divider().overlay(appearance.themeTemplate.hairline)
                 WordDrawBar(session: session, extras: extras)
@@ -520,7 +536,8 @@ struct WordCommentPanel: View {
                 }
             }
             .padding(8)
-            .frame(width: 210)
+            .padding(.trailing, RightSidebarOverlap.amount)
+            .frame(width: 210 + RightSidebarOverlap.amount)
             .background(Color(white: 0.96))
             .environment(\.colorScheme, .light)
         }

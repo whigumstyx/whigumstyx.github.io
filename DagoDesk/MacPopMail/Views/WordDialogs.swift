@@ -52,6 +52,7 @@ private struct WordDialogButtons: View {
             Button("Cancel") { session.finishDialog() }
                 .keyboardShortcut(.cancelAction)
             Button(action) {
+                guard session.extras.dialog != nil else { return }
                 submit()
                 session.finishDialog()
             }
@@ -84,6 +85,11 @@ private struct WordTextDialog: View {
             TextField(prompt, text: $text, axis: .vertical)
                 .lineLimit(3...8)
                 .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, session.extras.dialog != nil else { return }
+                    submit(text)
+                    session.finishDialog()
+                }
             WordDialogButtons(session: session, action: action,
                               enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { submit(text) }
         }
@@ -112,6 +118,11 @@ private struct WordHyperlinkDialog: View {
             Form {
                 TextField("URL", text: $url, prompt: Text("https://example.com"))
                 TextField("Text", text: $text, prompt: Text("Text to show"))
+            }
+            .onSubmit {
+                guard !url.trimmingCharacters(in: .whitespaces).isEmpty, session.extras.dialog != nil else { return }
+                session.applyHyperlink(url: url, text: text)
+                session.finishDialog()
             }
             Text("Command-click a link to open it.").font(.caption).foregroundStyle(.secondary)
             HStack {
@@ -152,7 +163,13 @@ private struct WordBookmarkDialog: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Bookmark").font(.headline)
-            TextField("Name", text: $name).textFieldStyle(.roundedBorder)
+            TextField("Name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    guard !name.trimmingCharacters(in: .whitespaces).isEmpty, session.extras.dialog != nil else { return }
+                    session.addBookmark(name)
+                    session.finishDialog()
+                }
             List(list, id: \.value, selection: $selected) { span in
                 Text(span.value).tag(span.value)
             }

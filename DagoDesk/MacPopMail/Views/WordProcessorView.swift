@@ -267,14 +267,9 @@ struct WordProcessorView: View {
     ]
 
     private var formatToolRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            ButtonBarItems(bar: "word.format", entries: Self.formatBarEntries, spacing: 4, showsDividers: true) { id in
-                wordFormatButton(id)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+        WordToolRow(bar: "word.format", title: "Word Format Buttons", entries: Self.formatBarEntries, spacing: 4) { id in
+            wordFormatButton(id)
         }
-        .customizableButtonBar("word.format", title: "Word Format Buttons", entries: Self.formatBarEntries)
     }
 
     @ViewBuilder
@@ -517,6 +512,7 @@ struct WordProcessorView: View {
         }
         .menuStyle(.button)
         .buttonStyle(OfficeToolbarButtonStyle())
+        .fixedSize()
         .help(title)
     }
 }
@@ -728,8 +724,21 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             }
             let extracted = Self.extractImages(from: attributed)
             let record = embedded?.record ?? WordExtrasStore.load(for: url)
+            let saved = record?.images ?? []
+            var body = extracted.text
+            let type = Self.documentType(for: url)
+            if !saved.isEmpty, type == .rtfd || type == .webArchive {
+                let trimmed = NSMutableAttributedString(attributedString: body)
+                if type == .webArchive, trimmed.string.hasSuffix("\n") {
+                    trimmed.deleteCharacters(in: NSRange(location: trimmed.length - 1, length: 1))
+                }
+                for _ in saved where trimmed.string.hasSuffix("\n") {
+                    trimmed.deleteCharacters(in: NSRange(location: trimmed.length - 1, length: 1))
+                }
+                body = trimmed
+            }
             applying = true
-            let restored = restoreExtras(record, into: extracted.text)
+            let restored = restoreExtras(record, into: body)
             if let textView {
                 textView.undoManager?.removeAllActions()
                 textView.textStorage?.setAttributedString(restored)
@@ -738,7 +747,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             } else {
                 pendingText = restored
             }
-            placedImages = extracted.images
+            placedImages = saved.isEmpty ? extracted.images : saved
             selectedImageID = nil
             notes = DocumentNoteSidecar.load([WordDocumentNote].self, beside: url) ?? []
             applyImageWrap()
@@ -914,6 +923,8 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         let item = NSMenuItem()
         item.tag = NSTextFinder.Action.showReplaceInterface.rawValue
         textView.performTextFinderAction(item)
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        textView.performTextFinderAction(item)
     }
 
     func checkSpelling() {
@@ -960,6 +971,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func noteSelectionChange() {
+        sanitizeTypingAttributes()
         guard NSEvent.pressedMouseButtons == 0 else { return }
         applyCloneIfReady()
     }
@@ -1111,7 +1123,28 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
                 ]))
             }
         }
-        edit(textView.selectedRange(), with: NSMutableAttributedString(attributedString: result), name: "Insert Table")
+        let range = textView.selectedRange()
+        let ns = textView.string as NSString
+        let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black, .paragraphStyle: NSParagraphStyle.default]
+        var lead = 0
+        if range.location > 0 {
+            let previous = ns.character(at: range.location - 1)
+            if previous != 10 && previous != 12 && previous != 0x2029 {
+                var before = WordMark.strip(textView.textStorage?.attributes(at: range.location - 1, effectiveRange: nil) ?? plain)
+                before.removeValue(forKey: .superscript)
+                before.removeValue(forKey: .attachment)
+                result.insert(NSAttributedString(string: "\n", attributes: before), at: 0)
+                lead = 1
+            }
+        }
+        // A plain paragraph after the table keeps later typing out of its cells.
+        result.append(NSAttributedString(string: "\n", attributes: plain))
+        guard edit(range, with: result, name: "Insert Table", select: false) else { return }
+        textView.setSelectedRange(NSRange(location: range.location + lead, length: 0))
+        if let storage = textView.textStorage, range.location + lead < storage.length {
+            textView.typingAttributes = WordMark.strip(storage.attributes(at: range.location + lead, effectiveRange: nil))
+        }
+        focusEditor()
         isDirty = true
     }
 
@@ -1285,7 +1318,9 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         updateFields(silent: true)
         let extrasData = extrasRecord()
         let storage = NSMutableAttributedString(attributedString: textView?.textStorage ?? pendingText ?? NSAttributedString(string: ""))
-        for item in placedImages {
+        let type = Self.documentType(for: url)
+        // Other formats drop attachments, so the extras record carries pictures for them.
+        for item in placedImages where type == .rtfd || type == .webArchive {
             guard let rendered = item.renderedImage() else { continue }
             let attachment = NSTextAttachment()
             attachment.image = rendered
@@ -1293,7 +1328,6 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             storage.append(NSAttributedString(string: "\n"))
             storage.append(NSAttributedString(attachment: attachment))
         }
-        let type = Self.documentType(for: url)
         do {
             var data = try storage.data(
                 from: NSRange(location: 0, length: storage.length),
@@ -1304,9 +1338,19 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             let started = accessedURL?.standardizedFileURL == url.standardizedFileURL
                 ? false
                 : url.startAccessingSecurityScopedResource()
-            try data.write(to: url, options: .atomic)
+            var fingerprint = data
+            if type == .rtfd, let package = FileWrapper(serializedRepresentation: data) {
+                // RTFD is a folder package on disk.
+                if let existing = try? url.resourceValues(forKeys: [.isRegularFileKey]), existing.isRegularFile == true {
+                    try FileManager.default.removeItem(at: url)
+                }
+                try package.write(to: url, options: .atomic, originalContentsURL: nil)
+                fingerprint = (try? Data(contentsOf: url.appendingPathComponent("TXT.rtf"))) ?? data
+            } else {
+                try data.write(to: url, options: .atomic)
+            }
             DocumentNoteSidecar.save(notes, beside: url)
-            WordExtrasStore.save(record, contents: data, for: url)
+            WordExtrasStore.save(record, contents: fingerprint, for: url)
             if started { url.stopAccessingSecurityScopedResource() }
             isDirty = false
             setStatus("Saved \(url.lastPathComponent).", error: false)
@@ -1334,6 +1378,11 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     /// Tries the matching document type, then the other word-processor types, then plain text.
     private static func readDocument(_ url: URL) throws -> NSAttributedString {
         let preferred = documentType(for: url)
+        if preferred == .rtfd,
+           let flat = try? Data(contentsOf: url, options: [.mappedIfSafe]), flat.starts(with: Data("rtfd".utf8)),
+           let text = try? NSAttributedString(data: flat, options: [.documentType: NSAttributedString.DocumentType.rtfd], documentAttributes: nil) {
+            return text
+        }
         var types: [NSAttributedString.DocumentType] = [preferred]
         for type: NSAttributedString.DocumentType in [.rtf, .rtfd, .html, .docFormat, .officeOpenXML, .openDocument, .wordML, .webArchive, .plain] where !types.contains(type) {
             types.append(type)
@@ -1423,6 +1472,7 @@ private final class WordBodyTextView: NSTextView {
 
     override func paste(_ sender: Any?) {
         guard let session = wordSession else { super.paste(sender); return }
+        session.sanitizeTypingAttributes()
         let board = NSPasteboard.general
         var rich: NSAttributedString?
         if let data = board.data(forType: .rtf) { rich = NSAttributedString(rtf: data, documentAttributes: nil) }
@@ -1671,7 +1721,12 @@ private struct WordTextView: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             let session = session
-            MainActor.assumeIsolated { _ = session.followLink(at: charIndex, external: false) }
+            MainActor.assumeIsolated {
+                let command = NSApp.currentEvent?.modifierFlags.contains(.command) == true
+                if !session.followLink(at: charIndex, external: command) {
+                    textView.setSelectedRange(NSRange(location: charIndex, length: 0))
+                }
+            }
             return true
         }
 

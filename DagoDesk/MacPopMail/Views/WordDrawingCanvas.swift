@@ -96,6 +96,7 @@ final class WordDrawingCanvas: NSView, NSTextViewDelegate {
         guard let session, let extras else { return }
         let p = convert(event.locationInWindow, from: nil)
         before = extras.drawings
+        let barShown = extras.drawBarVisible
 
         if let kind = extras.placing {
             drag = .place(kind: kind, start: p, path: [p])
@@ -127,6 +128,7 @@ final class WordDrawingCanvas: NSView, NSTextViewDelegate {
             sync()
             return
         }
+        extras.heldDrawBar = barShown
         drag = .move(id: drawing.id, start: p, original: drawing)
         sync()
     }
@@ -197,6 +199,7 @@ final class WordDrawingCanvas: NSView, NSTextViewDelegate {
             session.recordDrawings(from: before, name: "Resize Object")
         }
         drag = .none
+        if extras.heldDrawBar != nil { extras.heldDrawBar = nil }
         sync()
     }
 

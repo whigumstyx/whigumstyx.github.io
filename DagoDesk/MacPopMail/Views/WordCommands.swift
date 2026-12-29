@@ -82,9 +82,39 @@ extension WordProcessorSession {
         textView.undoManager?.setActionName(name)
         if select {
             textView.setSelectedRange(NSRange(location: range.location + content.length, length: 0))
+            sanitizeTypingAttributes()
         }
         isDirty = true
         return true
+    }
+
+    /// Keeps fields, note markers, and links from carrying into the text typed next.
+    func sanitizeTypingAttributes() {
+        guard let textView, let storage = textView.textStorage else { return }
+        var typing = textView.typingAttributes
+        var changed = false
+        for key in WordMark.all where !WordMark.extending.contains(key) && typing[key] != nil {
+            if key == WordMark.noteRef || key == WordMark.noteNumber { typing.removeValue(forKey: .superscript) }
+            typing.removeValue(forKey: key)
+            changed = true
+        }
+        let selection = textView.selectedRange()
+        if WordMark.value(WordMark.noteRef, at: selection.location - 1, in: storage) != nil, typing[.superscript] != nil {
+            typing.removeValue(forKey: .superscript)
+            changed = true
+        }
+        if let link = WordExtrasStore.linkString(typing[.link]) {
+            let before = selection.location > 0 && selection.location <= storage.length
+                ? WordExtrasStore.linkString(storage.attribute(.link, at: selection.location - 1, effectiveRange: nil)) : nil
+            let end = NSMaxRange(selection)
+            let after = end < storage.length ? WordExtrasStore.linkString(storage.attribute(.link, at: end, effectiveRange: nil)) : nil
+            if before != link || after != link {
+                typing.removeValue(forKey: .link)
+                typing.removeValue(forKey: .toolTip)
+                changed = true
+            }
+        }
+        if changed { textView.typingAttributes = typing }
     }
 
     /// An undoable attribute change.
@@ -226,7 +256,12 @@ extension WordProcessorSession {
         guard let textView, let storage = textView.textStorage else { return }
         let ns = storage.string as NSString
         let selection = textView.selectedRange()
-        let range = ns.paragraphRange(for: selection)
+        var range = ns.paragraphRange(for: selection)
+        // Leave the last line break alone so the next paragraph starts as body text.
+        if name != "Body", range.length > 1, ns.character(at: NSMaxRange(range) - 1) == 10,
+           WordMark.value(WordMark.heading, at: NSMaxRange(range) - 1, in: storage) == nil {
+            range.length -= 1
+        }
         let size: CGFloat
         switch name {
         case "Title": size = 28
@@ -452,7 +487,7 @@ extension WordProcessorSession {
             go(to: ref)
             return true
         }
-        guard index >= 0, index < storage.length,
+        guard external, index >= 0, index < storage.length,
               let string = WordExtrasStore.linkString(storage.attribute(.link, at: index, effectiveRange: nil)),
               let url = URL(string: string) else { return false }
         _ = DagoDeskLinkOpening.open(url)
@@ -586,7 +621,7 @@ extension WordProcessorSession {
         grouped(endnote ? "Insert Endnote" : "Insert Footnote") {
             defer { renumberNotes() }
             var refAttributes = typingBase
-            refAttributes[WordMark.superscript] = 1
+            refAttributes[.superscript] = 1
             refAttributes[WordMark.noteRef] = id
             edit(NSRange(location: at, length: 0), with: NSAttributedString(string: "0", attributes: refAttributes), name: "Insert Note")
 
@@ -628,7 +663,10 @@ extension WordProcessorSession {
                 return
             }
             if storage.length > 0, !storage.string.hasSuffix("\n") {
-                let previous = WordMark.strip(storage.attributes(at: storage.length - 1, effectiveRange: nil))
+                var previous = WordMark.strip(storage.attributes(at: storage.length - 1, effectiveRange: nil))
+                if WordMark.value(WordMark.noteRef, at: storage.length - 1, in: storage) != nil {
+                    previous.removeValue(forKey: .superscript)
+                }
                 section.insert(NSAttributedString(string: "\n", attributes: previous), at: 0)
             }
             edit(NSRange(location: storage.length, length: 0), with: section, name: "Insert Note", select: false)
@@ -692,7 +730,20 @@ extension WordProcessorSession {
         guard !changes.isEmpty else { return }
 
         var selection = textView.selectedRange()
-        let typing = textView.typingAttributes
+        var typing = textView.typingAttributes
+        let stale = [WordMark.noteBody, WordMark.noteNumber, WordMark.noteRef].contains { key in
+            (typing[key] as? String).map { labels[$0] == nil } ?? false
+        } || (typing[WordMark.noteRule] as? String).map { rule in
+            !order.contains { WordNoteKind.isEndnote($0) == (rule == "e") }
+        } ?? false
+        if stale {
+            let at = min(selection.location, storage.length) - 1
+            let base: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.black]
+            let inNotes = WordMark.value(WordMark.noteRule, at: at, in: storage) != nil || WordMark.value(WordMark.noteBody, at: at, in: storage) != nil
+            typing = at >= 0 && !inNotes ? WordMark.strip(storage.attributes(at: at, effectiveRange: nil)) : base
+            typing.removeValue(forKey: .superscript)
+            typing.removeValue(forKey: .attachment)
+        }
         extras.bypassTracking = true
         defer { extras.bypassTracking = false }
         for (range, replacement) in changes.sorted(by: { $0.0.location > $1.0.location }) {
@@ -846,6 +897,7 @@ extension WordProcessorSession {
         if view.undoManager?.isUndoing == true || view.undoManager?.isRedoing == true { return true }
         extras.pendingTypingRange = nil
         extras.pendingInsertion = nil
+        extras.pendingBody = false
         if extras.bypassTracking { return true }
 
         var inside: [NSAttributedString.Key: String] = [:]
@@ -865,7 +917,7 @@ extension WordProcessorSession {
                     inside[key] = after
                 } else if endsParagraph, !startsParagraph, let before {
                     inside[key] = before
-                } else if startsParagraph, endsParagraph, let typed = view.typingAttributes[WordMark.heading] as? String {
+                } else if startsParagraph, endsParagraph, let typed = view.typingAttributes[WordMark.heading] as? String, before == nil {
                     inside[key] = typed
                 }
             }
@@ -873,6 +925,15 @@ extension WordProcessorSession {
                (storage.string as NSString).character(at: range.location - 1) != 10 {
                 inside[key] = before
             }
+        }
+        let characters = storage.string as NSString
+        let atHeadingEnd = range.location > 0
+            && WordMark.value(WordMark.heading, at: range.location - 1, in: storage) != nil
+            && characters.character(at: range.location - 1) != 10
+            && (NSMaxRange(range) >= characters.length || characters.character(at: NSMaxRange(range)) == 10)
+        if replacement == "\n", atHeadingEnd, !extras.recordChanges || range.length == 0 {
+            inside.removeValue(forKey: WordMark.anchor)
+            extras.pendingBody = true
         }
         if replacement.contains("\n") { inside.removeValue(forKey: WordMark.heading) }
 
@@ -882,7 +943,7 @@ extension WordProcessorSession {
             let touched = nearby.contains { index in
                 let attributes = storage.attributes(at: index, effectiveRange: nil)
                 return attributes[.link] != nil || WordMark.all.contains { attributes[$0] != nil }
-            } || view.typingAttributes[WordMark.heading] != nil
+            } || view.typingAttributes[.link] != nil || WordMark.all.contains { view.typingAttributes[$0] != nil }
             guard touched else { return true }
         }
         let recording = extras.recordChanges && !view.hasMarkedText()
@@ -937,6 +998,7 @@ extension WordProcessorSession {
 
         let result = NSMutableAttributedString(attributedString: kept)
         if !replacement.isEmpty {
+            sanitizeTypingAttributes()
             var attributes = WordMark.strip(view.typingAttributes)
             if attributes[.font] == nil { attributes = WordMark.strip(storage.attributes(at: range.location, effectiveRange: nil)) }
             for (key, value) in inside { attributes[key] = value }
@@ -947,8 +1009,9 @@ extension WordProcessorSession {
             result.append(addition)
         }
         let typing = WordMark.strip(view.typingAttributes)
+        let wasBypassing = extras.bypassTracking
         extras.bypassTracking = true
-        defer { extras.bypassTracking = false }
+        defer { extras.bypassTracking = wasBypassing }
         view.breakUndoCoalescing()
         guard view.shouldChangeText(in: range, replacementString: result.string) else { return false }
         storage.replaceCharacters(in: range, with: result)
@@ -958,6 +1021,8 @@ extension WordProcessorSession {
         else { caret = range.location + result.length }
         view.setSelectedRange(NSRange(location: caret, length: 0))
         view.typingAttributes = typing
+        extras.bypassTracking = wasBypassing
+        scheduleMaintenance()
         return false
     }
 
@@ -1003,13 +1068,37 @@ extension WordProcessorSession {
                 storage.endEditing()
             }
             extras.pendingInside = [:]
+            if extras.pendingBody, NSMaxRange(range) <= storage.length, range.length > 0 {
+                extras.pendingBody = false
+                let manager = NSFontManager.shared
+                let base = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont) ?? NSFont.systemFont(ofSize: 14)
+                let body = manager.convert(manager.convert(base, toSize: 14), toNotHaveTrait: .boldFontMask)
+                storage.beginEditing()
+                storage.removeAttribute(WordMark.heading, range: range)
+                storage.addAttribute(.font, value: body, range: range)
+                storage.endEditing()
+                var typing = textView.typingAttributes
+                typing.removeValue(forKey: WordMark.heading)
+                typing.removeValue(forKey: WordMark.anchor)
+                typing[.font] = body
+                textView.typingAttributes = typing
+            }
+            sanitizeTypingAttributes()
         }
         refreshDecorations()
         scheduleMaintenance()
     }
 
     private func scheduleMaintenance() {
+        let undo = textView?.undoManager
+        if undo?.isUndoing == true || undo?.isRedoing == true { return }
         guard !extras.bypassTracking, !extras.maintenanceScheduled else { return }
+        // Update notes inside the same undo group as the edit that changed them.
+        if let textView, !textView.hasMarkedText(), (undo?.groupingLevel ?? 0) > 0, notesNeedUpdate() {
+            renumberNotes()
+            refreshDecorations()
+            return
+        }
         extras.maintenanceScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -1017,6 +1106,13 @@ extension WordProcessorSession {
             self.renumberNotes()
             self.refreshDecorations()
         }
+    }
+
+    private func notesNeedUpdate() -> Bool {
+        guard let storage = textView?.textStorage else { return false }
+        let refs = WordMark.spans(WordMark.noteRef, in: storage).map(\.value)
+        let bodies = WordMark.spans(WordMark.noteBody, in: storage).map(\.value)
+        return Set(refs) != Set(bodies) || refs.count != Set(refs).count || (refs.isEmpty && !WordMark.spans(WordMark.noteRule, in: storage).isEmpty)
     }
 
     func refreshDecorations() {
@@ -1034,6 +1130,8 @@ extension WordProcessorSession {
 
     func beginDrawing(_ kind: WordDrawingKind) {
         commitDrawingEdit()
+        let barShown = extras.drawBarVisible
+        defer { if barShown, extras.placing != nil { extras.heldDrawBar = true } else { extras.heldDrawBar = nil } }
         extras.preview = nil
         selectedImageID = nil
         extras.selectedDrawingID = nil
@@ -1159,6 +1257,7 @@ extension WordProcessorSession {
         commitDrawingEdit()
         guard extras.selectedDrawingID != nil else { return }
         extras.selectedDrawingID = nil
+        if extras.placing == nil, extras.heldDrawBar != nil { extras.heldDrawBar = nil }
         extras.canvas?.sync()
     }
 
@@ -1300,6 +1399,16 @@ extension WordProcessorSession {
         record.recordChanges = extras.recordChanges
         record.showChanges = extras.showChanges
         record.title = extras.title
+        if !placedImages.isEmpty {
+            record.images = placedImages.map { item in
+                var copy = item
+                if let rep = NSBitmapImageRep(data: item.imageData),
+                   let png = rep.representation(using: .png, properties: [:]), png.count < item.imageData.count {
+                    copy.imageData = png
+                }
+                return copy
+            }
+        }
         return record
     }
 
