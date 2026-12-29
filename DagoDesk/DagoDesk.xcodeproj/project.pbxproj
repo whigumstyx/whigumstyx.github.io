@@ -108,6 +108,10 @@
 		D0C452D0B1D0000000000006 /* WordDialogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C452D0F1E0000000000006 /* WordDialogs.swift */; };
 		D0C452D0B1D0000000000007 /* WordShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C452D0F1E0000000000007 /* WordShortcuts.swift */; };
 		2C2A683A04E04111AF31E6E0 /* SpreadsheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC60 /* SpreadsheetView.swift */; };
+		D0C311A0B0C0D0E0F0000104 /* SpreadsheetGridExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C311A0B0C0D0E0F0000004 /* SpreadsheetGridExtras.swift */; };
+		D0C311A0B0C0D0E0F0000103 /* SpreadsheetPrinting.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C311A0B0C0D0E0F0000003 /* SpreadsheetPrinting.swift */; };
+		D0C311A0B0C0D0E0F0000102 /* SpreadsheetDialogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C311A0B0C0D0E0F0000002 /* SpreadsheetDialogs.swift */; };
+		D0C311A0B0C0D0E0F0000101 /* SpreadsheetCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C311A0B0C0D0E0F0000001 /* SpreadsheetCommands.swift */; };
 		2C2A683A04E04111AF31E6E2 /* PlacedImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC61 /* PlacedImageViews.swift */; };
 		2C2A683A04E04111AF31E6E3 /* ButtonBarCustomization.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC62 /* ButtonBarCustomization.swift */; };
 		2C2A683A04E04111AF31E6E4 /* EmulatorROMDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC63 /* EmulatorROMDrop.swift */; };
@@ -231,6 +235,10 @@
 		D0C452D0F1E0000000000006 /* WordDialogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordDialogs.swift; sourceTree = "<group>"; };
 		D0C452D0F1E0000000000007 /* WordShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordShortcuts.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC60 /* SpreadsheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpreadsheetView.swift; sourceTree = "<group>"; };
+		D0C311A0B0C0D0E0F0000004 /* SpreadsheetGridExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpreadsheetGridExtras.swift; sourceTree = "<group>"; };
+		D0C311A0B0C0D0E0F0000003 /* SpreadsheetPrinting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpreadsheetPrinting.swift; sourceTree = "<group>"; };
+		D0C311A0B0C0D0E0F0000002 /* SpreadsheetDialogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpreadsheetDialogs.swift; sourceTree = "<group>"; };
+		D0C311A0B0C0D0E0F0000001 /* SpreadsheetCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpreadsheetCommands.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC61 /* PlacedImageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacedImageViews.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC62 /* ButtonBarCustomization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonBarCustomization.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC63 /* EmulatorROMDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorROMDrop.swift; sourceTree = "<group>"; };
@@ -431,6 +439,10 @@
 				D0C452D0F1E0000000000006 /* WordDialogs.swift */,
 				D0C452D0F1E0000000000007 /* WordShortcuts.swift */,
 				A2B3C4D5E6F74899AABBCC60 /* SpreadsheetView.swift */,
+				D0C311A0B0C0D0E0F0000004 /* SpreadsheetGridExtras.swift */,
+				D0C311A0B0C0D0E0F0000003 /* SpreadsheetPrinting.swift */,
+				D0C311A0B0C0D0E0F0000002 /* SpreadsheetDialogs.swift */,
+				D0C311A0B0C0D0E0F0000001 /* SpreadsheetCommands.swift */,
 				A2B3C4D5E6F74899AABBCC61 /* PlacedImageViews.swift */,
 				A2B3C4D5E6F74899AABBCC62 /* ButtonBarCustomization.swift */,
 				A2B3C4D5E6F74899AABBCC63 /* EmulatorROMDrop.swift */,
@@ -643,6 +655,10 @@
 				D0C452D0B1D0000000000006 /* WordDialogs.swift in Sources */,
 				D0C452D0B1D0000000000007 /* WordShortcuts.swift in Sources */,
 				2C2A683A04E04111AF31E6E0 /* SpreadsheetView.swift in Sources */,
+				D0C311A0B0C0D0E0F0000104 /* SpreadsheetGridExtras.swift in Sources */,
+				D0C311A0B0C0D0E0F0000103 /* SpreadsheetPrinting.swift in Sources */,
+				D0C311A0B0C0D0E0F0000102 /* SpreadsheetDialogs.swift in Sources */,
+				D0C311A0B0C0D0E0F0000101 /* SpreadsheetCommands.swift in Sources */,
 				2C2A683A04E04111AF31E6E2 /* PlacedImageViews.swift in Sources */,
 				2C2A683A04E04111AF31E6E3 /* ButtonBarCustomization.swift in Sources */,
 				2C2A683A04E04111AF31E6E4 /* EmulatorROMDrop.swift in Sources */,

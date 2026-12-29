@@ -28,6 +28,10 @@ struct SpreadsheetView: View {
     @State private var showNoteComposer = false
     @State private var noteDraft = ""
     @State private var noteAddress = ""
+    @State private var activePane = 0
+    @State private var scrollLinker = SheetScrollLinker()
+    @State private var splitStretch = CGSize.zero
+    @State private var splitDragStart: CGSize?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -75,6 +79,7 @@ struct SpreadsheetView: View {
             sheetTabBar
         }
         .opacity(isWorkspaceVisible ? 1 : 1)
+        .background(commandHost)
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             placeOrOpenDropped(providers)
         }
@@ -119,6 +124,7 @@ struct SpreadsheetView: View {
         }
         .onChange(of: session.selectedImageID) { _, id in
             guard id != nil else { return }
+            session.selectedChartID = nil
             leaveCellEditing()
             SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = false
             SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = isWorkspaceVisible
@@ -196,6 +202,48 @@ struct SpreadsheetView: View {
             }
             isEditingCell = true
             focusCellEditor()
+        }
+    }
+
+    private var commandHost: some View {
+        SheetDialogHost(session: session, isActive: isWorkspaceVisible)
+            .onReceive(NotificationCenter.default.publisher(for: .dagoSheetCommand)) { note in
+                guard isWorkspaceVisible, let command = note.object as? String else { return }
+                runSheetCommand(command)
+            }
+            .onChange(of: session.revealToken) { _, _ in
+                gridGrowthScrollToken += 1
+            }
+            .onChange(of: session.dialog) { _, dialog in
+                if dialog != nil {
+                    isEditingCell = false
+                } else if isWorkspaceVisible {
+                    DispatchQueue.main.async { if session.dialog == nil { leaveCellEditing() } }
+                }
+            }
+            .onChange(of: showNoteComposer) { _, showing in
+                SpreadsheetRowDeleteMonitor.noteComposerOpen = showing
+            }
+            .onChange(of: session.extras.split) { _, _ in
+                splitStretch = .zero
+                activePane = 0
+            }
+            .onChange(of: session.extras.freeze) { _, _ in
+                activePane = 0
+            }
+            .onDisappear {
+                SpreadsheetRowDeleteMonitor.noteComposerOpen = false
+            }
+    }
+
+    private func runSheetCommand(_ command: String) {
+        switch command {
+        case "find":
+            if showFind { findFieldFocused = true } else { showFind = true }
+        case "note":
+            beginSheetNote(row: session.selectedRow, column: session.selectedColumn)
+        default:
+            break
         }
     }
 
@@ -398,17 +446,6 @@ struct SpreadsheetView: View {
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
         .customizableButtonBar("spreadsheet.file", title: "Spreadsheet File Buttons", entries: Self.fileBarEntries)
-        .background {
-            Group {
-                Button("New") { OfficeDocumentStore.shared.addSheet() }
-                    .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("n", modifiers: .command) : nil)
-                Button("Save") { session.save() }
-                    .keyboardShortcut(isWorkspaceVisible ? KeyboardShortcut("s", modifiers: .command) : nil)
-            }
-            .opacity(0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
     }
 
     @ViewBuilder
@@ -449,69 +486,166 @@ struct SpreadsheetView: View {
         ButtonBarEntry(id: "new", title: "New", group: 0),
         ButtonBarEntry(id: "open", title: "Open", group: 0),
         ButtonBarEntry(id: "save", title: "Save", group: 0),
-        ButtonBarEntry(id: "savePDF", title: "Save as PDF", group: 0),
-        ButtonBarEntry(id: "print", title: "Print", group: 0),
-        ButtonBarEntry(id: "cut", title: "Cut", group: 1),
-        ButtonBarEntry(id: "copy", title: "Copy", group: 1),
-        ButtonBarEntry(id: "paste", title: "Paste", group: 1),
-        ButtonBarEntry(id: "copyFormat", title: "Copy format", group: 1),
-        ButtonBarEntry(id: "clearFormat", title: "Clear formatting", group: 1),
-        ButtonBarEntry(id: "undo", title: "Undo", group: 2),
-        ButtonBarEntry(id: "redo", title: "Redo", group: 2),
-        ButtonBarEntry(id: "find", title: "Find", group: 3),
-        ButtonBarEntry(id: "zoomIn", title: "Zoom in", group: 3),
-        ButtonBarEntry(id: "zoomOut", title: "Zoom out", group: 3),
-        ButtonBarEntry(id: "image", title: "Insert image", group: 3),
-        ButtonBarEntry(id: "note", title: "Note", group: 3),
-        ButtonBarEntry(id: "insertRow", title: "Insert row", group: 4),
-        ButtonBarEntry(id: "insertColumn", title: "Insert column", group: 4),
-        ButtonBarEntry(id: "deleteRow", title: "Delete row", group: 4),
-        ButtonBarEntry(id: "deleteColumn", title: "Delete column", group: 4),
-        ButtonBarEntry(id: "sortAsc", title: "Sort ascending", group: 5),
-        ButtonBarEntry(id: "sortDesc", title: "Sort descending", group: 5),
-        ButtonBarEntry(id: "exportWord", title: "Export to Word", group: 5)
+        ButtonBarEntry(id: "savePDF", title: "Export Directly as PDF", group: 1),
+        ButtonBarEntry(id: "print", title: "Print", group: 1),
+        ButtonBarEntry(id: "printPreview", title: "Print Preview", group: 1),
+        ButtonBarEntry(id: "exportWord", title: "Export to Word", group: 1),
+        ButtonBarEntry(id: "cut", title: "Cut", group: 2),
+        ButtonBarEntry(id: "copy", title: "Copy", group: 2),
+        ButtonBarEntry(id: "paste", title: "Paste", group: 2),
+        ButtonBarEntry(id: "copyFormat", title: "Clone", group: 3),
+        ButtonBarEntry(id: "clear", title: "Clear", group: 3),
+        ButtonBarEntry(id: "clearFormat", title: "Clear formatting", group: 3),
+        ButtonBarEntry(id: "undo", title: "Undo", group: 4),
+        ButtonBarEntry(id: "redo", title: "Redo", group: 4),
+        ButtonBarEntry(id: "find", title: "Find and Replace", group: 5),
+        ButtonBarEntry(id: "spelling", title: "Spelling", group: 5),
+        ButtonBarEntry(id: "zoomIn", title: "Zoom in", group: 6),
+        ButtonBarEntry(id: "zoomOut", title: "Zoom out", group: 6),
+        ButtonBarEntry(id: "rowMenu", title: "Row", group: 7),
+        ButtonBarEntry(id: "insertRow", title: "Insert Rows Above", group: 7),
+        ButtonBarEntry(id: "insertRowBelow", title: "Insert Rows Below", group: 7),
+        ButtonBarEntry(id: "deleteRow", title: "Delete Rows", group: 7),
+        ButtonBarEntry(id: "columnMenu", title: "Column", group: 8),
+        ButtonBarEntry(id: "insertColumn", title: "Insert Columns Before", group: 8),
+        ButtonBarEntry(id: "insertColumnAfter", title: "Insert Columns After", group: 8),
+        ButtonBarEntry(id: "deleteColumn", title: "Delete Columns", group: 8),
+        ButtonBarEntry(id: "sort", title: "Sort", group: 9),
+        ButtonBarEntry(id: "sortAsc", title: "Sort Ascending", group: 9),
+        ButtonBarEntry(id: "sortDesc", title: "Sort Descending", group: 9),
+        ButtonBarEntry(id: "autoFilter", title: "AutoFilter", group: 9),
+        ButtonBarEntry(id: "image", title: "Image", group: 10),
+        ButtonBarEntry(id: "chart", title: "Chart", group: 10),
+        ButtonBarEntry(id: "pivot", title: "Pivot Table", group: 10),
+        ButtonBarEntry(id: "symbol", title: "Symbol", group: 11),
+        ButtonBarEntry(id: "hyperlink", title: "Hyperlink", group: 11),
+        ButtonBarEntry(id: "note", title: "Comment", group: 11),
+        ButtonBarEntry(id: "headerFooter", title: "Headers and Footers", group: 11),
+        ButtonBarEntry(id: "printArea", title: "Print Area", group: 12),
+        ButtonBarEntry(id: "freeze", title: "Freeze Panes", group: 12),
+        ButtonBarEntry(id: "split", title: "Split Window", group: 12)
     ]
 
     private var standardToolRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            ButtonBarItems(bar: "spreadsheet.tools", entries: Self.toolBarEntries, spacing: 2, showsDividers: true) { id in
-                spreadsheetToolButton(id)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+        SheetToolbarItems(bar: "spreadsheet.tools", entries: Self.toolBarEntries) { id in
+            AnyView(spreadsheetToolButton(id))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
         .customizableButtonBar("spreadsheet.tools", title: "Spreadsheet Toolbar", entries: Self.toolBarEntries)
     }
 
     @ViewBuilder
     private func spreadsheetToolButton(_ id: String) -> some View {
+        let group = Self.toolBarGroups[id] ?? 0
+        if group <= 3 {
+            fileAndEditTool(id)
+        } else if group <= 6 {
+            undoAndCheckTool(id)
+        } else if group <= 8 {
+            lineTool(id)
+        } else {
+            dataAndInsertTool(id)
+        }
+    }
+
+    private static let toolBarGroups = Dictionary(toolBarEntries.map { ($0.id, $0.group) }, uniquingKeysWith: { a, _ in a })
+
+    @ViewBuilder
+    private func fileAndEditTool(_ id: String) -> some View {
         switch id {
-        case "new": toolButton("doc.badge.plus", "New") { OfficeDocumentStore.shared.addSheet() }
-        case "open": toolButton("folder", "Open") { OfficeDocumentStore.shared.openSheetFromPanel() }
-        case "save": toolButton("square.and.arrow.down", "Save") { session.save() }
-        case "savePDF": toolButton("arrow.down.doc", "Save as PDF") { session.saveAsPDF() }
-        case "print": toolButton("printer", "Print") { session.printSheet() }
-        case "cut": toolButton("scissors", "Cut") { session.cutSelection() }
-        case "copy": toolButton("doc.on.doc", "Copy") { session.copySelection() }
-        case "paste": toolButton("clipboard", "Paste") { session.pasteSelection() }
-        case "copyFormat": toolButton("paintbrush", "Copy format") { session.copyFormat() }
-        case "clearFormat": toolButton("eraser", "Clear formatting") { session.clearFormatting() }
-        case "undo": toolButton("arrow.uturn.backward", "Undo") { session.undo() }
-        case "redo": toolButton("arrow.uturn.forward", "Redo") { session.redo() }
-        case "find": toolButton("magnifyingglass", "Find") { showFind = true }
-        case "zoomIn": toolButton("plus.magnifyingglass", "Zoom in") { session.zoomIn() }
-        case "zoomOut": toolButton("minus.magnifyingglass", "Zoom out") { session.zoomOut() }
-        case "image": toolButton("photo", "Insert image") { session.insertImage() }
-        case "note": toolButton("note.text", "Note", active: showNoteComposer) { beginSheetNote(row: session.selectedRow, column: session.selectedColumn) }
-        case "insertRow": toolButton("rectangle.split.1x2", "Insert row") { session.insertRow() }
-        case "insertColumn": toolButton("rectangle.split.2x1", "Insert column") { session.insertColumn() }
-        case "deleteRow": toolButton("minus.rectangle", "Delete row") { session.deleteRow() }
-        case "deleteColumn": toolButton("rectangle", "Delete column") { session.deleteColumn() }
-        case "sortAsc": toolButton("arrow.up", "Sort ascending") { session.sortSelectedColumn(ascending: true) }
-        case "sortDesc": toolButton("arrow.down", "Sort descending") { session.sortSelectedColumn(ascending: false) }
+        case "new": toolButton("doc.badge.plus", "New (⌘N)") { OfficeDocumentStore.shared.addSheet() }
+        case "open": toolButton("folder", "Open (⌘O)") { OfficeDocumentStore.shared.openSheetFromPanel() }
+        case "save": toolButton("square.and.arrow.down", "Save (⌘S)") { session.save() }
+        case "savePDF": toolButton("arrow.down.doc", "Export Directly as PDF") { session.saveAsPDF() }
+        case "print": toolButton("printer", "Print (⌘P)") { session.printSheet() }
+        case "printPreview": toolButton("doc.text.magnifyingglass", "Print Preview (⇧⌘O)") { session.begin(.printPreview) }
         case "exportWord": toolButton("doc.text", "Export to Word") { session.exportToWord() }
+        case "cut": toolButton("scissors", "Cut (⌘X)") { session.cutSelection() }
+        case "copy": toolButton("doc.on.doc", "Copy (⌘C)") { session.copySelection() }
+        case "paste": toolButton("clipboard", "Paste (⌘V)") { session.pasteSelection() }
+        case "copyFormat": toolButton("paintbrush", "Clone (format painter)", active: session.formatPainterActive) { session.copyFormat(); leaveCellEditing() }
+        case "clear": toolButton("xmark.square", "Clear") { session.clearCell() }
+        case "clearFormat": toolButton("eraser", "Clear formatting") { session.clearFormatting() }
         default: EmptyView()
         }
+    }
+
+    @ViewBuilder
+    private func undoAndCheckTool(_ id: String) -> some View {
+        switch id {
+        case "undo": toolButton("arrow.uturn.backward", "Undo (⌘Z)") { session.undo() }
+        case "redo": toolButton("arrow.uturn.forward", "Redo (⇧⌘Z)") { session.redo() }
+        case "find": toolButton("magnifyingglass", "Find and Replace (⌥⌘F)", active: showFind) { showFind.toggle() }
+        case "spelling": toolButton("text.badge.checkmark", "Spelling (F7)") { session.begin(.spelling) }
+        case "zoomIn": toolButton("plus.magnifyingglass", "Zoom in") { session.zoomIn() }
+        case "zoomOut": toolButton("minus.magnifyingglass", "Zoom out") { session.zoomOut() }
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func lineTool(_ id: String) -> some View {
+        switch id {
+        case "rowMenu":
+            SheetToolMenu(help: "Row") { SheetLineIcon(rows: true, mark: .plain) } items: { SheetActiveLineMenu(session: session, rows: true) }
+        case "insertRow": lineButton(true, .before, "Insert Rows Above") { session.insertRows(below: false) }
+        case "insertRowBelow": lineButton(true, .after, "Insert Rows Below") { session.insertRows(below: true) }
+        case "deleteRow": lineButton(true, .remove, "Delete Rows") { session.deleteRow() }
+        case "columnMenu":
+            SheetToolMenu(help: "Column") { SheetLineIcon(rows: false, mark: .plain) } items: { SheetActiveLineMenu(session: session, rows: false) }
+        case "insertColumn": lineButton(false, .before, "Insert Columns Before") { session.insertColumns(after: false) }
+        case "insertColumnAfter": lineButton(false, .after, "Insert Columns After") { session.insertColumns(after: true) }
+        case "deleteColumn": lineButton(false, .remove, "Delete Columns") { session.deleteColumn() }
+        default: EmptyView()
+        }
+    }
+
+    private func lineButton(_ rows: Bool, _ mark: SheetLineIcon.Mark, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            SheetLineIcon(rows: rows, mark: mark)
+                .frame(width: 32, height: 30)
+        }
+        .buttonStyle(OfficeToolbarButtonStyle())
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    @ViewBuilder
+    private func dataAndInsertTool(_ id: String) -> some View {
+        switch id {
+        case "sort": toolButton("arrow.up.arrow.down", "Sort") { session.beginSort() }
+        case "sortAsc": toolButton("arrow.up", "Sort Ascending") { session.sortSelectedColumn(ascending: true) }
+        case "sortDesc": toolButton("arrow.down", "Sort Descending") { session.sortSelectedColumn(ascending: false) }
+        case "autoFilter": toolButton("line.3.horizontal.decrease.circle", "AutoFilter (⌥⌘L)", active: session.extras.filter != nil) { session.toggleAutoFilter() }
+        case "image": toolButton("photo", "Image") { session.insertImage() }
+        case "chart": toolButton("chart.pie", "Chart") { session.beginChart() }
+        case "pivot": toolButton("tablecells.badge.ellipsis", "Pivot Table") { session.beginPivot() }
+        case "symbol": symbolButton
+        case "hyperlink": toolButton("link", "Hyperlink (⌘K)") { session.begin(.hyperlink) }
+        case "note": toolButton("text.bubble", "Comment (⌥⌘C)", active: showNoteComposer) { beginSheetNote(row: session.selectedRow, column: session.selectedColumn) }
+        case "headerFooter": toolButton("rectangle.topthird.inset.filled", "Headers and Footers", active: !session.extras.bands.isEmpty) { session.begin(.headerFooter) }
+        case "printArea":
+            SheetToolMenu(help: "Print Area", active: session.extras.printArea == nil ? nil : appearance.mailboxIconColor) {
+                Image(systemName: "rectangle.dashed")
+            } items: { SheetPrintAreaMenu(session: session) }
+        case "freeze": toolButton("square.split.bottomrightquarter", "Freeze Panes", active: session.extras.freeze != nil) { session.toggleFreezePanes() }
+        case "split": toolButton("square.split.2x2", "Split Window", active: session.extras.split != nil) { session.toggleSplitWindow() }
+        default: EmptyView()
+        }
+    }
+
+    private var symbolButton: some View {
+        Button { session.begin(.symbol) } label: {
+            Text("Ω")
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: 32, height: 30)
+        }
+        .buttonStyle(OfficeToolbarButtonStyle())
+        .help("Symbol")
+        .accessibilityLabel("Symbol")
     }
 
     private static let formatBarEntries = [
@@ -617,20 +751,9 @@ struct SpreadsheetView: View {
     }
 
     private var findBar: some View {
-        HStack(spacing: 8) {
-            TextField("Find", text: $findText)
-                .textFieldStyle(.roundedBorder)
-                .focused($findFieldFocused)
-                .onSubmit { session.find(findText) }
-                .searchClearButton($findText)
-            Button("Find") { session.find(findText) }
-            Button("Done") { showFind = false }
-            Spacer(minLength: 0)
-        }
-        .buttonStyle(EmulatorBarButtonStyle())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(appearance.themeTemplate.chromeBackground)
+        SheetFindBar(session: session, findText: $findText, focus: $findFieldFocused) { showFind = false }
+            .background(appearance.themeTemplate.chromeBackground)
+            .onExitCommand { showFind = false }
     }
 
     private var toolDivider: some View {
@@ -638,7 +761,11 @@ struct SpreadsheetView: View {
     }
 
     private func beginSheetNote(row: Int, column: Int) {
+        leaveCellEditing()
+        session.formatPainterActive = false
         session.select(row: row, column: column)
+        SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = false
+        SpreadsheetRowDeleteMonitor.noteComposerOpen = true
         noteAddress = SpreadsheetSession.address(row: row, column: column)
         noteDraft = session.note(row: row, column: column) ?? ""
         showNoteComposer = true
@@ -653,6 +780,8 @@ struct SpreadsheetView: View {
         showNoteComposer = false
         noteDraft = ""
         noteAddress = ""
+        SpreadsheetRowDeleteMonitor.noteComposerOpen = false
+        if isWorkspaceVisible { leaveCellEditing() }
     }
 
     private func toolButton(_ image: String, _ help: String, active: Bool = false, action: @escaping () -> Void) -> some View {
@@ -664,6 +793,7 @@ struct SpreadsheetView: View {
         }
         .buttonStyle(OfficeToolbarButtonStyle())
         .help(help)
+        .accessibilityLabel(help)
     }
 
     private var styleNameBinding: Binding<String> {
@@ -779,45 +909,167 @@ struct SpreadsheetView: View {
     }
 
     private var grid: some View {
-        GeometryReader { geo in
-            ScrollView([.horizontal, .vertical]) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 0) {
-                        headerCell("", width: 42, selected: false)
-                        ForEach(0..<session.columnCount, id: \.self) { column in
-                            columnHeader(column)
-                        }
-                    }
-                    ForEach(0..<session.rowCount, id: \.self) { row in
-                        HStack(spacing: 0) {
-                            rowHeader(row)
-                            ForEach(0..<session.columnCount, id: \.self) { column in
-                                cell(row: row, column: column)
-                            }
-                        }
-                    }
-                }
-                .overlay(alignment: .topLeading) {
-                    selectionHandle
-                }
-                .coordinateSpace(name: "sheetGrid")
-                .background {
-                    SheetGridGrowthScroller(
-                        token: gridGrowthScrollToken,
-                        row: session.selectedRow,
-                        column: session.selectedColumn,
-                        rowHeights: (0..<session.rowCount).map { session.rowHeight($0) },
-                        columnWidths: (0..<session.columnCount).map { session.columnWidth($0) }
-                    )
-                }
-                .padding(.trailing, 20)
-                .padding(.bottom, 20)
-                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
-            }
-            .defaultScrollAnchor(.topLeading)
+        let layout = session.paneLayout()
+        let editorPane = editorPaneID(layout)
+        return GeometryReader { geo in
+            paneArrangement(layout, size: geo.size, editorPane: editorPane)
+                .onAppear { session.gridViewport = geo.size }
+                .onChange(of: geo.size) { _, size in session.gridViewport = size }
         }
         .background(Color.white)
         .background(SheetGridFrameReader())
+    }
+
+    private func editorPaneID(_ layout: SheetPaneLayout) -> Int {
+        let holding = layout.panes.filter { $0.rows.contains(session.selectedRow) && $0.columns.contains(session.selectedColumn) }
+        if holding.contains(where: { $0.id == activePane }) { return activePane }
+        return holding.first?.id ?? 0
+    }
+
+    @ViewBuilder
+    private func paneArrangement(_ layout: SheetPaneLayout, size: CGSize, editorPane: Int) -> some View {
+        if layout.panes.count == 1 {
+            paneScroll(layout.panes[0], size: size, editorPane: editorPane, chartOrigin: .zero)
+        } else {
+            multiPane(layout, size: size, editorPane: editorPane)
+                .id(layout.isSplit ? "split" : "freeze")
+        }
+    }
+
+    private func multiPane(_ layout: SheetPaneLayout, size: CGSize, editorPane: Int) -> some View {
+        let gap: CGFloat = layout.isSplit ? 5 : 2
+        let across = layout.across
+        let down = layout.panes.count / across
+        let leftWidth = layout.fixedWidth.map { min(max($0 + splitStretch.width, 40), max(size.width * (layout.isSplit ? 0.8 : 0.75), 40)) }
+        let topHeight = layout.fixedHeight.map { min(max($0 + splitStretch.height, 24), max(size.height * (layout.isSplit ? 0.8 : 0.7), 24)) }
+        let chartOrigin = layout.isSplit ? CGPoint.zero : CGPoint(x: layout.fixedWidth ?? 0, y: layout.fixedHeight ?? 0)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(0..<down, id: \.self) { band in
+                if band > 0 { paneDivider(horizontal: true, split: layout.isSplit).frame(height: gap) }
+                HStack(spacing: 0) {
+                    ForEach(0..<across, id: \.self) { slot in
+                        if slot > 0 { paneDivider(horizontal: false, split: layout.isSplit).frame(width: gap) }
+                        let pane = layout.panes[band * across + slot]
+                        let w = across == 1 ? size.width : (slot == 0 ? leftWidth ?? 0 : max(size.width - (leftWidth ?? 0) - gap, 0))
+                        let h = down == 1 ? size.height : (band == 0 ? topHeight ?? 0 : max(size.height - (topHeight ?? 0) - gap, 0))
+                        paneScroll(pane, size: CGSize(width: w, height: h), editorPane: editorPane,
+                                   chartOrigin: pane.id == layout.panes.count - 1 ? chartOrigin : nil)
+                            .frame(width: w, height: h, alignment: .topLeading)
+                            .clipped()
+                    }
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    private func paneDivider(horizontal: Bool, split: Bool) -> some View {
+        Rectangle()
+            .fill(split ? Color(white: 0.7) : Color(white: 0.25))
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        guard split else { return }
+                        let start = splitDragStart ?? splitStretch
+                        splitDragStart = start
+                        if horizontal { splitStretch.height = start.height + value.translation.height } else { splitStretch.width = start.width + value.translation.width }
+                    }
+                    .onEnded { _ in splitDragStart = nil }
+            )
+    }
+
+    @ViewBuilder
+    private func paneScroll(_ pane: SheetPane, size: CGSize, editorPane: Int, chartOrigin: CGPoint?) -> some View {
+        if pane.axes.isEmpty {
+            paneBody(pane, editorPane: editorPane, chartOrigin: chartOrigin)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .clipped()
+        } else {
+            ScrollView(pane.axes) {
+                paneBody(pane, editorPane: editorPane, chartOrigin: chartOrigin)
+                    .padding(.trailing, pane.axes.contains(.horizontal) ? 20 : 0)
+                    .padding(.bottom, pane.axes.contains(.vertical) ? 20 : 0)
+                    .frame(minWidth: size.width, minHeight: size.height, alignment: .topLeading)
+            }
+            .defaultScrollAnchor(.topLeading)
+            .scrollIndicators(pane.isPlain || (pane.axes.contains(.horizontal) && pane.axes.contains(.vertical)) ? .automatic : .hidden)
+        }
+    }
+
+    private func paneBody(_ pane: SheetPane, editorPane: Int, chartOrigin: CGPoint?) -> some View {
+        let hasEditor = pane.id == editorPane
+        return VStack(alignment: .leading, spacing: 0) {
+            if pane.showsColumnHeaders {
+                HStack(spacing: 0) {
+                    if pane.showsRowHeaders {
+                        headerCell("", width: 42, selected: false)
+                            .onTapGesture { selectWholeSheet() }
+                            .help("Select all")
+                    }
+                    ForEach(pane.columns, id: \.self) { column in
+                        columnHeader(column)
+                    }
+                }
+            }
+            ForEach(pane.rows, id: \.self) { row in
+                HStack(spacing: 0) {
+                    if pane.showsRowHeaders {
+                        rowHeader(row, pane: pane)
+                    }
+                    ForEach(pane.columns, id: \.self) { column in
+                        cell(row: row, column: column, pane: pane, hasEditor: hasEditor)
+                    }
+                }
+            }
+        }
+        .frame(width: max(pane.width, chartExtent(chartOrigin).width), height: max(pane.height, chartExtent(chartOrigin).height), alignment: .topLeading)
+        .overlay(alignment: .topLeading) {
+            selectionHandle(pane)
+        }
+        .overlay(alignment: .topLeading) {
+            if let chartOrigin {
+                SheetChartLayer(session: session, origin: chartOrigin)
+            }
+        }
+        .coordinateSpace(name: pane.space)
+        .background {
+            if hasEditor {
+                paneScroller(pane)
+            }
+        }
+        .background {
+            if !pane.isPlain, !pane.axes.isEmpty {
+                SheetScrollLink(linker: scrollLinker, pane: pane)
+            }
+        }
+    }
+
+    private func chartExtent(_ origin: CGPoint?) -> CGSize {
+        guard let origin else { return .zero }
+        let z = session.zoom
+        return session.extras.charts.reduce(CGSize.zero) { size, chart in
+            CGSize(width: max(size.width, CGFloat(chart.x + chart.width) * z - origin.x),
+                   height: max(size.height, CGFloat(chart.y + chart.height) * z - origin.y))
+        }
+    }
+
+    private func paneScroller(_ pane: SheetPane) -> some View {
+        let row = pane.rows.firstIndex(of: session.selectedRow) ?? 0
+        let column = pane.columns.firstIndex(of: session.selectedColumn) ?? 0
+        return SheetGridGrowthScroller(
+            token: gridGrowthScrollToken,
+            row: row,
+            column: column,
+            rowHeights: pane.rows.map { session.rowHeight($0) },
+            columnWidths: pane.columns.map { session.columnWidth($0) },
+            left: pane.left,
+            top: pane.top
+        )
+    }
+
+    private func selectWholeSheet() {
+        session.selectRange(SheetRange(minRow: 0, maxRow: session.rowCount - 1, minColumn: 0, maxColumn: session.columnCount - 1))
+        leaveCellEditing()
     }
 
     private func headerCell(_ title: String, width: CGFloat, height: CGFloat = 24, selected: Bool = false) -> some View {
@@ -838,6 +1090,7 @@ struct SpreadsheetView: View {
                     session.insertColumnReference(column)
                     refocusFormulaEditor()
                 } else {
+                    if showNoteComposer { closeSheetNote() }
                     session.selectColumn(column)
                     leaveCellEditing()
                 }
@@ -861,7 +1114,7 @@ struct SpreadsheetView: View {
             .help("Select column \(SpreadsheetSession.columnName(column))")
     }
 
-    private func rowHeader(_ row: Int) -> some View {
+    private func rowHeader(_ row: Int, pane: SheetPane) -> some View {
         let selected = session.containsSelectedRow(row)
         return headerCell("\(row + 1)", width: 42, height: session.rowHeight(row), selected: selected)
             .contentShape(Rectangle())
@@ -870,20 +1123,22 @@ struct SpreadsheetView: View {
                     session.insertRowReference(row)
                     refocusFormulaEditor()
                 } else {
+                    if showNoteComposer { closeSheetNote() }
                     session.selectRow(row)
                     leaveCellEditing()
                 }
             }
             .gesture(
-                DragGesture(minimumDistance: 3, coordinateSpace: .named("sheetGrid"))
+                DragGesture(minimumDistance: 3, coordinateSpace: .named(pane.space))
                     .onChanged { value in
                         guard !session.isCreatingFormula else { return }
                         if rowDragAnchor == nil {
                             rowDragAnchor = row
-                            session.selectRow(row)
+                            if showNoteComposer { closeSheetNote() }
+                    session.selectRow(row)
                             leaveCellEditing()
                         }
-                        session.extendRowSelection(to: session.rowIndex(atY: value.location.y))
+                        session.extendRowSelection(to: pane.row(atY: value.location.y) ?? row)
                     }
                     .onEnded { _ in
                         rowDragAnchor = nil
@@ -908,11 +1163,12 @@ struct SpreadsheetView: View {
             .help("Select row \(row + 1)")
     }
 
-    private func cell(row: Int, column: Int) -> some View {
+    private func cell(row: Int, column: Int, pane: SheetPane, hasEditor: Bool) -> some View {
         let active = session.selectedRow == row && session.selectedColumn == column
         let selected = session.containsSelection(row: row, column: column)
         let dropping = isDropTarget(row: row, column: column)
-        let editing = active && session.selectionKind == .cell && isEditingCell
+        let editing = active && hasEditor && session.selectionKind == .cell && isEditingCell
+        let linked = session.hyperlink(row: row, column: column) != nil
         let style = session.style(row: row, column: column)
         let fill = SpreadsheetCellStyle.color(from: style.fillColorHex)
         let textColor = SpreadsheetCellStyle.color(from: style.textColorHex)
@@ -952,10 +1208,10 @@ struct SpreadsheetView: View {
                 Text(cellDisplayText(row: row, column: column, active: active))
                     .font(cellFont(style))
                     .italic(style.italic)
-                    .underline(style.underline)
+                    .underline(style.underline || linked)
                     .strikethrough(style.strike)
                     .baselineOffset(scriptOffset(style))
-                    .foregroundStyle(textColor ?? Color.black)
+                    .foregroundStyle(linked ? Color(red: 0.05, green: 0.35, blue: 0.8) : (textColor ?? Color.black))
                     .lineLimit(style.wrap ? 3 : 1)
             }
         }
@@ -987,9 +1243,9 @@ struct SpreadsheetView: View {
                         .frame(width: 8, height: 8)
                     }
                     .buttonStyle(.plain)
-                    .help(session.note(row: row, column: column) ?? "Note")
+                    .help(session.note(row: row, column: column) ?? "Comment")
                     .contextMenu {
-                        Button("Delete Note", role: .destructive) {
+                        Button("Delete Comment", role: .destructive) {
                             session.deleteNote(address: SpreadsheetSession.address(row: row, column: column))
                             if noteAddress == SpreadsheetSession.address(row: row, column: column) {
                                 closeSheetNote()
@@ -1002,6 +1258,7 @@ struct SpreadsheetView: View {
             .onTapGesture(count: 2) {
                 guard !(session.isCreatingFormula && !(session.selectedRow == row && session.selectedColumn == column)) else { return }
                 formulaBarFocused = false
+                activePane = pane.id
                 session.select(row: row, column: column)
                 isEditingCell = true
                 focusCellEditor()
@@ -1013,18 +1270,29 @@ struct SpreadsheetView: View {
                 } else if session.selectedRow == row, session.selectedColumn == column, isEditingCell {
                     return
                 } else {
+                    let flags = SpreadsheetRowDeleteMonitor.clickFlags
                     formulaBarFocused = false
+                    activePane = pane.id
+                    if showNoteComposer { closeSheetNote() }
                     SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = true
-                    session.select(row: row, column: column)
+                    if linked, flags.contains(.command) {
+                        session.openHyperlink(row: row, column: column)
+                        return
+                    }
+                    if flags.contains(.shift), !session.formatPainterActive {
+                        session.extendSelection(toRow: row, column: column)
+                    } else {
+                        session.select(row: row, column: column)
+                    }
                     leaveCellEditing()
                 }
             }
             .gesture(
-                DragGesture(minimumDistance: 4, coordinateSpace: .named("sheetGrid"))
+                DragGesture(minimumDistance: 4, coordinateSpace: .named(pane.space))
                     .onChanged { value in
                         guard !selectingRange, session.canMoveSelection, session.containsSelection(row: row, column: column), !session.isCreatingFormula else { return }
                         movingSelection = true
-                        if let index = session.cellIndex(at: value.location) {
+                        if let index = cellTarget(value.location, pane) {
                             dropRow = index.row
                             dropColumn = index.column
                         }
@@ -1035,17 +1303,27 @@ struct SpreadsheetView: View {
                             dropRow = nil
                             dropColumn = nil
                         }
-                        guard movingSelection, let index = session.cellIndex(at: value.location) else { return }
+                        guard movingSelection, let index = cellTarget(value.location, pane) else { return }
                         session.moveSelection(startingAtRow: index.row, column: index.column)
                     }
             )
+            .overlay {
+                if !editing, session.hasCellExtras(row: row, column: column) {
+                    SheetCellExtras(session: session, row: row, column: column)
+                }
+            }
+    }
+
+    private func cellTarget(_ point: CGPoint, _ pane: SheetPane) -> (row: Int, column: Int)? {
+        pane.cell(at: point)
     }
 
     /// Blue dot on the bottom-right corner of the selection. Dragging it selects the cells passed over.
     @ViewBuilder
-    private var selectionHandle: some View {
-        if isWorkspaceVisible, !isEditingCell, !session.isCreatingFormula {
-            let point = session.selectionHandlePoint()
+    private func selectionHandle(_ pane: SheetPane) -> some View {
+        let bounds = session.selectionBounds
+        if isWorkspaceVisible, !isEditingCell, !session.isCreatingFormula,
+           let point = pane.corner(row: bounds.maxRow, column: bounds.maxColumn) ?? draggedHandlePoint(pane) {
             Circle()
                 .fill(Color.blue)
                 .frame(width: 8, height: 8)
@@ -1054,7 +1332,7 @@ struct SpreadsheetView: View {
                 .contentShape(Rectangle())
                 .offset(x: point.x - 8, y: point.y - 8)
                 .highPriorityGesture(
-                    DragGesture(minimumDistance: 1, coordinateSpace: .named("sheetGrid"))
+                    DragGesture(minimumDistance: 1, coordinateSpace: .named(pane.space))
                         .onChanged { value in
                             if !selectingRange {
                                 selectingRange = true
@@ -1062,10 +1340,16 @@ struct SpreadsheetView: View {
                                 dropRow = nil
                                 dropColumn = nil
                                 formulaBarFocused = false
+                                activePane = pane.id
                                 leaveCellEditing()
                                 session.beginHandleSelection()
                             }
-                            let index = session.selectionDragIndex(at: value.location)
+                            let index: (row: Int, column: Int)
+                            if pane.isPlain {
+                                index = session.selectionDragIndex(at: value.location)
+                            } else {
+                                index = pane.cell(at: value.location, clamped: true) ?? (bounds.maxRow, bounds.maxColumn)
+                            }
                             session.extendHandleSelection(toRow: index.row, column: index.column)
                         }
                         .onEnded { _ in
@@ -1075,6 +1359,12 @@ struct SpreadsheetView: View {
                 )
                 .help("Drag to select cells")
         }
+    }
+
+    /// Keeps the dragged dot alive while it is past the edge of its pane.
+    private func draggedHandlePoint(_ pane: SheetPane) -> CGPoint? {
+        guard selectingRange, activePane == pane.id else { return nil }
+        return CGPoint(x: pane.width, y: pane.height)
     }
 
     private func isDropTarget(row: Int, column: Int) -> Bool {
@@ -1322,11 +1612,17 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     /// The cell whose formula text the user changed and has not committed yet.
     private var editedFormulaAddress: String?
     @Published var zoom: CGFloat = 1
-    @Published private var columnWidths: [Int: CGFloat] = [:]
-    @Published private var rowHeights: [Int: CGFloat] = [:]
-    @Published private var values: [String: String] = [:]
-    @Published private var styles: [String: SpreadsheetCellStyle] = [:]
-    @Published private var notes: [String: String] = [:]
+    @Published var columnWidths: [Int: CGFloat] = [:]
+    @Published var rowHeights: [Int: CGFloat] = [:]
+    @Published var values: [String: String] = [:] { didSet { hiddenRowCache = nil } }
+    @Published var styles: [String: SpreadsheetCellStyle] = [:] { didSet { hiddenRowCache = nil } }
+    @Published var notes: [String: String] = [:]
+    @Published var extras = SheetExtras() { didSet { hiddenRowCache = nil } }
+    @Published var dialog: SheetDialog?
+    @Published var selectedChartID: UUID?
+    @Published var revealToken = 0
+    var gridViewport = CGSize(width: 800, height: 500)
+    private var hiddenRowCache: Set<Int>?
     @Published var sheetTabs: [SpreadsheetSheetTab] = []
     @Published var selectedSheetID = UUID()
 
@@ -1335,7 +1631,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     private var undoStack: [SheetSnapshot] = []
     private var redoStack: [SheetSnapshot] = []
     private var copiedFormat: SpreadsheetCellStyle?
-    private var formatPainterActive = false
+    @Published var formatPainterActive = false
     private var lastFind = ""
     private var resizeAnchor: CGFloat?
     private var resizeRecorded = false
@@ -1363,7 +1659,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         recordUndo()
         notes[address] = trimmed
         isDirty = true
-        setStatus("Note saved on \(address).", error: false)
+        setStatus("Comment saved on \(address).", error: false)
     }
 
     func deleteNote(address: String) {
@@ -1371,7 +1667,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         recordUndo()
         notes.removeValue(forKey: address)
         isDirty = true
-        setStatus("Note deleted from \(address).", error: false)
+        setStatus("Comment deleted from \(address).", error: false)
     }
 
     static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
@@ -1403,15 +1699,37 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     }
 
     func columnWidth(_ column: Int) -> CGFloat {
-        (columnWidths[column] ?? 88) * zoom
+        if isColumnHidden(column) { return 0 }
+        return (columnWidths[column] ?? 88) * zoom
     }
 
     func rowHeight(_ row: Int) -> CGFloat {
+        if isRowHidden(row) { return 0 }
+        return baseRowHeight(row) * zoom
+    }
+
+    func baseRowHeight(_ row: Int) -> CGFloat {
         if let custom = rowHeights[row] {
-            return custom * zoom
+            return custom
         }
         let wraps = (0..<columnCount).contains { style(row: row, column: $0).wrap }
-        return (wraps ? 40 : 24) * zoom
+        return wraps ? 40 : 24
+    }
+
+    func isRowHidden(_ row: Int) -> Bool {
+        if extras.hiddenRows.isEmpty, extras.filter?.hidden.isEmpty ?? true { return false }
+        if hiddenRowCache == nil { hiddenRowCache = computeFilteredRows().union(extras.hiddenRows) }
+        return hiddenRowCache?.contains(row) ?? false
+    }
+
+    func isColumnHidden(_ column: Int) -> Bool {
+        !extras.hiddenColumns.isEmpty && extras.hiddenColumns.contains(column)
+    }
+
+    func hasCellExtras(row: Int, column: Int) -> Bool {
+        if hasFilterButton(row: row, column: column) || hyperlink(row: row, column: column) != nil { return true }
+        guard let area = extras.printArea, area.contains(row: row, column: column) else { return false }
+        return row == area.minRow || row == area.maxRow || column == area.minColumn || column == area.maxColumn
     }
 
     var selectionBounds: (minRow: Int, maxRow: Int, minColumn: Int, maxColumn: Int) {
@@ -1504,6 +1822,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         if selectionEndRow == selectedRow, selectionEndColumn == selectedColumn {
             selectionKind = .cell
         }
+        applyCopiedFormatIfNeeded()
     }
 
     func containsSelectedRow(_ row: Int) -> Bool {
@@ -1554,6 +1873,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     func select(row: Int, column: Int) {
         commitFormula()
         selectedImageID = nil
+        selectedChartID = nil
         selectionKind = .cell
         selectedRow = row
         selectedColumn = column
@@ -1566,6 +1886,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     func selectRow(_ row: Int) {
         commitFormula()
         selectedImageID = nil
+        selectedChartID = nil
         selectionKind = .row
         selectedRow = row
         selectionEndRow = row
@@ -1584,6 +1905,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     func selectColumn(_ column: Int) {
         commitFormula()
         selectedImageID = nil
+        selectedChartID = nil
         selectionKind = .column
         selectedColumn = column
         selectionEndColumn = column
@@ -1631,6 +1953,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         }
         formatPainterActive = false
         isDirty = true
+        setStatus("Cloned the format onto \(selectionRange.text).", error: false)
     }
 
     private func selectedAddresses() -> [String] {
@@ -1847,6 +2170,13 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         var column = selectedColumn + columnDelta
         if row < 0 { row = 0 }
         if column < 0 { column = 0 }
+        let stepRow = rowDelta < 0 ? -1 : 1
+        let stepColumn = columnDelta < 0 ? -1 : 1
+        while row > 0, row < rowCount, isRowHidden(row) { row += stepRow }
+        if isRowHidden(row) { row = selectedRow }
+        while column > 0, column < columnCount, isColumnHidden(column) { column += stepColumn }
+        if isColumnHidden(column) { column = selectedColumn }
+        selectedChartID = nil
         if row >= rowCount { rowCount = row + 1 }
         if column >= columnCount { columnCount = column + 1 }
         selectionKind = .cell
@@ -1904,6 +2234,8 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         for item in movingStyles {
             styles[Self.address(row: item.0 + rowDelta, column: item.1 + columnDelta)] = item.2
         }
+        moveCellExtras(SheetRange(minRow: bounds.minRow, maxRow: bounds.maxRow, minColumn: bounds.minColumn, maxColumn: bounds.maxColumn),
+                       rowDelta: rowDelta, columnDelta: columnDelta)
         for (row, heightValue) in movingHeights {
             rowHeights[row + rowDelta] = heightValue
         }
@@ -1947,19 +2279,31 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     func clearCell() {
         commitFormula()
-        guard selectedAddresses().contains(where: { values[$0] != nil }) else { return }
+        let addresses = selectedAddresses()
+        guard addresses.contains(where: { values[$0] != nil || extras.hyperlinks[$0] != nil }) else { return }
         recordUndo()
-        for address in selectedAddresses() {
-            values.removeValue(forKey: address)
+        var next = values
+        for address in addresses {
+            next.removeValue(forKey: address)
+        }
+        values = next
+        if addresses.contains(where: { extras.hyperlinks[$0] != nil }) {
+            for address in addresses { extras.hyperlinks.removeValue(forKey: address) }
         }
         formulaText = ""
         isDirty = true
     }
 
     func copyFormat() {
+        commitFormula()
+        if formatPainterActive {
+            formatPainterActive = false
+            setStatus("Cancelled Clone.", error: false)
+            return
+        }
         copiedFormat = selectedStyle
         formatPainterActive = true
-        setStatus("Click a cell to apply the copied format.", error: false)
+        setStatus("Click a cell to clone the format onto it.", error: false)
     }
 
     func copySelection() {
@@ -2056,8 +2400,9 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         zoom = max(0.7, zoom - 0.1)
     }
 
-    func find(_ text: String) {
+    func find(_ text: String, matchCase: Bool = false) {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let options: String.CompareOptions = matchCase ? [] : [.caseInsensitive, .diacriticInsensitive]
         guard !query.isEmpty else { return }
         lastFind = query
         let startRow = selectedRow
@@ -2072,8 +2417,9 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
             }
             let shown = display(row: row, column: column)
             let raw = values[Self.address(row: row, column: column)] ?? ""
-            if shown.localizedCaseInsensitiveContains(query) || raw.localizedCaseInsensitiveContains(query) {
-                select(row: row, column: column)
+            if raw.isEmpty { column += 1; continue }
+            if shown.range(of: query, options: options) != nil || raw.range(of: query, options: options) != nil {
+                reveal(row: row, column: column)
                 setStatus("Found \(query) in \(selectedAddress).", error: false)
                 return
             }
@@ -2082,115 +2428,36 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         setStatus("No cell contains \(query).", error: true)
     }
 
-    func sortSelectedColumn(ascending: Bool) {
-        commitFormula()
-        recordUndo()
-        let column = selectedColumn
-        let order = (0..<rowCount).sorted { left, right in
-            let leftText = display(row: left, column: column)
-            let rightText = display(row: right, column: column)
-            let comparison: ComparisonResult
-            if let leftNumber = Double(leftText.replacingOccurrences(of: ",", with: "")),
-               let rightNumber = Double(rightText.replacingOccurrences(of: ",", with: "")) {
-                comparison = leftNumber == rightNumber ? .orderedSame : (leftNumber < rightNumber ? .orderedAscending : .orderedDescending)
-            } else {
-                comparison = leftText.localizedCaseInsensitiveCompare(rightText)
-            }
-            if comparison == .orderedSame { return left < right }
-            return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
-        }
-        var nextValues: [String: String] = [:]
-        var nextStyles: [String: SpreadsheetCellStyle] = [:]
-        for (newRow, oldRow) in order.enumerated() {
-            for currentColumn in 0..<columnCount {
-                let oldKey = Self.address(row: oldRow, column: currentColumn)
-                let newKey = Self.address(row: newRow, column: currentColumn)
-                if let value = values[oldKey] { nextValues[newKey] = value }
-                if let style = styles[oldKey] { nextStyles[newKey] = style }
-            }
-        }
-        values = nextValues
-        styles = nextStyles
-        var nextHeights: [Int: CGFloat] = [:]
-        for (newRow, oldRow) in order.enumerated() {
-            if let height = rowHeights[oldRow] {
-                nextHeights[newRow] = height
-            }
-        }
-        rowHeights = nextHeights
-        formulaText = values[selectedAddress] ?? ""
-        isDirty = true
-    }
+    func insertRow() { insertRows(below: false) }
 
-    func insertRow() {
-        commitFormula()
-        recordUndo()
-        shiftRows(startingAt: selectedRow, by: 1)
-        rowCount += 1
-        formulaText = values[selectedAddress] ?? ""
-        isDirty = true
-    }
-
-    func insertColumn() {
-        commitFormula()
-        recordUndo()
-        shiftColumns(startingAt: selectedColumn, by: 1)
-        columnCount += 1
-        formulaText = values[selectedAddress] ?? ""
-        isDirty = true
-    }
+    func insertColumn() { insertColumns(after: false) }
 
     func deleteRow() {
-        if selectionKind != .row {
-            commitFormula()
+        commitFormula()
+        let span = selectedRowSpan
+        let count = span.count
+        guard rowCount > count else {
+            setStatus("A sheet needs at least one row.", error: true)
+            return
         }
-        let bounds = selectionKind == .row ? selectionBounds : (minRow: selectedRow, maxRow: selectedRow, minColumn: 0, maxColumn: 0)
-        let count = bounds.maxRow - bounds.minRow + 1
-        guard rowCount > count else { return }
         recordUndo()
-        for row in stride(from: bounds.maxRow, through: bounds.minRow, by: -1) {
+        for row in span.reversed() {
             clearRow(row)
             rowHeights.removeValue(forKey: row)
             shiftRows(startingAt: row + 1, by: -1)
             rowCount -= 1
         }
-        selectedRow = min(bounds.minRow, rowCount - 1)
+        selectedRow = min(span.lowerBound, rowCount - 1)
         selectionEndRow = selectedRow
+        if selectionKind == .range {
+            selectionKind = .cell
+            selectionEndColumn = selectedColumn
+        }
         formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
 
-    func deleteColumn() {
-        commitFormula()
-        guard columnCount > 1 else { return }
-        recordUndo()
-        clearColumn(selectedColumn)
-        columnWidths.removeValue(forKey: selectedColumn)
-        shiftColumns(startingAt: selectedColumn + 1, by: -1)
-        columnCount -= 1
-        selectedColumn = min(selectedColumn, columnCount - 1)
-        formulaText = values[selectedAddress] ?? ""
-        isDirty = true
-    }
-
-    func printSheet() {
-        commitFormula()
-        let text = (0..<rowCount).map { row in
-            (0..<columnCount).map { column in
-                display(row: row, column: column)
-            }.joined(separator: "\t")
-        }.joined(separator: "\n")
-        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 720))
-        view.allowsUndo = false
-        view.string = text
-        view.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
-        let printInfo = NSPrintInfo.shared
-        printInfo.horizontalPagination = .fit
-        printInfo.verticalPagination = .automatic
-        let operation = NSPrintOperation(view: view, printInfo: printInfo)
-        operation.showsPrintPanel = true
-        operation.run()
-    }
+    func deleteColumn() { deleteSelectedColumns() }
 
     func insertImage() {
         guard let url = PlacedImagePicker.choose() else { return }
@@ -2213,6 +2480,8 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         notes = [:]
         columnWidths = [:]
         rowHeights = [:]
+        extras = SheetExtras()
+        selectedChartID = nil
         placedImages = []
         selectedImageID = nil
         rowCount = 40
@@ -2424,13 +2693,9 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         let stem = (fileName as NSString).deletingPathExtension
         let suggested = (stem.isEmpty ? "Sheet" : stem) + ".pdf"
         OfficePDFExport.saveAndOpen(suggestedName: suggested) { url in
-            let wrote = OfficePDFExport.writeSheetPDF(
-                rowCount: rowCount,
-                columnCount: columnCount,
-                display: { self.display(row: $0, column: $1) },
-                bold: { self.style(row: $0, column: $1).bold },
-                to: url
-            )
+            let data = sheetPDFData()
+            var wrote = false
+            if !data.isEmpty, (try? data.write(to: url, options: .atomic)) != nil { wrote = true }
             setStatus(wrote ? "Saved \(url.lastPathComponent)." : "Could not save \(url.lastPathComponent).", error: !wrote)
             return wrote
         }
@@ -2534,6 +2799,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
                 rowHeights = Self.sizeMap(saved.rowHeights)
                 placedImages = saved.images ?? []
                 notes = saved.notes ?? [:]
+                extras = SheetExtras()
             }
             return
         }
@@ -2605,6 +2871,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         notes = [:]
         columnWidths = [:]
         rowHeights = [:]
+        extras = SheetExtras()
         rowCount = max(rows.count, 40)
         var widest = 1
         for (row, cells) in rows.enumerated() {
@@ -2680,7 +2947,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         }.joined(separator: "\n")
     }
 
-    private func evaluate(_ expression: String, visiting: Set<String>) -> String {
+    func evaluate(_ expression: String, visiting: Set<String>) -> String {
         let trimmed = expression.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
         if let range = Self.functionRange(upper), let name = Self.functionName(upper) {
@@ -2855,7 +3122,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         return addresses
     }
 
-    private static func parseAddress(_ raw: String) -> (row: Int, column: Int)? {
+    nonisolated static func parseAddress(_ raw: String) -> (row: Int, column: Int)? {
         let letters = raw.prefix(while: { $0.isLetter })
         let digits = raw.drop(while: { $0.isLetter })
         guard !letters.isEmpty, let row = Int(digits), row > 0 else { return nil }
@@ -2896,7 +3163,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         isDirty = true
     }
 
-    private func recordUndo() {
+    func recordUndo() {
         undoStack.append(snapshot())
         if undoStack.count > 40 {
             undoStack.removeFirst()
@@ -2917,7 +3184,8 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
             selectionKind: selectionKind,
             columnWidths: columnWidths,
             rowHeights: rowHeights,
-            notes: notes
+            notes: notes,
+            extras: extras
         )
     }
 
@@ -2934,11 +3202,13 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         columnWidths = snapshot.columnWidths
         rowHeights = snapshot.rowHeights
         notes = snapshot.notes
+        extras = snapshot.extras
+        if let id = selectedChartID, !extras.charts.contains(where: { $0.id == id }) { selectedChartID = nil }
         formulaText = values[selectedAddress] ?? ""
         isDirty = true
     }
 
-    private func shiftRows(startingAt start: Int, by delta: Int) {
+    func shiftRows(startingAt start: Int, by delta: Int) {
         guard delta != 0 else { return }
         rowHeights = Self.shiftedSizes(rowHeights, startingAt: start, by: delta)
         var nextValues: [String: String] = [:]
@@ -2958,9 +3228,10 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         values = nextValues
         styles = nextStyles
         notes = nextNotes
+        if !extras.isEmpty { extras.shift(rowsOnAxis: true, startingAt: start, by: delta) }
     }
 
-    private func shiftColumns(startingAt start: Int, by delta: Int) {
+    func shiftColumns(startingAt start: Int, by delta: Int) {
         guard delta != 0 else { return }
         columnWidths = Self.shiftedSizes(columnWidths, startingAt: start, by: delta)
         var nextValues: [String: String] = [:]
@@ -2980,23 +3251,29 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         values = nextValues
         styles = nextStyles
         notes = nextNotes
+        if !extras.isEmpty { extras.shift(rowsOnAxis: false, startingAt: start, by: delta) }
     }
 
-    private func clearRow(_ row: Int) {
+    func clearRow(_ row: Int) {
+        extras.hiddenRows.removeAll { $0 == row }
         for column in 0..<columnCount {
             let key = Self.address(row: row, column: column)
             values.removeValue(forKey: key)
             styles.removeValue(forKey: key)
             notes.removeValue(forKey: key)
+            extras.hyperlinks.removeValue(forKey: key)
         }
     }
 
-    private func clearColumn(_ column: Int) {
+    func clearColumn(_ column: Int) {
+        extras.hiddenColumns.removeAll { $0 == column }
+        extras.filter?.hidden.removeValue(forKey: String(column))
         for row in 0..<rowCount {
             let key = Self.address(row: row, column: column)
             values.removeValue(forKey: key)
             styles.removeValue(forKey: key)
             notes.removeValue(forKey: key)
+            extras.hyperlinks.removeValue(forKey: key)
         }
     }
 
@@ -3030,7 +3307,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         accessedURL = nil
     }
 
-    private func setStatus(_ message: String?, error: Bool) {
+    func setStatus(_ message: String?, error: Bool) {
         status = message
         statusIsError = error
     }
@@ -3039,9 +3316,15 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         commitFormula()
         storedSheets[selectedSheetID] = captureCurrentSheet()
         var packed: [String: [String: String]] = [:]
+        var saved: [String: String] = [:]
         for tab in sheetTabs {
             packed[tab.name] = storedSheets[tab.id]?.notes ?? [:]
+            if let extras = storedSheets[tab.id]?.extras, !extras.isEmpty,
+               let data = try? JSONEncoder().encode(extras), let json = String(data: data, encoding: .utf8) {
+                saved[tab.name] = json
+            }
         }
+        if !saved.isEmpty { packed[Self.extrasSidecarKey] = saved }
         return packed
     }
 
@@ -3053,10 +3336,20 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
             stored.notes = sheetNotes
             storedSheets[tab.id] = stored
         }
+        for (name, json) in packed[Self.extrasSidecarKey] ?? [:] {
+            guard let tab = sheetTabs.first(where: { $0.name == name }),
+                  let decoded = try? JSONDecoder().decode(SheetExtras.self, from: Data(json.utf8)) else { continue }
+            storedSheets[tab.id]?.extras = decoded
+        }
         if let current = storedSheets[selectedSheetID] {
             notes = current.notes
+            extras = current.extras
         }
     }
+
+    /// Hyperlinks, charts, and page setup share the notes file beside CSV and Excel saves.
+    private static let extrasSidecarKey = "__dagodesk.sheetExtras__"
+
 
     private func currentSheetName() -> String {
         sheetTabs.first(where: { $0.id == selectedSheetID })?.name ?? "Sheet1"
@@ -3100,7 +3393,8 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
             selectedImageID: selectedImageID,
             undoStack: undoStack,
             redoStack: redoStack,
-            notes: notes
+            notes: notes,
+            extras: extras
         )
     }
 
@@ -3123,6 +3417,9 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         undoStack = stored.undoStack
         redoStack = stored.redoStack
         notes = stored.notes
+        extras = stored.extras
+        selectedChartID = nil
+        formatPainterActive = false
     }
 
     private func savedPages() -> [SavedSheetPage] {
@@ -3139,7 +3436,8 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
                 columnWidths: Dictionary(uniqueKeysWithValues: stored.columnWidths.map { (String($0.key), Double($0.value)) }),
                 rowHeights: Dictionary(uniqueKeysWithValues: stored.rowHeights.map { (String($0.key), Double($0.value)) }),
                 images: stored.images,
-                notes: stored.notes
+                notes: stored.notes,
+                extras: stored.extras.isEmpty ? nil : stored.extras
             )
         }
     }
@@ -3168,7 +3466,8 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
                 selectedImageID: nil,
                 undoStack: [],
                 redoStack: [],
-                notes: page.notes ?? [:]
+                notes: page.notes ?? [:],
+                extras: page.extras ?? SheetExtras()
             )
         }
         sheetTabs = tabs
@@ -3272,14 +3571,19 @@ private struct SheetGridGrowthScroller: NSViewRepresentable {
     var column: Int
     var rowHeights: [CGFloat]
     var columnWidths: [CGFloat]
+    var left: CGFloat = 42
+    var top: CGFloat = 24
 
     func makeNSView(context: Context) -> SheetGridGrowthScrollView {
         let view = SheetGridGrowthScrollView()
         view.isFlipped = true
+        view.handledToken = token
         return view
     }
 
     func updateNSView(_ nsView: SheetGridGrowthScrollView, context: Context) {
+        nsView.left = left
+        nsView.top = top
         nsView.scrollToken = token
         nsView.row = row
         nsView.column = column
@@ -3300,7 +3604,9 @@ private final class SheetGridGrowthScrollView: NSView {
     var column = 0
     var rowHeights: [CGFloat] = []
     var columnWidths: [CGFloat] = []
-    private var handledToken = 0
+    var handledToken = 0
+    var left: CGFloat = 42
+    var top: CGFloat = 24
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -3332,11 +3638,11 @@ private final class SheetGridGrowthScrollView: NSView {
     private func scrollCellIntoView() {
         guard row < rowHeights.count, column < columnWidths.count else { return }
         guard let scrollView = enclosingScrollView, let document = scrollView.documentView else { return }
-        var x: CGFloat = 42
+        var x: CGFloat = left
         for index in 0..<column {
             x += columnWidths[index]
         }
-        var y: CGFloat = 24
+        var y: CGFloat = top
         for index in 0..<row {
             y += rowHeights[index]
         }
@@ -3372,6 +3678,7 @@ private final class SheetGridFrameView: NSView {
     func reportFrame() {
         guard window != nil else { return }
         SpreadsheetRowDeleteMonitor.gridFrameInWindow = convert(bounds, to: nil)
+        SpreadsheetRowDeleteMonitor.hostWindow = window
     }
 }
 
@@ -3586,6 +3893,7 @@ private struct SheetSnapshot {
     var columnWidths: [Int: CGFloat]
     var rowHeights: [Int: CGFloat]
     var notes: [String: String]
+    var extras = SheetExtras()
 }
 
 struct SpreadsheetSheetTab: Identifiable, Equatable {
@@ -3611,6 +3919,7 @@ private struct StoredSpreadsheetSheet {
     var undoStack: [SheetSnapshot]
     var redoStack: [SheetSnapshot]
     var notes: [String: String]
+    var extras = SheetExtras()
 
     static func blank() -> StoredSpreadsheetSheet {
         StoredSpreadsheetSheet(
@@ -3645,6 +3954,7 @@ private struct SavedSheetPage: Codable {
     var rowHeights: [String: Double]?
     var images: [PlacedImageItem]?
     var notes: [String: String]?
+    var extras: SheetExtras? = nil
 }
 
 private struct SavedSheet: Codable {
@@ -4321,6 +4631,9 @@ enum OfficeSpreadsheetText {
 @MainActor
 private enum SpreadsheetRowDeleteMonitor {
     static var isActive = false
+    static var noteComposerOpen = false
+    static var clickFlags: NSEvent.ModifierFlags = []
+    static weak var hostWindow: NSWindow?
     static var isEditingCell = false
     /// The formula bar accepts the keyboard only while this is true.
     static var formulaBarWantsFocus = false
@@ -4344,8 +4657,9 @@ private enum SpreadsheetRowDeleteMonitor {
     static func install() {
         if mouseMonitor == nil {
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-                guard NSApp.modalWindow == nil, spreadsheetIsShowing() else { return event }
+                guard NSApp.modalWindow == nil, spreadsheetIsShowing(), belongsToSheetWindow(event) else { return event }
                 let point = event.locationInWindow
+                clickFlags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 if !formulaBarFrameInWindow.isNull, formulaBarFrameInWindow.contains(point) {
                     focusFormulaBar()
                 } else if !gridFrameInWindow.isNull, gridFrameInWindow.contains(point) {
@@ -4360,10 +4674,29 @@ private enum SpreadsheetRowDeleteMonitor {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard spreadsheetIsShowing() else { return event }
-            guard NSApp.modalWindow == nil else { return event }
+            guard NSApp.modalWindow == nil, belongsToSheetWindow(event) else { return event }
             let sheet = OfficeDocumentStore.shared.activeSheet
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 .subtracting([.capsLock, .numericPad, .function])
+            if let command = commandShortcut(event, flags: flags) {
+                if !event.isARepeat {
+                    DispatchQueue.main.async { MainActor.assumeIsolated { run(command, on: sheet) } }
+                }
+                return nil
+            }
+            if noteComposerOpen {
+                return event
+            }
+            if event.keyCode == 53, flags.isEmpty, sheet.formatPainterActive {
+                sheet.formatPainterActive = false
+                sheet.setStatus("Cancelled Clone.", error: false)
+                return nil
+            }
+            if event.keyCode == 51 || event.keyCode == 117, flags.isEmpty, !isEditingCell,
+               let chart = sheet.selectedChartID, gridOwnsKeyboard || !textInputHasFocus() {
+                sheet.deleteChart(chart)
+                return nil
+            }
             if let move = arrowMove(event.keyCode), flags.subtracting(.shift).isEmpty {
                 // Arrow keys move the selected cell. The formula bar, Find field, and search fields
                 // keep the key only while the grid does not own the keyboard.
@@ -4408,6 +4741,12 @@ private enum SpreadsheetRowDeleteMonitor {
                     return nil
                 case "z":
                     if flags.contains(.shift) { sheet.redo() } else { sheet.undo() }
+                    return nil
+                case "y":
+                    sheet.redo()
+                    return nil
+                case "a":
+                    sheet.selectRange(sheet.usedRange ?? SheetRange(minRow: 0, maxRow: sheet.rowCount - 1, minColumn: 0, maxColumn: sheet.columnCount - 1))
                     return nil
                 default:
                     return event
@@ -4487,10 +4826,55 @@ private enum SpreadsheetRowDeleteMonitor {
     }
 
     private static func spreadsheetIsShowing() -> Bool {
-        if isActive { return true }
         let workspace = UserDefaults.standard.string(forKey: "dagomail.workspace") ?? ""
         let editor = UserDefaults.standard.string(forKey: "dagomail.office.selectedEditor") ?? ""
         return workspace == "Documents" && editor == OfficeEditor.spreadsheet.rawValue
+    }
+
+    /// Keys meant for a dialog, a popover, or another window stay with that window.
+    private static func belongsToSheetWindow(_ event: NSEvent) -> Bool {
+        guard let window = event.window ?? NSApp.keyWindow else { return true }
+        if window.sheetParent != nil || window.attachedSheet != nil { return false }
+        if let host = hostWindow, window !== host { return false }
+        return true
+    }
+
+    private static func commandShortcut(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> String? {
+        if event.keyCode == 98, flags.isEmpty { return "spelling" }
+        guard flags.contains(.command) || flags == .control else { return nil }
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        switch (flags, key) {
+        case (.command, "n"): return "new"
+        case (.command, "o"): return "open"
+        case (.command, "s"): return "save"
+        case (.command, "p"): return "print"
+        case (.command, "f"): return "find"
+        case (.command, "k"): return "hyperlink"
+        case ([.command, .shift], "o"): return "preview"
+        case ([.command, .option], "f"): return "find"
+        case ([.command, .option], "c"): return "note"
+        case ([.command, .option], "l"): return "filter"
+        case (.control, "m") where gridOwnsKeyboard && !isEditingCell && !noteComposerOpen: return "clear"
+        default: return nil
+        }
+    }
+
+    private static func run(_ command: String, on sheet: SpreadsheetSession) {
+        let store = OfficeDocumentStore.shared
+        switch command {
+        case "new":
+            sheet.commitFormula()
+            store.addSheet()
+        case "open": store.openSheetFromPanel()
+        case "save": sheet.save()
+        case "print": sheet.printSheet()
+        case "preview": sheet.begin(.printPreview)
+        case "spelling": sheet.begin(.spelling)
+        case "hyperlink": sheet.begin(.hyperlink)
+        case "filter": sheet.toggleAutoFilter()
+        case "clear": sheet.clearCell()
+        default: NotificationCenter.default.post(name: .dagoSheetCommand, object: command)
+        }
     }
 
     private static func textInputHasFocus() -> Bool {
@@ -4503,4 +4887,8 @@ private enum SpreadsheetRowDeleteMonitor {
         if formulaBarWantsFocus { return true }
         return NSApp.keyWindow?.firstResponder is FormulaEditorTextView
     }
+}
+
+extension Notification.Name {
+    static let dagoSheetCommand = Notification.Name("dagodesk.spreadsheet.command")
 }
