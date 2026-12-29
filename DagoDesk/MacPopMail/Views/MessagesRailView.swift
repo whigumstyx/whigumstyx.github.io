@@ -213,7 +213,7 @@ struct MessagesRailView: View {
             ContactAvatarView(
                 contact: contact,
                 emailFallback: contact?.email ?? "",
-                size: 32,
+                size: 36,
                 showsContactMenu: false,
                 allowsPhotoDrop: false
             )
@@ -309,7 +309,7 @@ struct MessagesRailView: View {
         }
     }
 
-    private static let bubbleAvatarSize: CGFloat = 22
+    private static let bubbleAvatarSize: CGFloat = 28
 
     /// The message, with its avatar and time on their own line underneath.
     private func bubbleRow(_ bubble: MessageBubble) -> some View {
@@ -577,7 +577,7 @@ extension MessagesRailView {
         return ContactAvatarView(
             contact: contact,
             emailFallback: contact?.email ?? "",
-            size: 32,
+            size: 36,
             showsContactMenu: contact != nil,
             allowsPhotoDrop: false,
             onTap: { store.selectChat(chat.id) }
