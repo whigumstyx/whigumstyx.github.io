@@ -508,19 +508,55 @@ private let swipeRowSettleAnimation = Animation.easeInOut(duration: swipeRowSett
 /// Short smoothing while the fingers are still moving, so the row stays responsive.
 private let swipeRowFollowAnimation = Animation.interactiveSpring(response: 0.12, dampingFraction: 0.9, blendDuration: 0.05)
 
-/// Slides the message lane. The animation is chosen per row, so one row's live
+/// Presented position of one sliding row. The list still decides which row is open.
+private final class SwipeSlideModel: ObservableObject {
+    @Published var presented: CGFloat?
+    var target: CGFloat = 0
+    var isDragging = false
+    var scheduled = false
+
+    func move(to offset: CGFloat, isDragging: Bool) {
+        target = offset
+        self.isDragging = isDragging
+        guard presented != nil else {
+            presented = offset
+            return
+        }
+        guard !scheduled else { return }
+        scheduled = true
+        // macOS List rows drop animations applied during the list's own update,
+        // so animate a row-local value on the next run-loop turn.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.scheduled = false
+            guard self.presented != self.target else { return }
+            let animation = self.isDragging ? swipeRowFollowAnimation : swipeRowSettleAnimation
+            withAnimation(animation) {
+                self.presented = self.target
+            }
+        }
+    }
+}
+
+/// Slides the message lane with a per-row animation, so one row's live
 /// drag never cancels another row's ease-in-out close.
 private struct SwipeSlideModifier: ViewModifier {
     let offset: CGFloat
     let isDragging: Bool
+    @StateObject private var model = SwipeSlideModel()
 
     func body(content: Content) -> some View {
         content
             .geometryGroup()
-            .offset(x: offset)
-            .transaction(value: offset) { transaction in
-                transaction.disablesAnimations = false
-                transaction.animation = isDragging ? swipeRowFollowAnimation : swipeRowSettleAnimation
+            .offset(x: model.presented ?? offset)
+            .onAppear {
+                if model.presented == nil { model.presented = offset }
+            }
+            .onChange(of: offset) { _, _ in
+                model.move(to: offset, isDragging: isDragging)
+            }
+            .onChange(of: isDragging) { _, dragging in
+                model.isDragging = dragging
             }
     }
 }
@@ -671,7 +707,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
             return
         }
         let token = revealHoldToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + swipeRowSettleDuration + 0.05) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + swipeRowSettleDuration + 0.1) {
             if self.revealHoldToken == token {
                 self.revealHeld = false
             }

@@ -83,8 +83,67 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         private weak var active: SwipeMonitorView?
         /// True after we consumed a horizontal trackpad gesture, so momentum stays swallowed.
         private var swallowScrollMomentum = false
+        /// Mouse events held back until it is clear whether the press is a click or a swipe.
+        private var heldMouseEvents: [NSEvent] = []
+        /// True while this hub owns the whole mouse press.
+        private var ownsMousePress = false
+        private var mousePressID = 0
+        private var orphanCheckPending = false
+        /// Trackpad events held back until the gesture's direction is clear.
+        private var heldScrollEvents: [NSEvent] = []
+        private var holdsScrollGesture = false
+        /// The rest of the current trackpad gesture belongs to the list.
+        private var scrollGestureReleased = false
+        private var lastScrollTime: TimeInterval = 0
+        /// Events this hub posted back to the app, which the monitor passes through.
+        private var replayedEvents: Set<ReplayKey> = []
+
+        private struct ReplayKey: Hashable {
+            let type: UInt
+            let timestamp: TimeInterval
+            let number: Int
+
+            init(_ event: NSEvent) {
+                type = event.type.rawValue
+                timestamp = event.timestamp
+                number = event.type == .scrollWheel ? Int(event.phase.rawValue) : event.eventNumber
+            }
+        }
 
         private init() {}
+
+        /// Put held events back at the front of the app's event queue, in order.
+        private func replay(_ events: [NSEvent]) {
+            guard !events.isEmpty else { return }
+            if replayedEvents.count > 64 { replayedEvents.removeAll() }
+            for event in events {
+                replayedEvents.insert(ReplayKey(event))
+            }
+            for event in events.reversed() {
+                NSApp.postEvent(event, atStart: true)
+            }
+        }
+
+        private func releaseHeldMouse(including current: NSEvent?) {
+            var events = heldMouseEvents
+            if let current { events.append(current) }
+            heldMouseEvents.removeAll()
+            ownsMousePress = false
+            replay(events)
+        }
+
+        private func releaseHeldScroll(including current: NSEvent?) {
+            var events = heldScrollEvents
+            if let current { events.append(current) }
+            heldScrollEvents.removeAll()
+            holdsScrollGesture = false
+            replay(events)
+        }
+
+        private func clearScrollHold() {
+            heldScrollEvents.removeAll()
+            holdsScrollGesture = false
+        }
 
         func register(_ view: SwipeMonitorView) {
             views.add(view)
@@ -97,6 +156,13 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             if active === view {
                 view.settleFromHub()
                 active = nil
+            }
+            if candidate == nil, ownsMousePress {
+                heldMouseEvents.removeAll()
+                ownsMousePress = false
+            }
+            if candidate == nil, active == nil, holdsScrollGesture {
+                clearScrollHold()
             }
             if views.allObjects.isEmpty {
                 removeMonitor()
@@ -111,14 +177,24 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             if active?.isScrollTracking == true || candidate?.isScrollTracking == true {
                 return
             }
-            if let active {
-                active.settleFromHub()
-                self.active = nil
+            if ownsMousePress {
+                // The button can read as up while its mouse-up is still queued.
+                // Only give up on a held press if no mouse-up arrives shortly.
+                guard !orphanCheckPending else { return }
+                orphanCheckPending = true
+                let press = mousePressID
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    guard let self else { return }
+                    self.orphanCheckPending = false
+                    guard self.ownsMousePress, self.mousePressID == press,
+                          NSEvent.pressedMouseButtons & (1 << 0) == 0 else { return }
+                    self.settleOwnedRows()
+                    self.heldMouseEvents.removeAll()
+                    self.ownsMousePress = false
+                }
+                return
             }
-            if let candidate {
-                candidate.settleFromHub()
-                self.candidate = nil
-            }
+            settleOwnedRows()
         }
 
         private func ensureMonitor() {
@@ -139,6 +215,11 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             candidate = nil
             active = nil
             swallowScrollMomentum = false
+            heldMouseEvents.removeAll()
+            ownsMousePress = false
+            clearScrollHold()
+            scrollGestureReleased = false
+            replayedEvents.removeAll()
         }
 
         /// Prefer the smallest row that contains the point (most specific / frontmost-ish).
@@ -170,6 +251,9 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
         /// Returns `true` when the event should be discarded (swipe owns the gesture).
         private func handle(_ event: NSEvent) -> Bool {
+            if !replayedEvents.isEmpty, replayedEvents.remove(ReplayKey(event)) != nil {
+                return false
+            }
             switch event.type {
             case .scrollWheel:
                 return handleScroll(event)
@@ -185,14 +269,17 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
             switch event.type {
             case .leftMouseDown:
-                if let active, !buttonDown || active.window == nil {
+                if let active, !buttonDown || active.window == nil || active.isScrollTracking {
                     active.settleFromHub()
                     self.active = nil
                 }
-                if let candidate, candidate.window == nil {
+                if let candidate, candidate.window == nil || candidate.isScrollTracking {
                     candidate.settleFromHub()
                     self.candidate = nil
                 }
+                heldMouseEvents.removeAll()
+                ownsMousePress = false
+                clearScrollHold()
 
                 guard let hit = rowContaining(event) else {
                     dismissOpenRows(except: nil)
@@ -231,48 +318,106 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     active = nil
                 }
 
-                candidate = hit
-                hit.beginTracking(event)
-                return false
-
-            case .leftMouseDragged:
-                if !buttonDown {
-                    settleIfGestureOrphaned()
+                // Modifier clicks and double-clicks keep the list's own behavior.
+                let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+                guard modifiers.isEmpty, event.clickCount <= 1 else {
+                    candidate?.settleFromHub()
+                    candidate = nil
                     return false
                 }
+
+                candidate = hit
+                hit.beginTracking(event)
+                // The list's table would take the following drag events in its own
+                // tracking loop, so hold the press and replay it if it turns out to be a click.
+                ownsMousePress = true
+                mousePressID += 1
+                heldMouseEvents = [event]
+                return true
+
+            case .leftMouseDragged:
+                guard ownsMousePress else { return false }
                 let owner = active ?? candidate
-                guard let owner else { return false }
+                guard let owner else {
+                    releaseHeldMouse(including: event)
+                    return true
+                }
 
                 let result = owner.continueTracking(event)
-                if result.recognized, active !== owner {
-                    active = owner
-                    if candidate !== owner {
-                        candidate?.settleFromHub()
+                if result.recognized {
+                    heldMouseEvents.removeAll()
+                    if active !== owner {
+                        active = owner
+                        if candidate !== owner {
+                            candidate?.settleFromHub()
+                        }
+                        candidate = owner
                     }
-                    candidate = owner
+                    return true
                 }
                 if result.abandoned {
                     if candidate === owner { candidate = nil }
                     if active === owner { active = nil }
+                    releaseHeldMouse(including: event)
+                    return true
                 }
-                return result.consume
+                heldMouseEvents.append(event)
+                return true
 
             case .leftMouseUp:
+                guard ownsMousePress else { return false }
                 let owner = active ?? candidate
-                guard let owner else { return false }
+                guard let owner else {
+                    releaseHeldMouse(including: event)
+                    return true
+                }
                 let consume = owner.endTracking(event)
                 candidate = nil
                 active = nil
-                return consume
+                if consume {
+                    heldMouseEvents.removeAll()
+                    ownsMousePress = false
+                } else {
+                    releaseHeldMouse(including: event)
+                }
+                return true
 
             default:
                 return false
             }
         }
 
+        private func settleOwnedRows() {
+            candidate?.settleFromHub()
+            if active !== candidate { active?.settleFromHub() }
+            candidate = nil
+            active = nil
+        }
+
+        /// Start watching the row under the cursor. Returns false when the gesture is ignored.
+        private func armScroll(for event: NSEvent) -> Bool {
+            guard let hit = rowContaining(event) else { return false }
+            if hit.isOpen, hit.isInActionStrip(event) { return false }
+            if !hit.isOpen, hit.isInDragHandle(event) { return false }
+            dismissOpenRows(except: hit)
+            settleOwnedRows()
+            candidate = hit
+            hit.beginScrollTracking()
+            return true
+        }
+
         private func handleScroll(_ event: NSEvent) -> Bool {
             // Momentum after a consumed horizontal swipe should not yank the list.
             if event.momentumPhase != [] {
+                // Momentum means the fingers have lifted, even if `.ended` never arrived.
+                if let owner = active ?? candidate, owner.isScrollTracking {
+                    let consume = owner.endScrollTracking()
+                    candidate = nil
+                    active = nil
+                    clearScrollHold()
+                    swallowScrollMomentum = consume
+                }
+                scrollGestureReleased = false
                 if swallowScrollMomentum {
                     if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) {
                         swallowScrollMomentum = false
@@ -284,28 +429,34 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
             // Mouse wheels are imprecise line deltas — leave those for list scrolling.
             guard event.hasPreciseScrollingDeltas else { return false }
+            guard !ownsMousePress else { return false }
 
             let phase = event.phase
-            if phase.contains(.cancelled) {
-                if let owner = active ?? candidate, owner.isScrollTracking {
-                    owner.cancelScrollTracking()
-                    candidate = nil
-                    active = nil
-                    swallowScrollMomentum = false
-                    return true
-                }
-                return false
-            }
-
-            if phase.contains(.ended) {
+            if phase.contains(.cancelled) || phase.contains(.ended) {
+                let released = scrollGestureReleased
+                scrollGestureReleased = false
+                if released { return false }
                 guard let owner = active ?? candidate, owner.isScrollTracking else {
                     swallowScrollMomentum = false
+                    clearScrollHold()
                     return false
                 }
-                let consume = owner.endScrollTracking()
+                let holding = holdsScrollGesture
+                let consume: Bool
+                if phase.contains(.cancelled) {
+                    consume = !holding
+                    if consume { owner.cancelScrollTracking() } else { owner.resetGestureState() }
+                    swallowScrollMomentum = false
+                } else {
+                    consume = owner.endScrollTracking()
+                    swallowScrollMomentum = consume
+                }
                 candidate = nil
                 active = nil
-                swallowScrollMomentum = consume
+                if holding {
+                    releaseHeldScroll(including: event)
+                    return true
+                }
                 return consume
             }
 
@@ -314,44 +465,77 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
             if phase.contains(.began) || phase.contains(.mayBegin) {
                 swallowScrollMomentum = false
-                guard let hit = rowContaining(event) else { return false }
-                if hit.isOpen, hit.isInActionStrip(event) { return false }
-                if !hit.isOpen, hit.isInDragHandle(event) { return false }
-                dismissOpenRows(except: hit)
-                candidate?.settleFromHub()
-                active?.settleFromHub()
-                candidate = hit
-                active = nil
-                hit.beginScrollTracking()
-                return false
+                lastScrollTime = event.timestamp
+                // `.mayBegin` is often followed by `.began` in the same touch.
+                if phase.contains(.began), holdsScrollGesture, let owner = candidate, owner.isScrollTracking {
+                    heldScrollEvents.append(event)
+                    owner.recordInitialScroll(event)
+                    return true
+                }
+                scrollGestureReleased = false
+                clearScrollHold()
+                if let owner = active ?? candidate, owner.isScrollTracking {
+                    settleOwnedRows()
+                }
+                guard armScroll(for: event) else {
+                    scrollGestureReleased = true
+                    return false
+                }
+                // Keep `.began` away from the list's scroll view, which would otherwise
+                // take the rest of the gesture, until the direction is known.
+                holdsScrollGesture = true
+                heldScrollEvents = [event]
+                candidate?.recordInitialScroll(event)
+                return true
             }
 
-            guard phase.contains(.changed) else { return false }
+            if phase.contains(.stationary) {
+                guard holdsScrollGesture else { return false }
+                if heldScrollEvents.count < 32 { heldScrollEvents.append(event) }
+                return true
+            }
+
+            guard phase.contains(.changed) else { return holdsScrollGesture }
+            let gap = event.timestamp - lastScrollTime
+            lastScrollTime = event.timestamp
+            if scrollGestureReleased {
+                if gap < 1 { return false }
+                scrollGestureReleased = false
+            }
 
             if candidate == nil && active == nil {
-                guard let hit = rowContaining(event) else { return false }
-                if hit.isOpen, hit.isInActionStrip(event) { return false }
-                if !hit.isOpen, hit.isInDragHandle(event) { return false }
-                dismissOpenRows(except: hit)
-                candidate = hit
-                hit.beginScrollTracking()
+                guard armScroll(for: event) else {
+                    scrollGestureReleased = true
+                    return false
+                }
+                holdsScrollGesture = true
+                heldScrollEvents = []
             }
 
             let owner = active ?? candidate
             guard let owner, owner.isScrollTracking else { return false }
 
+            if holdsScrollGesture {
+                heldScrollEvents.append(event)
+            }
             let result = owner.continueScrollTracking(event)
             if result.recognized {
+                clearScrollHold()
                 active = owner
+                swallowScrollMomentum = true
+                return true
             }
             if result.abandoned {
                 if candidate === owner { candidate = nil }
                 if active === owner { active = nil }
+                scrollGestureReleased = true
+                if holdsScrollGesture {
+                    releaseHeldScroll(including: nil)
+                    return true
+                }
+                return false
             }
-            if result.consume {
-                swallowScrollMomentum = true
-            }
-            return result.consume
+            return holdsScrollGesture
         }
     }
 
@@ -579,7 +763,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
 
             if shouldTapDismiss {
                 requestDismiss()
-                return false
+                // The press began on an open row, so closing it is the whole click.
+                return true
             }
             guard wasSwiping else { return false }
             // Next run-loop turn so SwiftUI can clear isDragging before settle animation.
@@ -602,40 +787,48 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             velocityX = 0
         }
 
+        func recordInitialScroll(_ event: NSEvent) {
+            scrollAccumX += Self.fingerTranslationDelta(from: event)
+            scrollAccumY += event.scrollingDeltaY
+        }
+
         func continueScrollTracking(_ event: NSEvent) -> DragResult {
             guard isScrollTracking else {
                 return DragResult(consume: false, recognized: false, abandoned: false)
             }
 
             let fingerDX = Self.fingerTranslationDelta(from: event)
-            let dx = event.hasPreciseScrollingDeltas ? event.scrollingDeltaX : event.deltaX
             let dy = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.deltaY
-            scrollAccumX += dx
+            scrollAccumX += fingerDX
             scrollAccumY += dy
             velocityX = fingerDX * 60
 
+            var step = fingerDX
             if !scrollLockedHorizontal {
                 let absX = abs(scrollAccumX)
                 let absY = abs(scrollAccumY)
-                if absY > 10 && absY > absX * 1.15 {
-                    resetGestureState()
-                    return DragResult(consume: false, recognized: false, abandoned: true)
-                }
-                let wantsOpen = !isOpen && fingerDX < 0 && absX >= 6 && absX > absY
+                let vertical = absY >= 3 && absY > absX
+                let away = !isOpen && scrollAccumX >= 6 && absX > absY
+                let undecided = absX + absY > 24
+                let wantsOpen = !isOpen && scrollAccumX <= -6 && absX > absY
                 let wantsCloseOrOpen = isOpen && absX >= 6 && absX >= absY
                 if wantsOpen || wantsCloseOrOpen {
                     scrollLockedHorizontal = true
                     swiping = true
+                    step = scrollAccumX
                     let began = onSwipeBegan
                     DispatchQueue.main.async {
                         began?()
                     }
+                } else if vertical || away || undecided {
+                    resetGestureState()
+                    return DragResult(consume: false, recognized: false, abandoned: true)
                 } else {
                     return DragResult(consume: false, recognized: false, abandoned: false)
                 }
             }
 
-            let next = min(0, max(-revealWidth, lastTranslation + fingerDX))
+            let next = min(0, max(-revealWidth, lastTranslation + step))
             lastTranslation = next
             onChanged?(next)
             return DragResult(consume: true, recognized: true, abandoned: false)
