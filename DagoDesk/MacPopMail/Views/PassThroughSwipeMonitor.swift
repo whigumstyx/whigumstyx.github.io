@@ -660,11 +660,12 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         }
 
         /// Convert a trackpad scroll event into row translation (negative = slide left / open).
-        /// Natural scrolling reports finger-left as positive `scrollingDeltaX`; invert so the
-        /// message follows the fingers the same way a mouse drag does.
+        /// With natural scrolling on, `scrollingDeltaX` already matches the fingers' motion
+        /// (left is negative). With it off, AppKit reports the opposite, so invert then.
+        /// Either way the message follows the fingers the same way a mouse drag does.
         static func fingerTranslationDelta(from event: NSEvent) -> CGFloat {
             let raw = event.hasPreciseScrollingDeltas ? event.scrollingDeltaX : event.deltaX * 12
-            return event.isDirectionInvertedFromDevice ? -raw : raw
+            return event.isDirectionInvertedFromDevice ? raw : -raw
         }
     }
 }
