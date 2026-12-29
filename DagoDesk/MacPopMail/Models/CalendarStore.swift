@@ -19,6 +19,8 @@ final class CalendarStore: ObservableObject {
     @Published var showCompletedTasks = false
     /// Last event put on the in-app clipboard via Copy Event (not persisted).
     @Published private(set) var clipboardEvent: CalendarEvent?
+    /// Result of the latest calendar event dropped from Messages.
+    @Published var dropImportStatus: String?
 
     private enum Keys {
         static let calendars = "dagomail.calendars"

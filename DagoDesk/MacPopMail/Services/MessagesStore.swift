@@ -22,6 +22,7 @@ struct MessageBubble: Identifiable, Hashable {
     var sender: String
     var images: [PlacedImageItem] = []
     var files: [MessageFile] = []
+    var events: [MessageCalendarEvent] = []
 }
 
 /// A non-picture file attached to a message in the thread.
@@ -649,9 +650,12 @@ private enum MessagesLibrary {
         let joinFilter = columns.exists
             ? "OR EXISTS (SELECT 1 FROM message_attachment_join maj WHERE maj.message_id = m.ROWID)"
             : ""
+        let bundleColumn = columnExists(db, table: "message", column: "balloon_bundle_id") ? "IFNULL(m.balloon_bundle_id, '')" : "''"
+        let payloadColumn = columnExists(db, table: "message", column: "payload_data") ? "m.payload_data" : "NULL"
         let sql = """
         SELECT m.ROWID, m.text, m.attributedBody, m.date, m.is_from_me,
-               (IFNULL(m.cache_has_attachments, 0) != 0 \(joinFilter)), IFNULL(h.id, '')
+               (IFNULL(m.cache_has_attachments, 0) != 0 \(joinFilter)), IFNULL(h.id, ''),
+               \(bundleColumn), \(payloadColumn)
         FROM chat_message_join cmj
         JOIN message m ON m.ROWID = cmj.message_id
         LEFT JOIN handle h ON h.ROWID = m.handle_id
@@ -678,19 +682,34 @@ private enum MessagesLibrary {
                 hasAttachment: false
             )
             let images = imageAttachments(rows)
-            let files = fileAttachments(rows)
-            if text.isEmpty, images.isEmpty, files.isEmpty {
+            let date = appleDate(sqlite3_column_int64(statement, 3))
+            let calendar = calendarAttachments(rows)
+            var events = calendar.events
+            let files = fileAttachments(rows).filter { !calendar.paths.contains($0.url.path) }
+            if events.isEmpty {
+                let found = MessagesCalendarEventCache.shared.message(
+                    id: messageID,
+                    text: text,
+                    payload: dataColumn(statement, 8),
+                    bundleID: stringColumn(statement, 7),
+                    date: date
+                )
+                events = found.events
+                if found.replacesText { text = "" }
+            }
+            if text.isEmpty, images.isEmpty, files.isEmpty, events.isEmpty {
                 text = attachmentLabel(rows)
             }
             bubbles.append(
                 MessageBubble(
                     id: messageID,
                     text: text,
-                    date: appleDate(sqlite3_column_int64(statement, 3)),
+                    date: date,
                     isFromMe: sqlite3_column_int(statement, 4) != 0,
                     sender: stringColumn(statement, 6),
                     images: images,
-                    files: files
+                    files: files,
+                    events: events
                 )
             )
         }
@@ -734,6 +753,10 @@ private enum MessagesLibrary {
             }
         }
 
+        var isCalendar: Bool {
+            MessagesCalendarEvents.isCalendarAttachment(filename: filename, name: transferName, mime: mime, uti: uti)
+        }
+
         var isUnknownType: Bool {
             mime.isEmpty && (uti.isEmpty || uti == "public.data" || uti == "public.item")
         }
@@ -770,6 +793,7 @@ private enum MessagesLibrary {
         guard !rows.isEmpty else { return "" }
         let photos = rows.filter(\.isImage).count
         if photos == rows.count { return photos == 1 ? "Photo" : "\(photos) Photos" }
+        if rows.allSatisfy(\.isCalendar) { return rows.count == 1 ? "Calendar Event" : "\(rows.count) Calendar Events" }
         return rows.count == 1 ? "Attachment" : "\(rows.count) Attachments"
     }
 
@@ -808,6 +832,22 @@ private enum MessagesLibrary {
             images.append(item)
         }
         return images
+    }
+
+    /// Calendar events attached to one Messages row, and the files they came from.
+    private static func calendarAttachments(_ rows: [AttachmentRow]) -> (events: [MessageCalendarEvent], paths: Set<String>) {
+        var events: [MessageCalendarEvent] = []
+        var paths = Set<String>()
+        for row in rows where !row.isImage {
+            let declared = row.isCalendar
+            guard declared || row.isUnknownType || row.mime.hasPrefix("text/") || row.mime == "application/octet-stream",
+                  let url = attachmentURL(row.filename), !paths.contains(url.path),
+                  let event = MessagesCalendarEventCache.shared.file(url, name: row.name, declared: declared)
+            else { continue }
+            events.append(event)
+            paths.insert(url.path)
+        }
+        return (events, paths)
     }
 
     /// Files other than pictures attached to one Messages row.

@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 /// Thunderbird-style calendar: New Event + calendars + mini month (bottom),
 /// filter/event list + Day/Week/Multiweek/Month grid, Tasks rail.
 struct CalendarView: View {
+    var isWorkspaceVisible: Bool = true
+
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var calendarStore: CalendarStore
     @ObservedObject private var buttonBars = ButtonBarLayout.shared
@@ -64,6 +66,10 @@ struct CalendarView: View {
     var body: some View {
         WorkspacePaneReader {
             calendarColumns
+        }
+        .messagesCalendarDrop(isEnabled: isWorkspaceVisible && !showEditor, onDrop: MessagesCalendarDrop.importDrop)
+        .onReceive(calendarStore.$dropImportStatus.compactMap { $0 }) { status in
+            importStatus = status
         }
     }
 
@@ -147,6 +153,7 @@ struct CalendarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportCalendar)) { _ in
             // ContentView owns the open panel; clear stale sidebar status when import starts.
             importStatus = nil
+            calendarStore.dropImportStatus = nil
         }
         .onAppear {
             // Rewrite collapsed / corrupt persisted widths so the next launch stays healthy.

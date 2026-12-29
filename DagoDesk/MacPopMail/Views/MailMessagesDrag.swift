@@ -249,7 +249,7 @@ extension View {
     }
 }
 
-private struct MailMessagesDropCatcher: NSViewRepresentable {
+struct MailMessagesDropCatcher: NSViewRepresentable {
     var accepts: (NSPasteboard) -> Bool
     var types: [NSPasteboard.PasteboardType]
     var onTargeted: (Bool) -> Void
@@ -269,7 +269,7 @@ private struct MailMessagesDropCatcher: NSViewRepresentable {
     }
 }
 
-private final class MailMessagesDropView: NSView {
+final class MailMessagesDropView: NSView {
     var accepts: ((NSPasteboard) -> Bool)?
     var onTargeted: ((Bool) -> Void)?
     var onDrop: ((NSPasteboard) -> Bool)?
@@ -332,6 +332,7 @@ struct MessagesFileDragSource: NSViewRepresentable {
     var name: String
     var toolTip: String
     var onDoubleClick: (() -> Void)? = nil
+    var calendarEvent: MessageCalendarEvent? = nil
 
     func makeNSView(context: Context) -> MessagesFileDragSourceView {
         let view = MessagesFileDragSourceView()
@@ -344,6 +345,7 @@ struct MessagesFileDragSource: NSViewRepresentable {
         view.name = name
         view.toolTip = toolTip
         view.onDoubleClick = onDoubleClick
+        view.calendarEvent = calendarEvent
     }
 }
 
@@ -351,6 +353,7 @@ final class MessagesFileDragSourceView: NSView, NSDraggingSource {
     var url: URL?
     var name = ""
     var onDoubleClick: (() -> Void)?
+    var calendarEvent: MessageCalendarEvent?
     private var downPoint: NSPoint?
     private var started = false
 
@@ -383,13 +386,22 @@ final class MessagesFileDragSourceView: NSView, NSDraggingSource {
         let point = event.locationInWindow
         guard hypot(point.x - downPoint.x, point.y - downPoint.y) > 4 else { return }
         started = true
-        guard let file = MessagesImageExport.temporaryCopy(of: url, name: name) else {
+        let exported: URL?
+        if let calendarEvent {
+            exported = MessagesCalendarDrop.export(calendarEvent)
+        } else {
+            exported = MessagesImageExport.temporaryCopy(of: url, name: name)
+        }
+        guard let file = exported else {
             MessagesStore.shared.noteStatus("\(name) could not be copied.")
             return
         }
         let writer = NSPasteboardItem()
         writer.setString(file.absoluteString, forType: .fileURL)
         writer.setString("1", forType: MessagesImageExport.markerType)
+        if let calendarEvent {
+            writer.setData(calendarEvent.ics, forType: MessagesCalendarDrop.markerType)
+        }
         let dragged = NSDraggingItem(pasteboardWriter: writer)
         let icon = NSWorkspace.shared.icon(forFile: file.path)
         let local = convert(point, from: nil)

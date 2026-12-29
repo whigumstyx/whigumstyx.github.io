@@ -667,7 +667,7 @@ struct ContentView: View {
 
     private var calendarWorkspace: some View {
         workspaceLayer(.calendar) {
-            CalendarView()
+            CalendarView(isWorkspaceVisible: isShowingBuiltin(.calendar))
         }
     }
 
@@ -961,6 +961,21 @@ struct ContentView: View {
             ) { providers in
                 handleChromeTabBarDrop(providers: providers, before: tab)
             }
+            .messagesCalendarDrop(
+                isEnabled: tab == .builtin(.calendar) || tab == .builtin(.documents),
+                inset: FolderTabShape.defaultFlare
+            ) { pasteboard in
+                dropMessagesCalendarEvent(pasteboard, on: tab)
+            }
+    }
+
+    /// Calendar imports a Messages event dropped on its tab. Documents saves it in the Files folder.
+    private func dropMessagesCalendarEvent(_ pasteboard: NSPasteboard, on tab: ChromeTabItem) -> Bool {
+        let handled = tab == .builtin(.documents)
+            ? MessagesCalendarDrop.saveToDocuments(pasteboard)
+            : MessagesCalendarDrop.importDrop(pasteboard)
+        if handled { selectChromeTab(tab) }
+        return handled
     }
 
     @ViewBuilder
@@ -1260,6 +1275,13 @@ struct ContentView: View {
         providers: [NSItemProvider],
         before target: ChromeTabItem?
     ) -> Bool {
+        let dragging = NSPasteboard(name: .drag)
+        if MessagesImageExport.isDragging, MessagesCalendarDrop.isCalendarDrag(dragging) {
+            workspaceTabReorderDropID = nil
+            workspaceTabDropAtEnd = false
+            guard let target, target == .builtin(.calendar) || target == .builtin(.documents) else { return false }
+            return dropMessagesCalendarEvent(dragging, on: target)
+        }
         if let textProvider = providers.first(where: {
             $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
         }) {

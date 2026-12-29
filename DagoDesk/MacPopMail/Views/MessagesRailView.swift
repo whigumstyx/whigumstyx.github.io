@@ -270,6 +270,7 @@ struct MessagesRailView: View {
         return store.bubbles.filter { bubble in
             bubble.text.localizedCaseInsensitiveContains(needle)
                 || bubble.files.contains { $0.name.localizedCaseInsensitiveContains(needle) }
+                || bubble.events.contains { $0.title.localizedCaseInsensitiveContains(needle) }
         }
     }
 
@@ -319,7 +320,7 @@ struct MessagesRailView: View {
     private func bubbleRow(_ bubble: MessageBubble) -> some View {
         let avatarContact: SavedContact? = bubble.isFromMe ? nil : contact(for: bubble)
         return VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 10) {
-            if !bubble.text.isEmpty || !bubble.images.isEmpty || !bubble.files.isEmpty {
+            if !bubble.text.isEmpty || !bubble.images.isEmpty || !bubble.files.isEmpty || !bubble.events.isEmpty {
                 bubbleLine(bubble, hasAvatar: avatarContact != nil)
             }
             bubbleFooter(bubble, contact: avatarContact)
@@ -382,6 +383,9 @@ struct MessagesRailView: View {
             }
             if !bubble.images.isEmpty {
                 MessageImageBoard(bubbleID: bubble.id, images: bubble.images)
+            }
+            ForEach(bubble.events) { event in
+                MessagesCalendarEventCard(event: event)
             }
             ForEach(bubble.files) { file in
                 MessagesFileChip(file: file, isFromMe: bubble.isFromMe)

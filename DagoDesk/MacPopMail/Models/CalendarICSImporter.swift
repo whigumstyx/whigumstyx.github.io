@@ -73,12 +73,14 @@ enum CalendarICSImporter {
         var fields: [String: String] = [:]
         var attendees: [String] = []
         var alarmTriggers: [String] = []
+        var inAlarm = false
 
         for raw in lines {
             let line = raw.trimmingCharacters(in: .whitespaces)
             let upper = line.uppercased()
             if upper == "BEGIN:VEVENT" {
                 inEvent = true
+                inAlarm = false
                 fields = [:]
                 attendees = []
                 alarmTriggers = []
@@ -95,8 +97,12 @@ enum CalendarICSImporter {
                 continue
             }
             guard inEvent else { continue }
+            if upper == "BEGIN:VALARM" { inAlarm = true; continue }
+            if upper == "END:VALARM" { inAlarm = false; continue }
 
             let parsed = splitProperty(line)
+            // An alarm's own description is not the event's notes.
+            if inAlarm, parsed.name != "TRIGGER" { continue }
             switch parsed.name {
             case "SUMMARY":
                 fields["SUMMARY"] = unescape(parsed.value)
@@ -189,13 +195,14 @@ enum CalendarICSImporter {
     private static func mapRepeatRule(_ rrule: String?) -> String {
         guard let rrule, !rrule.isEmpty else { return "Does not repeat" }
         let parts = Dictionary(
-            uniqueKeysWithValues: rrule
+            rrule
                 .split(separator: ";")
                 .compactMap { piece -> (String, String)? in
                     let bits = piece.split(separator: "=", maxSplits: 1).map(String.init)
                     guard bits.count == 2 else { return nil }
                     return (bits[0].uppercased(), bits[1].uppercased())
-                }
+                },
+            uniquingKeysWith: { first, _ in first }
         )
         let freq = parts["FREQ"] ?? ""
         let interval = Int(parts["INTERVAL"] ?? "1") ?? 1
@@ -287,7 +294,7 @@ enum CalendarICSImporter {
     }
 
     private static func isAllDay(params: String, value: String) -> Bool {
-        if params.uppercased().contains("VALUE=DATE") { return true }
+        if params.uppercased().split(separator: ";").contains("VALUE=DATE") { return true }
         // DATE values are 8 digits with no time component.
         let digits = value.filter(\.isNumber)
         return digits.count == 8 && !value.contains("T")

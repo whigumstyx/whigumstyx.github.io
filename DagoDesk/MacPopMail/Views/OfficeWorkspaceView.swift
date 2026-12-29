@@ -357,6 +357,7 @@ struct OfficeWorkspaceView: View {
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             openDropped(providers)
         }
+        .messagesCalendarDrop(isEnabled: isWorkspaceVisible, onDrop: MessagesCalendarDrop.saveToDocuments)
     }
 
     private var collapsedFilesStrip: some View {
@@ -400,7 +401,7 @@ private struct OfficeFileRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: file.editor.systemImage)
+            Image(systemName: MessagesCalendarEvents.isCalendarFile(file.url) ? "calendar" : file.editor.systemImage)
                 .foregroundStyle(appearance.mailboxIconColor)
             VStack(alignment: .leading, spacing: 1) {
                 Text(file.name)
@@ -430,6 +431,10 @@ private struct OfficeFileRow: View {
 
 extension OfficeWorkspaceView {
     private func openFile(_ url: URL) {
+        if MessagesCalendarEvents.isCalendarFile(url) {
+            NSWorkspace.shared.open(url)
+            return
+        }
         let editor = OfficeFileKind.editor(for: url)
         selectedRaw = editor.rawValue
         if editor == .word {
@@ -445,6 +450,10 @@ extension OfficeWorkspaceView {
     }
 
     private func openDropped(_ providers: [NSItemProvider]) -> Bool {
+        let dragging = NSPasteboard(name: .drag)
+        if MessagesImageExport.isDragging, MessagesCalendarDrop.isCalendarDrag(dragging) {
+            return MessagesCalendarDrop.saveToDocuments(dragging)
+        }
         guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
             return false
         }
@@ -671,7 +680,22 @@ final class OfficeFileLibrary: ObservableObject {
     @Published private(set) var status: String?
 
     private var accessedURL: URL?
-    private let bookmarkKey = "dagomail.office.searchFolderBookmark"
+    private static let folderBookmarkKey = "dagomail.office.searchFolderBookmark"
+    private let bookmarkKey = OfficeFileLibrary.folderBookmarkKey
+
+    /// The folder the Files column lists, read from its saved bookmark.
+    static func documentsFolder() -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: folderBookmarkKey) else { return nil }
+        var stale = false
+        return try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale)
+    }
+
+    static func rememberDocumentsFolder(_ url: URL) {
+        if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: folderBookmarkKey)
+        }
+        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
+    }
 
     var folderName: String {
         folderURL?.lastPathComponent ?? "No folder chosen"
@@ -728,6 +752,10 @@ final class OfficeFileLibrary: ObservableObject {
     }
 
     func refresh() {
+        if folderURL == nil, UserDefaults.standard.data(forKey: bookmarkKey) != nil {
+            restoreFolder()
+            if folderURL != nil { return }
+        }
         guard let folderURL else {
             files = []
             status = "Choose a folder to search for documents."
@@ -778,7 +806,7 @@ final class OfficeFileLibrary: ObservableObject {
         for url in urls {
             let values = try? url.resourceValues(forKeys: Set(keys))
             let isFile = values?.isRegularFile == true || values?.isPackage == true
-            guard isFile, OfficeFileKind.isOfficeFile(url) else { continue }
+            guard isFile, OfficeFileKind.isOfficeFile(url) || MessagesCalendarEvents.isCalendarFile(url) else { continue }
             found.append(
                 OfficeLibraryFile(
                     url: url,
