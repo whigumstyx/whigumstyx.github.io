@@ -85,6 +85,7 @@
 		2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */; };
 		2C2A683A04E04111AF31E696 /* ComposeRichTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */; };
 		2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */; };
+		5A7E0D7C3374A00100000001 /* PendingSavedWebsiteCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0D7C3374A00100000002 /* PendingSavedWebsiteCard.swift */; };
 		2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */; };
 		2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC36 /* MapView.swift */; };
 		2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */; };
@@ -213,6 +214,7 @@
 		A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventEditorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeRichTextEditor.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
+		5A7E0D7C3374A00100000002 /* PendingSavedWebsiteCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingSavedWebsiteCard.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC36 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AltirraView.swift; sourceTree = "<group>"; };
@@ -419,6 +421,7 @@
 				A2B3C4D5E6F74899AABBCC32 /* ComposeMediaPickers.swift */,
 				A2B3C4D5E6F74899AABBCC33 /* ContactInfoEditor.swift */,
 				A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */,
+				5A7E0D7C3374A00100000002 /* PendingSavedWebsiteCard.swift */,
 				A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */,
 				A2B3C4D5E6F74899AABBCC36 /* MapView.swift */,
 				A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */,
@@ -635,6 +638,7 @@
 				2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E696 /* ComposeRichTextEditor.swift in Sources */,
 				2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */,
+				5A7E0D7C3374A00100000001 /* PendingSavedWebsiteCard.swift in Sources */,
 				2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */,
 				2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */,

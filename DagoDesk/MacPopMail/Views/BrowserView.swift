@@ -737,21 +737,27 @@ struct BrowserView: View {
             : activeBridge.pageTitle
         let urlString = activePageURL
         let format = savedWebsites.preferredFormat
+        let store = savedWebsites
 
         if let webView = activeBridge.webView, format == .webArchive {
+            let pendingID = store.hasSaveFolder ? store.beginPendingSave(title: title, urlString: urlString) : nil
             webView.createWebArchiveData { result in
                 DispatchQueue.main.async {
                     switch result {
                     case .success(let data):
-                        _ = self.savedWebsites.savePage(
+                        _ = store.savePage(
                             title: title,
                             urlString: urlString,
                             data: data,
-                            format: .webArchive
+                            format: .webArchive,
+                            pendingID: pendingID
                         )
+                        store.endPendingSave(pendingID)
                     case .failure(let error):
-                        self.savedWebsites.lastStatusMessage = error.localizedDescription
-                        Task { await self.savedWebsites.saveRemotePage(title: title, urlString: urlString) }
+                        store.lastStatusMessage = error.localizedDescription
+                        Task {
+                            await store.saveRemotePage(title: title, urlString: urlString, pendingID: pendingID)
+                        }
                     }
                 }
             }
@@ -759,6 +765,7 @@ struct BrowserView: View {
         }
 
         if let webView = activeBridge.webView {
+            let pendingID = store.hasSaveFolder ? store.beginPendingSave(title: title, urlString: urlString) : nil
             webView.evaluateJavaScript(
                 "(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()"
             ) { result, _ in
@@ -780,14 +787,18 @@ struct BrowserView: View {
                         } else {
                             base = data
                         }
-                        _ = self.savedWebsites.savePage(
+                        _ = store.savePage(
                             title: title,
                             urlString: urlString,
                             data: base,
-                            format: .html
+                            format: .html,
+                            pendingID: pendingID
                         )
+                        store.endPendingSave(pendingID)
                     } else {
-                        Task { await self.savedWebsites.saveRemotePage(title: title, urlString: urlString) }
+                        Task {
+                            await store.saveRemotePage(title: title, urlString: urlString, pendingID: pendingID)
+                        }
                     }
                 }
             }
@@ -2146,22 +2157,14 @@ struct BrowserView: View {
                             .foregroundStyle(.secondary)
                             .padding(12)
                         Spacer(minLength: 0)
-                    } else if savedWebsites.sortedRecords.isEmpty {
+                    } else if savedWebsites.records.isEmpty && savedWebsites.pendingSaves.isEmpty {
                         Text("No saved websites yet.\nRight-click a page → Save Website…")
                             .font(appearance.rightSidebarFont())
                             .foregroundStyle(.secondary)
                             .padding(12)
                         Spacer(minLength: 0)
                     } else {
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 8) {
-                                ForEach(savedWebsites.sortedRecords) { record in
-                                    savedWebsiteRow(record)
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                        }
+                        savedWebsitesList
                     }
 
                     if let status = savedWebsites.lastStatusMessage {
@@ -2186,6 +2189,45 @@ struct BrowserView: View {
                 }
             }
             .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var savedWebsitesList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(savedWebsites.sortedListItems) { item in
+                        savedWebsiteListRow(item)
+                            .id(item.id)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+            }
+            .onChange(of: savedWebsites.pendingSaves.map(\.id)) { oldIDs, newIDs in
+                guard let added = newIDs.last(where: { !oldIDs.contains($0) }) else { return }
+                withAnimation { proxy.scrollTo(added) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func savedWebsiteListRow(_ item: SavedWebsiteListItem) -> some View {
+        switch item {
+        case .saved(let record):
+            savedWebsiteRow(record)
+        case .saving(let pending):
+            // The hidden card gives the placeholder the same size as the finished one.
+            savedWebsiteRow(pending.record)
+                .hidden()
+                .disabled(true)
+                .accessibilityHidden(true)
+                .overlay {
+                    PendingSavedWebsiteCard(
+                        title: pending.displayTitle,
+                        paused: !isWorkspaceVisible || !savedWebsitesColumnExpanded
+                    )
+                }
+        }
     }
 
     private var savedWebsitesCollapsedStrip: some View {

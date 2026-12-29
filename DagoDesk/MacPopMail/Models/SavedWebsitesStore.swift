@@ -143,6 +143,27 @@ struct SavedWebsiteRecord: Identifiable, Codable, Hashable {
     }
 }
 
+/// A website save that is still running. Its record takes the place of the saved card.
+struct PendingSavedWebsite: Identifiable, Hashable {
+    /// Provisional record used for sorting and for sizing the placeholder.
+    let record: SavedWebsiteRecord
+
+    var id: UUID { record.id }
+    var displayTitle: String { record.displayTitle }
+}
+
+enum SavedWebsiteListItem: Identifiable {
+    case saved(SavedWebsiteRecord)
+    case saving(PendingSavedWebsite)
+
+    var id: UUID {
+        switch self {
+        case .saved(let record): return record.id
+        case .saving(let pending): return pending.id
+        }
+    }
+}
+
 /// Saves web pages into a user-chosen local folder (security-scoped bookmark).
 @MainActor
 final class SavedWebsitesStore: ObservableObject {
@@ -173,6 +194,8 @@ final class SavedWebsitesStore: ObservableObject {
     /// Progress text while a whole website is being saved.
     @Published private(set) var siteSaveProgress: String?
     private var siteMirror: WebsiteMirror?
+    /// Website saves that are still running, oldest first.
+    @Published private(set) var pendingSaves: [PendingSavedWebsite] = []
 
     private var folderBookmark: Data? {
         didSet {
@@ -208,6 +231,21 @@ final class SavedWebsitesStore: ObservableObject {
     }
 
     var sortedRecords: [SavedWebsiteRecord] {
+        sorted(records)
+    }
+
+    /// Saved websites plus running saves, each placed where its card will appear.
+    var sortedListItems: [SavedWebsiteListItem] {
+        guard !pendingSaves.isEmpty else { return sortedRecords.map { .saved($0) } }
+        let pendingByID = Dictionary(uniqueKeysWithValues: pendingSaves.map { ($0.id, $0) })
+        let combined = pendingSaves.map(\.record) + records
+        return sorted(combined).map { record in
+            if let pending = pendingByID[record.id] { return .saving(pending) }
+            return .saved(record)
+        }
+    }
+
+    private func sorted(_ records: [SavedWebsiteRecord]) -> [SavedWebsiteRecord] {
         switch sort {
         case .name:
             return records.sorted {
@@ -422,6 +460,38 @@ final class SavedWebsitesStore: ObservableObject {
         heldAccessRoot = nil
     }
 
+    /// Shows a placeholder for a running save. Call `endPendingSave(_:)` when it ends.
+    func beginPendingSave(title: String, urlString: String, folderName: String? = nil) -> UUID {
+        let displayTitle = Self.preferredTitle(title, urlString: urlString)
+        let format = preferredFormat
+        let record = SavedWebsiteRecord(
+            title: displayTitle,
+            urlString: urlString,
+            folderName: folderName ?? Self.sanitizedFileBaseName(title: displayTitle, urlString: urlString),
+            fileName: format.pageFileName,
+            format: format
+        )
+        pendingSaves.append(PendingSavedWebsite(record: record))
+        return record.id
+    }
+
+    func endPendingSave(_ id: UUID?) {
+        guard let id, pendingSaves.contains(where: { $0.id == id }) else { return }
+        pendingSaves.removeAll { $0.id == id }
+    }
+
+    /// Replaces a placeholder with the finished card in the same spot.
+    private func insertRecord(_ record: SavedWebsiteRecord, replacing pendingID: UUID?) -> SavedWebsiteRecord {
+        var record = record
+        if let pendingID, let pending = pendingSaves.first(where: { $0.id == pendingID }) {
+            record.id = pending.id
+            record.savedAt = pending.record.savedAt
+            endPendingSave(pendingID)
+        }
+        records.insert(record, at: 0)
+        return record
+    }
+
     /// Ensures a save folder exists (prompts if needed), then writes `data` into a page-named folder.
     @discardableResult
     func savePage(
@@ -429,7 +499,8 @@ final class SavedWebsitesStore: ObservableObject {
         urlString: String,
         data: Data,
         format: SavedWebsiteFormat? = nil,
-        promptForFolderIfNeeded: Bool = true
+        promptForFolderIfNeeded: Bool = true,
+        pendingID: UUID? = nil
     ) -> SavedWebsiteRecord? {
         if !hasSaveFolder {
             guard promptForFolderIfNeeded, chooseSaveFolder() else {
@@ -469,20 +540,23 @@ final class SavedWebsitesStore: ObservableObject {
             return nil
         }
 
-        let record = SavedWebsiteRecord(
-            title: displayTitle,
-            urlString: urlString,
-            folderName: folderName,
-            fileName: pageFileName,
-            format: format
+        let record = insertRecord(
+            SavedWebsiteRecord(
+                title: displayTitle,
+                urlString: urlString,
+                folderName: folderName,
+                fileName: pageFileName,
+                format: format
+            ),
+            replacing: pendingID
         )
-        records.insert(record, at: 0)
         lastStatusMessage = "Saved “\(record.displayTitle)” to \(pageFolder.path)"
         return record
     }
 
     /// Fetches a remote page as HTML when no live web view is available.
-    func saveRemotePage(title: String, urlString: String) async -> SavedWebsiteRecord? {
+    func saveRemotePage(title: String, urlString: String, pendingID: UUID? = nil) async -> SavedWebsiteRecord? {
+        defer { endPendingSave(pendingID) }
         let normalized = BrowserFavoritesStore.normalizedURLString(urlString)
         guard let url = URL(string: normalized), url.scheme == "http" || url.scheme == "https" else {
             lastStatusMessage = "Not a valid website URL."
@@ -496,15 +570,20 @@ final class SavedWebsitesStore: ObservableObject {
             }
         }
 
+        let saveTitle = title.isEmpty ? (url.host ?? "Website") : title
+        let id = pendingID ?? beginPendingSave(title: saveTitle, urlString: normalized)
+        defer { endPendingSave(id) }
+
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
             let payload = Self.htmlDocument(from: data, response: response, sourceURL: url)
             return savePage(
-                title: title.isEmpty ? (url.host ?? "Website") : title,
+                title: saveTitle,
                 urlString: normalized,
                 data: payload,
                 format: .html,
-                promptForFolderIfNeeded: false
+                promptForFolderIfNeeded: false,
+                pendingID: id
             )
         } catch {
             lastStatusMessage = "Download failed: \(error.localizedDescription)"
@@ -537,8 +616,14 @@ final class SavedWebsitesStore: ObservableObject {
         }
 
         siteSaveProgress = "Saving website…"
+        let pendingID = beginPendingSave(
+            title: "\(Self.preferredTitle(title, urlString: normalized)) (Entire Website)",
+            urlString: normalized,
+            folderName: Self.sanitizedFileBaseName(title: "\(host)-site", urlString: normalized)
+        )
         Task {
             defer {
+                endPendingSave(pendingID)
                 siteMirror = nil
                 siteSaveProgress = nil
             }
@@ -555,7 +640,7 @@ final class SavedWebsitesStore: ObservableObject {
                     try await mirror.run(from: url)
                 }.value
                 defer { try? FileManager.default.removeItem(at: result.folder) }
-                installSite(result, title: title, urlString: normalized, host: host)
+                installSite(result, title: title, urlString: normalized, host: host, pendingID: pendingID)
             } catch {
                 lastStatusMessage = "Save failed: \(error.localizedDescription)"
             }
@@ -567,7 +652,13 @@ final class SavedWebsitesStore: ObservableObject {
         if siteSaveProgress != nil { siteSaveProgress = "Finishing saved website…" }
     }
 
-    private func installSite(_ result: WebsiteMirror.Result, title: String, urlString: String, host: String) {
+    private func installSite(
+        _ result: WebsiteMirror.Result,
+        title: String,
+        urlString: String,
+        host: String,
+        pendingID: UUID
+    ) {
         guard let root = resolvedFolderURL(accessing: true) else {
             lastStatusMessage = "Could not open the save folder."
             return
@@ -596,14 +687,16 @@ final class SavedWebsitesStore: ObservableObject {
             return
         }
 
-        let record = SavedWebsiteRecord(
-            title: displayTitle,
-            urlString: urlString,
-            folderName: folderName,
-            fileName: SavedWebsiteFormat.html.pageFileName,
-            format: .html
+        _ = insertRecord(
+            SavedWebsiteRecord(
+                title: displayTitle,
+                urlString: urlString,
+                folderName: folderName,
+                fileName: SavedWebsiteFormat.html.pageFileName,
+                format: .html
+            ),
+            replacing: pendingID
         )
-        records.insert(record, at: 0)
         let pages = result.pageCount == 1 ? "1 page" : "\(result.pageCount) pages"
         var message = "Saved \(pages) from \(host)."
         if result.stopped {
