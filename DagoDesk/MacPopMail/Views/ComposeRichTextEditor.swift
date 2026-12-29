@@ -508,6 +508,11 @@ final class ComposeBodyTextView: NSTextView {
         return super.performDragOperation(sender)
     }
 
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        if let pasteboard = sender?.draggingPasteboard, MessagesImageExport.isExport(pasteboard) { return }
+        super.concludeDragOperation(sender)
+    }
+
     override func paste(_ sender: Any?) {
         let urls = fileURLs(from: .general)
         if !urls.isEmpty {

@@ -83,6 +83,13 @@ final class MailStore: ObservableObject {
         rootURL.appendingPathComponent("accounts.json")
     }
 
+    /// Remote IDs of permanently deleted mail, so Get Mail does not download it again.
+    private var deletedRemoteUIDs: [String: Set<String>] = [:]
+
+    private var deletedRemoteUIDsURL: URL {
+        rootURL.appendingPathComponent("deleted-remote-ids.json")
+    }
+
     private var customFoldersURL: URL {
         rootURL.appendingPathComponent("custom-folders.json")
     }
@@ -131,6 +138,10 @@ final class MailStore: ObservableObject {
             messages = loaded
             if migrated { schedulePersistMessages() }
         }
+        if let data = try? Data(contentsOf: deletedRemoteUIDsURL),
+           let decoded = try? decoder.decode([String: Set<String>].self, from: data) {
+            deletedRemoteUIDs = decoded
+        }
         loadAccounts()
         assignUntaggedMessagesToDefaultAccount()
         if let data = try? Data(contentsOf: customFoldersURL),
@@ -149,6 +160,13 @@ final class MailStore: ObservableObject {
     /// Upsert one account (by `id`) and persist.
     func saveAccount(_ settings: AccountSettings) throws {
         if let index = accounts.firstIndex(where: { $0.id == settings.id }) {
+            let old = accounts[index]
+            let movedMailbox = old.emailAddress != settings.emailAddress || old.username != settings.username
+                || old.authMethod != settings.authMethod || old.receiveProtocol != settings.receiveProtocol
+                || old.popHost != settings.popHost || old.imapHost != settings.imapHost
+            if movedMailbox, deletedRemoteUIDs.removeValue(forKey: settings.id.uuidString) != nil {
+                persistDeletedRemoteUIDs()
+            }
             accounts[index] = settings
         } else {
             accounts.append(settings)
@@ -177,6 +195,9 @@ final class MailStore: ObservableObject {
         try? KeychainStore.deleteMicrosoftTokens(accountID: id)
         try? KeychainStore.deleteYahooTokens(accountID: id)
         try? KeychainStore.deleteYahooClientSecret(accountID: id)
+        if deletedRemoteUIDs.removeValue(forKey: id.uuidString) != nil {
+            persistDeletedRemoteUIDs()
+        }
         if defaultAccountID == id {
             defaultAccountID = accounts.first?.id
         }
@@ -212,6 +233,28 @@ final class MailStore: ObservableObject {
         let ordered = matched.sorted { $0.date > $1.date }
         folderMessageCache[folder] = ordered
         return ordered
+    }
+
+    func hasMessages(in folder: MailFolder) -> Bool {
+        if let cached = folderMessageCache[folder] { return !cached.isEmpty }
+        let resolved = accountScopedFolder(folder)
+        let box = resolved.storageFolder
+        let accountID = resolved.scopedAccountID
+        return messages.contains { message in
+            message.folder == box && (accountID == nil || ownerAccountID(for: message) == accountID)
+        }
+    }
+
+    /// Whether every one of these messages already lives in this mailbox.
+    func holdsAll(_ ids: [UUID], in folder: MailFolder) -> Bool {
+        let wanted = Set(ids)
+        let resolved = accountScopedFolder(folder)
+        let box = resolved.storageFolder
+        let accountID = resolved.scopedAccountID
+        return !messages.contains { message in
+            guard wanted.contains(message.id) else { return false }
+            return message.folder != box || (accountID != nil && ownerAccountID(for: message) != accountID)
+        }
     }
 
     private func clearFolderCaches() {
@@ -368,12 +411,14 @@ final class MailStore: ObservableObject {
         let treatUntaggedAsThisAccount =
             defaultAccountID == accountID
             || (defaultAccountID == nil && accounts.first?.id == accountID)
-        return Set(messages.compactMap { message -> String? in
+        let stored = Set(messages.compactMap { message -> String? in
             guard let uid = message.popUIDL else { return nil }
             if message.accountID == accountID { return uid }
             if message.accountID == nil, treatUntaggedAsThisAccount { return uid }
             return nil
         })
+        guard let deleted = deletedRemoteUIDs[accountID.uuidString] else { return stored }
+        return stored.union(deleted)
     }
 
     /// Remote IDs of messages repaired after the older MIME decoder, refetched once in small batches.
@@ -577,8 +622,49 @@ final class MailStore: ObservableObject {
     }
 
     func deletePermanently(_ id: UUID) throws {
+        rememberDeleted(messages.filter { $0.id == id })
         messages.removeAll { $0.id == id }
         try persistMessages()
+    }
+
+    /// Clears messages out of one mailbox in a single write. Returns how many were cleared.
+    @discardableResult
+    func emptyMailbox(_ folder: MailFolder, ids: Set<UUID>, permanently: Bool) throws -> Int {
+        let doomed = Set(messages(in: folder).map(\.id)).intersection(ids)
+        guard !doomed.isEmpty else { return 0 }
+        if permanently {
+            rememberDeleted(messages.filter { doomed.contains($0.id) })
+            messages.removeAll { doomed.contains($0.id) }
+        } else {
+            var updated = messages
+            for index in updated.indices where doomed.contains(updated[index].id) {
+                updated[index].folder = .trash
+            }
+            messages = updated
+        }
+        if !selectedMessageIDs.isDisjoint(with: doomed) || focusedMessageID.map(doomed.contains) == true {
+            selectedMessageIDs.subtract(doomed)
+            reconcileFocusedSelection()
+        }
+        try persistMessages()
+        return doomed.count
+    }
+
+    private func rememberDeleted(_ deleted: [MailMessage]) {
+        var changed = false
+        for message in deleted {
+            guard let uid = message.popUIDL, !uid.isEmpty,
+                  let owner = ownerAccountID(for: message) ?? accounts.first?.id else { continue }
+            deletedRemoteUIDs[owner.uuidString, default: []].insert(uid)
+            changed = true
+        }
+        if changed { persistDeletedRemoteUIDs() }
+    }
+
+    private func persistDeletedRemoteUIDs() {
+        try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(deletedRemoteUIDs) else { return }
+        try? data.write(to: deletedRemoteUIDsURL, options: .atomic)
     }
 
     func replaceDraft(_ draft: MailMessage) throws {

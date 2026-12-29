@@ -21,6 +21,14 @@ struct MessageBubble: Identifiable, Hashable {
     var isFromMe: Bool
     var sender: String
     var images: [PlacedImageItem] = []
+    var files: [MessageFile] = []
+}
+
+/// A non-picture file attached to a message in the thread.
+struct MessageFile: Identifiable, Hashable {
+    var url: URL
+    var name: String
+    var id: String { url.path }
 }
 
 struct MessagesAttachment: Identifiable, Hashable {
@@ -232,6 +240,16 @@ final class MessagesStore: ObservableObject {
         draft = text
         isEditingMessage = !text.isEmpty
         draftFocusRequest += 1
+    }
+
+    /// Adds text after whatever is already in the reply and gives the reply the keyboard.
+    func appendToDraft(_ text: String) {
+        let existing = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = existing.isEmpty ? text : existing + "\n\n" + text
+        // Wait a turn so a reply box that is just opening sees the request.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.draftFocusRequest += 1
+        }
     }
 
     func cancelEditingMessage() {
@@ -660,7 +678,8 @@ private enum MessagesLibrary {
                 hasAttachment: false
             )
             let images = imageAttachments(rows)
-            if text.isEmpty, images.isEmpty {
+            let files = fileAttachments(rows)
+            if text.isEmpty, images.isEmpty, files.isEmpty {
                 text = attachmentLabel(rows)
             }
             bubbles.append(
@@ -670,7 +689,8 @@ private enum MessagesLibrary {
                     date: appleDate(sqlite3_column_int64(statement, 3)),
                     isFromMe: sqlite3_column_int(statement, 4) != 0,
                     sender: stringColumn(statement, 6),
-                    images: images
+                    images: images,
+                    files: files
                 )
             )
         }
@@ -788,6 +808,23 @@ private enum MessagesLibrary {
             images.append(item)
         }
         return images
+    }
+
+    /// Files other than pictures attached to one Messages row.
+    private static func fileAttachments(_ rows: [AttachmentRow]) -> [MessageFile] {
+        var files: [MessageFile] = []
+        for row in rows where !row.isImage {
+            guard let url = attachmentURL(row.filename) else { continue }
+            if row.isUnknownType,
+               MessagesThreadImages.shared.item(for: url, name: row.name, requireImageType: true) != nil {
+                continue
+            }
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else { continue }
+            let file = MessageFile(url: url, name: row.name.isEmpty ? url.lastPathComponent : row.name)
+            if !files.contains(file) { files.append(file) }
+        }
+        return files
     }
 
     private static func columnExists(_ db: OpaquePointer, table: String, column: String) -> Bool {

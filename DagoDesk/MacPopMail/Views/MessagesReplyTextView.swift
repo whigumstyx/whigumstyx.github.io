@@ -7,6 +7,8 @@ struct MessagesReplyTextView: NSViewRepresentable {
     var font: NSFont
     var focusRequest: Int
     var store: MessagesStore
+    /// Called after the user clicks in the reply box.
+    var onClick: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -44,6 +46,7 @@ struct MessagesReplyTextView: NSViewRepresentable {
         view.string = text
         view.delegate = context.coordinator
         view.store = store
+        view.onClick = onClick
         view.updateDragTypeRegistration()
         scroll.documentView = view
         return scroll
@@ -59,6 +62,7 @@ struct MessagesReplyTextView: NSViewRepresentable {
         guard let view = scroll.documentView as? MessagesReplyField else { return }
         context.coordinator.parent = self
         view.store = store
+        view.onClick = onClick
         if view.font != font {
             view.font = font
         }
@@ -117,6 +121,16 @@ private final class MessagesReplyScrollView: NSScrollView {
 @MainActor
 private final class MessagesReplyField: NSTextView {
     weak var store: MessagesStore?
+    var onClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        // NSTextView tracks the press until the button comes up, so the caret is placed first.
+        super.mouseDown(with: event)
+        guard !event.modifierFlags.contains(.control) else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.onClick?()
+        }
+    }
 
     private var canPasteImage: Bool {
         store != nil && MessagesImageTransfer.canPaste(.general)
@@ -147,24 +161,29 @@ private final class MessagesReplyField: NSTextView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        MessagesImageTransfer.canDrop(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
+        if MessagesImageExport.isExport(sender.draggingPasteboard) { return [] }
+        return MessagesImageTransfer.canDrop(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        MessagesImageTransfer.canDrop(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+        if MessagesImageExport.isExport(sender.draggingPasteboard) { return [] }
+        return MessagesImageTransfer.canDrop(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        MessagesImageTransfer.canDrop(sender.draggingPasteboard) || super.prepareForDragOperation(sender)
+        if MessagesImageExport.isExport(sender.draggingPasteboard) { return false }
+        return MessagesImageTransfer.canDrop(sender.draggingPasteboard) || super.prepareForDragOperation(sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if MessagesImageExport.isExport(sender.draggingPasteboard) { return false }
         if let store, MessagesImageTransfer.drop(sender.draggingPasteboard, into: store) { return true }
         return super.performDragOperation(sender)
     }
 
     override func concludeDragOperation(_ sender: NSDraggingInfo?) {
-        if let pasteboard = sender?.draggingPasteboard, MessagesImageTransfer.canDrop(pasteboard) { return }
+        if let pasteboard = sender?.draggingPasteboard,
+           MessagesImageExport.isExport(pasteboard) || MessagesImageTransfer.canDrop(pasteboard) { return }
         super.concludeDragOperation(sender)
     }
 }

@@ -19,6 +19,7 @@ struct SidebarView: View {
     @State private var folderError: String?
     @State private var dropTargetedFolder: MailFolder?
     @State private var hoveredFolder: MailFolder?
+    @State private var contentsRequest: MailboxContentsRequest?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -102,6 +103,7 @@ struct SidebarView: View {
         } message: {
             Text(folderError ?? "")
         }
+        .mailboxContentsConfirmation($contentsRequest)
     }
 
     /// Large flag-colored DagoDesk wordmark above the mailbox folders (no small word / icons).
@@ -222,15 +224,7 @@ struct SidebarView: View {
         .onHover { setFolderHovered(folder, $0) }
         .tag(folder)
         .listRowBackground(folderRowBackground(for: folder))
-        .dropDestination(for: MailDragPayload.self) { payloads, _ in
-            let ids = payloads.flatMap(\.messageIDs)
-            guard !ids.isEmpty else { return false }
-            return onDropMessage(ids, folder)
-        } isTargeted: { targeted in
-            dropTargetedFolder = targeted ? folder : (
-                dropTargetedFolder == folder ? nil : dropTargetedFolder
-            )
-        }
+        .mailboxDropTarget(folder, store: store, targeted: $dropTargetedFolder, onMove: onDropMessage)
         .contextMenu { customFolderMenu(row.folder) }
     }
 
@@ -350,14 +344,9 @@ struct SidebarView: View {
         }
         .tag(folder)
         .listRowBackground(folderRowBackground(for: folder))
-        .dropDestination(for: MailDragPayload.self) { payloads, _ in
-            let ids = payloads.flatMap(\.messageIDs)
-            guard !ids.isEmpty, !folder.isAccountMailbox else { return false }
-            return onDropMessage(ids, folder)
-        } isTargeted: { targeted in
-            dropTargetedFolder = targeted ? folder : (
-                dropTargetedFolder == folder ? nil : dropTargetedFolder
-            )
+        .mailboxDropTarget(folder, store: store, targeted: $dropTargetedFolder, onMove: onDropMessage)
+        .contextMenu {
+            MailboxContentsMenuItem(folder: folder, store: store, request: $contentsRequest)
         }
     }
 
@@ -394,7 +383,11 @@ struct SidebarView: View {
                 .accessibilityHidden(true)
             if dropTargetedFolder == folder {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(appearance.themeTemplate.listRowSelection.opacity(0.85))
+                    .fill(appearance.mailboxIconColor.opacity(0.35))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                    }
             } else if hoveredFolder == folder {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(appearance.mailboxIconColor.opacity(0.16))
@@ -442,6 +435,7 @@ struct SidebarView: View {
             renameTarget = folder
         }
         Divider()
+        MailboxContentsMenuItem(folder: folder.asFolder, store: store, request: $contentsRequest)
         Button("Delete Folder", role: .destructive) {
             do {
                 try store.deleteFolder(folder.id)

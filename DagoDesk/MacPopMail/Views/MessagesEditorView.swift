@@ -128,7 +128,8 @@ struct MessagesEditorView: View {
             text: $store.draft,
             font: appearance.rightSidebarNSFont,
             focusRequest: store.draftFocusRequest,
-            store: store
+            store: store,
+            onClick: closeExtras
         )
             .overlay(alignment: .topLeading) {
                 if store.draft.isEmpty {
@@ -141,7 +142,17 @@ struct MessagesEditorView: View {
             }
             .frame(minHeight: store.attachments.isEmpty ? 64 : 40, maxHeight: height == nil ? 110 : .infinity)
             .padding(4)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+                    .onTapGesture { closeExtras() }
+            }
+    }
+
+    /// Folds the open extras panel away and leaves whatever it inserted in the reply.
+    private func closeExtras() {
+        guard selectedTab != nil else { return }
+        selectedTab = nil
     }
 
     @ViewBuilder
@@ -350,6 +361,13 @@ struct MessagesEditorView: View {
                 .scaledToFill()
                 .frame(width: 56, height: 56)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    MessagesFileDragSource(
+                        url: attachment.url,
+                        name: attachment.name,
+                        toolTip: "Drag \(attachment.name) into an email to attach it"
+                    )
+                }
                 .overlay(alignment: .topTrailing) {
                     Button {
                         store.removeAttachment(attachment.id)
@@ -368,6 +386,13 @@ struct MessagesEditorView: View {
                 Text(attachment.name)
                     .font(appearance.rightSidebarFont(delta: -1))
                     .lineLimit(1)
+                    .overlay {
+                        MessagesFileDragSource(
+                            url: attachment.url,
+                            name: attachment.name,
+                            toolTip: "Drag \(attachment.name) into an email to attach it"
+                        )
+                    }
                 Button {
                     store.removeAttachment(attachment.id)
                 } label: {

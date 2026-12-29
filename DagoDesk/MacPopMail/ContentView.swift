@@ -757,9 +757,10 @@ struct ContentView: View {
                     .opacity(visible ? 1 : 0)
                     .allowsHitTesting(visible)
                     .accessibilityHidden(!visible)
-                    .zIndex(visible ? 1 : 0)
             }
             .equatable()
+            // Keep the shown workspace above the hidden ones, whose drop areas would otherwise take drags.
+            .zIndex(visible ? 1 : 0)
         }
     }
 
@@ -776,9 +777,10 @@ struct ContentView: View {
                     .opacity(visible ? 1 : 0)
                     .allowsHitTesting(visible)
                     .accessibilityHidden(!visible)
-                    .zIndex(visible ? 1 : 0)
             }
             .equatable()
+            // Keep the shown workspace above the hidden ones, whose drop areas would otherwise take drags.
+            .zIndex(visible ? 1 : 0)
         }
     }
 

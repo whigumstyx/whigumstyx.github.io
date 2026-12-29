@@ -88,7 +88,7 @@ struct MessagesRailView: View {
             editorResizeHandle
             MessagesEditorView(store: store, height: editorHeight, acceptsDrops: false)
         }
-        .messagesImageDrop(store: store)
+        .messagesImageDrop(store: store, isEnabled: isRailOpen)
     }
 
     private var conversationList: some View {
@@ -147,6 +147,7 @@ struct MessagesRailView: View {
                             .contextMenu {
                                 conversationContactMenu(chat)
                             }
+                            .messagesChatMailDrop(store: store, chatID: chat.id, isEnabled: isRailOpen)
                             Divider().opacity(0.5)
                         }
                     }
@@ -266,7 +267,10 @@ struct MessagesRailView: View {
     private var visibleBubbles: [MessageBubble] {
         let needle = threadQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return store.bubbles }
-        return store.bubbles.filter { $0.text.localizedCaseInsensitiveContains(needle) }
+        return store.bubbles.filter { bubble in
+            bubble.text.localizedCaseInsensitiveContains(needle)
+                || bubble.files.contains { $0.name.localizedCaseInsensitiveContains(needle) }
+        }
     }
 
     private var threadList: some View {
@@ -315,7 +319,7 @@ struct MessagesRailView: View {
     private func bubbleRow(_ bubble: MessageBubble) -> some View {
         let avatarContact: SavedContact? = bubble.isFromMe ? nil : contact(for: bubble)
         return VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 10) {
-            if !bubble.text.isEmpty || !bubble.images.isEmpty {
+            if !bubble.text.isEmpty || !bubble.images.isEmpty || !bubble.files.isEmpty {
                 bubbleLine(bubble, hasAvatar: avatarContact != nil)
             }
             bubbleFooter(bubble, contact: avatarContact)
@@ -378,6 +382,9 @@ struct MessagesRailView: View {
             }
             if !bubble.images.isEmpty {
                 MessageImageBoard(bubbleID: bubble.id, images: bubble.images)
+            }
+            ForEach(bubble.files) { file in
+                MessagesFileChip(file: file, isFromMe: bubble.isFromMe)
             }
         }
     }

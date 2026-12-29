@@ -278,15 +278,17 @@ struct MailComposeView: View {
         } isTargeted: { targeted in
             isFileDropTargeted = targeted
         }
-        // Inbox / mailbox rows → attach as `.eml` (message/rfc822).
-        .dropDestination(for: MailDragPayload.self) { payloads, _ in
-            let ids = Array(Set(payloads.flatMap(\.messageIDs)))
-            guard !ids.isEmpty else { return false }
-            Task { await importDraggedMessages(ids) }
-            return true
-        } isTargeted: { targeted in
-            isFileDropTargeted = targeted
-        }
+        // Pictures and files dragged out of Messages, and mailbox rows attached as `.eml`.
+        .composeMessagesDrop(
+            isTargeted: $isFileDropTargeted,
+            onMail: { ids in
+                let unique = Array(Set(ids))
+                guard !unique.isEmpty else { return false }
+                Task { await importDraggedMessages(unique) }
+                return true
+            },
+            onAttach: { urls in importAttachmentURLs(urls) }
+        )
         .navigationTitle(mode.navigationTitle)
         .onAppear {
             applyDefaultSignatureIfNeeded()

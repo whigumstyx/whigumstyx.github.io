@@ -17,13 +17,17 @@ extension UTType {
 /// Drag payload for moving one or more local messages between folders.
 struct MailDragPayload: Codable, Transferable, Hashable {
     let messageIDs: [UUID]
+    /// The rows the user dragged, without the rest of their conversations. Messages copies these.
+    let copyIDs: [UUID]
 
-    init(messageIDs: [UUID]) {
+    init(messageIDs: [UUID], copyIDs: [UUID]? = nil) {
         self.messageIDs = messageIDs
+        self.copyIDs = copyIDs ?? messageIDs
     }
 
     init(messageID: UUID) {
         self.messageIDs = [messageID]
+        self.copyIDs = [messageID]
     }
 
     /// Backward-compatible decode for older single-id payloads.
@@ -36,15 +40,17 @@ struct MailDragPayload: Codable, Transferable, Hashable {
         } else {
             messageIDs = []
         }
+        copyIDs = try container.decodeIfPresent([UUID].self, forKey: .copyIDs) ?? messageIDs
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(messageIDs, forKey: .messageIDs)
+        try container.encode(copyIDs, forKey: .copyIDs)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case messageIDs, messageID
+        case messageIDs, messageID, copyIDs
     }
 
     static var transferRepresentation: some TransferRepresentation {

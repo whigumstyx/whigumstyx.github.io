@@ -18,11 +18,10 @@ enum MessagesImageTransfer {
     }()
 
     static let draggedTypes: [NSPasteboard.PasteboardType] =
-        EmulatorROMDrop.draggedTypes + encodedTypes + otherImageTypes + promiseTypes + [.html]
+        EmulatorROMDrop.draggedTypes + encodedTypes + otherImageTypes + promiseTypes + [.html] + MailMessagesDrag.draggedTypes
 
     private static func isOutgoingDrag(_ pasteboard: NSPasteboard) -> Bool {
-        MessagesImageExport.isDragging
-            || pasteboard.types?.contains(MessagesImageExport.markerType) == true
+        MessagesImageExport.isDragging || MessagesImageExport.isExport(pasteboard)
     }
 
     private static func imageType(of item: NSPasteboardItem, includeOthers: Bool = true) -> NSPasteboard.PasteboardType? {
@@ -38,6 +37,7 @@ enum MessagesImageTransfer {
 
     static func canDrop(_ pasteboard: NSPasteboard) -> Bool {
         guard !isOutgoingDrag(pasteboard) else { return false }
+        if MailMessagesDrag.isMailDrag(pasteboard) { return true }
         let types = Set(pasteboard.types ?? [])
         if types.contains(.fileURL) || types.contains(NSPasteboard.PasteboardType("NSFilenamesPboardType")) { return true }
         if promiseTypes.contains(where: { types.contains($0) }) { return true }
@@ -50,6 +50,9 @@ enum MessagesImageTransfer {
     @discardableResult
     static func drop(_ pasteboard: NSPasteboard, into store: MessagesStore) -> Bool {
         guard canDrop(pasteboard) else { return false }
+        if MailMessagesDrag.isMailDrag(pasteboard) {
+            return MailMessagesDrag.drop(pasteboard, into: store)
+        }
         let files = EmulatorROMDrop.fileURLs(from: pasteboard)
         if !files.isEmpty {
             store.attach(urls: files)
@@ -236,6 +239,7 @@ private struct MessagesImageDropModifier: ViewModifier {
     let store: MessagesStore
     let isEnabled: Bool
     @State private var targeted = false
+    @State private var isMail = false
 
     private let blue = Color(red: 0, green: 122 / 255, blue: 1)
 
@@ -244,7 +248,10 @@ private struct MessagesImageDropModifier: ViewModifier {
             .overlay {
                 if isEnabled {
                     MessagesImageDropCatcher(
-                        onTargeted: { targeted = $0 },
+                        onTargeted: { isOver in
+                            if isOver { isMail = MailMessagesDrag.isMailDrag(NSPasteboard(name: .drag)) }
+                            targeted = isOver
+                        },
                         onDrop: { MessagesImageTransfer.drop($0, into: store) }
                     )
                 }
@@ -260,7 +267,10 @@ private struct MessagesImageDropModifier: ViewModifier {
                 .fill(blue.opacity(0.12))
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(blue, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-            Label("Drop to attach to your reply", systemImage: "photo.badge.plus")
+            Label(
+                isMail ? "Drop to copy this email into your reply" : "Drop to attach to your reply",
+                systemImage: isMail ? "envelope.badge" : "photo.badge.plus"
+            )
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 10)
@@ -366,6 +376,41 @@ private final class MessagesImageDropView: NSView {
 enum MessagesImageExport {
     static let markerType = NSPasteboard.PasteboardType("com.whigumstyx.dagodesk.messages-image-export")
     static var isDragging = false
+    private static var lastClickEvent: TimeInterval?
+
+    /// False when this mouse event already counted as a click on the picture.
+    static func isNewClick() -> Bool {
+        guard let event = NSApp.currentEvent else { return true }
+        defer { lastClickEvent = event.timestamp }
+        return lastClickEvent != event.timestamp
+    }
+
+    static func isExport(_ pasteboard: NSPasteboard) -> Bool {
+        pasteboard.types?.contains(markerType) == true
+    }
+
+    /// Copies a Messages file into a temporary folder under its own name.
+    static func temporaryCopy(of source: URL, name: String) -> URL? {
+        let accessed = source.startAccessingSecurityScopedResource()
+        defer { if accessed { source.stopAccessingSecurityScopedResource() } }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DagoDesk Messages Exports", isDirectory: true)
+        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        var fileName = (name as NSString).lastPathComponent
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if fileName.isEmpty || fileName == "/" || fileName.hasPrefix(".") { fileName = source.lastPathComponent }
+        if (fileName as NSString).pathExtension.isEmpty, !source.pathExtension.isEmpty {
+            fileName += "." + source.pathExtension
+        }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let copy = folder.appendingPathComponent(fileName)
+            try FileManager.default.copyItem(at: source, to: copy)
+            return copy
+        } catch {
+            return nil
+        }
+    }
 
     static func temporaryFile(for item: PlacedImageItem) -> (url: URL, data: Data)? {
         let contents = MessagesThreadImages.shared.contents(of: item)
@@ -424,8 +469,15 @@ final class MessagesImageDragSourceView: NSView, NSDraggingSource {
     var onClick: (() -> Void)?
     private var downPoint: NSPoint?
     private var started = false
+    /// True while a picture's export overlay owns the mouse press.
+    static var isPressed = false
 
     override var mouseDownCanMoveWindow: Bool { false }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, downPoint != nil, !started { Self.isPressed = false }
+        super.viewWillMove(toWindow: newWindow)
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -445,6 +497,7 @@ final class MessagesImageDragSourceView: NSView, NSDraggingSource {
     override func mouseDown(with event: NSEvent) {
         downPoint = event.locationInWindow
         started = false
+        Self.isPressed = true
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -468,17 +521,19 @@ final class MessagesImageDragSourceView: NSView, NSDraggingSource {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { downPoint = nil }
+        defer { downPoint = nil; Self.isPressed = false }
         guard downPoint != nil, !started else { return }
         onClick?()
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? .copy : []
+        // Inside the app, compose windows attach the picture. Messages itself ignores it.
+        .copy
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         MessagesImageExport.isDragging = false
+        Self.isPressed = false
         downPoint = nil
         EmulatorROMDrop.noteDragFinished()
     }

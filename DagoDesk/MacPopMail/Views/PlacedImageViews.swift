@@ -360,6 +360,8 @@ private struct PlacedImageEditor: View {
             onSelect()
             return
         }
+        // The export overlay and the tap gesture can both report one click.
+        guard MessagesImageExport.isNewClick() else { return }
         if PhotoEditorDoubleClick.register(image.id) {
             onSelect()
             openPhotoEditor()
@@ -692,6 +694,8 @@ private struct PlacedImageEditor: View {
     private var moveGesture: some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { value in
+                // An unselected Messages picture, or its export grip, is dragged out as a file.
+                if isFileExportable, (!selected || MessagesImageDragSourceView.isPressed) { return }
                 onSelect()
                 if dragStart == nil { dragStart = image }
                 guard let start = dragStart, !start.protectPosition else { return }

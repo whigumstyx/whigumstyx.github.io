@@ -26,6 +26,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
     var onDismiss: (() -> Void)?
     /// Gesture cancelled without a normal mouse-up/scroll-end — parent must snap this row shut.
     var onCancelled: (() -> Void)?
+    /// Starts a message drag from a closed row. Returns whether it started.
+    var onDragOut: ((NSView, NSEvent) -> Bool)?
 
     func makeNSView(context: Context) -> SwipeMonitorView {
         let view = SwipeMonitorView()
@@ -37,6 +39,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         view.onSwipeBegan = onSwipeBegan
         view.onDismiss = onDismiss
         view.onCancelled = onCancelled
+        view.onDragOut = onDragOut
         return view
     }
 
@@ -49,6 +52,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         nsView.onSwipeBegan = onSwipeBegan
         nsView.onDismiss = onDismiss
         nsView.onCancelled = onCancelled
+        nsView.onDragOut = onDragOut
         nsView.fitToSuperviewIfNeeded()
         if nsView.window != nil {
             SwipeMonitorHub.shared.register(nsView)
@@ -88,6 +92,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         /// True while this hub owns the whole mouse press.
         private var ownsMousePress = false
         private var mousePressID = 0
+        /// The drag handler from when the press began, so a swipe's selection change can't drop a multi-selection.
+        private var pressDragOut: ((NSView, NSEvent) -> Bool)?
         private var orphanCheckPending = false
         /// Trackpad events held back until the gesture's direction is clear.
         private var heldScrollEvents: [NSEvent] = []
@@ -299,14 +305,22 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     return false
                 }
 
-                // Avatar / drag handle — leave the event alone so `.draggable` can start.
+                // Avatar / drag handle — moving from here picks the message up in any direction.
                 if !hit.isOpen, hit.isInDragHandle(event) {
                     dismissOpenRows(except: hit)
                     candidate?.settleFromHub()
                     candidate = nil
                     active?.settleFromHub()
                     active = nil
-                    return false
+                    let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+                    guard hit.onDragOut != nil, modifiers.isEmpty, event.clickCount <= 1 else { return false }
+                    candidate = hit
+                    pressDragOut = hit.onDragOut
+                    hit.beginTracking(event, onHandle: true)
+                    ownsMousePress = true
+                    mousePressID += 1
+                    heldMouseEvents = [event]
+                    return true
                 }
 
                 dismissOpenRows(except: hit)
@@ -327,6 +341,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                 }
 
                 candidate = hit
+                pressDragOut = hit.onDragOut
                 hit.beginTracking(event)
                 // The list's table would take the following drag events in its own
                 // tracking loop, so hold the press and replay it if it turns out to be a click.
@@ -352,6 +367,21 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                             candidate?.settleFromHub()
                         }
                         candidate = owner
+                    }
+                    return true
+                }
+                if result.dragOut, let dragOut = pressDragOut ?? owner.onDragOut {
+                    if candidate === owner { candidate = nil }
+                    if active === owner { active = nil }
+                    let held = heldMouseEvents
+                    heldMouseEvents.removeAll()
+                    ownsMousePress = false
+                    // Start the drag outside this monitor so AppKit can run its own loop.
+                    nextSwipeTurn { [weak self, weak owner] in
+                        guard let owner, NSEvent.pressedMouseButtons & (1 << 0) != 0 else { return }
+                        if !dragOut(owner, event) {
+                            self?.replay(held + [event])
+                        }
                     }
                     return true
                 }
@@ -548,6 +578,11 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         var onSwipeBegan: (() -> Void)?
         var onDismiss: (() -> Void)?
         var onCancelled: (() -> Void)?
+        var onDragOut: ((NSView, NSEvent) -> Bool)?
+        private var handlePress = false
+        private var startTime: TimeInterval = 0
+        private var heldToDrag = false
+        private var movedEarly = false
 
         private var tracking = false
         private var swiping = false
@@ -612,6 +647,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         func resetGestureState() {
             tracking = false
             swiping = false
+            handlePress = false
+            heldToDrag = false
             pendingTapDismiss = false
             velocityX = 0
             isScrollTracking = false
@@ -674,7 +711,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             return loc.x <= bounds.minX + dragHandleWidth
         }
 
-        func beginTracking(_ event: NSEvent) {
+        func beginTracking(_ event: NSEvent, onHandle: Bool = false) {
+            handlePress = onHandle
             tracking = true
             swiping = false
             isScrollTracking = false
@@ -683,6 +721,9 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             startY = event.locationInWindow.y
             lastX = startX
             lastEventTime = event.timestamp
+            startTime = event.timestamp
+            heldToDrag = false
+            movedEarly = false
             velocityX = 0
             lastTranslation = isOpen ? -revealWidth : 0
         }
@@ -691,6 +732,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             var consume: Bool
             var recognized: Bool
             var abandoned: Bool
+            var dragOut = false
         }
 
         func continueTracking(_ event: NSEvent) -> DragResult {
@@ -714,6 +756,42 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             lastX = x
             lastEventTime = event.timestamp
 
+            let canDragOut = !isOpen && onDragOut != nil
+            if handlePress {
+                guard canDragOut else {
+                    resetGestureState()
+                    return DragResult(consume: false, recognized: false, abandoned: true)
+                }
+                guard hypot(dx, dy) >= 5 else {
+                    return DragResult(consume: false, recognized: false, abandoned: false)
+                }
+                resetGestureState()
+                return DragResult(consume: true, recognized: false, abandoned: true, dragOut: true)
+            }
+            if canDragOut, !swiping, !movedEarly {
+                // Holding still before moving picks the message up in any direction.
+                if event.timestamp - startTime >= 0.5 {
+                    heldToDrag = true
+                } else if absDx > 3 || absDy > 3 {
+                    movedEarly = true
+                }
+            }
+            if canDragOut, heldToDrag {
+                guard hypot(dx, dy) >= 6 else {
+                    return DragResult(consume: false, recognized: false, abandoned: false)
+                }
+                resetGestureState()
+                return DragResult(consume: true, recognized: false, abandoned: true, dragOut: true)
+            }
+            if canDragOut, swiping, isPastListEdge(event) {
+                // Carrying a leftward drag out of the list and over the mailboxes picks the message up.
+                let cancelled = onCancelled
+                lastTranslation = 0
+                resetGestureState()
+                nextSwipeTurn { cancelled?() }
+                return DragResult(consume: true, recognized: false, abandoned: true, dragOut: true)
+            }
+
             if !swiping {
                 if leftSwipeIntent || (!isOpen && horizontal && dx < 0) || openCloseDrag {
                     swiping = true
@@ -722,10 +800,23 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     nextSwipeTurn {
                         began?()
                     }
+                } else if canDragOut && absDy > 6 && absDy > absDx * 1.25 {
+                    guard absDy >= 10 else {
+                        return DragResult(consume: false, recognized: false, abandoned: false)
+                    }
+                    resetGestureState()
+                    return DragResult(consume: true, recognized: false, abandoned: true, dragOut: true)
                 } else if !isOpen && absDy > 6 && absDy > absDx * 1.25 {
                     // Clear vertical scroll / drag intent — stop watching this gesture.
                     resetGestureState()
                     return DragResult(consume: false, recognized: false, abandoned: true)
+                } else if !isOpen && onDragOut != nil && dx > 4 {
+                    // Rightward travel picks the message up. Wait a little so a shaky click stays a click.
+                    guard dx >= 10, absDx >= absDy else {
+                        return DragResult(consume: false, recognized: false, abandoned: false)
+                    }
+                    resetGestureState()
+                    return DragResult(consume: true, recognized: false, abandoned: true, dragOut: true)
                 } else if !isOpen && absDx > 4 && dx > 0 {
                     resetGestureState()
                     return DragResult(consume: false, recognized: false, abandoned: true)
@@ -743,6 +834,13 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
             lastTranslation = translation
             onChanged?(translation)
             return DragResult(consume: true, recognized: true, abandoned: false)
+        }
+
+        /// True once the pointer has left the message list on its leading side.
+        private func isPastListEdge(_ event: NSEvent) -> Bool {
+            let list = enclosingScrollView ?? self
+            let rect = list.convert(list.bounds, to: nil)
+            return event.locationInWindow.x < rect.minX - 8
         }
 
         /// Returns whether the mouse-up should be consumed.

@@ -130,7 +130,6 @@ struct MessageListView: View {
             isOpen: openSwipeID == message.id,
             isLive: liveSwipeID == message.id,
             dragPayload: dragPayload(for: message),
-            dragPreview: { dragPreview(for: message) },
             onToggleThread: isThreadChild || conversation.count <= 1
                 ? nil
                 : {
@@ -225,21 +224,9 @@ struct MessageListView: View {
 
     private func dragPayload(for message: MailMessage) -> MailDragPayload {
         if selectedIDs.contains(message.id), selectedIDs.count > 1 {
-            return MailDragPayload(messageIDs: expandThreadIDs(Array(selectedIDs)))
+            return MailDragPayload(messageIDs: expandThreadIDs(Array(selectedIDs)), copyIDs: Array(selectedIDs))
         }
-        return MailDragPayload(messageIDs: threadIDs(for: message.id))
-    }
-
-    @ViewBuilder
-    private func dragPreview(for message: MailMessage) -> some View {
-        let ids = actionIDs(containing: message.id)
-        if ids.count > 1 {
-            Label("\(ids.count) messages", systemImage: "envelope.fill")
-                .padding(8)
-        } else {
-            Label(message.displaySubject, systemImage: "envelope")
-                .padding(8)
-        }
+        return MailDragPayload(messageIDs: threadIDs(for: message.id), copyIDs: [message.id])
     }
 
     private func rebuildConversations() {
@@ -485,21 +472,6 @@ struct SuppressListSelectionHighlight: NSViewRepresentable {
     }
 }
 
-/// Applies `.draggable` on the avatar only while the row is closed so DnD doesn’t eat swipes.
-private struct MessageRowDragModifier<Preview: View>: ViewModifier {
-    let enabled: Bool
-    let payload: MailDragPayload
-    @ViewBuilder var preview: () -> Preview
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.draggable(payload, preview: { preview() })
-        } else {
-            content
-        }
-    }
-}
-
 /// Settle open/close with a clearly visible ease in and out.
 /// File-level: generic `SwipeableMessageRow` cannot hold static stored properties.
 private let swipeRowSettleDuration: TimeInterval = 0.5
@@ -564,7 +536,7 @@ private struct SwipeSlideModifier: ViewModifier {
 ///
 /// Closed rows are a normal full-width message only. Actions stay mounted (opacity) so
 /// the swipe monitor isn’t remounted mid-gesture; they only accept hits while revealing.
-private struct SwipeableMessageRow<Preview: View>: View {
+private struct SwipeableMessageRow: View {
     let message: MailMessage
     var threadCount: Int = 1
     var threadHasUnread: Bool = false
@@ -577,7 +549,6 @@ private struct SwipeableMessageRow<Preview: View>: View {
     /// True while this row is the exclusive live swipe (finger-follow).
     let isLive: Bool
     let dragPayload: MailDragPayload
-    @ViewBuilder var dragPreview: () -> Preview
     var onToggleThread: (() -> Void)? = nil
     var onLiveSwipe: () -> Void
     var onOpenChange: (Bool) -> Void
@@ -669,6 +640,14 @@ private struct SwipeableMessageRow<Preview: View>: View {
                     },
                     onCancelled: {
                         close()
+                    },
+                    onDragOut: { [closed = !isOpen && !isDragging, cooldown = dragCooldownUntil] view, event in
+                        // Judge by the state when the press began. A leftward drag carried out
+                        // of the list has already started a swipe by the time this runs.
+                        guard closed, Date() >= cooldown else { return false }
+                        let count = dragPayload.copyIDs.count
+                        let title = count > 1 ? "\(count) messages" : message.displaySubject
+                        return MailMessagesDrag.begin(from: view, event: event, payload: dragPayload, title: title)
                     }
                 )
                 .frame(width: proxy.size.width, height: proxy.size.height)
@@ -737,8 +716,6 @@ private struct SwipeableMessageRow<Preview: View>: View {
             isThreadChild: isThreadChild,
             showUnreadDot: showUnreadDot,
             dragEnabled: canDragMessage,
-            dragPayload: dragPayload,
-            dragPreview: dragPreview,
             onToggleThread: onToggleThread,
             onSelectRow: onSelectRow
         )
@@ -852,7 +829,7 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 }
 
-private struct MessageRowContent<Preview: View>: View {
+private struct MessageRowContent: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     let message: MailMessage
@@ -862,8 +839,6 @@ private struct MessageRowContent<Preview: View>: View {
     var isThreadChild: Bool = false
     let showUnreadDot: Bool
     let dragEnabled: Bool
-    let dragPayload: MailDragPayload
-    @ViewBuilder var dragPreview: () -> Preview
     var onToggleThread: (() -> Void)? = nil
     var onSelectRow: () -> Void = {}
 
@@ -913,13 +888,7 @@ private struct MessageRowContent<Preview: View>: View {
             }
             .frame(width: isThreadChild ? 32 : 40, height: isThreadChild ? 32 : 40)
             .contentShape(Rectangle())
-            .help(dragEnabled ? "Drag to move this message" : "")
-            // Keep Transferable drag on the avatar only — full-row drag was stealing left-swipe.
-            .modifier(MessageRowDragModifier(
-                enabled: dragEnabled,
-                payload: dragPayload,
-                preview: dragPreview
-            ))
+            .help(dragEnabled ? "Drag to move this message, or drop it in Messages to copy it" : "")
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

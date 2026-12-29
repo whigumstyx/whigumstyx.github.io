@@ -50,6 +50,7 @@ struct MacPopMailApp: App {
 
     init() {
         let store = MailStore()
+        MailMessagesDrag.mailStore = store
         _store = StateObject(wrappedValue: store)
         _mailService = StateObject(wrappedValue: MailService(store: store))
     }
