@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 private enum RightRailTab: String, CaseIterable, Identifiable {
     case weather = "Weather"
@@ -7,6 +8,23 @@ private enum RightRailTab: String, CaseIterable, Identifiable {
     case messages = "Messages"
 
     var id: String { rawValue }
+
+    static let dragType = UTType(exportedAs: "com.whigumstyx.dagodesk.right-rail-tab")
+
+    static func storedOrder(_ tabs: [RightRailTab]) -> String {
+        tabs.map(\.rawValue).joined(separator: ",")
+    }
+
+    /// The saved order, followed by any tab it does not mention.
+    static func order(from stored: String) -> [RightRailTab] {
+        var tabs: [RightRailTab] = []
+        for token in stored.split(separator: ",") {
+            if let tab = RightRailTab(rawValue: String(token)), !tabs.contains(tab) {
+                tabs.append(tab)
+            }
+        }
+        return tabs + allCases.filter { !tabs.contains($0) }
+    }
 
     var systemImage: String {
         switch self {
@@ -28,6 +46,11 @@ struct RightSideRail: View {
     @AppStorage("dagomail.rightRailTab") private var tabRaw = RightRailTab.weather.rawValue
     @AppStorage(ColumnLayoutStorage.rightRailWidthKey) private var expandedWidthStorage = ColumnLayoutStorage.rightRailDefault
     @AppStorage(RightSidebarTitles.railTabTitlesKey) private var tabTitlesRaw = "{}"
+    /// Saved left-to-right order of the tabs.
+    @AppStorage("dagomail.rightRailTabOrder") private var tabOrderRaw =
+        RightRailTab.storedOrder(RightRailTab.allCases)
+    @State private var draggedTab: RightRailTab?
+    @State private var dropTargetTab: RightRailTab?
 
     @State private var renameTab: RightRailTab?
     @State private var renameText = ""
@@ -240,11 +263,17 @@ struct RightSideRail: View {
         }
     }
 
+    private var orderedTabs: [RightRailTab] {
+        RightRailTab.order(from: tabOrderRaw)
+    }
+
     private var tabRow: some View {
-        RightRailTabLayout(overlap: FolderTabShape.defaultFlare * 2, availableWidth: tabRowWidth) {
-            ForEach(Array(RightRailTab.allCases.enumerated()), id: \.element.id) { index, tab in
-                tabButton(tab)
-                    .zIndex(Double(RightRailTab.allCases.count - index))
+        let tabs = orderedTabs
+        return RightRailTabLayout(overlap: FolderTabShape.defaultFlare * 2, availableWidth: tabRowWidth) {
+            ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                let stack = Double(tabs.count - index)
+                reorderableTab(tab, stack: stack)
+                    .zIndex(stack)
             }
         }
         .padding(.top, 6)
@@ -277,7 +306,11 @@ struct RightSideRail: View {
         let darkChrome = appearance.preferredColorScheme == .dark
             || appearance.themeTemplate == .italian
             || appearance.themeTemplate == .tron
+        let isDropTarget = dropTargetTab == tab && draggedTab != tab
         let fillColor: Color = {
+            if isDropTarget {
+                return appearance.mailboxIconColor.opacity(0.22)
+            }
             if active {
                 // Two-thirds more transparent than the earlier frosted fill.
                 return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
@@ -306,20 +339,84 @@ struct RightSideRail: View {
             ZStack {
                 shape.fill(railBackground)
                 shape.fill(fillColor)
-                if active {
+                if active, !isDropTarget {
                     shape.fill(Color.white.opacity(darkChrome ? 0.14 / 3 : 0.1 / 3))
                 }
                 FolderTabOutline()
                     .stroke(
-                        active ? Color.white : Color.white.opacity(0.82),
+                        isDropTarget ? appearance.mailboxIconColor : (active ? Color.white : Color.white.opacity(0.82)),
                         style: StrokeStyle(lineWidth: active ? 2.25 : 1.5, lineCap: .round, lineJoin: .round)
                     )
             }
         }
         .folderTabRightShadow()
-        .help(displayName(for: tab))
+        .help("\(displayName(for: tab)). Drag to rearrange.")
         .contextMenu {
             barMenu(for: tab)
+        }
+    }
+
+    /// Selects on press and lets the tab be dragged onto another tab, like the top workspace tabs.
+    private func reorderableTab(_ tab: RightRailTab, stack: Double) -> some View {
+        tabButton(tab)
+            .overlay {
+                ImmediateTabClick(stackOrder: stack, isEnabled: isExpanded) {
+                    if tabRaw != tab.rawValue { tabRaw = tab.rawValue }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+            }
+            .onDrag {
+                draggedTab = tab
+                let provider = NSItemProvider()
+                let data = Data(tab.rawValue.utf8)
+                provider.registerDataRepresentation(forTypeIdentifier: RightRailTab.dragType.identifier, visibility: .ownProcess) { completion in
+                    completion(data, nil)
+                    return nil
+                }
+                return provider
+            }
+            .onDrop(
+                of: [RightRailTab.dragType],
+                isTargeted: Binding(
+                    get: { dropTargetTab == tab },
+                    set: { targeted in
+                        if targeted {
+                            dropTargetTab = tab
+                        } else if dropTargetTab == tab {
+                            dropTargetTab = nil
+                        }
+                    }
+                )
+            ) { providers in
+                dropTab(providers, onto: tab)
+            }
+    }
+
+    private func dropTab(_ providers: [NSItemProvider], onto target: RightRailTab) -> Bool {
+        dropTargetTab = nil
+        let type = RightRailTab.dragType.identifier
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else { return false }
+        if let dragged = draggedTab {
+            draggedTab = nil
+            moveTab(dragged, onto: target)
+            return true
+        }
+        provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+            guard let data, let raw = String(data: data, encoding: .utf8), let dragged = RightRailTab(rawValue: raw) else { return }
+            DispatchQueue.main.async { moveTab(dragged, onto: target) }
+        }
+        return true
+    }
+
+    /// Puts the dragged tab where the target tab was. The row has no spare end slot beside the close arrow.
+    private func moveTab(_ tab: RightRailTab, onto target: RightRailTab) {
+        var order = orderedTabs
+        guard tab != target, let from = order.firstIndex(of: tab), let to = order.firstIndex(of: target) else { return }
+        order.remove(at: from)
+        order.insert(tab, at: to)
+        withAnimation(.easeInOut(duration: 0.15)) {
+            tabOrderRaw = RightRailTab.storedOrder(order)
         }
     }
 

@@ -27,6 +27,16 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.dagodesk.right-rail-tab</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Sidebar Tab Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>com.whigumstyx.MacPopMail.message-drag</string>
 			<key>UTTypeDescription</key>
 			<string>DagoDesk Message Drag</string>
