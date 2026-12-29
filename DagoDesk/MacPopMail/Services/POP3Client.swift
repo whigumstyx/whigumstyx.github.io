@@ -103,7 +103,10 @@ enum RFC822Parser {
 
     static func parse(data: Data, folder: MailFolder = .inbox, uidl: String?) -> MailMessage {
         let bytes = normalizeLineEndings(data)
-        let entity = splitEntity(bytes[...])
+        return buildMessage(from: splitEntity(bytes[...]), folder: folder, uidl: uidl)
+    }
+
+    private static func buildMessage(from entity: Entity, folder: MailFolder, uidl: String?) -> MailMessage {
         let headers = entity.headers
         let from = decodeMIMEWords(headers["from"] ?? "")
         let to = decodeMIMEWords(headers["to"] ?? "")
@@ -145,6 +148,55 @@ enum RFC822Parser {
             references: references,
             mimeVersion: currentMIMEVersion
         )
+    }
+
+    /// Reads one imported message, filling in a missing date or sender from the mailbox that held it.
+    static func parseImported(
+        data: Data,
+        uidl: String,
+        fallbackDate: Date?,
+        envelopeFrom: String?
+    ) -> MailMessage {
+        let bytes = normalizeLineEndings(data)
+        let entity = splitEntity(bytes[...])
+        let headers = entity.headers
+        var message = buildMessage(from: entity, folder: .inbox, uidl: uidl)
+        if headers.isEmpty {
+            message.body = decodeText(Data(bytes), charset: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            message.htmlBody = nil
+            message.attachments = []
+            message.remoteHasAttachments = false
+        }
+        if message.from.isEmpty {
+            if let sender = headers["sender"] ?? headers["return-path"], !sender.isEmpty, sender != "<>" {
+                message.from = decodeMIMEWords(sender)
+            } else if let envelopeFrom, envelopeFrom.contains("@") {
+                message.from = envelopeFrom
+            }
+        }
+        if parseDate(headers["date"]) == nil {
+            let received = headers["received"]?.split(separator: ";").last.map(String.init)
+            message.date = parseDate(received) ?? fallbackDate ?? Date()
+        }
+        message.date = saneDate(message.date)
+        message.isRead = true
+        if let status = headers["x-mozilla-status"], let bits = Int(status, radix: 16), bits & 0x0004 != 0 {
+            message.flagColor = .orange
+        } else if headers["x-status"]?.contains("F") == true {
+            message.flagColor = .orange
+        }
+        return message
+    }
+
+    static func mailDate(_ value: String) -> Date? {
+        parseDate(value).map(saneDate)
+    }
+
+    /// Keeps odd header dates inside a range the mailbox file can store.
+    private static func saneDate(_ date: Date) -> Date {
+        let seconds = date.timeIntervalSince1970
+        guard seconds.isFinite else { return Date() }
+        return Date(timeIntervalSince1970: min(max(seconds, -2_208_988_800), 7_258_118_400))
     }
 
     // MARK: - Stored messages
@@ -933,27 +985,86 @@ enum RFC822Parser {
         return result
     }
 
+    private static let monthNumbers: [String: Int] = [
+        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12
+    ]
+
+    private static let zoneOffsets: [String: Int] = [
+        "ut": 0, "utc": 0, "gmt": 0, "z": 0,
+        "est": -5 * 3600, "edt": -4 * 3600, "cst": -6 * 3600, "cdt": -5 * 3600,
+        "mst": -7 * 3600, "mdt": -6 * 3600, "pst": -8 * 3600, "pdt": -7 * 3600,
+        "cet": 3600, "cest": 7200, "bst": 3600, "jst": 9 * 3600
+    ]
+
+    private static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        return calendar
+    }()
+
+    /// Reads RFC 2822 dates and the `Mon Jan  2 15:04:05 2006` form used by mbox separators.
     private static func parseDate(_ value: String?) -> Date? {
         guard var value, !value.isEmpty else { return nil }
         if let comment = value.firstIndex(of: "(") {
-            value = value[..<comment].trimmingCharacters(in: .whitespaces)
+            value = String(value[..<comment])
         }
-        let formats = [
-            "EEE, dd MMM yyyy HH:mm:ss Z",
-            "EEE, d MMM yyyy HH:mm:ss Z",
-            "dd MMM yyyy HH:mm:ss Z",
-            "EEE, dd MMM yyyy HH:mm:ss zzz",
-            "EEE, d MMM yyyy HH:mm Z"
-        ]
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        for format in formats {
-            formatter.dateFormat = format
-            if let date = formatter.date(from: value) {
-                return date
+        let tokens = value
+            .split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" })
+            .map { String($0) }
+        var month: Int?
+        var day: Int?
+        var year: Int?
+        var time: [Int]?
+        var offset: Int?
+
+        for token in tokens {
+            let lower = token.lowercased()
+            if time == nil, token.contains(":"), token.first?.isNumber == true {
+                let parts = token.split(separator: ":").compactMap { Int($0.prefix { $0.isNumber }) }
+                if parts.count >= 2 { time = parts }
+                continue
+            }
+            if month == nil, lower.count >= 3, let number = monthNumbers[String(lower.prefix(3))] {
+                month = number
+                continue
+            }
+            if let sign = token.first, sign == "+" || sign == "-", token.count >= 3 {
+                let digits = token.dropFirst().filter(\.isNumber)
+                if let number = Int(digits) {
+                    let hours = digits.count > 2 ? number / 100 : number
+                    let minutes = digits.count > 2 ? number % 100 : 0
+                    let seconds = hours * 3600 + minutes * 60
+                    offset = sign == "-" ? -seconds : seconds
+                }
+                continue
+            }
+            if let zone = zoneOffsets[lower] {
+                offset = zone
+                continue
+            }
+            guard let number = Int(token) else { continue }
+            if token.count == 4 {
+                year = number
+            } else if day == nil, (1...31).contains(number) {
+                day = number
+            } else if year == nil, token.count <= 3 {
+                year = number < 50 ? 2000 + number : 1900 + number
             }
         }
-        return nil
+
+        guard let month, let day, let year, (1900...2200).contains(year) else { return nil }
+        let clock = time ?? [0, 0]
+        guard (0...24).contains(clock[0]), (0...59).contains(clock[1]) else { return nil }
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = day
+        components.hour = clock[0]
+        components.minute = clock[1]
+        components.second = clock.count > 2 ? min(clock[2], 59) : 0
+        guard let date = utcCalendar.date(from: components) else { return nil }
+        return date.addingTimeInterval(TimeInterval(-(offset ?? 0)))
     }
 
     /// RFC 2047 encoded words such as =?UTF-8?B?...?= and =?UTF-8?Q?...?=.

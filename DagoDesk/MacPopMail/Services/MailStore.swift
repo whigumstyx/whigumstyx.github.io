@@ -517,6 +517,142 @@ final class MailStore: ObservableObject {
         return message
     }
 
+    // MARK: - Import
+
+    private static func importPrefix(_ folderID: UUID) -> String {
+        "import:\(folderID.uuidString):"
+    }
+
+    /// Identities already imported from each source path.
+    func importedIdentities() -> [String: Set<String>] {
+        var sources: [String: String] = [:]
+        for folder in customFolders {
+            if let source = folder.importSource { sources[folder.id.uuidString] = source }
+        }
+        guard !sources.isEmpty else { return [:] }
+        var known: [String: Set<String>] = [:]
+        for message in messages {
+            guard let (folderID, identity) = Self.splitImportID(message.popUIDL),
+                  let source = sources[folderID] else { continue }
+            known[source, default: []].insert(identity)
+        }
+        return known
+    }
+
+    private static func splitImportID(_ uid: String?) -> (String, String)? {
+        guard let uid, uid.hasPrefix("import:") else { return nil }
+        let rest = uid.dropFirst("import:".count)
+        guard rest.count > 37 else { return nil }
+        let folderID = String(rest.prefix(36))
+        let tail = rest.dropFirst(36)
+        guard tail.first == ":", UUID(uuidString: folderID) != nil else { return nil }
+        return (folderID, String(tail.dropFirst()))
+    }
+
+    struct ImportCommit {
+        var imported: [MailMessage] = []
+        var duplicates = 0
+        var folders: [CustomMailFolder] = []
+    }
+
+    /// Adds imported mailboxes under Folders and saves everything in one write.
+    func commitImport(_ mailboxes: [MailImportReader.ImportedMailbox]) async throws -> ImportCommit {
+        var commit = ImportCommit()
+        var folders = customFolders
+        var existing: [String: Set<String>] = [:]
+        for message in messages {
+            if let (folderID, identity) = Self.splitImportID(message.popUIDL) {
+                existing[folderID, default: []].insert(identity)
+            }
+        }
+        let owner = account.id
+
+        for mailbox in mailboxes {
+            guard let leaf = mailbox.path.last else { continue }
+            let target: CustomMailFolder
+            if let match = folders.first(where: { $0.importSource == leaf.source }) {
+                target = match
+            } else {
+                var parentID: UUID?
+                var resolved: CustomMailFolder?
+                for step in mailbox.path {
+                    if let index = folders.firstIndex(where: { $0.importSource == step.source }) {
+                        resolved = folders[index]
+                    } else if let index = folders.firstIndex(where: {
+                        $0.parentID == parentID
+                            && $0.name.caseInsensitiveCompare(step.name) == .orderedSame
+                    }) {
+                        folders[index].importSource = step.source
+                        resolved = folders[index]
+                    } else {
+                        let created = CustomMailFolder(name: step.name, parentID: parentID, importSource: step.source)
+                        folders.append(created)
+                        resolved = created
+                    }
+                    parentID = resolved?.id
+                }
+                guard let resolved else { continue }
+                target = resolved
+            }
+
+            let key = target.id.uuidString
+            var seen = existing[key] ?? []
+            commit.duplicates += mailbox.duplicates
+            let prefix = Self.importPrefix(target.id)
+            for var message in mailbox.messages {
+                let identity = message.popUIDL ?? ""
+                guard seen.insert(identity).inserted else {
+                    commit.duplicates += 1
+                    continue
+                }
+                message.folder = target.asFolder
+                message.originFolder = target.asFolder
+                message.popUIDL = prefix + identity
+                message.accountID = owner
+                commit.imported.append(message)
+            }
+            existing[key] = seen
+            commit.folders.append(target)
+        }
+
+        if folders != customFolders {
+            customFolders = folders.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            try persistCustomFolders()
+        }
+        if !commit.imported.isEmpty {
+            messages = (messages + commit.imported).sorted { $0.date > $1.date }
+            try await persistMessagesInBackground()
+        }
+        return commit
+    }
+
+    private func persistMessagesInBackground() async throws {
+        messagePersistTask?.cancel()
+        messagePersistTask = nil
+        messagePersistEpoch += 1
+        let epoch = messagePersistEpoch
+        let snapshot = messages
+        let url = messagesURL
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let staging = rootURL.appendingPathComponent("messages-import-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try await Task.detached(priority: .userInitiated) {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(snapshot).write(to: staging)
+        }.value
+        guard epoch == messagePersistEpoch else {
+            try persistMessages()
+            return
+        }
+        if fileManager.fileExists(atPath: url.path) {
+            _ = try fileManager.replaceItemAt(url, withItemAt: staging)
+        } else {
+            try fileManager.moveItem(at: staging, to: url)
+        }
+        publishUnreadInboxCount()
+    }
+
     func upsertMany(_ newMessages: [MailMessage]) throws {
         for message in newMessages {
             try upsert(message)

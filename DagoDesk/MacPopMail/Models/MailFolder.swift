@@ -154,11 +154,14 @@ struct CustomMailFolder: Identifiable, Codable, Hashable {
     var name: String
     /// Optional nesting under another custom folder.
     var parentID: UUID?
+    /// Path of the mailbox or folder this was imported from, so importing it again reuses this folder.
+    var importSource: String?
 
-    init(id: UUID = UUID(), name: String, parentID: UUID? = nil) {
+    init(id: UUID = UUID(), name: String, parentID: UUID? = nil, importSource: String? = nil) {
         self.id = id
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.parentID = parentID
+        self.importSource = importSource
     }
 
     var asFolder: MailFolder { .custom(id) }

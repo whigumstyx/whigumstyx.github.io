@@ -7,6 +7,7 @@ final class MailService: ObservableObject {
     @Published var lastError: String?
 
     let store: MailStore
+    let importer = MailImportController()
     /// A save or Get Mail that arrives while a check is already running.
     private var checkMailAgain = false
 
@@ -499,46 +500,9 @@ final class MailService: ObservableObject {
         draft.attachments.filter { !$0.contentBase64.isEmpty }
     }
 
-    /// Import `.eml` / Apple Mail `.emlx` / `.mbox` (and folders) into the selected mailbox.
-    func importMail(destination: MailFolder? = nil) async {
-        guard !isBusy else { return }
-        let folder = destination ?? store.selectedFolder
-        guard let urls = MailImportService.presentOpenPanel(destination: folder.storageFolder), !urls.isEmpty else {
-            return
-        }
-
-        isBusy = true
-        statusMessage = "Importing mail…"
-        lastError = nil
-        defer { isBusy = false }
-
-        let known = store.knownRemoteUIDs()
-        var (messages, result) = MailImportService.importURLs(
-            urls,
-            into: folder.storageFolder,
-            destinationName: store.displayName(for: folder),
-            knownUIDLs: known
-        )
-        let defaultID = folder.scopedAccountID ?? store.account.id
-        messages = messages.map { message in
-            var copy = message
-            copy.accountID = defaultID
-            return copy
-        }
-        do {
-            if !messages.isEmpty {
-                try store.upsertMany(messages)
-                SavedAddressStore.shared.rememberSenders(from: messages)
-                store.selectedFolder = folder
-            }
-            statusMessage = result.summary
-            if result.imported == 0, result.failed > 0 {
-                lastError = "Could not read some of the selected mail files."
-            }
-        } catch {
-            lastError = error.localizedDescription
-            statusMessage = nil
-        }
+    /// Imports chosen mailboxes into their own folders under Folders.
+    func importMail() async {
+        await importer.start(store: store)
     }
 
     func move(_ id: UUID, to folder: MailFolder) throws {

@@ -68,7 +68,11 @@ struct SidebarView: View {
             FontControlsPanel(appearance: appearance, showsBrandFont: true)
         }
         .navigationTitle("")
-        .onAppear { expandConfiguredAccounts() }
+        .onAppear {
+            expandConfiguredAccounts()
+            revealSelectedFolder()
+        }
+        .onChange(of: selection) { _, _ in revealSelectedFolder() }
         .onChange(of: store.accounts) { _, _ in
             expandConfiguredAccounts()
         }
@@ -316,6 +320,18 @@ struct SidebarView: View {
             } else {
                 _ = expandedAccountIDs.insert(id)
             }
+        }
+    }
+
+    /// Opens the parents of a selected custom folder so its row is visible.
+    private func revealSelectedFolder() {
+        guard case .custom(var id) = selection else { return }
+        foldersExpanded = true
+        var visited: Set<UUID> = [id]
+        while let parent = store.customFolders.first(where: { $0.id == id })?.parentID,
+              visited.insert(parent).inserted {
+            expandedCustomIDs.insert(parent)
+            id = parent
         }
     }
 

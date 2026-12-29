@@ -370,7 +370,10 @@ struct ContentView: View {
             .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
             .safeAreaInset(edge: .bottom) {
                 if activeBuiltinWorkspace == .email {
-                    statusBar
+                    VStack(spacing: 0) {
+                        MailImportStatusView(controller: mailService.importer)
+                        statusBar
+                    }
                 }
             }
     }
@@ -445,7 +448,7 @@ struct ContentView: View {
                 startSend()
             }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportMail)) { _ in
-                Task { await mailService.importMail(destination: store.selectedFolder) }
+                startMailImport()
             }
             .onChange(of: store.focusedMessageID) { _, newValue in
                 handleFocusedMessageChange(newValue)
@@ -454,6 +457,16 @@ struct ContentView: View {
                 searchTextByWorkspace[workspaceRaw] = newValue
             }
             .onChange(of: workspaceRaw, handleWorkspaceChange)
+    }
+
+    private func startMailImport() {
+        searchTextByWorkspace[AppWorkspace.email.rawValue] = ""
+        if workspaceRaw == AppWorkspace.email.rawValue {
+            searchText = ""
+        } else {
+            workspace = .email
+        }
+        Task { await mailService.importMail() }
     }
 
     private func handleOpenContact(_ note: Notification) {
