@@ -2753,7 +2753,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
                 try data.write(to: url, options: .atomic)
             } else {
                 let pages = savedPages()
-                let active = pages.first(where: { $0.name == currentSheetName() }) ?? pages[0]
+                let active = pages.first(where: { $0.name == currentSheetName }) ?? pages[0]
                 let saved = SavedSheet(
                     rowCount: active.rowCount,
                     columnCount: active.columnCount,
@@ -3350,10 +3350,6 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     /// Hyperlinks, charts, and page setup share the notes file beside CSV and Excel saves.
     private static let extrasSidecarKey = "__dagodesk.sheetExtras__"
 
-
-    private func currentSheetName() -> String {
-        sheetTabs.first(where: { $0.id == selectedSheetID })?.name ?? "Sheet1"
-    }
 
     private func nextSheetName() -> String {
         var number = sheetTabs.count + 1
