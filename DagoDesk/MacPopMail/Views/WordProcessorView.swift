@@ -1061,11 +1061,22 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             let paragraphs = WordListLayout.paragraphs(in: textView.selectedRange(), of: storage.string as NSString)
             let plain = paragraphs.filter { WordListLayout.inTable($0, storage) || WordListLayout.line(at: $0, in: storage) == nil }
             if plain.count < paragraphs.count {
-                for paragraph in plain where paragraph.length > 0 {
-                    WordRunFormat.updateParagraphStyle(in: storage, range: paragraph, shift)
+                let level = delta > 0 ? 1 : -1
+                let movable = plain.filter { paragraph in
+                    guard paragraph.length > 0 else { return false }
+                    let style = storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle
+                    return delta > 0 || (style?.headIndent ?? 0) > 0 || (style?.firstLineHeadIndent ?? 0) > 0
                 }
-                if !plain.isEmpty { isDirty = true }
-                changeListLevel(delta > 0 ? 1 : -1)
+                if movable.isEmpty {
+                    changeListLevel(level)
+                } else {
+                    groupEdits("Indent") {
+                        for paragraph in movable {
+                            mark(paragraph, name: "Indent") { WordRunFormat.updateParagraphStyle(in: $0, range: paragraph, shift) }
+                        }
+                        changeListLevel(level)
+                    }
+                }
                 refreshFormatState()
                 return
             }
@@ -2074,8 +2085,13 @@ enum WordRunFormat {
 
     static func font(_ font: NSFont, trait: NSFontTraitMask, on: Bool) -> NSFont {
         let manager = NSFontManager.shared
-        guard manager.traits(of: font).contains(trait) != on else { return font }
-        return on ? manager.convert(font, toHaveTrait: trait) : manager.convert(font, toNotHaveTrait: trait)
+        let traits = manager.traits(of: font)
+        guard traits.contains(trait) != on else { return font }
+        let next = on ? manager.convert(font, toHaveTrait: trait) : manager.convert(font, toNotHaveTrait: trait)
+        // Some families, such as Futura, have no bold italic face. Keep the other trait there.
+        let others = NSFontTraitMask([.boldFontMask, .italicFontMask]).subtracting(trait)
+        guard manager.traits(of: next).intersection(others) == traits.intersection(others) else { return font }
+        return next
     }
 
     /// Moves a font to another family with the same size, weight, and slant.
@@ -2085,6 +2101,8 @@ enum WordRunFormat {
         let base: NSFont
         if name == "System" || name == "System Rounded" {
             base = NSFont.systemFont(ofSize: size)
+        } else if name == "SF Mono" {
+            base = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
         } else {
             base = NSFont(name: name, size: size)
                 ?? manager.font(withFamily: name, traits: [], weight: 5, size: size)
@@ -2094,7 +2112,7 @@ enum WordRunFormat {
         let traits = manager.traits(of: font)
         var next = base
         for trait: NSFontTraitMask in [.boldFontMask, .italicFontMask] where traits.contains(trait) {
-            next = manager.convert(next, toHaveTrait: trait)
+            next = self.font(next, trait: trait, on: true)
         }
         return next
     }

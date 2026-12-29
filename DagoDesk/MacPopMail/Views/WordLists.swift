@@ -732,6 +732,30 @@ extension WordProcessorSession {
             }
             return true
         }
+        if delta > 0, let typed = lines.lazy.compactMap(\.typed).first, let first = paragraphs.first, let last = paragraphs.last {
+            // Typed items selected alongside managed ones become managed too, so they move with them.
+            var definition = WordOutline.simple(bullet: typed.style == .bullet)
+            if typed.style != .bullet {
+                definition.levels = Array(repeating: WordOutlineLevel(style: typed.style, suffix: typed.suffix == .plain ? .period : typed.suffix),
+                                          count: WordOutline.levelCount)
+            }
+            extras.outlines[definition.id] = definition
+            let before = storage.length
+            groupEdits("List Level") {
+                for line in lines.reversed() where line.mark == nil {
+                    let replaced = NSRange(location: line.paragraph.location, length: line.markerLength)
+                    let base = listAttributes(storage, at: min(NSMaxRange(replaced), NSMaxRange(line.paragraph) - 1))
+                    let (marker, style) = markerText(definition.marker(level: 0, counters: []), mark: WordListMark(id: definition.id, level: 0), base: base)
+                    edit(replaced, with: marker, name: "List Level", select: false)
+                    let updated = NSRange(location: line.paragraph.location, length: line.paragraph.length + marker.length - replaced.length)
+                    mark(updated, name: "List Level") { $0.addAttribute(.paragraphStyle, value: style, range: updated) }
+                }
+                let end = min(storage.length, NSMaxRange(last) + storage.length - before)
+                textView.setSelectedRange(NSRange(location: first.location, length: max(0, end - first.location)))
+                shiftLevels(delta)
+            }
+            return true
+        }
         let movable = lines.contains { line in
             guard let level = line.mark?.level else { return false }
             return min(max(level + delta, 0), WordOutline.levelCount - 1) != level
