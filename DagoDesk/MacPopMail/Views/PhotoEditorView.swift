@@ -1,44 +1,26 @@
 import AppKit
-import CoreImage
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Opens DagoDesk’s photo editor window for any picture.
+extension Notification.Name {
+    /// Switch to the Photo workspace after an image was opened there.
+    static let dagoDeskOpenPhotoEditor = Notification.Name("com.whigumstyx.MacPopMail.openPhotoEditor")
+}
+
+/// Opens a picture in the Photo workspace.
 @MainActor
 enum PhotoEditor {
-    private static var windows: [NSWindow] = []
-
     static func owns(_ window: NSWindow?) -> Bool {
-        guard let window else { return false }
-        return windows.contains { $0 === window || $0 === window.sheetParent }
+        guard window != nil else { return false }
+        return UserDefaults.standard.string(forKey: "dagomail.workspace") == PhotoSession.workspaceToken
     }
 
     static func open(data: Data, name: String, onApply: ((Data) -> Void)? = nil) {
-        guard let image = MessagesImageCodec.cgImage(data: data, maxPixels: 4096) else { return }
-        windows.removeAll { !$0.isVisible && !$0.isMiniaturized }
-        if let existing = windows.first(where: { $0.title == name }) {
-            existing.makeKeyAndOrderFront(nil)
-            return
-        }
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 580),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = name
-        window.isReleasedWhenClosed = false
-        window.contentMinSize = NSSize(width: 640, height: 440)
-        let close: () -> Void = { [weak window] in window?.close() }
-        let small = max(image.width, image.height) > 1200 ? MessagesImageCodec.cgImage(data: data, maxPixels: 1200) : nil
-        let editor = PhotoEditorView(original: image, previewSource: small ?? image, name: name, onApply: onApply, onClose: close)
-        let controller = NSHostingController(rootView: editor)
-        controller.sizingOptions = []
-        window.contentViewController = controller
-        window.setContentSize(NSSize(width: 760, height: 580))
-        window.center()
-        windows.append(window)
-        window.makeKeyAndOrderFront(nil)
+        guard let raster = PhotoImageIO.decode(data) else { return }
+        let document = PhotoDocument(name: name, raster: raster)
+        document.onApply = onApply
+        PhotoSession.shared.add(document)
+        NotificationCenter.default.post(name: .dagoDeskOpenPhotoEditor, object: nil)
     }
 }
 
@@ -60,277 +42,531 @@ enum PhotoEditorDoubleClick {
     }
 }
 
-private struct PhotoEdits: Equatable {
-    var quarterTurns = 0
-    var flipHorizontal = false
-    var flipVertical = false
-    /// Part of the turned picture to keep, in unit coordinates from the top left.
-    var crop = CGRect(x: 0, y: 0, width: 1, height: 1)
-    var brightness = 0.0
-    var contrast = 1.0
-    var saturation = 1.0
-}
+enum PhotoExportFormat: String, CaseIterable, Identifiable {
+    case png = "PNG"
+    case jpeg = "JPEG"
+    case tiff = "TIFF"
+    case bmp = "BMP"
 
-private enum PhotoEditRenderer {
-    private static let context = CIContext()
-
-    static func render(_ original: CGImage, _ edits: PhotoEdits, cropped: Bool = true) -> CGImage? {
-        var image = CIImage(cgImage: original)
-        let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
-        image = image.oriented(orientations[((edits.quarterTurns % 4) + 4) % 4])
-        if edits.flipHorizontal { image = image.oriented(.upMirrored) }
-        if edits.flipVertical { image = image.oriented(.downMirrored) }
-        if edits.brightness != 0 || edits.contrast != 1 || edits.saturation != 1 {
-            image = image.applyingFilter("CIColorControls", parameters: [
-                kCIInputBrightnessKey: edits.brightness,
-                kCIInputContrastKey: edits.contrast,
-                kCIInputSaturationKey: edits.saturation
-            ])
+    var id: String { rawValue }
+    var type: UTType {
+        switch self {
+        case .png: return .png
+        case .jpeg: return .jpeg
+        case .tiff: return .tiff
+        case .bmp: return .bmp
         }
-        let extent = image.extent
-        var area = extent
-        if cropped {
-            let crop = edits.crop
-            area = CGRect(
-                x: extent.minX + crop.minX * extent.width,
-                y: extent.maxY - crop.maxY * extent.height,
-                width: crop.width * extent.width,
-                height: crop.height * extent.height
-            ).integral.intersection(extent)
+    }
+    var fileExtension: String {
+        switch self {
+        case .png: return "png"
+        case .jpeg: return "jpg"
+        case .tiff: return "tiff"
+        case .bmp: return "bmp"
         }
-        return context.createCGImage(image, from: area)
     }
 }
 
-struct PhotoEditorView: View {
-    let original: CGImage
-    let previewSource: CGImage
-    let name: String
-    var onApply: ((Data) -> Void)?
-    var onClose: () -> Void
+// MARK: - Session
 
-    @State private var edits = PhotoEdits()
-    @State private var shown: NSImage?
-    @State private var cropping = false
-    @State private var cropStart: CGPoint?
-    @State private var selectedCrop = CGRect(x: 0, y: 0, width: 1, height: 1)
-    @State private var status = ""
-    @State private var saveAsJPEG = false
+@MainActor
+final class PhotoSession: ObservableObject {
+    static let shared = PhotoSession()
+    static let workspaceToken = "Photo"
 
-    var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Divider()
-            canvas
-            Divider()
-            adjustments
-            Divider()
-            footer
+    @Published private(set) var documents: [PhotoDocument] = []
+    @Published private(set) var currentID: UUID?
+    @Published var tool = PhotoTool.brush {
+        didSet {
+            guard tool != oldValue else { return }
+            current?.applyTransientTransform()
+            current?.cancelTransient()
+            status = ""
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear {
+    }
+    @Published var options = PhotoToolOptions()
+    @Published var foreground = PhotoColor.black
+    @Published var background = PhotoColor.white
+    @Published var status = ""
+    @Published var showsNewImage = false
+    @Published var showsToolbox = true
+    @Published var showsPanels = true
+    @Published var exportFormat = PhotoExportFormat.png
+    @Published var exportQuality = 0.9
+
+    var clipboard: (raster: PhotoRaster, x: Int, y: Int, changeCount: Int)?
+    private var untitled = 0
+
+    var current: PhotoDocument? { documents.first { $0.id == currentID } }
+
+    func add(_ document: PhotoDocument) {
+        current?.closeDialog()
+        showsNewImage = false
+        documents.append(document)
+        currentID = document.id
+        status = ""
+    }
+
+    func select(_ document: PhotoDocument) {
+        guard document.id != currentID else { return }
+        current?.closeDialog()
+        current?.applyTransientTransform()
+        current?.cancelTransient()
+        currentID = document.id
+        status = ""
+    }
+
+    func newImage(width: Int, height: Int, fill: PhotoColor?) {
+        guard PhotoRaster.isValidSize(width, height) else { status = "That size is too large."; return }
+        untitled += 1
+        let raster = fill.map { PhotoRaster(width: width, height: height, fill: $0) } ?? PhotoRaster(width: width, height: height)
+        add(PhotoDocument(name: untitled == 1 ? "Untitled" : "Untitled \(untitled)", raster: raster))
+    }
+
+    func swapColors() {
+        let old = foreground
+        foreground = background
+        background = old
+    }
+
+    func resetColors() {
+        foreground = .black
+        background = .white
+    }
+
+    // MARK: Opening
+
+    func openPanel(asLayer: Bool = false) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = asLayer ? [.image] : [.image, PhotoImageIO.projectType]
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls { open(url, asLayer: asLayer) }
+    }
+
+    func open(_ url: URL, asLayer: Bool = false) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            status = "\(url.lastPathComponent) could not be read."
+            return
+        }
+        if url.pathExtension.lowercased() == PhotoImageIO.projectExtension {
+            guard let state = PhotoDocument.projectState(data) else {
+                status = "\(url.lastPathComponent) could not be opened."
+                return
+            }
+            let document = PhotoDocument(name: url.lastPathComponent, state: state)
+            document.projectURL = url
+            add(document)
+            return
+        }
+        open(data: data, name: url.lastPathComponent, asLayer: asLayer)
+    }
+
+    @discardableResult
+    func open(data: Data, name: String, asLayer: Bool = false) -> Bool {
+        guard let raster = PhotoImageIO.decode(data) else {
+            status = "\(name) is not a picture that can be opened."
+            return false
+        }
+        if asLayer, let document = current {
+            document.insertLayer(raster, name: name)
+        } else {
+            add(PhotoDocument(name: name, raster: raster))
             let lower = name.lowercased()
-            saveAsJPEG = [".jpg", ".jpeg", ".heic", ".heif"].contains { lower.hasSuffix($0) }
-            refresh()
+            if lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || lower.hasSuffix(".heic") { exportFormat = .jpeg }
         }
-        .onChange(of: edits) { _, _ in refresh() }
-        .onChange(of: cropping) { _, _ in refresh() }
+        return true
     }
 
-    private func refresh() {
-        guard let image = PhotoEditRenderer.render(previewSource, edits, cropped: !cropping) else { return }
-        shown = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    // MARK: Saving
+
+    @discardableResult
+    func save(_ document: PhotoDocument? = nil) -> Bool {
+        guard let document = document ?? current else { return false }
+        document.closeDialog()
+        document.applyTransientTransform()
+        if let url = document.projectURL, writeProject(document, to: url) { return true }
+        return saveAs(document)
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 8) {
-            Button { turn(-1) } label: { Image(systemName: "rotate.left") }
-                .help("Rotate left")
-            Button { turn(1) } label: { Image(systemName: "rotate.right") }
-                .help("Rotate right")
-            Button { flip { $0.flipHorizontal.toggle() } } label: { Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right") }
-                .help("Flip horizontally")
-            Button { flip { $0.flipVertical.toggle() } } label: { Image(systemName: "arrow.up.and.down.righttriangle.up.righttriangle.down") }
-                .help("Flip vertically")
-            Divider().frame(height: 18)
-            if cropping {
-                Button("Apply Crop") {
-                    edits.crop = selectedCrop
-                    cropping = false
-                }
-                Button("Cancel Crop") { cropping = false }
-            } else {
-                Button("Crop") {
-                    selectedCrop = edits.crop
-                    cropping = true
-                }
-            }
-            Spacer(minLength: 0)
-            Button("Reset") {
-                cropping = false
-                edits = PhotoEdits()
-            }
-            .disabled(edits == PhotoEdits() && !cropping)
-        }
-        .padding(10)
+    @discardableResult
+    func saveAs(_ document: PhotoDocument? = nil) -> Bool {
+        guard let document = document ?? current else { return false }
+        document.closeDialog()
+        document.applyTransientTransform()
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [PhotoImageIO.projectType]
+        panel.nameFieldStringValue = MessagesImageCodec.fileName(document.name, extension: PhotoImageIO.projectExtension)
+        panel.canCreateDirectories = true
+        panel.message = "Saves every layer so you can keep editing. Use Export for a PNG or JPEG."
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return writeProject(document, to: url)
     }
 
-    private func turn(_ amount: Int) {
-        flip { $0.quarterTurns += amount }
-    }
-
-    private func flip(_ change: (inout PhotoEdits) -> Void) {
-        var next = edits
-        change(&next)
-        edits = next
-        edits.crop = CGRect(x: 0, y: 0, width: 1, height: 1)
-        selectedCrop = edits.crop
-    }
-
-    private var canvas: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color.black.opacity(0.85)
-                if let shown {
-                    let box = fitted(shown.size, in: CGSize(width: geo.size.width - 24, height: geo.size.height - 24))
-                    Image(nsImage: shown)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: box.width, height: box.height)
-                        .overlay { if cropping { cropOverlay(box) } }
-                }
-            }
+    private func writeProject(_ document: PhotoDocument, to url: URL) -> Bool {
+        guard let data = document.projectData() else { status = "The image could not be saved."; return false }
+        do {
+            try data.write(to: url, options: .atomic)
+            document.projectURL = url
+            document.name = url.lastPathComponent
+            document.markSaved()
+            status = "Saved \(url.lastPathComponent)."
+            return true
+        } catch {
+            status = error.localizedDescription
+            return false
         }
     }
 
-    private func fitted(_ size: CGSize, in space: CGSize) -> CGSize {
-        let scale = max(0.001, min(space.width / max(size.width, 1), space.height / max(size.height, 1)))
-        return CGSize(width: size.width * scale, height: size.height * scale)
-    }
-
-    private func cropOverlay(_ box: CGSize) -> some View {
-        let rect = CGRect(
-            x: selectedCrop.minX * box.width,
-            y: selectedCrop.minY * box.height,
-            width: selectedCrop.width * box.width,
-            height: selectedCrop.height * box.height
-        )
-        return ZStack(alignment: .topLeading) {
-            Path { path in
-                path.addRect(CGRect(origin: .zero, size: box))
-                path.addRect(rect)
-            }
-            .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
-            Rectangle()
-                .strokeBorder(Color.white, lineWidth: 1.5)
-                .frame(width: rect.width, height: rect.height)
-                .offset(x: rect.minX, y: rect.minY)
-            Color.clear
-                .contentShape(Rectangle())
-                .gesture(cropGesture(box))
+    @discardableResult
+    func export(_ document: PhotoDocument? = nil) -> Bool {
+        guard let document = document ?? current else { return false }
+        let format = exportFormat
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [format.type]
+        panel.nameFieldStringValue = MessagesImageCodec.fileName(document.name, extension: format.fileExtension)
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard let data = PhotoImageIO.encode(document.flattenedImage(), type: format.type, quality: exportQuality) else {
+            status = "The image could not be exported."
+            return false
         }
-        .frame(width: box.width, height: box.height, alignment: .topLeading)
-    }
-
-    private func cropGesture(_ box: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 2)
-            .onChanged { value in
-                let start = cropStart ?? unitPoint(value.startLocation, box)
-                cropStart = start
-                let end = unitPoint(value.location, box)
-                let rect = CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
-                if rect.width > 0.02, rect.height > 0.02 { selectedCrop = rect }
-            }
-            .onEnded { _ in cropStart = nil }
-    }
-
-    private func unitPoint(_ point: CGPoint, _ box: CGSize) -> CGPoint {
-        CGPoint(x: min(1, max(0, point.x / max(box.width, 1))), y: min(1, max(0, point.y / max(box.height, 1))))
-    }
-
-    private var adjustments: some View {
-        HStack(spacing: 16) {
-            slider("Brightness", $edits.brightness, -0.5...0.5)
-            slider("Contrast", $edits.contrast, 0.5...1.5)
-            slider("Saturation", $edits.saturation, 0...2)
-        }
-        .padding(10)
-    }
-
-    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Slider(value: value, in: range)
+        do {
+            try data.write(to: url, options: .atomic)
+            if document.projectURL == nil { document.markSaved() }
+            document.closeDialog()
+            status = "Exported \(url.lastPathComponent)."
+            return true
+        } catch {
+            status = error.localizedDescription
+            return false
         }
     }
 
-    private var footer: some View {
-        HStack(spacing: 8) {
-            Text(cropping ? "Drag across the picture to choose the part to keep." : status)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            Picker("Format", selection: $saveAsJPEG) {
-                Text("PNG").tag(false)
-                Text("JPEG").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Button("Close", action: onClose)
-                .keyboardShortcut(.cancelAction)
-            if onApply != nil {
-                Button("Update in DagoDesk", action: apply)
-            }
-            Button("Save As…", action: save)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut("s", modifiers: .command)
-        }
-        .padding(10)
-    }
-
-    private func opaque(_ image: CGImage) -> CGImage {
-        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        guard let context = CGContext(
-            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-        ) else { return image }
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(rect)
-        context.draw(image, in: rect)
-        return context.makeImage() ?? image
-    }
-
-    private func rendered() -> CGImage? {
-        var current = edits
-        if cropping { current.crop = selectedCrop }
-        return PhotoEditRenderer.render(original, current)
-    }
-
-    private func apply() {
-        guard let image = rendered(), let encoded = MessagesImageCodec.encode(image) else { return }
-        onApply?(encoded.data)
+    func applyBack() {
+        guard let document = current, let onApply = document.onApply else { return }
+        document.closeDialog()
+        let raster = document.flattenedImage()
+        guard let image = PhotoImageIO.cgImage(raster), let encoded = MessagesImageCodec.encode(image) else { return }
+        onApply(encoded.data)
+        document.markSaved()
         status = "Updated in DagoDesk."
     }
 
-    private func save() {
-        guard let image = rendered() else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [saveAsJPEG ? UTType.jpeg : UTType.png]
-        panel.nameFieldStringValue = MessagesImageCodec.fileName(name, extension: saveAsJPEG ? "jpg" : "png")
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let source = saveAsJPEG ? opaque(image) : image
-        guard let encoded = MessagesImageCodec.encode(source, lossy: saveAsJPEG) else {
-            status = "The picture could not be saved."
-            return
+    func close(_ document: PhotoDocument) {
+        if document.isDirty {
+            let alert = NSAlert()
+            alert.messageText = "Save changes to \(document.name)?"
+            alert.informativeText = "Your changes will be lost if you don’t save them."
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Don’t Save")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                guard save(document) else { return }
+            case .alertThirdButtonReturn:
+                break
+            default:
+                return
+            }
         }
-        do {
-            try encoded.data.write(to: url, options: .atomic)
-            status = "Saved \(url.lastPathComponent)."
-        } catch {
-            status = error.localizedDescription
+        guard let index = documents.firstIndex(where: { $0 === document }) else { return }
+        documents.remove(at: index)
+        if currentID == document.id {
+            currentID = documents.isEmpty ? nil : documents[min(index, documents.count - 1)].id
         }
     }
+
+    // MARK: Clipboard
+
+    func paste(asNewImage: Bool = false) {
+        let pasteboard = NSPasteboard.general
+        var found: (PhotoRaster, Int?, Int?)?
+        if let clipboard, clipboard.changeCount == pasteboard.changeCount {
+            found = (clipboard.raster, clipboard.x, clipboard.y)
+        } else if let data = PhotoPasteboard.images(in: pasteboard).first, let raster = PhotoImageIO.decode(data.data) {
+            found = (raster, nil, nil)
+        } else if let url = PhotoPasteboard.files(in: pasteboard).first, let data = try? Data(contentsOf: url),
+                  let raster = PhotoImageIO.decode(data) {
+            found = (raster, nil, nil)
+        }
+        guard let (raster, x, y) = found else { status = "There is no image on the clipboard."; return }
+        if asNewImage || current == nil {
+            add(PhotoDocument(name: "Pasted Image", raster: raster))
+        } else if let document = current {
+            let origin: (Int, Int)?
+            if let x, let y, x < document.width, y < document.height { origin = (x, y) } else { origin = nil }
+            document.insertLayer(raster, name: "Pasted Layer", at: origin)
+        }
+    }
+}
+
+extension PhotoDocument {
+    /// Keeps a rotate or scale that is still being adjusted.
+    func applyTransientTransform() {
+        if pending != nil { applyTransient() }
+    }
+}
+
+// MARK: - Workspace
+
+enum PhotoTheme {
+    static let chrome = Color(white: 0.2)
+    static let panel = Color(white: 0.24)
+    static let well = Color(white: 0.16)
+    static let raised = Color(white: 0.31)
+    static let line = Color(white: 0.12)
+    static let accent = Color(red: 0.29, green: 0.53, blue: 0.85)
+    static let text = Color(white: 0.86)
+    static let dim = Color(white: 0.62)
+}
+
+struct PhotoWorkspaceView: View {
+    var isWorkspaceVisible: Bool
+    @ObservedObject private var session = PhotoSession.shared
+    @State private var dropTargeted = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PhotoMenuBar()
+            PhotoTheme.line.frame(height: 1)
+            content
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(PhotoTheme.text)
+        .background(PhotoTheme.chrome)
+        .environment(\.colorScheme, .dark)
+        .controlSize(.small)
+        .tint(PhotoTheme.accent)
+        .overlay { dropLayer }
+        .onAppear { PhotoKeyMonitor.setVisible(isWorkspaceVisible) }
+        .onChange(of: isWorkspaceVisible) { _, visible in PhotoKeyMonitor.setVisible(visible) }
+    }
+
+    @ViewBuilder
+    private var dropLayer: some View {
+        if isWorkspaceVisible {
+            PhotoDropCatcher(onTargeted: { dropTargeted = $0 }, onDrop: handleDrop)
+                .overlay { if dropTargeted { dropHighlight } }
+        }
+    }
+
+    private var dropHighlight: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .strokeBorder(PhotoTheme.accent, style: StrokeStyle(lineWidth: 3, dash: [8, 5]))
+            .background(PhotoTheme.accent.opacity(0.12))
+            .padding(8)
+            .allowsHitTesting(false)
+    }
+
+    private func handleDrop(_ pasteboard: NSPasteboard, _ asLayer: Bool) -> Bool {
+        let files = PhotoPasteboard.files(in: pasteboard)
+        if !files.isEmpty {
+            for url in files { session.open(url, asLayer: asLayer) }
+            return true
+        }
+        let images = PhotoPasteboard.images(in: pasteboard)
+        for image in images { session.open(data: image.data, name: image.name, asLayer: asLayer) }
+        return !images.isEmpty
+    }
+
+    private var content: some View {
+        GeometryReader { geo in
+            let narrow = geo.size.width < 900
+            HStack(spacing: 1) {
+                if session.showsToolbox {
+                    PhotoToolbox().frame(width: narrow ? 168 : 210)
+                }
+                center.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if session.showsPanels {
+                    PhotoDocks().frame(width: narrow ? 200 : 250)
+                }
+            }
+            .background(PhotoTheme.line)
+        }
+        .overlay { newImageDialog }
+    }
+
+    @ViewBuilder
+    private var newImageDialog: some View {
+        if session.showsNewImage {
+            PhotoDialogFrame(title: "Create a New Image", onClose: { session.showsNewImage = false }) {
+                PhotoNewImageForm()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var center: some View {
+        if let document = session.current {
+            PhotoDocumentArea(document: document, visible: isWorkspaceVisible)
+                .id(document.id)
+        } else {
+            emptyState
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.system(size: 48, weight: .light))
+                .foregroundStyle(PhotoTheme.dim)
+            Text("Open an image or drop one here")
+                .font(.system(size: 14, weight: .medium))
+            HStack(spacing: 8) {
+                Button("Open Image…") { session.openPanel() }
+                    .buttonStyle(.borderedProminent)
+                Button("New Image…") { session.showsNewImage = true }
+            }
+            .controlSize(.regular)
+            if !session.status.isEmpty {
+                Text(session.status).foregroundStyle(PhotoTheme.dim)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PhotoTheme.well)
+    }
+}
+
+private struct PhotoDocumentArea: View {
+    @ObservedObject var document: PhotoDocument
+    var visible: Bool
+    @ObservedObject private var session = PhotoSession.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            documentTabs
+            canvas
+            PhotoStatusBar(document: document)
+        }
+    }
+
+    private var documentTabs: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 1) {
+                    ForEach(session.documents) { item in
+                        PhotoDocumentTab(document: item, active: item.id == document.id)
+                    }
+                }
+            }
+            if document.onApply != nil {
+                Button("Update in DagoDesk") { session.applyBack() }
+                    .buttonStyle(.borderedProminent)
+                    .help("Put the edited image back where it came from")
+                    .padding(.horizontal, 6)
+            }
+        }
+        .frame(height: 28)
+        .background(PhotoTheme.chrome)
+    }
+
+    private var canvas: some View {
+        PhotoCanvas(document: document, visible: visible, tool: session.tool, revision: canvasRevision)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) { dialog }
+            .overlay(alignment: .bottom) { transientBar }
+    }
+
+    private var canvasRevision: Int {
+        var hasher = Hasher()
+        hasher.combine(document.revision)
+        hasher.combine(document.zoom)
+        hasher.combine(document.showRulers)
+        hasher.combine(document.showSelection)
+        hasher.combine(document.showLayerBounds)
+        hasher.combine(document.showGrid)
+        hasher.combine(session.options.brushSize)
+        return hasher.finalize()
+    }
+
+    @ViewBuilder
+    private var dialog: some View {
+        if let current = document.dialog {
+            PhotoDialogView(document: document, dialog: current)
+                .id(String(describing: current))
+                .padding(28)
+        }
+    }
+
+    @ViewBuilder
+    private var transientBar: some View {
+        if document.dialog == nil, document.pending != nil || document.cropRect != nil {
+            HStack(spacing: 8) {
+                Text(transientText).monospacedDigit()
+                Button("Cancel") { document.cancelTransient() }
+                Button(document.cropRect != nil ? "Crop" : (document.pending?.isScale == true ? "Scale" : "Rotate")) {
+                    document.applyTransient()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(8)
+            .background(PhotoTheme.panel, in: RoundedRectangle(cornerRadius: 6))
+            .padding(.bottom, 12)
+        }
+    }
+
+    private var transientText: String {
+        if let rect = document.cropRect { return "\(rect.width) × \(rect.height)" }
+        guard let pending = document.pending else { return "" }
+        if pending.isScale {
+            let layer = document.activeLayer
+            let w = Int((Double(layer.raster.width) * pending.scaleX).rounded())
+            let h = Int((Double(layer.raster.height) * pending.scaleY).rounded())
+            return "\(w) × \(h)"
+        }
+        return String(format: "%.1f°", pending.rotate)
+    }
+}
+
+private struct PhotoDocumentTab: View {
+    @ObservedObject var document: PhotoDocument
+    var active: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { PhotoSession.shared.select(document) } label: {
+                Text((document.isDirty ? "• " : "") + document.name)
+                    .lineLimit(1)
+                    .frame(maxWidth: 160)
+            }
+            .buttonStyle(.plain)
+            Button { PhotoSession.shared.close(document) } label: {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+            }
+            .buttonStyle(.plain)
+            .help("Close image")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(active ? PhotoTheme.raised : PhotoTheme.well)
+        .overlay(alignment: .top) { if active { PhotoTheme.accent.frame(height: 2) } }
+    }
+}
+
+private struct PhotoStatusBar: View {
+    @ObservedObject var document: PhotoDocument
+    @ObservedObject private var session = PhotoSession.shared
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("\(document.width) × \(document.height)").monospacedDigit()
+            Button { document.setZoom(document.zoom / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }
+                .buttonStyle(.plain).help("Zoom out")
+            Text("\(Int((document.zoom * 100).rounded()))%").monospacedDigit().frame(minWidth: 36)
+            Button { document.setZoom(document.zoom * 1.25) } label: { Image(systemName: "plus.magnifyingglass") }
+                .buttonStyle(.plain).help("Zoom in")
+            Button("Fit") { document.fit() }.buttonStyle(.plain)
+            Text(message).lineLimit(1).truncationMode(.tail).foregroundStyle(PhotoTheme.dim)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(PhotoTheme.chrome)
+    }
+
+    private var message: String { session.status.isEmpty ? session.tool.hint : session.status }
 }

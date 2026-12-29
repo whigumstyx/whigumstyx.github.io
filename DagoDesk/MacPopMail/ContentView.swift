@@ -16,6 +16,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case pdf = "PDF"
     case documents = "Documents"
     case stocks = "Stocks"
+    case photo = "Photo"
 
     var id: String { rawValue }
 
@@ -33,6 +34,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .pdf: return "doc.richtext"
         case .documents: return "doc.on.doc"
         case .stocks: return "chart.line.uptrend.xyaxis"
+        case .photo: return "photo.fill.on.rectangle.fill"
         }
     }
 
@@ -50,6 +52,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .pdf: return "Find in PDF"
         case .documents: return "Search files"
         case .stocks: return "Add ticker"
+        case .photo: return "Photo"
         }
     }
 
@@ -391,8 +394,15 @@ struct ContentView: View {
             }
     }
 
-    private var workspaceNotifications: some View {
+    private var photoNotifications: some View {
         workspaceSheets
+            .onReceive(NotificationCenter.default.publisher(for: .dagoDeskOpenPhotoEditor)) { _ in
+                workspace = .photo
+            }
+    }
+
+    private var workspaceNotifications: some View {
+        photoNotifications
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab), perform: handleOpenSettings)
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL), perform: handleOpenBrowserURL)
             .onReceive(NotificationCenter.default.publisher(for: .dagoDeskOpenContact), perform: handleOpenContact)
@@ -632,6 +642,7 @@ struct ContentView: View {
             pdfWorkspace
             documentsWorkspace
             stocksWorkspace
+            photoWorkspace
             websiteWorkspaceLayers
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -714,6 +725,12 @@ struct ContentView: View {
     private var stocksWorkspace: some View {
         workspaceLayer(.stocks) {
             StocksView()
+        }
+    }
+
+    private var photoWorkspace: some View {
+        workspaceLayer(.photo) {
+            PhotoWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.photo))
         }
     }
 

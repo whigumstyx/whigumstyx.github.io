@@ -115,6 +115,11 @@
 		2C2A683A04E04111AF31E6CA /* BrowserSearchHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC42 /* BrowserSearchHistoryStore.swift */; };
 		2C2A683A04E04111AF31E69F /* ContactPhotoEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */; };
 		7DB7A0000000000000000032 /* PhotoEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7A0000000000000000031 /* PhotoEditorView.swift */; };
+		7DB7B0000000000000000200 /* PhotoImaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000100 /* PhotoImaging.swift */; };
+		7DB7B0000000000000000201 /* PhotoDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000101 /* PhotoDocument.swift */; };
+		7DB7B0000000000000000202 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000102 /* PhotoCanvas.swift */; };
+		7DB7B0000000000000000203 /* PhotoMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000103 /* PhotoMenus.swift */; };
+		7DB7B0000000000000000204 /* PhotoPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000104 /* PhotoPanels.swift */; };
 		2C2A683A04E04111AF31E6A0 /* MailImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC27 /* MailImportService.swift */; };
 		4C2E3A66E2DB4A2B89815C4D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 47B0E97A43244132B1393BA6 /* Assets.xcassets */; };
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
@@ -227,6 +232,11 @@
 		A2B3C4D5E6F74899AABBCC42 /* BrowserSearchHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSearchHistoryStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPhotoEditorView.swift; sourceTree = "<group>"; };
 		7DB7A0000000000000000031 /* PhotoEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoEditorView.swift; sourceTree = "<group>"; };
+		7DB7B0000000000000000100 /* PhotoImaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoImaging.swift; sourceTree = "<group>"; };
+		7DB7B0000000000000000101 /* PhotoDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDocument.swift; sourceTree = "<group>"; };
+		7DB7B0000000000000000102 /* PhotoCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCanvas.swift; sourceTree = "<group>"; };
+		7DB7B0000000000000000103 /* PhotoMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoMenus.swift; sourceTree = "<group>"; };
+		7DB7B0000000000000000104 /* PhotoPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPanels.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC27 /* MailImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailImportService.swift; sourceTree = "<group>"; };
 		47B0E97A43244132B1393BA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
@@ -410,6 +420,11 @@
 				A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */,
 				A2B3C4D5E6F74899AABBCC26 /* ContactPhotoEditorView.swift */,
 				7DB7A0000000000000000031 /* PhotoEditorView.swift */,
+				7DB7B0000000000000000100 /* PhotoImaging.swift */,
+				7DB7B0000000000000000101 /* PhotoDocument.swift */,
+				7DB7B0000000000000000102 /* PhotoCanvas.swift */,
+				7DB7B0000000000000000103 /* PhotoMenus.swift */,
+				7DB7B0000000000000000104 /* PhotoPanels.swift */,
 				3A5D73032F33461C9D002AF7 /* MailComposeView.swift */,
 				34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */,
 			);
@@ -616,6 +631,11 @@
 				2C2A683A04E04111AF31E6CA /* BrowserSearchHistoryStore.swift in Sources */,
 				2C2A683A04E04111AF31E69F /* ContactPhotoEditorView.swift in Sources */,
 				7DB7A0000000000000000032 /* PhotoEditorView.swift in Sources */,
+				7DB7B0000000000000000200 /* PhotoImaging.swift in Sources */,
+				7DB7B0000000000000000201 /* PhotoDocument.swift in Sources */,
+				7DB7B0000000000000000202 /* PhotoCanvas.swift in Sources */,
+				7DB7B0000000000000000203 /* PhotoMenus.swift in Sources */,
+				7DB7B0000000000000000204 /* PhotoPanels.swift in Sources */,
 				2C2A683A04E04111AF31E6A0 /* MailImportService.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,
