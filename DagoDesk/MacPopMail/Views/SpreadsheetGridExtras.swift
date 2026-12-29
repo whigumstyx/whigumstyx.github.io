@@ -86,11 +86,13 @@ struct SheetToolMenu<Items: View, Icon: View>: View {
             items()
         } label: {
             HStack(spacing: 1) {
-                icon().font(.system(size: 13, weight: .semibold))
-                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+                icon().font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
+                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).accessibilityHidden(true)
             }
             .frame(width: 38, height: 30)
             .background((active ?? .clear).opacity(active == nil ? 0 : 0.16))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(help)
         }
         .menuStyle(.button)
         .buttonStyle(OfficeToolbarButtonStyle())
@@ -195,6 +197,12 @@ struct SheetFilterButton: View {
     }
 }
 
+/// While a filter popover is open, typed keys belong to the popover.
+enum SheetPopoverGuard {
+    static var count = 0
+    static var isOpen: Bool { count > 0 }
+}
+
 private struct SheetFilterPanel: View {
     let session: SpreadsheetSession
     var column: Int
@@ -244,6 +252,8 @@ private struct SheetFilterPanel: View {
         }
         .padding(12)
         .frame(width: 290)
+        .onAppear { SheetPopoverGuard.count += 1 }
+        .onDisappear { SheetPopoverGuard.count = max(0, SheetPopoverGuard.count - 1) }
     }
 
     private var buttons: some View {
@@ -418,6 +428,8 @@ struct SheetPane: Identifiable {
     var xGroup: Int? = nil
     var yGroup: Int? = nil
     var startOffset = CGPoint.zero
+    /// Scroll bar axes on view. Nil follows the pane's own scrolling axes.
+    var scrollers: Axis.Set? = nil
     var rowOffsets: [CGFloat] = []
     var columnOffsets: [CGFloat] = []
 
@@ -472,6 +484,15 @@ struct SheetPaneLayout {
     var fixedWidth: CGFloat?
     var fixedHeight: CGFloat?
     var isSplit = false
+
+    /// Content size that keeps this pane's scroll range even with the pane holding charts.
+    func sharedExtent(for pane: SheetPane, chart: CGSize) -> CGSize {
+        guard let last = panes.last, chart != .zero else { return .zero }
+        var size = CGSize.zero
+        if let x = pane.xGroup, x == last.xGroup, chart.width > last.width { size.width = chart.width - last.left + pane.left }
+        if let y = pane.yGroup, y == last.yGroup, chart.height > last.height { size.height = chart.height - last.top + pane.top }
+        return size
+    }
 }
 
 extension SpreadsheetSession {
@@ -503,6 +524,8 @@ extension SpreadsheetSession {
                         p.axes = []
                         if ci == cBands.count - 1 { p.axes.insert(.horizontal); p.xGroup = 0 }
                         if ri == rBands.count - 1 { p.axes.insert(.vertical); p.yGroup = 0 }
+                        let last = ci == cBands.count - 1 && ri == rBands.count - 1
+                        p.scrollers = last ? p.axes : []
                         panes.append(p)
                     }
                 }
@@ -529,7 +552,12 @@ extension SpreadsheetSession {
                         p.id = panes.count
                         p.xGroup = ci
                         p.yGroup = ri
+                        p.showsColumnHeaders = ri == 0
+                        p.showsRowHeaders = ci == 0
                         p.startOffset = CGPoint(x: ci == 1 ? startX : 0, y: ri == 1 ? startY : 0)
+                        p.scrollers = []
+                        if ri == down - 1 { p.scrollers?.insert(.horizontal) }
+                        if ci == across - 1 { p.scrollers?.insert(.vertical) }
                         panes.append(p)
                     }
                 }
@@ -556,6 +584,8 @@ final class SheetScrollLinker {
     private var syncing = false
 
     func attach(_ scroll: NSScrollView, pane: SheetPane) {
+        // Overlay scroll bars take no room, so linked panes keep the same scroll range.
+        if scroll.scrollerStyle != .overlay { scroll.scrollerStyle = .overlay }
         if let current = links[pane.id], current.view === scroll {
             if current.x == pane.xGroup, current.y == pane.yGroup { return }
         }
@@ -661,6 +691,7 @@ struct SheetFindBar: View {
                     .onSubmit(find)
                     .searchClearButton($findText)
                     .frame(maxWidth: 280)
+                    .background(SheetFieldFocuser())
                 Button("Find Next", action: find)
                 Toggle("Match case", isOn: $matchCase).toggleStyle(.checkbox)
                 Spacer(minLength: 0)
@@ -684,4 +715,42 @@ struct SheetFindBar: View {
 
     private func find() { session.find(findText, matchCase: matchCase) }
     private func replace() { session.replaceCurrent(findText, with: replacement, matchCase: matchCase) }
+}
+
+/// Focuses the text field inside its bounds once the toolbar click that opened it has settled.
+struct SheetFieldFocuser: NSViewRepresentable {
+    func makeNSView(context: Context) -> SheetFieldFocuserView { SheetFieldFocuserView() }
+    func updateNSView(_ view: SheetFieldFocuserView, context: Context) {}
+}
+
+final class SheetFieldFocuserView: NSView {
+    private var scheduled = false
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, !scheduled else { return }
+        scheduled = true
+        for delay in [0.05, 0.2] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.focus() }
+        }
+    }
+
+    private func focus() {
+        guard let window, let content = window.contentView else { return }
+        let area = convert(bounds, to: nil)
+        guard let field = Self.field(in: content, area: area), field.currentEditor() == nil else { return }
+        window.makeFirstResponder(field)
+    }
+
+    private static func field(in view: NSView, area: CGRect) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable, !field.isHiddenOrHasHiddenAncestor {
+            let frame = field.convert(field.bounds, to: nil)
+            if area.contains(CGPoint(x: frame.midX, y: frame.midY)) { return field }
+        }
+        for child in view.subviews {
+            if let found = field(in: child, area: area) { return found }
+        }
+        return nil
+    }
 }

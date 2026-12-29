@@ -70,6 +70,7 @@ struct SpreadsheetView: View {
                             onCancel: closeSheetNote
                         )
                         .frame(maxWidth: .infinity, alignment: .bottom)
+                        .background(SheetFieldFocuser())
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -942,7 +943,10 @@ struct SpreadsheetView: View {
         let down = layout.panes.count / across
         let leftWidth = layout.fixedWidth.map { min(max($0 + splitStretch.width, 40), max(size.width * (layout.isSplit ? 0.8 : 0.75), 40)) }
         let topHeight = layout.fixedHeight.map { min(max($0 + splitStretch.height, 24), max(size.height * (layout.isSplit ? 0.8 : 0.7), 24)) }
-        let chartOrigin = layout.isSplit ? CGPoint.zero : CGPoint(x: layout.fixedWidth ?? 0, y: layout.fixedHeight ?? 0)
+        let chartOrigin = layout.isSplit
+            ? CGPoint(x: across > 1 ? 42 : 0, y: down > 1 ? 24 : 0)
+            : CGPoint(x: layout.fixedWidth ?? 0, y: layout.fixedHeight ?? 0)
+        let shared = chartExtent(chartOrigin)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(0..<down, id: \.self) { band in
                 if band > 0 { paneDivider(horizontal: true, split: layout.isSplit).frame(height: gap) }
@@ -953,7 +957,8 @@ struct SpreadsheetView: View {
                         let w = across == 1 ? size.width : (slot == 0 ? leftWidth ?? 0 : max(size.width - (leftWidth ?? 0) - gap, 0))
                         let h = down == 1 ? size.height : (band == 0 ? topHeight ?? 0 : max(size.height - (topHeight ?? 0) - gap, 0))
                         paneScroll(pane, size: CGSize(width: w, height: h), editorPane: editorPane,
-                                   chartOrigin: pane.id == layout.panes.count - 1 ? chartOrigin : nil)
+                                   chartOrigin: pane.id == layout.panes.count - 1 ? chartOrigin : nil,
+                                   shared: layout.sharedExtent(for: pane, chart: shared))
                             .frame(width: w, height: h, alignment: .topLeading)
                             .clipped()
                     }
@@ -979,24 +984,26 @@ struct SpreadsheetView: View {
     }
 
     @ViewBuilder
-    private func paneScroll(_ pane: SheetPane, size: CGSize, editorPane: Int, chartOrigin: CGPoint?) -> some View {
+    private func paneScroll(_ pane: SheetPane, size: CGSize, editorPane: Int, chartOrigin: CGPoint?, shared: CGSize = .zero) -> some View {
         if pane.axes.isEmpty {
             paneBody(pane, editorPane: editorPane, chartOrigin: chartOrigin)
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
                 .clipped()
         } else {
+            let scrollers = pane.scrollers ?? pane.axes
             ScrollView(pane.axes) {
-                paneBody(pane, editorPane: editorPane, chartOrigin: chartOrigin)
+                paneBody(pane, editorPane: editorPane, chartOrigin: chartOrigin, shared: shared)
                     .padding(.trailing, pane.axes.contains(.horizontal) ? 20 : 0)
                     .padding(.bottom, pane.axes.contains(.vertical) ? 20 : 0)
                     .frame(minWidth: size.width, minHeight: size.height, alignment: .topLeading)
             }
             .defaultScrollAnchor(.topLeading)
-            .scrollIndicators(pane.isPlain || (pane.axes.contains(.horizontal) && pane.axes.contains(.vertical)) ? .automatic : .hidden)
+            .scrollIndicators(scrollers.contains(.horizontal) ? .automatic : .hidden, axes: .horizontal)
+            .scrollIndicators(scrollers.contains(.vertical) ? .automatic : .hidden, axes: .vertical)
         }
     }
 
-    private func paneBody(_ pane: SheetPane, editorPane: Int, chartOrigin: CGPoint?) -> some View {
+    private func paneBody(_ pane: SheetPane, editorPane: Int, chartOrigin: CGPoint?, shared: CGSize = .zero) -> some View {
         let hasEditor = pane.id == editorPane
         return VStack(alignment: .leading, spacing: 0) {
             if pane.showsColumnHeaders {
@@ -1022,7 +1029,8 @@ struct SpreadsheetView: View {
                 }
             }
         }
-        .frame(width: max(pane.width, chartExtent(chartOrigin).width), height: max(pane.height, chartExtent(chartOrigin).height), alignment: .topLeading)
+        .frame(width: max(pane.width, chartExtent(chartOrigin).width, shared.width),
+               height: max(pane.height, chartExtent(chartOrigin).height, shared.height), alignment: .topLeading)
         .overlay(alignment: .topLeading) {
             selectionHandle(pane)
         }
@@ -1466,6 +1474,7 @@ struct SpreadsheetView: View {
         cellEditorFocused = false
         DispatchQueue.main.async {
             cellEditorFocused = true
+            SpreadsheetRowDeleteMonitor.placeCaretAtEnd()
         }
     }
 
@@ -4627,6 +4636,21 @@ enum OfficeSpreadsheetText {
 @MainActor
 private enum SpreadsheetRowDeleteMonitor {
     static var isActive = false
+
+    /// Keeps the caret after the cell text instead of selecting all of it.
+    static func placeCaretAtEnd() {
+        for delay in [0.03, 0.1] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard isEditingCell, let editor = hostWindow?.firstResponder as? NSTextView,
+                      !(editor is FormulaEditorTextView), editor.isFieldEditor else { return }
+                let length = (editor.string as NSString).length
+                if length > 0, editor.selectedRange() == NSRange(location: 0, length: length) {
+                    editor.setSelectedRange(NSRange(location: length, length: 0))
+                }
+            }
+        }
+    }
+
     static var noteComposerOpen = false
     static var clickFlags: NSEvent.ModifierFlags = []
     static weak var hostWindow: NSWindow?
@@ -4832,6 +4856,8 @@ private enum SpreadsheetRowDeleteMonitor {
         guard let window = event.window ?? NSApp.keyWindow else { return true }
         if window.sheetParent != nil || window.attachedSheet != nil { return false }
         if let host = hostWindow, window !== host { return false }
+        if SheetPopoverGuard.isOpen { return false }
+        if let responder = window.firstResponder as? NSView, let owner = responder.window, owner !== window { return false }
         return true
     }
 
