@@ -25,7 +25,7 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             brandHeader
 
-            List(selection: $selection) {
+            List(selection: listSelection) {
                 outlineHeader("Mailboxes", isExpanded: $mailboxesExpanded)
                 if mailboxesExpanded {
                     ForEach(store.accounts.filter(\.isConfigured)) { account in
@@ -321,6 +321,18 @@ struct SidebarView: View {
                 _ = expandedAccountIDs.insert(id)
             }
         }
+    }
+
+    /// The List can write back an earlier selection that has no row, such as the shared Inbox
+    /// before any account exists. Only folders the sidebar can show are accepted from it.
+    private var listSelection: Binding<MailFolder> {
+        Binding(
+            get: { selection },
+            set: { folder in
+                guard store.allFolders.contains(folder) else { return }
+                selection = folder
+            }
+        )
     }
 
     /// Opens the parents of a selected custom folder so its row is visible.

@@ -26,6 +26,8 @@ struct MessageListView: View {
     /// Cached so we don’t re-run conversation grouping on every body access.
     @State private var visibleConversations: [MailConversation] = []
     @State private var threadMembersByLatestID: [UUID: [UUID]] = [:]
+    /// Unread messages in the list, so each row's menu doesn't scan every message.
+    @State private var unreadIDs: Set<UUID> = []
     /// Conversation keys whose sub-messages are shown in the list.
     @State private var expandedConversationIDs: Set<String> = []
 
@@ -45,6 +47,33 @@ struct MessageListView: View {
         return hasher.finalize()
     }
 
+    /// One row per element, so the List only builds the rows on screen.
+    private var listRows: [MessageListRow] {
+        var rows: [MessageListRow] = []
+        rows.reserveCapacity(visibleConversations.count)
+        for conversation in visibleConversations {
+            let isExpanded = expandedConversationIDs.contains(conversation.id)
+            rows.append(MessageListRow(
+                message: conversation.latest,
+                conversation: conversation,
+                isThreadChild: false,
+                isThreadExpanded: isExpanded
+            ))
+            if isExpanded, conversation.count > 1 {
+                // Older → newer under the latest header (newest already shown above).
+                for child in conversation.messages.dropLast().reversed() {
+                    rows.append(MessageListRow(
+                        message: child,
+                        conversation: conversation,
+                        isThreadChild: true,
+                        isThreadExpanded: true
+                    ))
+                }
+            }
+        }
+        return rows
+    }
+
     var body: some View {
         List(selection: $selectedIDs) {
             if visibleConversations.isEmpty {
@@ -54,26 +83,13 @@ struct MessageListView: View {
                     description: Text(messages.isEmpty ? emptyCopy : "Try a different search.")
                 )
             } else {
-                ForEach(visibleConversations) { conversation in
-                    let isExpanded = expandedConversationIDs.contains(conversation.id)
+                ForEach(listRows) { row in
                     conversationRow(
-                        message: conversation.latest,
-                        conversation: conversation,
-                        isThreadChild: false,
-                        isThreadExpanded: isExpanded
+                        message: row.message,
+                        conversation: row.conversation,
+                        isThreadChild: row.isThreadChild,
+                        isThreadExpanded: row.isThreadExpanded
                     )
-
-                    if isExpanded, conversation.count > 1 {
-                        // Older → newer under the latest header (newest already shown above).
-                        ForEach(Array(conversation.messages.dropLast().reversed())) { child in
-                            conversationRow(
-                                message: child,
-                                conversation: conversation,
-                                isThreadChild: true,
-                                isThreadExpanded: true
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -174,7 +190,6 @@ struct MessageListView: View {
                 closeAllSwipes()
             }
         )
-        .id(message.id)
         .tag(message.id)
         .listRowInsets(EdgeInsets(
             top: 1,
@@ -193,7 +208,7 @@ struct MessageListView: View {
         )
         .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
         .contextMenu {
-            messageContextMenu(for: message)
+            DeferredMessageMenu { messageContextMenu(for: message) }
         }
     }
 
@@ -256,6 +271,7 @@ struct MessageListView: View {
             }
         }
         threadMembersByLatestID = map
+        unreadIDs = Set(source.lazy.filter { !$0.isRead }.map(\.id))
     }
 
     /// All messages in the conversation represented by this list row.
@@ -288,9 +304,7 @@ struct MessageListView: View {
         }
 
         if !multi {
-            let hasUnread = threadMembersByLatestID[message.id]?.contains { id in
-                messages.first(where: { $0.id == id })?.isRead == false
-            } ?? !message.isRead
+            let hasUnread = threadMembersByLatestID[message.id]?.contains { unreadIDs.contains($0) } ?? !message.isRead
             Button {
                 for id in actionIDs(containing: message.id) {
                     onToggleRead(id, hasUnread)
@@ -439,6 +453,22 @@ struct MessageListView: View {
             }
         }
     }
+}
+
+/// Builds a row's context menu when it opens instead of with every list update.
+private struct DeferredMessageMenu<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
+private struct MessageListRow: Identifiable {
+    let message: MailMessage
+    let conversation: MailConversation
+    let isThreadChild: Bool
+    let isThreadExpanded: Bool
+
+    var id: UUID { message.id }
 }
 
 /// Finds the hosting `NSTableView` and turns off its native selection highlight so only

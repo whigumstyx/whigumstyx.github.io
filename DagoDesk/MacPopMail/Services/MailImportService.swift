@@ -76,7 +76,10 @@ final class MailImportController: ObservableObject {
         do {
             let commit = try await store.commitImport(output.mailboxes)
             rememberSenders(of: commit.imported)
-            if let first = commit.folders.first(where: { store.hasMessages(in: $0.asFolder) }) ?? commit.folders.first {
+            let updated = Set(commit.imported.map(\.folder))
+            if let first = commit.folders.first(where: { updated.contains($0.asFolder) })
+                ?? commit.folders.first(where: { store.hasMessages(in: $0.asFolder) })
+                ?? commit.folders.first {
                 store.selectedFolder = first.asFolder
                 if let newest = store.messages(in: first.asFolder).first?.id {
                     store.selectMessages([newest], focusing: newest)
