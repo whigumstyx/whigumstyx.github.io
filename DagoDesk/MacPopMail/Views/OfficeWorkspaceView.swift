@@ -324,30 +324,10 @@ struct OfficeWorkspaceView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 8)
 
-                Text(library.folderName)
-                    .font(appearance.rightSidebarFont(delta: -1))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 10)
+                Divider().lineShadow()
 
-                Divider().lineShadow().padding(.top, 6)
-
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(library.visibleFiles) { file in
-                            OfficeFileRow(file: file) {
-                                openFile(file.url)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-
-                if let status = library.status {
-                    Text(status)
-                        .font(appearance.rightSidebarFont(delta: -1))
-                        .foregroundStyle(.secondary)
-                        .padding(8)
+                OfficeFolderTreeView(library: library) { url in
+                    openFile(url)
                 }
             }
             .frame(width: displayedFilesWidth)
@@ -391,48 +371,10 @@ struct OfficeWorkspaceView: View {
     }
 }
 
-/// One file in the Documents Files column. The row highlights while the pointer is over it.
-private struct OfficeFileRow: View {
-    let file: OfficeLibraryFile
-    var onOpen: () -> Void
-
-    @EnvironmentObject private var appearance: AppearanceSettings
-    @State private var hovering = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: MessagesCalendarEvents.isCalendarFile(file.url) ? "calendar" : file.editor.systemImage)
-                .foregroundStyle(appearance.mailboxIconColor)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(file.name)
-                    .font(appearance.rightSidebarFont())
-                    .lineLimit(1)
-                Text(file.detail)
-                    .font(appearance.rightSidebarFont(delta: -2))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(hovering ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture(count: 2) {
-            onOpen()
-        }
-        .onDrag {
-            NSItemProvider(contentsOf: file.url) ?? NSItemProvider()
-        }
-        .help("\(file.detail). Double-click to open, or drag the file")
-    }
-}
-
 extension OfficeWorkspaceView {
     private func openFile(_ url: URL) {
         if MessagesCalendarEvents.isCalendarFile(url) {
-            NSWorkspace.shared.open(url)
+            OfficeTreeCalendar.show(url)
             return
         }
         let editor = OfficeFileKind.editor(for: url)
@@ -657,193 +599,6 @@ enum OfficeOpening {
             return false
         }
         return open(url)
-    }
-}
-
-struct OfficeLibraryFile: Identifiable, Hashable {
-    var id: String { url.path }
-    let url: URL
-    let name: String
-    let detail: String
-    let editor: OfficeEditor
-}
-
-/// Remembers a folder and lists the compatible documents sitting in that folder.
-@MainActor
-final class OfficeFileLibrary: ObservableObject {
-    @Published var query = "" {
-        didSet { updateStatus() }
-    }
-    @Published var editor: OfficeEditor = .word {
-        didSet { updateStatus() }
-    }
-    @Published private(set) var folderURL: URL?
-    @Published private(set) var files: [OfficeLibraryFile] = []
-    @Published private(set) var status: String?
-
-    private var accessedURL: URL?
-    private static let folderBookmarkKey = "dagomail.office.searchFolderBookmark"
-    private let bookmarkKey = OfficeFileLibrary.folderBookmarkKey
-
-    /// The folder the Files column lists, read from its saved bookmark.
-    static func documentsFolder() -> URL? {
-        guard let data = UserDefaults.standard.data(forKey: folderBookmarkKey) else { return nil }
-        var stale = false
-        return try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale)
-    }
-
-    static func rememberDocumentsFolder(_ url: URL) {
-        if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
-            UserDefaults.standard.set(data, forKey: folderBookmarkKey)
-        }
-        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
-    }
-
-    var folderName: String {
-        folderURL?.lastPathComponent ?? "No folder chosen"
-    }
-
-    var visibleFiles: [OfficeLibraryFile] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return files }
-        return files.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
-    }
-
-    func restoreFolder() {
-        guard folderURL == nil else { return }
-        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else {
-            status = "Choose a folder to search for documents."
-            return
-        }
-        var stale = false
-        guard let url = try? URL(
-            resolvingBookmarkData: data,
-            options: [.withSecurityScope],
-            relativeTo: nil,
-            bookmarkDataIsStale: &stale
-        ) else {
-            status = "Choose a folder to search for documents."
-            return
-        }
-        openFolder(url)
-    }
-
-    func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = "Choose the folder that holds your documents and spreadsheets"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
-            UserDefaults.standard.set(data, forKey: bookmarkKey)
-        }
-        openFolder(url)
-        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
-    }
-
-    private func openFolder(_ url: URL) {
-        accessedURL?.stopAccessingSecurityScopedResource()
-        if url.startAccessingSecurityScopedResource() {
-            accessedURL = url
-        }
-        folderURL = url
-        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
-        refresh()
-    }
-
-    func refresh() {
-        if folderURL == nil, UserDefaults.standard.data(forKey: bookmarkKey) != nil {
-            restoreFolder()
-            if folderURL != nil { return }
-        }
-        guard let folderURL else {
-            files = []
-            status = "Choose a folder to search for documents."
-            return
-        }
-        let root = folderURL
-        status = "Reading \(root.lastPathComponent)…"
-        Task.detached(priority: .userInitiated) {
-            let found = Self.scan(root: root)
-            await MainActor.run {
-                guard self.folderURL == root else { return }
-                self.files = found
-                self.updateStatus()
-            }
-        }
-    }
-
-    private func updateStatus() {
-        guard let folderURL else {
-            status = "Choose a folder to search for documents."
-            return
-        }
-        let count = visibleFiles.count
-        if count == 0 {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                status = "No matching files."
-                return
-            }
-            status = "No documents or spreadsheets in \(folderURL.lastPathComponent)."
-            return
-        }
-        status = "\(count) file\(count == 1 ? "" : "s")"
-    }
-
-    /// Lists compatible files directly in the chosen folder. Subfolders are left out.
-    nonisolated private static func scan(root: URL) -> [OfficeLibraryFile] {
-        let keys: [URLResourceKey] = [
-            .isRegularFileKey, .isPackageKey, .fileSizeKey,
-            .creationDateKey, .contentModificationDateKey
-        ]
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: root,
-            includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles]
-        ) else { return [] }
-        var found: [OfficeLibraryFile] = []
-        for url in urls {
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            let isFile = values?.isRegularFile == true || values?.isPackage == true
-            guard isFile, OfficeFileKind.isOfficeFile(url) || MessagesCalendarEvents.isCalendarFile(url) else { continue }
-            found.append(
-                OfficeLibraryFile(
-                    url: url,
-                    name: url.lastPathComponent,
-                    detail: fileDetail(
-                        type: url.pathExtension.uppercased(),
-                        size: values?.fileSize,
-                        created: values?.creationDate,
-                        updated: values?.contentModificationDate
-                    ),
-                    editor: OfficeFileKind.editor(for: url)
-                )
-            )
-        }
-        return found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    /// Type, size, created date, and updated date, on one line under the file name.
-    nonisolated private static func fileDetail(type: String, size: Int?, created: Date?, updated: Date?) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        let dates = DateFormatter()
-        dates.dateStyle = .short
-        dates.timeStyle = .none
-        var parts = [type]
-        if let size {
-            parts.append(formatter.string(fromByteCount: Int64(size)))
-        }
-        if let created {
-            parts.append("Created \(dates.string(from: created))")
-        }
-        if let updated {
-            parts.append("Updated \(dates.string(from: updated))")
-        }
-        return parts.joined(separator: "  ")
     }
 }
 

@@ -1,0 +1,789 @@
+import AppKit
+import SwiftUI
+
+/// The formats the Documents Files tree lists: those DagoDocs or DagoDigits has a reader for.
+enum OfficeTreeFormats {
+    static let word: Set<String> = [
+        "txt", "text", "md", "markdown", "rtf", "rtfd",
+        "html", "htm", "xhtml", "shtml", "webarchive",
+        "doc", "dot", "docx", "docm", "dotx", "dotm", "wordml",
+        "odt", "ott"
+    ]
+    static let sheet: Set<String> = [
+        "csv", "tsv", "tab", "dagosheet",
+        "xlsx", "xlsm", "xltx", "xltm", "xls",
+        "ods", "ots", "fods", "slk", "dif"
+    ]
+
+    static func lists(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        guard !ext.isEmpty else { return false }
+        // Calendar events dropped on Documents are saved into this folder.
+        return word.contains(ext) || sheet.contains(ext) || MessagesCalendarEvents.isCalendarFile(url)
+    }
+}
+
+struct OfficeLibraryFile: Identifiable, Hashable {
+    var id: String { url.path }
+    let url: URL
+    let name: String
+    let detail: String
+    let editor: OfficeEditor
+}
+
+struct OfficeLibraryFolder: Identifiable, Hashable {
+    var id: String { url.path }
+    let url: URL
+    var name: String { url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent }
+}
+
+struct OfficeFolderContents {
+    var folders: [OfficeLibraryFolder] = []
+    var files: [OfficeLibraryFile] = []
+    var unreadable = false
+
+    var isEmpty: Bool { folders.isEmpty && files.isEmpty }
+}
+
+/// One visible line of the Files tree.
+struct OfficeTreeRow: Identifiable {
+    enum Kind {
+        case folder(OfficeLibraryFolder, expanded: Bool)
+        case file(OfficeLibraryFile)
+        case note(String)
+    }
+
+    let id: String
+    let depth: Int
+    let kind: Kind
+}
+
+/// Holds the sandbox grant for the chosen folder while the tree or a background read uses it.
+private final class OfficeFolderAccess: @unchecked Sendable {
+    let url: URL
+    private let started: Bool
+
+    init(_ url: URL) {
+        self.url = url
+        started = url.startAccessingSecurityScopedResource()
+    }
+
+    deinit {
+        if started { url.stopAccessingSecurityScopedResource() }
+    }
+}
+
+private struct OfficeTreeSearch {
+    var contents: [String: OfficeFolderContents] = [:]
+    var count = 0
+    var truncated = false
+}
+
+/// Reads folders off the main thread.
+private enum OfficeTreeScanner {
+    private static let kindKeys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isPackageKey, .isSymbolicLinkKey]
+    private static let detailKeys: Set<URLResourceKey> = [.fileSizeKey, .creationDateKey, .contentModificationDateKey]
+    private static let searchEntryLimit = 25_000
+    private static let searchMatchLimit = 500
+
+    private enum Entry {
+        case folder(URL)
+        case file(URL)
+    }
+
+    private struct Formatters {
+        let size: ByteCountFormatter = {
+            let formatter = ByteCountFormatter()
+            formatter.countStyle = .file
+            return formatter
+        }()
+        let dates: DateFormatter = {
+            let formatter = DateFormatter()
+            formatter.dateStyle = .short
+            formatter.timeStyle = .none
+            return formatter
+        }()
+    }
+
+    private static func entries(in folder: URL) -> [URL]? {
+        try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: kindKeys, options: [.skipsHiddenFiles])
+    }
+
+    /// Symbolic links are skipped so the tree stays inside the folder the user granted.
+    private static func classify(_ url: URL) -> Entry? {
+        guard let values = try? url.resourceValues(forKeys: Set(kindKeys)), values.isSymbolicLink != true else { return nil }
+        if OfficeTreeFormats.lists(url) {
+            return values.isRegularFile == true || values.isDirectory == true ? .file(url) : nil
+        }
+        guard values.isDirectory == true, values.isPackage != true else { return nil }
+        return .folder(url)
+    }
+
+    private static func file(_ url: URL, _ formatters: Formatters) -> OfficeLibraryFile {
+        let values = try? url.resourceValues(forKeys: detailKeys)
+        var parts = [url.pathExtension.uppercased()]
+        if let size = values?.fileSize {
+            parts.append(formatters.size.string(fromByteCount: Int64(size)))
+        }
+        if let created = values?.creationDate {
+            parts.append("Created \(formatters.dates.string(from: created))")
+        }
+        if let updated = values?.contentModificationDate {
+            parts.append("Updated \(formatters.dates.string(from: updated))")
+        }
+        return OfficeLibraryFile(
+            url: url,
+            name: url.lastPathComponent,
+            detail: parts.joined(separator: "  "),
+            editor: OfficeFileKind.editor(for: url)
+        )
+    }
+
+    private static func sorted(_ contents: OfficeFolderContents) -> OfficeFolderContents {
+        var result = contents
+        result.folders.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        result.files.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return result
+    }
+
+    static func read(_ folder: URL) -> OfficeFolderContents {
+        guard let urls = entries(in: folder) else { return OfficeFolderContents(unreadable: true) }
+        let formatters = Formatters()
+        var contents = OfficeFolderContents()
+        for url in urls {
+            switch classify(url) {
+            case .folder(let child): contents.folders.append(OfficeLibraryFolder(url: child))
+            case .file(let child): contents.files.append(file(child, formatters))
+            case nil: continue
+            }
+        }
+        return sorted(contents)
+    }
+
+    /// Walks the chosen folder breadth first and keeps the folders that lead to matching files.
+    static func search(_ root: URL, for query: String) -> OfficeTreeSearch {
+        let formatters = Formatters()
+        var result = OfficeTreeSearch()
+        var parents: [String: URL] = [:]
+        var queue: [URL] = [root]
+        var next = 0
+        var visited = 0
+        result.contents[root.path] = OfficeFolderContents()
+
+        walk: while next < queue.count {
+            if Task.isCancelled { return result }
+            let folder = queue[next]
+            next += 1
+            guard let urls = entries(in: folder) else { continue }
+            for url in urls {
+                visited += 1
+                if visited > searchEntryLimit {
+                    result.truncated = true
+                    break walk
+                }
+                switch classify(url) {
+                case .folder(let child):
+                    parents[child.path] = folder
+                    queue.append(child)
+                case .file(let child):
+                    guard child.lastPathComponent.localizedCaseInsensitiveContains(query) else { continue }
+                    if result.count == searchMatchLimit {
+                        result.truncated = true
+                        break walk
+                    }
+                    link(folder, parents: parents, into: &result.contents)
+                    result.contents[folder.path, default: OfficeFolderContents()].files.append(file(child, formatters))
+                    result.count += 1
+                case nil:
+                    continue
+                }
+            }
+        }
+        result.contents = result.contents.mapValues(sorted)
+        return result
+    }
+
+    private static func link(_ folder: URL, parents: [String: URL], into contents: inout [String: OfficeFolderContents]) {
+        guard contents[folder.path] == nil, let parent = parents[folder.path] else { return }
+        contents[folder.path] = OfficeFolderContents()
+        link(parent, parents: parents, into: &contents)
+        contents[parent.path, default: OfficeFolderContents()].folders.append(OfficeLibraryFolder(url: folder))
+    }
+}
+
+/// Remembers a folder and shows the compatible documents inside it as a tree.
+@MainActor
+final class OfficeFileLibrary: ObservableObject {
+    @Published var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            startSearch()
+        }
+    }
+    @Published var editor: OfficeEditor = .word
+    @Published private(set) var folderURL: URL?
+    @Published private(set) var rows: [OfficeTreeRow] = []
+    @Published private(set) var status: String?
+    @Published private(set) var selection: String?
+    @Published private(set) var calendarEvent: MessageCalendarEvent?
+
+    private var access: OfficeFolderAccess?
+    private var contents: [String: OfficeFolderContents] = [:]
+    private var expanded: [String: URL] = [:]
+    private var loading: Set<String> = []
+    private var generation = 0
+    private var searchTask: Task<Void, Never>?
+    private var searchResults: OfficeTreeSearch?
+    private var searchCollapsed: Set<String> = []
+    private var searching = false
+
+    private static let folderBookmarkKey = "dagomail.office.searchFolderBookmark"
+    private let bookmarkKey = OfficeFileLibrary.folderBookmarkKey
+
+    /// The folder the Files column lists, read from its saved bookmark.
+    static func documentsFolder() -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: folderBookmarkKey) else { return nil }
+        var stale = false
+        return try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale)
+    }
+
+    static func rememberDocumentsFolder(_ url: URL) {
+        if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: folderBookmarkKey)
+        }
+        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
+    }
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var selectedFile: OfficeLibraryFile? {
+        guard let selection else { return nil }
+        for row in rows where row.id == selection {
+            if case .file(let file) = row.kind { return file }
+        }
+        return nil
+    }
+
+    func restoreFolder() {
+        guard folderURL == nil else { return }
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else {
+            status = "Choose a folder to search for documents."
+            return
+        }
+        var stale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        ) else {
+            status = "Choose a folder to search for documents."
+            return
+        }
+        openFolder(url)
+        if stale, let fresh = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(fresh, forKey: bookmarkKey)
+        }
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder that holds your documents and spreadsheets"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: bookmarkKey)
+        }
+        openFolder(url)
+        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
+    }
+
+    private func openFolder(_ url: URL) {
+        access = OfficeFolderAccess(url)
+        folderURL = url
+        contents = [:]
+        expanded = [url.path: url]
+        loading = []
+        selection = nil
+        calendarEvent = nil
+        searchResults = nil
+        OfficeSaveFolder.shared.rememberDocumentsFolder(url)
+        refresh()
+    }
+
+    /// Reads the chosen folder and every expanded subfolder again.
+    func refresh() {
+        if folderURL == nil, UserDefaults.standard.data(forKey: bookmarkKey) != nil {
+            restoreFolder()
+            if folderURL != nil { return }
+        }
+        guard let access else {
+            rows = []
+            status = "Choose a folder to search for documents."
+            return
+        }
+        generation += 1
+        let token = generation
+        // Keep the chosen folder open so a file just saved or dropped there shows up.
+        expanded[access.url.path] = access.url
+        let folders = Array(expanded.values)
+        contents = contents.filter { expanded[$0.key] != nil }
+        loading = Set(folders.map(\.path))
+        rebuild()
+        Task.detached(priority: .userInitiated) {
+            var found: [String: OfficeFolderContents] = [:]
+            for folder in folders {
+                found[folder.path] = OfficeTreeScanner.read(folder)
+            }
+            let result = found
+            await MainActor.run {
+                withExtendedLifetime(access) {}
+                guard self.generation == token else { return }
+                for (path, value) in result {
+                    self.contents[path] = value
+                    self.loading.remove(path)
+                }
+                self.rebuild()
+            }
+        }
+        if !trimmedQuery.isEmpty { startSearch() }
+        if let selection {
+            let url = URL(fileURLWithPath: selection)
+            if MessagesCalendarEvents.isCalendarFile(url) { loadCalendarEvent(url) }
+        }
+    }
+
+    func select(_ file: OfficeLibraryFile) {
+        guard selection != file.id else { return }
+        selection = file.id
+        calendarEvent = nil
+        if MessagesCalendarEvents.isCalendarFile(file.url) { loadCalendarEvent(file.url) }
+    }
+
+    private func loadCalendarEvent(_ url: URL) {
+        guard let access else { return }
+        Task.detached(priority: .userInitiated) {
+            let event = MessagesCalendarEvents.event(at: url, name: url.lastPathComponent, declared: true)
+            await MainActor.run {
+                withExtendedLifetime(access) {}
+                guard self.selection == url.path else { return }
+                self.calendarEvent = event
+            }
+        }
+    }
+
+    func toggle(_ folder: OfficeLibraryFolder) {
+        selection = folder.id
+        calendarEvent = nil
+        if !trimmedQuery.isEmpty {
+            if searchCollapsed.remove(folder.id) == nil { searchCollapsed.insert(folder.id) }
+            rebuild()
+            return
+        }
+        if expanded.removeValue(forKey: folder.id) != nil {
+            rebuild()
+            return
+        }
+        expanded[folder.id] = folder.url
+        load(folder.url)
+    }
+
+    private func load(_ folder: URL) {
+        guard let access else { return }
+        let path = folder.path
+        let token = generation
+        loading.insert(path)
+        rebuild()
+        Task.detached(priority: .userInitiated) {
+            let found = OfficeTreeScanner.read(folder)
+            await MainActor.run {
+                withExtendedLifetime(access) {}
+                guard self.generation == token else { return }
+                self.contents[path] = found
+                self.loading.remove(path)
+                self.rebuild()
+            }
+        }
+    }
+
+    private func startSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        searchCollapsed = []
+        let text = trimmedQuery
+        guard !text.isEmpty, let access else {
+            searching = false
+            searchResults = nil
+            rebuild()
+            return
+        }
+        searching = true
+        if searchResults == nil { searchResults = loadedMatches(text) }
+        rebuild()
+        searchTask = Task.detached(priority: .userInitiated) {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            let found = OfficeTreeScanner.search(access.url, for: text)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard !Task.isCancelled, self.trimmedQuery == text, self.access === access else { return }
+                self.searchResults = found
+                self.searching = false
+                self.rebuild()
+            }
+        }
+    }
+
+    /// Matches among the folders already read, shown until the full search finishes.
+    private func loadedMatches(_ text: String) -> OfficeTreeSearch {
+        var result = OfficeTreeSearch()
+        guard let root = folderURL else { return result }
+        func collect(_ folder: URL) -> Bool {
+            guard let loaded = contents[folder.path] else { return false }
+            var kept = OfficeFolderContents()
+            kept.files = loaded.files.filter { $0.name.localizedCaseInsensitiveContains(text) }
+            kept.folders = loaded.folders.filter { collect($0.url) }
+            result.count += kept.files.count
+            guard !kept.isEmpty || folder.path == root.path else { return false }
+            result.contents[folder.path] = kept
+            return true
+        }
+        _ = collect(root)
+        return result
+    }
+
+    private func rebuild() {
+        guard let root = folderURL else {
+            rows = []
+            status = "Choose a folder to search for documents."
+            return
+        }
+        let inSearch = !trimmedQuery.isEmpty
+        let source = inSearch ? (searchResults?.contents ?? [:]) : contents
+        var built: [OfficeTreeRow] = []
+        var shown = 0
+
+        func add(_ folder: OfficeLibraryFolder, depth: Int) {
+            let open = inSearch ? !searchCollapsed.contains(folder.id) : expanded[folder.id] != nil
+            built.append(OfficeTreeRow(id: folder.id, depth: depth, kind: .folder(folder, expanded: open)))
+            guard open else { return }
+            func note(_ text: String) {
+                built.append(OfficeTreeRow(id: folder.id + "\u{0}note", depth: depth + 1, kind: .note(text)))
+            }
+            guard let children = source[folder.id] else {
+                if !inSearch { note("Loading…") }
+                return
+            }
+            if children.unreadable {
+                note("Can't read this folder")
+                return
+            }
+            if children.isEmpty {
+                if !inSearch { note("No compatible files") }
+                return
+            }
+            for child in children.folders { add(child, depth: depth + 1) }
+            for file in children.files {
+                built.append(OfficeTreeRow(id: file.id, depth: depth + 1, kind: .file(file)))
+            }
+            shown += children.files.count
+        }
+
+        add(OfficeLibraryFolder(url: root), depth: 0)
+        rows = built
+        status = statusText(root: root, shown: shown)
+    }
+
+    private func statusText(root: URL, shown: Int) -> String {
+        if !trimmedQuery.isEmpty {
+            if searching { return "Searching \(root.lastPathComponent)…" }
+            let count = searchResults?.count ?? 0
+            let limited = searchResults?.truncated == true
+            if count == 0 { return limited ? "No matching files in the part searched." : "No matching files." }
+            let label = "\(count) matching file\(count == 1 ? "" : "s")"
+            return limited ? "\(label) (search limited)" : label
+        }
+        guard let top = contents[root.path] else { return "Reading \(root.lastPathComponent)…" }
+        if top.unreadable { return "Can't read \(root.lastPathComponent). Choose the folder again." }
+        if top.isEmpty { return "No documents or spreadsheets in \(root.lastPathComponent)." }
+        return "\(shown) file\(shown == 1 ? "" : "s") shown"
+    }
+}
+
+/// The vertical folder tree in the Documents Files column.
+struct OfficeFolderTreeView: View {
+    @ObservedObject var library: OfficeFileLibrary
+    var onOpen: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(library.rows) { row in
+                        OfficeTreeRowView(row: row, library: library, selected: library.selection == row.id, onOpen: onOpen)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
+            }
+            OfficeTreeFooter(file: library.selectedFile, event: library.calendarEvent, status: library.status)
+        }
+    }
+}
+
+private enum OfficeTreeMetrics {
+    static let arrowWidth: CGFloat = 12
+    static let iconWidth: CGFloat = 18
+
+    static func indent(_ depth: Int) -> CGFloat {
+        CGFloat(min(depth, 8)) * 14
+    }
+}
+
+private struct OfficeTreeRowView: View {
+    let row: OfficeTreeRow
+    let library: OfficeFileLibrary
+    let selected: Bool
+    var onOpen: (URL) -> Void
+
+    var body: some View {
+        switch row.kind {
+        case .folder(let folder, let expanded):
+            OfficeTreeFolderRow(folder: folder, depth: row.depth, expanded: expanded, selected: selected) {
+                library.toggle(folder)
+            }
+        case .file(let file):
+            OfficeTreeFileRow(file: file, depth: row.depth, selected: selected) {
+                library.select(file)
+            } onOpen: {
+                library.select(file)
+                onOpen(file.url)
+            }
+        case .note(let text):
+            OfficeTreeNoteRow(text: text, depth: row.depth)
+        }
+    }
+}
+
+/// Shared layout and highlight for folder and file rows.
+private struct OfficeTreeRowChrome<Content: View>: View {
+    let depth: Int
+    let selected: Bool
+    @ViewBuilder var content: () -> Content
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @State private var hovering = false
+
+    private var fill: Color {
+        if selected { return appearance.themeTemplate.listRowSelection }
+        return hovering ? appearance.mailboxIconColor.opacity(0.16) : Color.clear
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            content()
+            Spacer(minLength: 0)
+        }
+        .font(appearance.rightSidebarFont())
+        .foregroundStyle(selected && appearance.themeTemplate == .macMail ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+        .padding(.leading, 4 + OfficeTreeMetrics.indent(depth))
+        .padding(.trailing, 6)
+        .padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 5).fill(fill))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct OfficeTreeFolderRow: View {
+    let folder: OfficeLibraryFolder
+    let depth: Int
+    let expanded: Bool
+    let selected: Bool
+    var onToggle: () -> Void
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+
+    private var iconColor: Color {
+        appearance.themeTemplate == .macMail ? Color(red: 0.36, green: 0.68, blue: 0.98) : appearance.mailboxIconColor
+    }
+
+    var body: some View {
+        OfficeTreeRowChrome(depth: depth, selected: selected) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .opacity(0.7)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+                .frame(width: OfficeTreeMetrics.arrowWidth)
+            Image(systemName: "folder.fill")
+                .foregroundStyle(iconColor)
+                .frame(width: OfficeTreeMetrics.iconWidth)
+            Text(folder.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .onTapGesture {
+            if let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount > 1 { return }
+            onToggle()
+        }
+        .help(folder.url.path)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(folder.name)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onToggle() }
+    }
+}
+
+private struct OfficeTreeFileRow: View {
+    let file: OfficeLibraryFile
+    let depth: Int
+    let selected: Bool
+    var onSelect: () -> Void
+    var onOpen: () -> Void
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+
+    private var actionHint: String {
+        MessagesCalendarEvents.isCalendarFile(file.url)
+            ? "Double-click to add to DagoDesk Calendar, or drag the file"
+            : "Double-click to open, or drag the file"
+    }
+
+    private var iconColor: Color {
+        selected && appearance.themeTemplate == .macMail ? .white : appearance.mailboxIconColor
+    }
+
+    var body: some View {
+        OfficeTreeRowChrome(depth: depth, selected: selected) {
+            Color.clear.frame(width: OfficeTreeMetrics.arrowWidth, height: 1)
+            Image(systemName: MessagesCalendarEvents.isCalendarFile(file.url) ? "calendar" : file.editor.systemImage)
+                .foregroundStyle(iconColor)
+                .frame(width: OfficeTreeMetrics.iconWidth)
+            Text(file.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .onTapGesture(count: 2) { onOpen() }
+        .simultaneousGesture(TapGesture().onEnded { onSelect() })
+        .onDrag {
+            NSItemProvider(contentsOf: file.url) ?? NSItemProvider()
+        }
+        .contextMenu {
+            if MessagesCalendarEvents.isCalendarFile(file.url) {
+                Button("Show in Calendar") { onOpen() }
+                Button("Open with Default App") { NSWorkspace.shared.open(file.url) }
+            } else {
+                Button("Open") { onOpen() }
+            }
+        }
+        .help("\(file.name)\n\(file.detail)\n\(actionHint)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(file.name)
+        .accessibilityValue(file.detail)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { onSelect() }
+        .accessibilityAction(named: "Open") { onOpen() }
+    }
+}
+
+private struct OfficeTreeNoteRow: View {
+    let text: String
+    let depth: Int
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+
+    var body: some View {
+        Text(text)
+            .font(appearance.rightSidebarFont(delta: -2))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.leading, 9 + OfficeTreeMetrics.indent(depth) + OfficeTreeMetrics.arrowWidth)
+            .padding(.vertical, 2)
+    }
+}
+
+/// Details of the selected file and the tree's status.
+private struct OfficeTreeFooter: View {
+    let file: OfficeLibraryFile?
+    let event: MessageCalendarEvent?
+    let status: String?
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let file, let event, MessagesCalendarEvents.isCalendarFile(file.url) {
+                OfficeTreeEventPreview(file: file, event: event)
+            }
+            if let file {
+                Text(file.detail)
+                    .font(appearance.rightSidebarFont(delta: -2))
+                    .lineLimit(2)
+                    .help(file.detail)
+            }
+            if let status {
+                Text(status)
+                    .font(appearance.rightSidebarFont(delta: -1))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+    }
+}
+
+/// Shows a calendar file from the Files tree in DagoDesk Calendar.
+@MainActor
+enum OfficeTreeCalendar {
+    static func show(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let event = MessagesCalendarEvents.event(at: url, name: url.lastPathComponent, declared: true) else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        if MessagesCalendarDrop.importEvent(event.ics) {
+            NotificationCenter.default.post(name: .dagoMailOpenCalendar, object: nil)
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
+
+/// The event inside the selected calendar file.
+private struct OfficeTreeEventPreview: View {
+    let file: OfficeLibraryFile
+    let event: MessageCalendarEvent
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+
+    private var when: String {
+        let day = event.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+        let time = event.allDay ? "All day" : event.start.formatted(date: .omitted, time: .shortened)
+        let more = event.eventCount > 1 ? " · +\(event.eventCount - 1) more" : ""
+        return "\(day) · \(time)\(more)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(event.title)
+                .font(appearance.rightSidebarFont(delta: -1, weight: .semibold))
+                .lineLimit(1)
+            Text(when)
+                .font(appearance.rightSidebarFont(delta: -2))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Button("Add to Calendar") { OfficeTreeCalendar.show(file.url) }
+                .buttonStyle(.link)
+                .font(appearance.rightSidebarFont(delta: -2))
+                .help("Add this event to DagoDesk Calendar and show it")
+        }
+        .padding(.bottom, 3)
+    }
+}
