@@ -17,6 +17,7 @@ struct PhotoCanvas: NSViewRepresentable {
     func updateNSView(_ view: PhotoCanvasView, context: Context) {
         view.attach(document)
         view.setVisible(visible)
+        view.positionTextEditor()
         view.needsDisplay = true
     }
 
@@ -26,7 +27,7 @@ struct PhotoCanvas: NSViewRepresentable {
 }
 
 @MainActor
-final class PhotoCanvasView: NSView {
+final class PhotoCanvasView: NSView, PhotoTextEditorHost {
     private var document: PhotoDocument
     private var timer: Timer?
     private var phase: CGFloat = 0
@@ -36,6 +37,20 @@ final class PhotoCanvasView: NSView {
     private var visible = false
     private var outlinePath: (key: Int, path: CGPath)?
     private static let rulerSize: CGFloat = 18
+    private var textEditor: PhotoTextEditor?
+    private var textLayer: PhotoTextEditorLayer?
+    private var handleDrag: HandleDrag?
+    private var hoveredHandle: PhotoHandle?
+    private var swallowsClick = false
+    private var sourceImage: (raster: PhotoRaster, image: CGImage)?
+
+    private struct HandleDrag {
+        var handle: PhotoHandle
+        var start: PhotoBox
+        var origin: PhotoPoint
+        var box: PhotoBox
+        var layerID: UUID
+    }
 
     private static let checker: NSColor = {
         let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
@@ -63,15 +78,38 @@ final class PhotoCanvasView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 
     func attach(_ next: PhotoDocument) {
-        if next !== document { document.redraw = nil }
+        if next !== document {
+            document.redraw = nil
+            document.syncTextEditor = nil
+            removeTextEditor()
+            handleDrag = nil
+        }
         document = next
-        next.redraw = { [weak self] in self?.needsDisplay = true }
+        next.redraw = { [weak self] in
+            self?.positionTextEditor()
+            self?.needsDisplay = true
+        }
+        next.syncTextEditor = { [weak self] in self?.syncTextEditor() }
     }
 
     func detach() {
         timer?.invalidate()
         timer = nil
         document.redraw = nil
+        document.syncTextEditor = nil
+        finishTextLater()
+    }
+
+    private func finishTextLater() {
+        guard document.textDraft != nil else { return }
+        removeTextEditor()
+        let owner = document
+        DispatchQueue.main.async { owner.finishText() }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        positionTextEditor()
     }
 
     func setVisible(_ shown: Bool) {
@@ -84,6 +122,7 @@ final class PhotoCanvasView: NSView {
             RunLoop.main.add(next, forMode: .common)
             timer = next
         } else if !shown {
+            finishTextLater()
             timer?.invalidate()
             timer = nil
             spaceHeld = false
@@ -149,7 +188,7 @@ final class PhotoCanvasView: NSView {
         guard document.needsFit, bounds.width > 50, bounds.height > 50 else { return }
         document.needsFit = false
         let port = viewport
-        let fit = min((port.width - 40) / CGFloat(document.width), (port.height - 40) / CGFloat(document.height))
+        let fit = min((port.width - 72) / CGFloat(document.width), (port.height - 72) / CGFloat(document.height))
         let value = PhotoMath.clamp(Double(min(fit, 2)), 0.02, 32)
         document.pan = .zero
         DispatchQueue.main.async { [weak self] in self?.document.setZoom(value) }
@@ -164,6 +203,7 @@ final class PhotoCanvasView: NSView {
         let w = CGFloat(document.width) * scale, h = CGFloat(document.height) * scale
         let nx = anchor.x - ix * scale, ny = anchor.y - iy * scale
         document.pan = CGSize(width: nx - (port.midX - w / 2), height: ny - (port.midY - h / 2))
+        positionTextEditor()
         needsDisplay = true
     }
 
@@ -201,7 +241,22 @@ final class PhotoCanvasView: NSView {
         let isolate = document.state.layers.contains { $0.visible && $0.blend != .normal }
         if isolate { context.beginTransparencyLayer(in: frame, auxiliaryInfo: nil) }
         let activeID = document.state.activeID
-        for layer in document.state.layers where layer.visible && layer.opacity > 0 {
+        let editing = document.textDraft?.layerID
+        for layer in document.state.layers where layer.visible && layer.opacity > 0 && layer.id != editing {
+            if let drag = handleDrag, drag.layerID == layer.id, let image = previewImage(layer) {
+                let box = drag.box
+                let center = viewPoint(box.center)
+                context.saveGState()
+                context.setAlpha(CGFloat(layer.opacity))
+                context.setBlendMode(PhotoImageIO.blendMode(layer.blend))
+                context.translateBy(x: center.x, y: center.y)
+                context.rotate(by: CGFloat(box.radians))
+                context.scaleBy(x: 1, y: -1)
+                let w = CGFloat(box.width) * scale, h = CGFloat(box.height) * scale
+                context.draw(image, in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+                context.restoreGState()
+                continue
+            }
             guard let image = document.image(for: layer) else { continue }
             context.saveGState()
             context.setAlpha(CGFloat(layer.opacity))
@@ -226,7 +281,8 @@ final class PhotoCanvasView: NSView {
         let frame = imageFrame
         if document.showGrid { drawGrid(context, frame) }
 
-        if document.showLayerBounds {
+        let handles = handleLayout()
+        if document.showLayerBounds, handles == nil, document.textDraft == nil {
             let layer = document.activeLayer
             let target = viewRect(layer.frame)
             context.saveGState()
@@ -271,6 +327,10 @@ final class PhotoCanvasView: NSView {
             strokeAnts(context, path)
         }
         if let crop = document.cropRect { drawCrop(context, viewRect(crop), frame) }
+        if let handles {
+            handles.draw(in: context, hovered: handleDrag?.handle ?? hoveredHandle)
+            if let drag = handleDrag { drawHandleReadout(drag, near: handles) }
+        }
 
         let session = PhotoSession.shared
         if session.tool == .clone, let source = document.cloneSource {
@@ -293,6 +353,34 @@ final class PhotoCanvasView: NSView {
                 context.strokePath()
             }
         }
+    }
+
+    private func previewImage(_ layer: PhotoLayer) -> CGImage? {
+        let source = layer.sourceRaster
+        if source.sharesStorage(with: layer.raster) { return document.image(for: layer) }
+        if let sourceImage, sourceImage.raster.sharesStorage(with: source) { return sourceImage.image }
+        guard let image = PhotoImageIO.cgImage(source) else { return nil }
+        sourceImage = (source, image)
+        return image
+    }
+
+    private func drawHandleReadout(_ drag: HandleDrag, near handles: PhotoHandleLayout) {
+        let text: String
+        switch drag.handle {
+        case .resize: text = "\(Int(drag.box.width.rounded())) × \(Int(drag.box.height.rounded()))"
+        case .rotate: text = String(format: "%.1f°", PhotoBox.normalized(drag.box.rotation))
+        }
+        let label = NSAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white
+        ])
+        let size = label.size()
+        let bottom = handles.corners.map(\.y).max() ?? handles.center.y
+        let port = viewport
+        let x = min(max(port.minX + 6, handles.center.x - size.width / 2), port.maxX - size.width - 6)
+        let y = min(bottom + 28, port.maxY - size.height - 8)
+        NSColor.black.withAlphaComponent(0.7).setFill()
+        NSBezierPath(roundedRect: CGRect(x: x - 5, y: y - 2, width: size.width + 10, height: size.height + 4), xRadius: 4, yRadius: 4).fill()
+        label.draw(at: NSPoint(x: x, y: y))
     }
 
     private func strokeAnts(_ context: CGContext, _ path: CGPath) {
@@ -440,6 +528,13 @@ final class PhotoCanvasView: NSView {
     private func location(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
 
     override func mouseDown(with event: NSEvent) {
+        swallowsClick = false
+        if document.textDraft != nil {
+            document.finishText()
+            window?.makeFirstResponder(self)
+            swallowsClick = true
+            return
+        }
         window?.makeFirstResponder(self)
         let view = location(event)
         guard viewport.contains(view) else { return }
@@ -454,11 +549,35 @@ final class PhotoCanvasView: NSView {
             zoom(to: document.zoom * factor, around: view)
             return
         }
-        document.pointerDown(imagePoint(view), modifiers(event), clickCount: event.clickCount)
+        let point = imagePoint(view)
+        if let handle = handleLayout()?.hit(view) {
+            let layer = document.activeLayer
+            let box = layer.box
+            handleDrag = HandleDrag(handle: handle, start: box, origin: point, box: box, layerID: layer.id)
+            needsDisplay = true
+            return
+        }
+        if tool == .move, event.clickCount == 2, document.dialog == nil, let layer = document.textLayer(at: point) {
+            PhotoSession.shared.tool = .text
+            document.beginText(at: point, editing: layer)
+            swallowsClick = true
+            return
+        }
+        if tool != .move, document.handlesPinned {
+            document.handlesPinned = false
+            needsDisplay = true
+        }
+        document.pointerDown(point, modifiers(event), clickCount: event.clickCount)
     }
 
     override func mouseDragged(with event: NSEvent) {
         let view = location(event)
+        if swallowsClick { return }
+        if handleDrag != nil {
+            document.hover = imagePoint(view)
+            continueHandleDrag(imagePoint(view), shift: event.modifierFlags.contains(.shift))
+            return
+        }
         if let start = panStart {
             document.pan = CGSize(width: start.pan.width + view.x - start.point.x, height: start.pan.height + view.y - start.point.y)
             needsDisplay = true
@@ -470,6 +589,27 @@ final class PhotoCanvasView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if swallowsClick {
+            swallowsClick = false
+            textEditor?.focus()
+            return
+        }
+        if let drag = handleDrag {
+            handleDrag = nil
+            sourceImage = nil
+            if drag.box != drag.start, document.activeLayer.id == drag.layerID {
+                switch drag.handle {
+                case .resize: document.reshapeActiveLayer(to: drag.box, title: "Scale Layer")
+                case .rotate: document.reshapeActiveLayer(to: drag.box, title: "Rotate Layer")
+                }
+            }
+            needsDisplay = true
+            return
+        }
+        if let textEditor {
+            textEditor.focus()
+            return
+        }
         if panStart != nil {
             panStart = nil
             window?.invalidateCursorRects(for: self)
@@ -490,11 +630,28 @@ final class PhotoCanvasView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let view = location(event)
         document.hover = viewport.contains(view) ? imagePoint(view) : nil
+        let handles = viewport.contains(view) ? handleLayout() : nil
+        let hit = handles?.hit(view)
+        if hit != hoveredHandle {
+            hoveredHandle = hit
+            needsDisplay = true
+            if hit == nil { window?.invalidateCursorRects(for: self) }
+        }
+        if let hit, let handles {
+            switch hit {
+            case .resize(let index):
+                let corner = handles.corners[index]
+                PhotoHandleCursor.resize(angle: atan2(corner.y - handles.center.y, corner.x - handles.center.x)).set()
+            case .rotate:
+                PhotoHandleCursor.rotate.set()
+            }
+        }
         if PhotoSession.shared.tool.isPaint || document.showRulers { needsDisplay = true }
     }
 
     override func mouseExited(with event: NSEvent) {
         document.hover = nil
+        hoveredHandle = nil
         needsDisplay = true
     }
 
@@ -514,6 +671,7 @@ final class PhotoCanvasView: NSView {
         var dy = event.scrollingDeltaY * unit
         if flags.contains(.shift), dx == 0 { dx = dy; dy = 0 }
         document.pan = CGSize(width: document.pan.width + dx, height: document.pan.height + dy)
+        positionTextEditor()
         needsDisplay = true
     }
 
@@ -529,6 +687,143 @@ final class PhotoCanvasView: NSView {
     override func keyUp(with event: NSEvent) {
         if event.keyCode == 49 { spaceHeld = false; return }
         super.keyUp(with: event)
+    }
+
+    // MARK: Corner handles
+
+    private func handleLayout() -> PhotoHandleLayout? {
+        let tool = PhotoSession.shared.tool
+        guard tool == .move || document.handlesPinned, document.dialog == nil, document.pending == nil,
+              document.cropRect == nil, document.textDraft == nil else { return nil }
+        let layer = document.activeLayer
+        guard layer.visible else { return nil }
+        let box = handleDrag?.box ?? layer.box
+        return PhotoHandleLayout(corners: (0..<4).map { viewPoint(box.corner($0)) },
+                                 center: viewPoint(box.center), rotation: CGFloat(box.radians))
+    }
+
+    private func continueHandleDrag(_ point: PhotoPoint, shift: Bool) {
+        guard var drag = handleDrag else { return }
+        let start = drag.start
+        var box = start
+        switch drag.handle {
+        case .resize(let index):
+            let (sx, sy) = PhotoBox.corners[index]
+            let anchor = start.corner((index + 2) % 4)
+            let local = start.local(point)
+            let grabbed = start.local(drag.origin)
+            let dx = (local.x - grabbed.x) * sx, dy = (local.y - grabbed.y) * sy
+            let w = start.width, h = start.height
+            let projected = ((w + dx) * w + (h + dy) * h) / max(1, w * w + h * h)
+            let smallest = max(4 / min(w, h), 8 / Double(scale) / max(w, h))
+            var factor = max(min(smallest, 1), projected)
+            box.width = w * factor
+            box.height = h * factor
+            while !box.fits && factor > 0.01 {
+                factor *= 0.97
+                box.width = w * factor
+                box.height = h * factor
+            }
+            let offset = PhotoBox(center: anchor, width: box.width, height: box.height, rotation: start.rotation)
+            box.center = offset.point(sx * box.width / 2, sy * box.height / 2)
+        case .rotate:
+            let c = start.center
+            let a = atan2(drag.origin.y - c.y, drag.origin.x - c.x)
+            let b = atan2(point.y - c.y, point.x - c.x)
+            var angle = start.rotation + (b - a) * 180 / .pi
+            if shift { angle = (angle / 15).rounded() * 15 }
+            box.rotation = PhotoBox.normalized(angle)
+            guard box.fits else { return }
+        }
+        drag.box = box
+        handleDrag = drag
+        needsDisplay = true
+    }
+
+    // MARK: Text box
+
+    var textEditorDraft: PhotoTextDraft? { document.textDraft }
+
+    private func syncTextEditor() {
+        guard let draft = document.textDraft else {
+            removeTextEditor()
+            needsDisplay = true
+            return
+        }
+        if textEditor?.draftID != draft.id {
+            removeTextEditor()
+            let holder = PhotoTextEditorLayer(frame: viewport)
+            addSubview(holder)
+            let editor = PhotoTextEditor(draft: draft)
+            editor.host = self
+            holder.addSubview(editor)
+            textLayer = holder
+            textEditor = editor
+            positionTextEditor()
+            editor.focus()
+            DispatchQueue.main.async { [weak self, weak editor] in
+                guard let self, let editor, self.textEditor === editor else { return }
+                editor.focus()
+            }
+            return
+        }
+        positionTextEditor()
+    }
+
+    private func removeTextEditor() {
+        textEditor?.close()
+        textEditor = nil
+        textLayer?.removeFromSuperview()
+        textLayer = nil
+    }
+
+    func positionTextEditor() {
+        guard let editor = textEditor, let holder = textLayer, let draft = document.textDraft else { return }
+        if holder.frame != viewport { holder.frame = viewport }
+        let origin = viewPoint(PhotoPoint(draft.x, draft.y))
+        let content = CGRect(x: origin.x - holder.frame.minX, y: origin.y - holder.frame.minY,
+                             width: CGFloat(draft.text.width) * scale, height: CGFloat(draft.text.height) * scale)
+        editor.place(content: content, text: draft.text)
+    }
+
+    func textEditorChanged(_ editor: PhotoTextEditor) {
+        guard editor === textEditor else { return }
+        let string = editor.string
+        document.updateText { $0.text.string = string }
+    }
+
+    func textEditorDragged(_ editor: PhotoTextEditor, handle: PhotoTextHandle, from start: PhotoTextDraft, by delta: CGSize) {
+        guard editor === textEditor else { return }
+        let dx = Double(delta.width / scale), dy = Double(delta.height / scale)
+        document.updateText { draft in
+            if handle == .move {
+                draft.x = (start.x + dx).rounded()
+                draft.y = (start.y + dy).rounded()
+                return
+            }
+            if handle.x != 0 {
+                let width = Int((Double(start.text.width) + dx * Double(handle.x)).rounded())
+                draft.text.width = min(PhotoRaster.maxSide, max(PhotoTextLayout.minimumWidth(draft.text), width))
+                draft.x = handle.x < 0 ? start.x + Double(start.text.width - draft.text.width) : start.x
+            }
+            if handle.y != 0 {
+                let height = Int((Double(start.text.height) + dy * Double(handle.y)).rounded())
+                draft.chosenHeight = min(PhotoRaster.maxSide, max(PhotoTextLayout.neededHeight(draft.text), height))
+                draft.y = handle.y < 0 ? start.y + Double(start.text.height - draft.chosenHeight) : start.y
+            }
+        }
+    }
+
+    func textEditorWantsToFinish(_ editor: PhotoTextEditor) {
+        guard editor === textEditor else { return }
+        document.finishText()
+        window?.makeFirstResponder(self)
+    }
+
+    func textEditorWantsToSave(_ editor: PhotoTextEditor) {
+        guard editor === textEditor else { return }
+        document.finishText()
+        PhotoSession.shared.save(document)
     }
 }
 
@@ -582,6 +877,7 @@ enum PhotoKeyMonitor {
             guard let document = session.current else { return false }
             if document.dialog != nil { document.closeDialog(); return true }
             document.cancelTransient()
+            document.handlesPinned = false
             return true
         }
         guard let document = session.current, document.dialog == nil, !session.showsNewImage else { return false }

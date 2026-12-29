@@ -168,7 +168,7 @@ struct PhotoFontOptions: View {
             Picker("Font", selection: $session.options.fontName) {
                 ForEach(Self.fonts, id: \.self) { Text($0).tag($0) }
             }
-            PhotoSlider(title: "Size", value: $session.options.fontSize, range: 6...400, suffix: " px")
+            PhotoSlider(title: "Size", value: $session.options.fontSize, range: min(6, session.options.fontSize)...max(400, session.options.fontSize), suffix: " px")
         }
     }
 }
@@ -484,7 +484,7 @@ private struct PhotoLayerRow: View {
         .frame(height: 38)
         .background(active ? PhotoTheme.accent.opacity(0.55) : PhotoTheme.panel)
         .contentShape(Rectangle())
-        .onTapGesture { document.selectLayer(layer.id) }
+        .onTapGesture { document.chooseLayer(layer.id) }
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
         .contextMenu { menu }
         .draggable(layer.id.uuidString)
@@ -522,6 +522,12 @@ private struct PhotoLayerRow: View {
 
     @ViewBuilder
     private var menu: some View {
+        if layer.text != nil {
+            Button("Edit Text") {
+                PhotoSession.shared.tool = .text
+                document.beginText(at: layer.center, editing: layer)
+            }
+        }
         Button("Rename") { startRename() }
         Button("Duplicate") { document.selectLayer(layer.id); document.duplicateLayer() }
         Button("Merge Down") { document.selectLayer(layer.id); document.mergeDown() }

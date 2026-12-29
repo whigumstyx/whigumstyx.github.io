@@ -120,6 +120,7 @@ enum PhotoCommands {
     private static var session: PhotoSession { .shared }
 
     static func items(_ menu: String) -> [PhotoMenuItem] {
+        session.current?.finishText()
         switch menu {
         case "File": return file()
         case "Edit": return edit()
@@ -428,7 +429,6 @@ struct PhotoDialogView: View {
         case .scaleLayer: return "Scale Layer"
         case .rotateLayer: return "Rotate Layer"
         case .export: return "Export Image"
-        case .text: return "Add Text"
         case .selectionSize(let grow): return grow ? "Grow Selection" : "Shrink Selection"
         case .featherSelection: return "Feather Selection"
         case .adjustment(let kind): return kind.rawValue
@@ -450,7 +450,6 @@ struct PhotoDialogView: View {
         case .rotateLayer:
             PhotoNumberForm(document: document, title: "Angle", range: -180...180, initial: 0, unit: "°") { document.rotateLayer($0) }
         case .export: PhotoExportForm(document: document)
-        case .text(let point): PhotoTextForm(document: document, point: point)
         case .selectionSize(let grow):
             PhotoNumberForm(document: document, title: "Amount", range: 1...100, initial: 5, unit: "px") {
                 document.growSelection(grow ? Int($0) : -Int($0))
@@ -540,31 +539,6 @@ private struct PhotoExportForm: View {
                 PhotoSession.shared.export(document)
             }
         }
-    }
-}
-
-private struct PhotoTextForm: View {
-    let document: PhotoDocument
-    let point: PhotoPoint
-    @ObservedObject private var session = PhotoSession.shared
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextEditor(text: $text)
-                .font(.system(size: 13))
-                .frame(height: 80)
-                .scrollContentBackground(.hidden)
-                .background(PhotoTheme.well)
-                .focused($focused)
-            PhotoFontOptions()
-            PhotoDialogButtons(confirm: "Add Text", usesReturn: false, onCancel: { document.closeDialog() }) {
-                document.closeDialog()
-                document.addText(text, at: point)
-            }
-        }
-        .onAppear { DispatchQueue.main.async { focused = true } }
     }
 }
 

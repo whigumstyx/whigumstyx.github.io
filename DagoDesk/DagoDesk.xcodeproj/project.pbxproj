@@ -130,6 +130,7 @@
 		7DB7B0000000000000000200 /* PhotoImaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000100 /* PhotoImaging.swift */; };
 		7DB7B0000000000000000201 /* PhotoDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000101 /* PhotoDocument.swift */; };
 		7DB7B0000000000000000202 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000102 /* PhotoCanvas.swift */; };
+		7DB7B0000000000000000206 /* PhotoLayerHandles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000106 /* PhotoLayerHandles.swift */; };
 		7DB7B0000000000000000203 /* PhotoMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000103 /* PhotoMenus.swift */; };
 		7DB7B0000000000000000204 /* PhotoPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7B0000000000000000104 /* PhotoPanels.swift */; };
 		2C2A683A04E04111AF31E6A0 /* MailImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC27 /* MailImportService.swift */; };
@@ -259,6 +260,7 @@
 		7DB7B0000000000000000100 /* PhotoImaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoImaging.swift; sourceTree = "<group>"; };
 		7DB7B0000000000000000101 /* PhotoDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDocument.swift; sourceTree = "<group>"; };
 		7DB7B0000000000000000102 /* PhotoCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCanvas.swift; sourceTree = "<group>"; };
+		7DB7B0000000000000000106 /* PhotoLayerHandles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLayerHandles.swift; sourceTree = "<group>"; };
 		7DB7B0000000000000000103 /* PhotoMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoMenus.swift; sourceTree = "<group>"; };
 		7DB7B0000000000000000104 /* PhotoPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPanels.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC27 /* MailImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailImportService.swift; sourceTree = "<group>"; };
@@ -459,6 +461,7 @@
 				7DB7B0000000000000000100 /* PhotoImaging.swift */,
 				7DB7B0000000000000000101 /* PhotoDocument.swift */,
 				7DB7B0000000000000000102 /* PhotoCanvas.swift */,
+				7DB7B0000000000000000106 /* PhotoLayerHandles.swift */,
 				7DB7B0000000000000000103 /* PhotoMenus.swift */,
 				7DB7B0000000000000000104 /* PhotoPanels.swift */,
 				3A5D73032F33461C9D002AF7 /* MailComposeView.swift */,
@@ -682,6 +685,7 @@
 				7DB7B0000000000000000200 /* PhotoImaging.swift in Sources */,
 				7DB7B0000000000000000201 /* PhotoDocument.swift in Sources */,
 				7DB7B0000000000000000202 /* PhotoCanvas.swift in Sources */,
+				7DB7B0000000000000000206 /* PhotoLayerHandles.swift in Sources */,
 				7DB7B0000000000000000203 /* PhotoMenus.swift in Sources */,
 				7DB7B0000000000000000204 /* PhotoPanels.swift in Sources */,
 				2C2A683A04E04111AF31E6A0 /* MailImportService.swift in Sources */,

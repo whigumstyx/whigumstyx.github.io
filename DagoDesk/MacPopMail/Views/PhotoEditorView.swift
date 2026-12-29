@@ -84,14 +84,25 @@ final class PhotoSession: ObservableObject {
             guard tool != oldValue else { return }
             current?.applyTransientTransform()
             current?.cancelTransient()
+            current?.handlesPinned = false
             status = ""
         }
     }
-    @Published var options = PhotoToolOptions()
-    @Published var foreground = PhotoColor.black
+    @Published var options = PhotoToolOptions() {
+        didSet {
+            let name = options.fontName != oldValue.fontName ? options.fontName : nil
+            let size = options.fontSize != oldValue.fontSize ? options.fontSize : nil
+            if name != nil || size != nil { current?.restyleText(fontName: name, fontSize: size) }
+        }
+    }
+    @Published var foreground = PhotoColor.black {
+        didSet { if foreground != oldValue { current?.restyleText(color: foreground) } }
+    }
     @Published var background = PhotoColor.white
     @Published var status = ""
-    @Published var showsNewImage = false
+    @Published var showsNewImage = false {
+        didSet { if showsNewImage { current?.finishText() } }
+    }
     @Published var showsToolbox = true
     @Published var showsPanels = true
     @Published var exportFormat = PhotoExportFormat.png
@@ -103,6 +114,7 @@ final class PhotoSession: ObservableObject {
     var current: PhotoDocument? { documents.first { $0.id == currentID } }
 
     func add(_ document: PhotoDocument) {
+        current?.finishText()
         current?.closeDialog()
         showsNewImage = false
         documents.append(document)
@@ -272,6 +284,7 @@ final class PhotoSession: ObservableObject {
     }
 
     func close(_ document: PhotoDocument) {
+        document.finishText()
         if document.isDirty {
             let alert = NSAlert()
             alert.messageText = "Save changes to \(document.name)?"
@@ -322,6 +335,7 @@ final class PhotoSession: ObservableObject {
 extension PhotoDocument {
     /// Keeps a rotate or scale that is still being adjusted.
     func applyTransientTransform() {
+        finishText()
         if pending != nil { applyTransient() }
     }
 }

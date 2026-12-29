@@ -85,7 +85,7 @@ enum PhotoTool: String, CaseIterable, Identifiable {
         case .lasso: return "Drag around an area to select it. Shift adds, Option subtracts."
         case .fuzzySelect: return "Click to select a similar color. Shift adds, Option subtracts."
         case .crop: return "Drag a crop box, then press Return."
-        case .move: return "Drag to move the active layer, or use the arrow keys."
+        case .move: return "Drag to move the selected layer. Drag a corner square to resize it or a curved arrow to rotate it."
         case .rotate: return "Drag to rotate the active layer, then press Return."
         case .scale: return "Drag to scale the active layer, then press Return."
         case .flip: return "Click to flip the active layer."
@@ -94,7 +94,7 @@ enum PhotoTool: String, CaseIterable, Identifiable {
         case .pencil, .brush, .eraser: return "Drag to paint. Shift-click draws a straight line."
         case .clone: return "Command-click to choose the source, then drag to paint."
         case .picker: return "Click to pick the foreground color. Option-click picks the background."
-        case .text: return "Click where the text should begin."
+        case .text: return "Click to place a text box or edit existing text. Drag its top strip to move it and its squares to resize it."
         case .zoom: return "Click to zoom in. Option-click to zoom out."
         case .hand: return "Drag to pan, or scroll."
         }
@@ -262,23 +262,6 @@ enum PhotoImageIO {
     static func nsColor(_ color: PhotoColor) -> NSColor {
         NSColor(srgbRed: CGFloat(color.r) / 255, green: CGFloat(color.g) / 255, blue: CGFloat(color.b) / 255, alpha: CGFloat(color.a) / 255)
     }
-
-    static func textRaster(_ text: String, fontName: String, size: Double, color: PhotoColor) -> PhotoRaster? {
-        let font = NSFont(name: fontName, size: CGFloat(size)) ?? NSFont.systemFont(ofSize: CGFloat(size))
-        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: nsColor(color)])
-        let measured = string.boundingRect(with: NSSize(width: 8192, height: 8192), options: [.usesLineFragmentOrigin])
-        let w = Int(ceil(measured.width)) + 4
-        let h = Int(ceil(measured.height)) + 4
-        guard w > 4, h > 4, PhotoRaster.isValidSize(w, h) else { return nil }
-        var raster = PhotoRaster(width: w, height: h)
-        draw(into: &raster) { context in
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-            string.draw(with: NSRect(x: 2, y: 2, width: w - 4, height: h - 4), options: [.usesLineFragmentOrigin])
-            NSGraphicsContext.restoreGraphicsState()
-        }
-        return raster
-    }
 }
 
 // MARK: - Layers and history
@@ -292,6 +275,7 @@ struct PhotoLayer: Identifiable {
     var visible = true
     var opacity = 1.0
     var blend = PhotoBlendMode.normal
+    var shape: PhotoLayerShape?
 
     var frame: PhotoRect { PhotoRect(x: x, y: y, width: raster.width, height: raster.height) }
     var center: PhotoPoint { PhotoPoint(Double(x) + Double(raster.width) / 2, Double(y) + Double(raster.height) / 2) }
@@ -356,6 +340,8 @@ private struct PhotoProject: Codable {
         var opacity: Double
         var blend: PhotoBlendMode
         var png: Data
+        var text: PhotoText?
+        var rotation: Double?
     }
     var version = 1
     var width: Int
@@ -371,7 +357,6 @@ enum PhotoDialog: Equatable {
     case scaleLayer
     case rotateLayer
     case export
-    case text(PhotoPoint)
     case selectionSize(grow: Bool)
     case featherSelection
     case adjustment(PhotoAdjustment)
@@ -418,6 +403,11 @@ final class PhotoDocument: ObservableObject, Identifiable {
     var overlay = PhotoOverlay()
     var hover: PhotoPoint?
     var redraw: (() -> Void)?
+    /// The text box open on the canvas.
+    var textDraft: PhotoTextDraft?
+    var syncTextEditor: (() -> Void)?
+    /// Shows the corner handles after a layer was picked while another tool is active.
+    var handlesPinned = false
     private(set) var selectionOutline: [PhotoEdge] = []
     private var savedEntry: UUID?
 
@@ -486,6 +476,9 @@ final class PhotoDocument: ObservableObject, Identifiable {
 
     func commit(_ title: String) {
         if let selection = state.selection, selection.isEmpty { state.selection = nil }
+        for index in state.layers.indices where state.layers[index].shape != nil && state.layers[index].liveShape == nil {
+            state.layers[index].shape = nil
+        }
         if position < history.count - 1 { history.removeSubrange((position + 1)...) }
         history.append(PhotoHistoryEntry(title: title, state: state))
         position = history.count - 1
@@ -510,6 +503,10 @@ final class PhotoDocument: ObservableObject, Identifiable {
             for (index, layer) in entry.state.layers.enumerated() {
                 if let previous, index < previous.layers.count, previous.layers[index].raster.sharesStorage(with: layer.raster) { continue }
                 bytes += layer.raster.byteCount
+                if let shape = layer.shape, !shape.source.sharesStorage(with: layer.raster) {
+                    let kept = previous?.layers.contains { $0.shape?.source.sharesStorage(with: shape.source) == true } ?? false
+                    if !kept { bytes += shape.source.byteCount }
+                }
             }
             previous = entry.state
         }
@@ -522,10 +519,17 @@ final class PhotoDocument: ObservableObject, Identifiable {
         }
     }
 
-    func undo() { if canUndo { jump(to: position - 1) } }
-    func redo() { if canRedo { jump(to: position + 1) } }
+    func undo() {
+        finishText()
+        if canUndo { jump(to: position - 1) }
+    }
+    func redo() {
+        finishText()
+        if canRedo { jump(to: position + 1) }
+    }
 
     func jump(to index: Int) {
+        finishText()
         guard history.indices.contains(index) else { return }
         if previewBase != nil { closeDialog() }
         cancelTransient()
@@ -577,7 +581,16 @@ final class PhotoDocument: ObservableObject, Identifiable {
 
     // MARK: Layers
 
+    /// Picks a layer from the Layers panel and shows its corner handles.
+    func chooseLayer(_ id: UUID) {
+        finishText()
+        selectLayer(id)
+        handlesPinned = true
+        redraw?()
+    }
+
     func selectLayer(_ id: UUID) {
+        finishText()
         guard id != state.activeID else { return }
         finishTransient()
         state.activeID = id
@@ -600,6 +613,8 @@ final class PhotoDocument: ObservableObject, Identifiable {
             let y = origin?.1 ?? (state.height - raster.height) / 2
             state.addLayer(PhotoLayer(name: name, raster: raster, x: x, y: y))
         }
+        handlesPinned = true
+        redraw?()
     }
 
     func duplicateLayer() {
@@ -832,6 +847,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func copy(merged: Bool = false) {
+        finishText()
         guard let (raster, x, y) = copiedPixels(merged: merged), let png = PhotoImageIO.encode(raster, type: .png) else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -860,7 +876,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
                     state.layers[index].y = 0
                     continue
                 }
-                state.layers[index].raster = layer.raster.cropped(kept.offset(-layer.x, -layer.y))
+                if kept != layer.frame { state.layers[index].raster = layer.raster.cropped(kept.offset(-layer.x, -layer.y)) }
                 state.layers[index].x = kept.x - rect.x
                 state.layers[index].y = kept.y - rect.y
             }
@@ -985,14 +1001,106 @@ final class PhotoDocument: ObservableObject, Identifiable {
         }
     }
 
-    func addText(_ text: String, at point: PhotoPoint) {
+    /// The topmost editable text layer under `point`.
+    func textLayer(at point: PhotoPoint) -> PhotoLayer? {
+        state.layers.last { $0.visible && $0.text != nil && $0.box.contains(point) }
+    }
+
+    /// Opens a new text box at `point`, or the text layer already there.
+    func beginText(at point: PhotoPoint, editing existing: PhotoLayer? = nil) {
+        finishText()
+        finishTransient()
         let session = PhotoSession.shared
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let raster = PhotoImageIO.textRaster(text, fontName: session.options.fontName, size: session.options.fontSize, color: session.foreground) else { return }
-        let title = String(text.prefix(24)).replacingOccurrences(of: "\n", with: " ")
-        edit("Text") { state in
-            state.addLayer(PhotoLayer(name: title, raster: raster, x: point.pixelX, y: point.pixelY))
+        if let layer = existing ?? textLayer(at: point), let text = layer.text {
+            selectLayer(layer.id)
+            let box = layer.box
+            let origin = PhotoPoint(box.center.x - box.width / 2, box.center.y - box.height / 2)
+            session.options.fontName = text.fontName
+            session.options.fontSize = text.fontSize
+            session.foreground = text.color
+            textDraft = PhotoTextDraft(layerID: layer.id, text: text, x: origin.x, y: origin.y, rotation: box.rotation,
+                                       chosenHeight: text.height, original: text, originalOrigin: origin)
+        } else {
+            var text = PhotoText(string: "", fontName: session.options.fontName, fontSize: session.options.fontSize,
+                                 color: session.foreground, width: 1, height: 1)
+            let left = min(max(0, point.pixelX), max(0, state.width - PhotoTextLayout.minimumWidth(text)))
+            let wanted = Int(text.fontSize * 10)
+            text.width = max(PhotoTextLayout.minimumWidth(text), min(wanted, state.width - left, PhotoRaster.maxSide))
+            text.height = PhotoTextLayout.lineHeight(text)
+            let top = min(max(0, point.pixelY), max(0, state.height - text.height))
+            textDraft = PhotoTextDraft(layerID: nil, text: text, x: Double(left), y: Double(top), rotation: 0, chosenHeight: 0)
         }
+        handlesPinned = false
+        syncTextEditor?()
+        redraw?()
+    }
+
+    func updateText(_ change: (inout PhotoTextDraft) -> Void) {
+        guard var draft = textDraft else { return }
+        change(&draft)
+        draft.fitHeight()
+        textDraft = draft
+        syncTextEditor?()
+    }
+
+    func restyleText(fontName: String? = nil, fontSize: Double? = nil, color: PhotoColor? = nil) {
+        guard textDraft != nil else { return }
+        updateText { draft in
+            if let fontName { draft.text.fontName = fontName }
+            if let fontSize { draft.text.fontSize = fontSize }
+            if let color { draft.text.color = color }
+            draft.text.width = max(draft.text.width, PhotoTextLayout.minimumWidth(draft.text))
+        }
+    }
+
+    /// Puts the open text box into its layer.
+    func finishText() {
+        guard let draft = textDraft else { return }
+        textDraft = nil
+        syncTextEditor?()
+        defer { redraw?() }
+        let text = draft.text
+        let center = PhotoPoint(draft.x + Double(text.width) / 2, draft.y + Double(text.height) / 2)
+        if let id = draft.layerID {
+            guard let index = state.layers.firstIndex(where: { $0.id == id }) else { return }
+            if text.isEmpty {
+                guard state.layers.count > 1 else { return }
+                state.layers.remove(at: index)
+                state.activeID = state.layers[max(0, index - 1)].id
+                commit("Delete Text")
+                return
+            }
+            if text == draft.original, let origin = draft.originalOrigin,
+               abs(origin.x - draft.x) < 0.5, abs(origin.y - draft.y) < 0.5 { return }
+            var layer = state.layers[index]
+            if layer.name == draft.original?.layerName { layer.name = text.layerName }
+            guard layer.placeText(text, center: center, rotation: draft.rotation) else {
+                PhotoSession.shared.status = "That text box is too large."
+                return
+            }
+            state.layers[index] = layer
+            commit(text == draft.original ? "Move Text" : "Edit Text")
+            return
+        }
+        guard !text.isEmpty else { return }
+        var layer = PhotoLayer(name: text.layerName, raster: PhotoRaster(width: 1, height: 1))
+        guard layer.placeText(text, center: center, rotation: draft.rotation) else {
+            PhotoSession.shared.status = "That text box is too large."
+            return
+        }
+        state.addLayer(layer)
+        commit("Text")
+    }
+
+    /// Resizes or turns the active layer from its corner handles.
+    func reshapeActiveLayer(to box: PhotoBox, title: String) {
+        var layer = state.active
+        guard layer.reshape(to: box) else {
+            PhotoSession.shared.status = "That size is too large."
+            return
+        }
+        let next = layer
+        edit(title) { state in state.layers[state.activeIndex] = next }
     }
 
     // MARK: Color and filters
@@ -1099,6 +1207,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func finishTransient() {
+        finishText()
         endOpacity()
         if pending != nil { applyTransient() }
         if cropRect != nil { cropRect = nil }
@@ -1124,7 +1233,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
         }
         switch tool {
         case .text:
-            present(.text(point))
+            beginText(at: point)
             return
         case .flip:
             flipLayer(horizontal: !options.flipVertical)
@@ -1163,9 +1272,13 @@ final class PhotoDocument: ObservableObject, Identifiable {
             return
         }
 
-        if tool == .move && options.movePickedLayer {
-            if let hit = state.layers.last(where: { $0.visible && ($0.raster.color(x: point.pixelX - $0.x, y: point.pixelY - $0.y)?.a ?? 0) > 0 }) {
+        if tool == .move, let hit = layer(at: point), hit.id != state.activeID {
+            let above = (state.layers.firstIndex { $0.id == hit.id } ?? 0) > state.activeIndex
+            let outside = !state.active.box.contains(point)
+            let separate = hit.liveShape != nil || hit.frame != state.bounds
+            if options.movePickedLayer || outside || (above && separate) {
                 state.activeID = hit.id
+                selectLayerAfterPick()
             }
         }
         if tool.isPaint || tool == .gradient { state.coverCanvasWithActiveLayer() }
@@ -1196,6 +1309,15 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     private var transformStart: PhotoPendingTransform?
+
+    /// The topmost layer that shows something at `point`. Text counts across its whole box.
+    func layer(at point: PhotoPoint) -> PhotoLayer? {
+        state.layers.last { layer in
+            guard layer.visible, layer.opacity > 0 else { return false }
+            if layer.text != nil { return layer.box.contains(point) }
+            return (layer.raster.color(x: point.pixelX - layer.x, y: point.pixelY - layer.y)?.a ?? 0) > 0
+        }
+    }
 
     private func activeOnCanvas() -> PhotoRaster {
         let layer = state.active
@@ -1441,17 +1563,20 @@ final class PhotoDocument: ObservableObject, Identifiable {
     // MARK: Files
 
     func flattenedImage() -> PhotoRaster {
+        finishText()
         if gesture == nil, pending != nil { applyTransient() }
         endOpacity()
         return (previewBase ?? state).composited
     }
 
     func projectData() -> Data? {
+        finishText()
         var layers: [PhotoProject.Layer] = []
         for layer in state.layers {
             guard let png = PhotoImageIO.encode(layer.raster, type: .png) else { return nil }
             layers.append(.init(name: layer.name, x: layer.x, y: layer.y, visible: layer.visible,
-                                opacity: layer.opacity, blend: layer.blend, png: png))
+                                opacity: layer.opacity, blend: layer.blend, png: png,
+                                text: layer.text, rotation: layer.text == nil ? nil : layer.box.rotation))
         }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -1464,8 +1589,15 @@ final class PhotoDocument: ObservableObject, Identifiable {
         var layers: [PhotoLayer] = []
         for saved in project.layers {
             guard let raster = PhotoImageIO.decode(saved.png, maxSide: PhotoRaster.maxSide) else { return nil }
-            layers.append(PhotoLayer(name: saved.name, raster: raster, x: saved.x, y: saved.y, visible: saved.visible,
-                                     opacity: PhotoMath.clamp(saved.opacity, 0, 1), blend: saved.blend))
+            var layer = PhotoLayer(name: saved.name, raster: raster, x: saved.x, y: saved.y, visible: saved.visible,
+                                   opacity: PhotoMath.clamp(saved.opacity, 0, 1), blend: saved.blend)
+            if let text = saved.text, text.fontSize.isFinite, text.fontSize > 0, text.fontSize <= 8192,
+               let source = PhotoTextLayout.raster(text) {
+                let rotation = saved.rotation.flatMap { $0.isFinite ? PhotoBox.normalized($0) : nil } ?? 0
+                layer.shape = PhotoLayerShape(source: source, width: Double(text.width), height: Double(text.height),
+                                              rotation: rotation, text: text, rendered: raster)
+            }
+            layers.append(layer)
         }
         let active = layers[min(max(project.active, 0), layers.count - 1)].id
         return PhotoState(width: project.width, height: project.height, layers: layers, activeID: active, selection: nil)
