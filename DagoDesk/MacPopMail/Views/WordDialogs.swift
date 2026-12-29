@@ -34,6 +34,8 @@ struct WordDialogHost: View {
             WordSymbolDialog(session: session)
         case .table:
             WordTableDialog(session: session)
+        case .outline:
+            WordOutlineDialog(session: session)
         case .manageChanges:
             WordChangesDialog(session: session, extras: session.extras)
         }

@@ -483,7 +483,7 @@ private struct SheetHeaderFooterDialog: View {
     }
 
     var body: some View {
-        SheetDialogFrame(title: "Headers and Footers", width: 500, onConfirm: { session.setBands(bands) }) {
+        SheetDialogFrame(title: "Headers and Footers", width: 500, onConfirm: { session.setBands(bands); session.showsPageLayout = true }) {
             Picker("", selection: $showingFooter) {
                 Text("Header").tag(false)
                 Text("Footer").tag(true)

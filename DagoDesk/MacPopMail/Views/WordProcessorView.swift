@@ -28,10 +28,10 @@ struct WordProcessorView: View {
             WordDrawBarSlot(session: session, extras: session.extras)
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             ZStack {
-                Color(white: 0.90)
+                Color(white: 0.88)
                 HStack(spacing: 0) {
                     ZStack {
-                        Color.white
+                        Color(white: 0.88)
                         WordTextView(session: session, isActive: isWorkspaceVisible)
                         PlacedImageBoard(
                             images: $session.placedImages,
@@ -168,7 +168,7 @@ struct WordProcessorView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
-        .customizableButtonBar("word.file", title: "Word File Buttons", entries: Self.fileBarEntries)
+        .customizableButtonBar("word.file", title: "DagoDocs File Buttons", entries: Self.fileBarEntries)
         .background {
             Group {
                 Button("New") { OfficeDocumentStore.shared.addWord() }
@@ -193,7 +193,8 @@ struct WordProcessorView: View {
         case "export":
             Menu("Export") {
                 Button("Export to PDF") { session.saveAsPDF() }
-                Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
+                Button("Export to DagoDigits") { session.exportToSpreadsheet() }
+                Button("Export to EPUB") { session.saveAs(format: "epub") }
             }
             .menuStyle(.button)
             .buttonStyle(EmulatorBarButtonStyle())
@@ -203,9 +204,10 @@ struct WordProcessorView: View {
 
     private var formatBar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            standardToolRow
-            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             formatToolRow
+            OfficeCollapsibleToolbar(storageKey: "dagodesk.word.commandToolbarExpanded") {
+                standardToolRow
+            }
         }
         .background(appearance.themeTemplate.chromeBackground)
     }
@@ -236,8 +238,8 @@ struct WordProcessorView: View {
         case "spellAsYouType": toolButton("checkmark.circle", "Spell check as you type", active: session.spellChecking) { session.toggleSpellChecking() }
         case "table": tableInsertButton
         case "image": toolButton("photo", "Insert image") { session.insertImage() }
-        case "note": toolButton("note.text", "Note", active: showNoteComposer) { beginWordNote(nil) }
-        case "exportSheet": toolButton("square.and.arrow.up", "Export to Spreadsheet") { session.exportToSpreadsheet() }
+        case "note": toolButton("note.text", "Note", active: showNoteComposer) { if showNoteComposer { closeWordNote() } else { beginWordNote(nil) } }
+        case "exportSheet": toolButton("square.and.arrow.up", "Export to DagoDigits") { session.exportToSpreadsheet() }
         default: WordExtraToolButton(id: id, session: session)
         }
     }
@@ -261,13 +263,14 @@ struct WordProcessorView: View {
         ButtonBarEntry(id: "justify", title: "Justify", group: 2),
         ButtonBarEntry(id: "bullets", title: "Bulleted list", group: 3),
         ButtonBarEntry(id: "numbers", title: "Numbered list", group: 3),
+        ButtonBarEntry(id: "outline", title: "Multilevel list", group: 3),
         ButtonBarEntry(id: "outdent", title: "Decrease indent", group: 3),
         ButtonBarEntry(id: "indent", title: "Increase indent", group: 3),
         ButtonBarEntry(id: "lineSpacing", title: "Line spacing", group: 3)
     ]
 
     private var formatToolRow: some View {
-        WordToolRow(bar: "word.format", title: "Word Format Buttons", entries: Self.formatBarEntries, spacing: 4) { id in
+        WordToolRow(bar: "word.format", title: "DagoDocs Format Buttons", entries: Self.formatBarEntries, spacing: 4) { id in
             wordFormatButton(id)
         }
     }
@@ -308,12 +311,8 @@ struct WordProcessorView: View {
             .controlSize(.large)
             .onChange(of: session.fontSize) { _, size in if isWorkspaceVisible { session.applyFontSize(size) } }
             .help("Font size")
-        case "bold": toolButton("bold", "Bold") { session.toggleTrait(.boldFontMask) }
-        case "italic": toolButton("italic", "Italic") { session.toggleTrait(.italicFontMask) }
-        case "underline": toolButton("underline", "Underline") { session.toggleUnderline() }
-        case "strike": toolButton("strikethrough", "Strikethrough") { session.toggleStrike() }
-        case "superscript": toolButton("textformat.superscript", "Superscript") { session.toggleSuperscript() }
-        case "subscript": toolButton("textformat.subscript", "Subscript") { session.toggleSubscript() }
+        case "bold", "italic", "underline", "strike", "superscript", "subscript":
+            WordFormatToggle(id: id, session: session)
         case "clearFormat": toolButton("eraser", "Clear formatting") { session.clearFormatting() }
         case "textColor":
             colorMenu(
@@ -341,12 +340,8 @@ struct WordProcessorView: View {
                     session.applyHighlight(.clear)
                 }
             }
-        case "alignLeft": toolButton("text.alignleft", "Align left") { session.align(.left) }
-        case "alignCenter": toolButton("text.aligncenter", "Align center") { session.align(.center) }
-        case "alignRight": toolButton("text.alignright", "Align right") { session.align(.right) }
-        case "justify": toolButton("text.justify", "Justify") { session.align(.justified) }
-        case "bullets": toolButton("list.bullet", "Bulleted list") { session.toggleList(ordered: false) }
-        case "numbers": toolButton("list.number", "Numbered list") { session.toggleList(ordered: true) }
+        case "alignLeft", "alignCenter", "alignRight", "justify", "bullets", "numbers", "outline":
+            WordFormatToggle(id: id, session: session)
         case "outdent": toolButton("decrease.indent", "Decrease indent") { session.changeIndent(-18) }
         case "indent": toolButton("increase.indent", "Increase indent") { session.changeIndent(18) }
         case "lineSpacing":
@@ -388,7 +383,7 @@ struct WordProcessorView: View {
             }
             .frame(width: 42, height: 30)
         }
-        .buttonStyle(OfficeToolbarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle(active: showTablePicker))
         .help("Insert table")
         .accessibilityLabel("Insert table")
         .popover(isPresented: $showTablePicker, arrowEdge: .bottom) {
@@ -465,9 +460,8 @@ struct WordProcessorView: View {
             Image(systemName: image)
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 32, height: 30)
-                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(OfficeToolbarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle(active: active))
         .help(help)
         .accessibilityLabel(help)
     }
@@ -534,6 +528,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     @Published var spellChecking = true
     @Published var revision = 0
     @Published var notes: [WordDocumentNote] = []
+    @Published var formatState = WordFormatState()
 
     static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
 
@@ -552,6 +547,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
 
     func stashText() {
         guard let textView else { return }
+        finishBandEdit()
         commitDrawingEdit()
         extras.preview = nil
         extras.placing = nil
@@ -563,6 +559,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     /// Keeps the document text when its editor leaves the window.
     func detach(_ view: NSTextView) {
         guard textView === view else { return }
+        extras.pageChrome?.endEditing(refocus: false)
         pendingText = NSAttributedString(attributedString: view.attributedString())
         textView = nil
     }
@@ -575,10 +572,10 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         guard isDirty else { return false }
         guard fileURL == nil else { return true }
         let length = textView?.textStorage?.length ?? pendingText?.length ?? 0
-        return length > 0 || !placedImages.isEmpty || !notes.isEmpty || !extras.drawings.isEmpty
+        return length > 0 || !placedImages.isEmpty || !notes.isEmpty || !extras.drawings.isEmpty || !extras.bands.isEmpty
     }
 
-    func prepareForClose() {}
+    func prepareForClose() { finishBandEdit() }
 
     func discardUnsavedChanges() {
         isDirty = false
@@ -716,14 +713,21 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         let accessed = url.startAccessingSecurityScopedResource()
         do {
             let embedded = WordExtrasStore.embeddedRecord(at: url)
+            let record = embedded?.record ?? WordExtrasStore.load(for: url)
             let attributed: NSAttributedString
             if let embedded {
-                attributed = try NSAttributedString(data: embedded.data, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
+                attributed = try NSAttributedString(data: WordExport.removingBands(fromRTF: embedded.data), options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
+            } else if let rich = record?.richText, let text = NSAttributedString(rtf: rich, documentAttributes: nil) {
+                attributed = text
+            } else if record?.bands != nil, url.pathExtension.lowercased() == "rtfd", let package = try? FileWrapper(url: url),
+                      let inner = package.fileWrappers?["TXT.rtf"], let rtf = inner.regularFileContents {
+                package.removeFileWrapper(inner)
+                package.addRegularFile(withContents: WordExport.removingBands(fromRTF: rtf), preferredFilename: "TXT.rtf")
+                attributed = NSAttributedString(rtfdFileWrapper: package, documentAttributes: nil) ?? NSAttributedString()
             } else {
                 attributed = try Self.readDocument(url)
             }
             let extracted = Self.extractImages(from: attributed)
-            let record = embedded?.record ?? WordExtrasStore.load(for: url)
             let saved = record?.images ?? []
             var body = extracted.text
             let type = Self.documentType(for: url)
@@ -739,6 +743,13 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             }
             applying = true
             let restored = restoreExtras(record, into: body)
+            if record == nil { extras.bands = WordExport.readBands(at: url) }
+            if !extras.bands.isEmpty {
+                DispatchQueue.main.async { [weak self] in
+                    _ = self?.makePagination()
+                    self?.textView?.needsDisplay = true
+                }
+            }
             if let textView {
                 textView.undoManager?.removeAllActions()
                 textView.textStorage?.setAttributedString(restored)
@@ -779,24 +790,41 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         adopt(url)
     }
 
-    func saveAs() {
-        let panel = NSSavePanel()
-        let types = OfficeFileKind.wordSaveTypes
-        panel.allowedContentTypes = types
-        panel.allowsOtherFileTypes = false
-        panel.canSelectHiddenExtension = true
-        panel.isExtensionHidden = false
-        let suggested = saveName()
-        panel.nameFieldStringValue = suggested
-        if let current = OfficeFileKind.saveType(for: URL(fileURLWithPath: suggested), in: types) {
-            panel.allowedContentTypes = [current] + types.filter { $0 != current }
+    func saveAs(format: String? = nil) {
+        finishBandEdit()
+        var suggested = saveName()
+        if let format {
+            suggested = (suggested as NSString).deletingPathExtension + "." + format
         }
-        panel.message = "Choose a file type and a place to save"
-        panel.canCreateDirectories = true
-        OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let (url, chosen) = OfficeSaveAsPanel.run(suggestedName: suggested, formats: OfficeSaveFormat.word, fallback: "rtf") else { return }
+        if chosen.isExport {
+            exportCopy(to: url, format: chosen.ext)
+            return
+        }
         guard write(to: url) else { return }
         adopt(url)
+    }
+
+    private func exportCopy(to url: URL, format: String) {
+        commitDrawingEdit()
+        let data: Data?
+        if format == "pdf" {
+            data = pdfDocumentData()
+        } else {
+            updateFields(silent: true)
+            data = WordExport.epub(documentText, title: documentTitle, author: Self.author, images: placedImages)
+        }
+        let started = url.startAccessingSecurityScopedResource()
+        defer { if started { url.stopAccessingSecurityScopedResource() } }
+        guard let data, !data.isEmpty, (try? data.write(to: url, options: .atomic)) != nil else {
+            setStatus("Could not save \(url.lastPathComponent).", error: true)
+            return
+        }
+        setStatus("Saved a copy as \(url.lastPathComponent).", error: false)
+        if format == "pdf" {
+            PDFTabStore.shared.open(url: url)
+            NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
+        }
     }
 
     private func saveName() -> String {
@@ -838,7 +866,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         OfficeExport.saveAndOpen(
             suggestedName: suggested,
             contentType: .commaSeparatedText,
-            message: "Export this document to a spreadsheet"
+            message: "Export this document to DagoDigits"
         ) { url in
             let csv = OfficeExport.csv(from: OfficeExport.rows(fromText: text))
             do {
@@ -853,6 +881,10 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func undo() {
+        if let band = extras.pageChrome?.editor {
+            if band.undoManager?.canUndo == true { band.undoManager?.undo(); extras.pageChrome?.store(); refreshFormatState() }
+            return
+        }
         commitDrawingEdit()
         guard let manager = textView?.undoManager, manager.canUndo else { return }
         manager.undo()
@@ -861,6 +893,10 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func redo() {
+        if let band = extras.pageChrome?.editor {
+            if band.undoManager?.canRedo == true { band.undoManager?.redo(); extras.pageChrome?.store(); refreshFormatState() }
+            return
+        }
         commitDrawingEdit()
         guard let manager = textView?.undoManager, manager.canRedo else { return }
         manager.redo()
@@ -888,7 +924,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             deleteSelectedDrawing()
             return
         }
-        textView?.cut(nil)
+        formatView?.cut(nil)
     }
 
     func copy() {
@@ -898,7 +934,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             extras.clipboardChangeCount = NSPasteboard.general.changeCount
             return
         }
-        textView?.copy(nil)
+        formatView?.copy(nil)
     }
 
     func paste() {
@@ -910,7 +946,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             addDrawing(drawing)
             return
         }
-        textView?.paste(nil)
+        formatView?.paste(nil)
     }
 
     func printDocument() {
@@ -919,6 +955,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
 
     func showFind() {
         guard let textView else { return }
+        finishBandEdit()
         textView.window?.makeFirstResponder(textView)
         let item = NSMenuItem()
         item.tag = NSTextFinder.Action.showReplaceInterface.rawValue
@@ -946,7 +983,8 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func clearFormatting() {
-        guard let textView else { return }
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
         let range = formattingRange(in: textView)
         let font = NSFont.systemFont(ofSize: 14)
         if range.length == 0 {
@@ -972,12 +1010,14 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
 
     func noteSelectionChange() {
         sanitizeTypingAttributes()
+        refreshFormatState()
         guard NSEvent.pressedMouseButtons == 0 else { return }
         applyCloneIfReady()
     }
 
     func applyHighlight(_ color: NSColor) {
-        guard let textView else { return }
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
         textView.window?.makeFirstResponder(textView)
         let range = textView.selectedRange()
         if color == .clear {
@@ -1000,6 +1040,10 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func changeIndent(_ delta: CGFloat) {
+        if formatView === textView, changeListLevel(delta > 0 ? 1 : -1) {
+            refreshFormatState()
+            return
+        }
         updateParagraph { style in
             style.headIndent = max(0, style.headIndent + delta)
             style.firstLineHeadIndent = max(0, style.firstLineHeadIndent + delta)
@@ -1034,7 +1078,8 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func placeImage(at url: URL) {
-        let origin = CGPoint(x: 36 + CGFloat(placedImages.count * 16), y: 36 + CGFloat(placedImages.count * 16))
+        let inset = textView?.textContainerInset ?? NSSize(width: 18, height: 16)
+        let origin = CGPoint(x: inset.width + 18 + CGFloat(placedImages.count * 16), y: inset.height + 20 + CGFloat(placedImages.count * 16))
         guard let item = PlacedImageItem.load(url: url, at: origin) else { return }
         placedImages.append(item)
         selectedImageID = item.id
@@ -1149,7 +1194,8 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func applyFont(_ name: String) {
-        guard let textView else { return }
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
         let size = currentFont()?.pointSize ?? fontSize
         let font: NSFont
         if name == "System" {
@@ -1163,14 +1209,16 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func applyFontSize(_ size: CGFloat) {
-        guard let textView else { return }
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
         let current = currentFont() ?? NSFont.systemFont(ofSize: size)
         let resized = NSFont(descriptor: current.fontDescriptor, size: size) ?? NSFont.systemFont(ofSize: size)
         applyFont(resized, in: textView)
     }
 
     func toggleTrait(_ trait: NSFontTraitMask) {
-        guard let textView else { return }
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
         let range = textView.selectedRange()
         let font = currentFont() ?? NSFont.systemFont(ofSize: fontSize)
         let manager = NSFontManager.shared
@@ -1189,37 +1237,18 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func align(_ alignment: NSTextAlignment) {
-        guard let textView else { return }
-        textView.alignLeft(nil)
-        switch alignment {
-        case .center: textView.alignCenter(nil)
-        case .right: textView.alignRight(nil)
-        case .justified: textView.alignJustified(nil)
-        default: textView.alignLeft(nil)
-        }
-        isDirty = true
+        updateParagraph { $0.alignment = alignment }
     }
 
     func toggleList(ordered: Bool) {
-        guard let textView else { return }
-        let marker = ordered ? "1.\t" : "•\t"
-        let range = textView.selectedRange()
-        let ns = textView.string as NSString
-        let lineRange = ns.lineRange(for: range)
-        let line = ns.substring(with: lineRange)
-        if line.hasPrefix(marker) || line.hasPrefix("• ") || line.hasPrefix("•\t") {
-            let stripped = line
-                .replacingOccurrences(of: "•\t", with: "")
-                .replacingOccurrences(of: "• ", with: "")
-            textView.insertText(stripped, replacementRange: lineRange)
-        } else {
-            textView.insertText(marker + line, replacementRange: lineRange)
-        }
-        isDirty = true
+        finishBandEdit()
+        toggleManagedList(ordered: ordered)
+        refreshFormatState()
     }
 
     func applyTextColor(_ color: NSColor) {
-        guard let textView else { return }
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
         textView.window?.makeFirstResponder(textView)
         let range = textView.selectedRange()
         if range.length == 0 {
@@ -1231,7 +1260,8 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     private func toggleAttribute(_ key: NSAttributedString.Key, onValue: Int) {
-        guard let textView else { return }
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
         let range = textView.selectedRange()
         guard range.length > 0 else {
             let current = textView.typingAttributes[key] as? Int ?? 0
@@ -1248,7 +1278,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         let target = range ?? textView.selectedRange()
         if target.length == 0 {
             textView.typingAttributes[.font] = font
-            textView.font = font
+            if (textView.textStorage?.length ?? 0) == 0 { textView.font = font }
         } else {
             textView.textStorage?.addAttribute(.font, value: font, range: target)
         }
@@ -1256,7 +1286,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     private func currentFont() -> NSFont? {
-        guard let textView else { return nil }
+        guard let textView = formatView else { return nil }
         let range = textView.selectedRange()
         if range.length > 0 {
             return textView.textStorage?.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
@@ -1276,7 +1306,8 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     }
 
     private func toggleScript(_ direction: Int) {
-        guard let textView else { return }
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
         let range = textView.selectedRange()
         let current: Int
         if range.length > 0 {
@@ -1296,9 +1327,15 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         isDirty = true
     }
 
+    private func formatChanged(_ view: NSTextView) {
+        if view !== textView { extras.pageChrome?.store() }
+        refreshFormatState()
+    }
+
     private func updateParagraph(_ change: (NSMutableParagraphStyle) -> Void) {
-        guard let textView else { return }
-        let range = formattingRange(in: textView)
+        guard let textView = formatView else { return }
+        defer { formatChanged(textView) }
+        let range = (textView.string as NSString).paragraphRange(for: textView.selectedRange())
         let existing = (range.length > 0
             ? textView.textStorage?.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
             : textView.typingAttributes[.paragraphStyle]) as? NSParagraphStyle
@@ -1306,19 +1343,29 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         change(style)
         if range.length == 0 {
             textView.typingAttributes[.paragraphStyle] = style
-        } else {
-            textView.textStorage?.addAttribute(.paragraphStyle, value: style, range: range)
+        } else if let storage = textView.textStorage {
+            let ns = storage.string as NSString
+            for paragraph in WordListLayout.paragraphs(in: range, of: ns) where paragraph.length > 0 {
+                let own = (storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
+                    ?? NSMutableParagraphStyle()
+                change(own)
+                storage.addAttribute(.paragraphStyle, value: own.copy(), range: paragraph)
+            }
+            if textView.selectedRange().length == 0 { textView.typingAttributes[.paragraphStyle] = style }
         }
         isDirty = true
     }
 
     @discardableResult
     private func write(to url: URL) -> Bool {
+        finishBandEdit()
         commitDrawingEdit()
         updateFields(silent: true)
-        let extrasData = extrasRecord()
+        var extrasData = extrasRecord()
         let storage = NSMutableAttributedString(attributedString: textView?.textStorage ?? pendingText ?? NSAttributedString(string: ""))
         let type = Self.documentType(for: url)
+        let ext = url.pathExtension.lowercased()
+        let bands = exportBands()
         // Other formats drop attachments, so the extras record carries pictures for them.
         for item in placedImages where type == .rtfd || type == .webArchive {
             guard let rendered = item.renderedImage() else { continue }
@@ -1329,12 +1376,27 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             storage.append(NSAttributedString(attachment: attachment))
         }
         do {
-            var data = try storage.data(
-                from: NSRange(location: 0, length: storage.length),
-                documentAttributes: [.documentType: type]
-            )
+            let full = NSRange(location: 0, length: storage.length)
+            var data: Data
+            if ext == "md" || ext == "markdown" || type == .html {
+                data = type == .html
+                    ? WordExport.html(storage, title: documentTitle, bands: bands, images: placedImages)
+                    : Data(WordExport.markdown(storage).utf8)
+                if !extrasData.isEmpty || Self.hasFormatting(storage) {
+                    extrasData.richText = try storage.data(from: full, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+                }
+            } else {
+                var attributes: [NSAttributedString.DocumentAttributeKey: Any] = [.documentType: type]
+                if type == .plain { attributes[.characterEncoding] = String.Encoding.utf8.rawValue }
+                data = try storage.data(from: full, documentAttributes: attributes)
+            }
+            if type == .officeOpenXML { data = WordExport.addingBands(bands, toDocx: data) }
+            if type == .openDocument { data = WordExport.addingBands(bands, toODT: data) }
             let record = type == .rtf ? WordExtrasStore.trimmedForRTF(extrasData) : extrasData
-            if type == .rtf { data = WordExtrasStore.embed(record, inRTF: data) }
+            if type == .rtf {
+                data = WordExport.addingBands(bands, toRTF: data)
+                data = WordExtrasStore.embed(record, inRTF: data)
+            }
             let started = accessedURL?.standardizedFileURL == url.standardizedFileURL
                 ? false
                 : url.startAccessingSecurityScopedResource()
@@ -1343,6 +1405,10 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
                 // RTFD is a folder package on disk.
                 if let existing = try? url.resourceValues(forKeys: [.isRegularFileKey]), existing.isRegularFile == true {
                     try FileManager.default.removeItem(at: url)
+                }
+                if !bands.isEmpty, let inner = package.fileWrappers?["TXT.rtf"], let rtf = inner.regularFileContents {
+                    package.removeFileWrapper(inner)
+                    package.addRegularFile(withContents: WordExport.addingBands(bands, toRTF: rtf), preferredFilename: "TXT.rtf")
                 }
                 try package.write(to: url, options: .atomic, originalContentsURL: nil)
                 fingerprint = (try? Data(contentsOf: url.appendingPathComponent("TXT.rtf"))) ?? data
@@ -1359,6 +1425,46 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             setStatus("Could not save \(url.lastPathComponent).", error: true)
             return false
         }
+    }
+
+    private static func hasFormatting(_ text: NSAttributedString) -> Bool {
+        guard text.length > 0 else { return false }
+        var runs = 0
+        var styled = false
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, _, stop in
+            runs += 1
+            let font = attributes[.font] as? NSFont
+            let traits = font?.fontDescriptor.symbolicTraits ?? []
+            let paragraph = attributes[.paragraphStyle] as? NSParagraphStyle
+            if runs > 1 || traits.contains(.bold) || traits.contains(.italic) || attributes[.underlineStyle] != nil
+                || attributes[.strikethroughStyle] != nil || attributes[.backgroundColor] != nil || attributes[.link] != nil
+                || (paragraph?.alignment ?? .natural) != .natural && paragraph?.alignment != .left
+                || (paragraph?.headIndent ?? 0) > 0 || !(paragraph?.textBlocks.isEmpty ?? true) {
+                styled = true
+                stop.pointee = true
+            }
+        }
+        return styled
+    }
+
+    /// Header and footer for other apps, with every field but the page numbers filled in.
+    private func exportBands() -> WordPageBands {
+        func fill(_ data: Data?) -> Data? {
+            guard let data else { return nil }
+            let text = NSMutableAttributedString(attributedString: WordPageBands.decode(data))
+            let values = [("{date}", DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .none)),
+                          ("{title}", documentTitle), ("{file}", fileName)]
+            for (token, value) in values {
+                while true {
+                    let found = (text.string as NSString).range(of: token)
+                    guard found.location != NSNotFound else { break }
+                    text.replaceCharacters(in: found, with: value)
+                    if value.contains(token) { break }
+                }
+            }
+            return WordPageBands.encode(text)
+        }
+        return WordPageBands(header: fill(extras.bands.header), footer: fill(extras.bands.footer))
     }
 
     private static func documentType(for url: URL) -> NSAttributedString.DocumentType {
@@ -1378,6 +1484,10 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     /// Tries the matching document type, then the other word-processor types, then plain text.
     private static func readDocument(_ url: URL) throws -> NSAttributedString {
         let preferred = documentType(for: url)
+        let ext = url.pathExtension.lowercased()
+        if ext == "md" || ext == "markdown", let markdown = readPlainText(url) {
+            return WordExport.readMarkdown(markdown)
+        }
         if preferred == .rtfd,
            let flat = try? Data(contentsOf: url, options: [.mappedIfSafe]), flat.starts(with: Data("rtfd".utf8)),
            let text = try? NSAttributedString(data: flat, options: [.documentType: NSAttributedString.DocumentType.rtfd], documentAttributes: nil) {
@@ -1450,9 +1560,16 @@ enum TextViewUndoCleanup {
 private final class WordBodyTextView: NSTextView {
     weak var wordSession: WordProcessorSession?
     let canvas = WordDrawingCanvas()
+    let chrome = WordPageChrome()
 
     override func mouseDown(with event: NSEvent) {
         guard let session = wordSession else { super.mouseDown(with: event); return }
+        let clicked = convert(event.locationInWindow, from: nil)
+        if event.clickCount == 2, let footer = chrome.area(at: clicked) {
+            chrome.beginEditing(footer: footer)
+            return
+        }
+        chrome.endEditing(refocus: false)
         session.selectedImageID = nil
         session.deselectDrawing()
         if event.modifierFlags.contains(.command), let storage = textStorage, storage.length > 0,
@@ -1496,8 +1613,25 @@ private final class WordBodyTextView: NSTextView {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
         super.setFrameSize(newSize)
         canvas.frame = NSRect(origin: .zero, size: newSize)
+        chrome.layout()
+        if changed { needsDisplay = true }
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        chrome.draw(in: rect)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        chrome.updateHover(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        chrome.updateHover(nil)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1601,7 +1735,7 @@ private struct WordTextView: NSViewRepresentable {
         scroll.hasHorizontalScroller = false
         scroll.borderType = .noBorder
         scroll.drawsBackground = true
-        scroll.backgroundColor = .white
+        scroll.backgroundColor = NSColor(white: 0.88, alpha: 1)
         let storage = NSTextStorage()
         let layout = WordLayoutManager()
         storage.addLayoutManager(layout)
@@ -1616,6 +1750,9 @@ private struct WordTextView: NSViewRepresentable {
         session.extras.canvas = textView.canvas
         textView.addSubview(textView.canvas)
         textView.canvas.frame = textView.bounds
+        textView.chrome.body = textView
+        textView.chrome.session = session
+        session.extras.pageChrome = textView.chrome
         context.coordinator.observe(scroll)
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -1630,7 +1767,7 @@ private struct WordTextView: NSViewRepresentable {
         textView.textColor = .black
         textView.insertionPointColor = .black
         textView.drawsBackground = true
-        textView.textContainerInset = NSSize(width: 18, height: 16)
+        textView.textContainerInset = WordPageGeometry(bounds: textView.bounds).inset
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
@@ -1648,6 +1785,7 @@ private struct WordTextView: NSViewRepresentable {
         guard let textView = scroll.documentView as? NSTextView else { return }
         textView.delegate = nil
         (textView as? WordBodyTextView)?.canvas.endEditing()
+        (textView as? WordBodyTextView)?.chrome.endEditing(refocus: false)
         coordinator.session.extras.editOrigin = nil
         coordinator.session.extras.editingDrawingID = nil
         coordinator.session.detach(textView)
@@ -1667,9 +1805,11 @@ private struct WordTextView: NSViewRepresentable {
             body.wordSession = session
             body.canvas.session = session
             session.extras.canvas = body.canvas
+            body.chrome.session = session
+            session.extras.pageChrome = body.chrome
             body.canvas.needsDisplay = true
         }
-        scroll.backgroundColor = .white
+        scroll.backgroundColor = NSColor(white: 0.88, alpha: 1)
         if scroll.isHidden == isActive { scroll.isHidden = !isActive }
         if let textView = scroll.documentView as? NSTextView {
             session.attach(textView)
@@ -1680,6 +1820,13 @@ private struct WordTextView: NSViewRepresentable {
                 }
                 textView.insertionPointColor = .black
                 if textView.isHidden == isActive { textView.isHidden = !isActive }
+            }
+            if !isActive, let chrome = session.extras.pageChrome, chrome.editor != nil {
+                DispatchQueue.main.async { [weak chrome, weak textView] in
+                    guard let chrome, let textView, textView.isHidden || textView.enclosingScrollView?.isHidden == true else { return }
+                    chrome.endEditing(refocus: false)
+                    if textView.window?.firstResponder === textView { textView.window?.makeFirstResponder(nil) }
+                }
             }
             if !isActive, textView.window?.firstResponder === textView {
                 textView.window?.makeFirstResponder(nil)
@@ -1717,6 +1864,11 @@ private struct WordTextView: NSViewRepresentable {
                 guard !session.applying else { return true }
                 return session.willChange(textView, range: affectedCharRange, replacement: replacementString)
             }
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            let session = session
+            return MainActor.assumeIsolated { session.handleListCommand(commandSelector, in: textView) }
         }
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {

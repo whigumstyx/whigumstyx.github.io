@@ -34,6 +34,7 @@ extension WordProcessorSession {
     }
 
     func present(_ dialog: WordDialog) {
+        finishBandEdit()
         commitDrawingEdit()
         extras.preview = nil
         extras.dialog = dialog
@@ -134,6 +135,8 @@ extension WordProcessorSession {
         isDirty = true
         refreshDecorations()
     }
+
+    func groupEdits(_ name: String, _ work: () -> Void) { grouped(name, work) }
 
     private func grouped(_ name: String, _ work: () -> Void) {
         let undo = textView?.undoManager
@@ -327,6 +330,11 @@ extension WordProcessorSession {
     // MARK: Fields
 
     func insertField(_ kind: String) {
+        if let chrome = extras.pageChrome, chrome.editor != nil {
+            let token = ["page": "{page}", "pages": "{pages}", "pageOf": "Page {page} of {pages}", "date": "{date}", "title": "{title}", "fileName": "{file}"][kind]
+            chrome.insertToken(token ?? fieldValue(WordField(kind: kind), at: 0, pagination: nil))
+            return
+        }
         let field = WordField(kind: kind)
         insertField(field)
     }
@@ -1087,6 +1095,7 @@ extension WordProcessorSession {
         }
         refreshDecorations()
         scheduleMaintenance()
+        scheduleListUpdate()
     }
 
     private func scheduleMaintenance() {
@@ -1124,11 +1133,13 @@ extension WordProcessorSession {
         let count = WordMark.spans(WordMark.change, in: storage).count
         if extras.changeCount != count { extras.changeCount = count }
         textView.needsDisplay = true
+        refreshFormatState()
     }
 
     // MARK: Drawings
 
     func beginDrawing(_ kind: WordDrawingKind) {
+        finishBandEdit()
         commitDrawingEdit()
         let barShown = extras.drawBarVisible
         defer { if barShown, extras.placing != nil { extras.heldDrawBar = true } else { extras.heldDrawBar = nil } }
@@ -1238,7 +1249,8 @@ extension WordProcessorSession {
         guard let textView else { return }
         let bottom = extras.drawings.map(\.frame.maxY).max() ?? 0
         let visible = textView.enclosingScrollView?.contentSize.height ?? 0
-        let wanted = max(visible, bottom > 0 ? bottom + 24 : 0)
+        let page = WordPageGeometry.minimumHeight(width: textView.bounds.width)
+        let wanted = max(visible, page, bottom > 0 ? bottom + WordPageGeometry.bandHeight + 24 : 0)
         if abs(textView.minSize.height - wanted) > 0.5 {
             textView.minSize = NSSize(width: textView.minSize.width, height: wanted)
             textView.sizeToFit()
@@ -1337,7 +1349,8 @@ extension WordProcessorSession {
         }
         let visible = textView?.visibleRect ?? .zero
         let offset = CGFloat(extras.drawings.count % 6) * 16
-        var drawing = makeDrawing(.chart, at: CGPoint(x: 60 + offset, y: visible.minY + 60 + offset))
+        let inset = textView?.textContainerInset ?? .zero
+        var drawing = makeDrawing(.chart, at: CGPoint(x: inset.width + 40 + offset, y: max(visible.minY, inset.height) + 40 + offset))
         drawing.chart = data
         addDrawing(drawing)
     }
@@ -1345,11 +1358,17 @@ extension WordProcessorSession {
     // MARK: Output
 
     func makePagination() -> WordPagination {
-        WordPagination(text: documentText, drawings: extras.drawings, images: placedImages,
-                       comments: extras.comments, showChanges: extras.showChanges, editor: textView)
+        let pagination = WordPagination(text: documentText, drawings: extras.drawings, images: placedImages,
+                                        comments: extras.comments, showChanges: extras.showChanges, editor: textView)
+        pagination.bands = extras.bands
+        pagination.title = documentTitle
+        pagination.fileName = fileName
+        extras.pageCount = max(1, pagination.pages.count)
+        return pagination
     }
 
     func pdfDocumentData() -> Data {
+        finishBandEdit()
         updateFields(silent: true)
         return makePagination().pdfData()
     }
@@ -1399,6 +1418,10 @@ extension WordProcessorSession {
         record.recordChanges = extras.recordChanges
         record.showChanges = extras.showChanges
         record.title = extras.title
+        if !extras.bands.isEmpty { record.bands = extras.bands }
+        let used = Set(WordMark.spans(WordMark.list, in: documentText).compactMap { WordListMark($0.value)?.id })
+        let outlines = used.sorted().compactMap { extras.outlines[$0] }
+        if !outlines.isEmpty { record.outlines = outlines }
         if !placedImages.isEmpty {
             record.images = placedImages.map { item in
                 var copy = item
@@ -1429,6 +1452,8 @@ extension WordProcessorSession {
         extras.recordChanges = record.recordChanges
         extras.showChanges = record.showChanges
         extras.title = record.title
+        extras.bands = record.bands ?? WordPageBands()
+        extras.outlines = Dictionary((record.outlines ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         fitCanvas()
         return restored
     }

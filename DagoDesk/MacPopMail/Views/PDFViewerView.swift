@@ -295,8 +295,8 @@ struct PDFViewerPane: View {
                 .disabled(session.document == nil)
         case "export":
             Menu("Export") {
-                Button("Export to Word") { session.exportToWord() }
-                Button("Export to Spreadsheet") { session.exportToSpreadsheet() }
+                Button("Export to DagoDocs") { session.exportToWord() }
+                Button("Export to DagoDigits") { session.exportToSpreadsheet() }
             }
             .menuStyle(.button)
             .buttonStyle(EmulatorBarButtonStyle())
@@ -1405,7 +1405,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         OfficeExport.saveAndOpen(
             suggestedName: suggested,
             contentType: .rtf,
-            message: "Export this PDF to Word"
+            message: "Export this PDF to DagoDocs"
         ) { url in
             let attributed = NSAttributedString(
                 string: text,
@@ -1437,7 +1437,7 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         OfficeExport.saveAndOpen(
             suggestedName: suggested,
             contentType: .commaSeparatedText,
-            message: "Export this PDF to a spreadsheet"
+            message: "Export this PDF to DagoDigits"
         ) { url in
             do {
                 try OfficeExport.csv(from: rows).write(to: url, atomically: true, encoding: .utf8)

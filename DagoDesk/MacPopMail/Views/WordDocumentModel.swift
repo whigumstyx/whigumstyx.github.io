@@ -16,9 +16,10 @@ enum WordMark {
     static let noteRule = NSAttributedString.Key("DagoWord.noteRule")
     static let comment = NSAttributedString.Key("DagoWord.comment")
     static let change = NSAttributedString.Key("DagoWord.change")
+    static let list = NSAttributedString.Key("DagoWord.list")
 
     static let all: [NSAttributedString.Key] = [
-        field, bookmark, heading, anchor, noteRef, noteBody, noteNumber, noteRule, comment, change
+        field, bookmark, heading, anchor, noteRef, noteBody, noteNumber, noteRule, comment, change, list
     ]
 
     /// Marks that stay on text typed inside them.
@@ -331,6 +332,7 @@ enum WordDialog: Identifiable, Equatable {
     case symbol
     case table
     case manageChanges
+    case outline
 
     var id: String {
         switch self {
@@ -344,6 +346,7 @@ enum WordDialog: Identifiable, Equatable {
         case .symbol: return "symbol"
         case .table: return "table"
         case .manageChanges: return "changes"
+        case .outline: return "outline"
         }
     }
 }
@@ -398,6 +401,14 @@ final class WordExtras: ObservableObject {
     @Published var defaultFill = WordColor.lightBlue
     @Published var defaultLineWidth: CGFloat = 1.5
 
+    @Published var bands = WordPageBands()
+    @Published var editingBand: String?
+    var outlines: [String: WordOutline] = [:]
+    var lastOutline: WordOutline?
+    var pageCount = 1
+    var listUpdateScheduled = false
+    weak var pageChrome: WordPageChrome?
+
     weak var canvas: WordDrawingCanvas?
     var editOrigin: [WordDrawing]?
     var copiedFormat: [NSAttributedString.Key: Any] = [:]
@@ -413,6 +424,11 @@ final class WordExtras: ObservableObject {
     var maintenanceScheduled = false
 
     func reset() {
+        pageChrome?.discard()
+        bands = WordPageBands()
+        editingBand = nil
+        outlines = [:]
+        pageCount = 1
         drawings = []
         selectedDrawingID = nil
         editingDrawingID = nil
@@ -469,8 +485,15 @@ enum WordExtrasStore {
         var showChanges = true
         var title = ""
         var images: [PlacedImageItem]?
+        var bands: WordPageBands?
+        var outlines: [WordOutline]?
+        /// The formatted text of a document saved as Markdown or HTML.
+        var richText: Data?
 
-        var isEmpty: Bool { drawings.isEmpty && spans.isEmpty && !recordChanges && title.isEmpty && (images ?? []).isEmpty }
+        var isEmpty: Bool {
+            drawings.isEmpty && spans.isEmpty && !recordChanges && title.isEmpty && (images ?? []).isEmpty
+                && (bands?.isEmpty ?? true) && (outlines ?? []).isEmpty && richText == nil
+        }
     }
 
     private static let rtfTag = "{\\*\\dagodeskword "

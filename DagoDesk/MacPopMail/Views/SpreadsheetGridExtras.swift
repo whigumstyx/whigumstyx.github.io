@@ -90,12 +90,11 @@ struct SheetToolMenu<Items: View, Icon: View>: View {
                 Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).accessibilityHidden(true)
             }
             .frame(width: 38, height: 30)
-            .background((active ?? .clear).opacity(active == nil ? 0 : 0.16))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(help)
         }
         .menuStyle(.button)
-        .buttonStyle(OfficeToolbarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle(active: active != nil))
         .menuIndicator(.hidden)
         .fixedSize()
         .help(help)

@@ -261,6 +261,7 @@ extension SpreadsheetSession {
 
     /// The PDF that Print, Print Preview, and Export Directly as PDF all use.
     func sheetPDFData() -> Data {
+        finishBandEdit()
         commitFormula()
         let page = CGRect(x: 0, y: 0, width: 792, height: 612)
         let margin: CGFloat = 32

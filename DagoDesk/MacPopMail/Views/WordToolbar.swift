@@ -26,6 +26,7 @@ enum WordToolCatalog {
         ButtonBarEntry(id: "chart", title: "Chart", group: 4),
         ButtonBarEntry(id: "textBox", title: "Text Box", group: 4),
         ButtonBarEntry(id: "pageBreak", title: "Page Break", group: 5),
+        ButtonBarEntry(id: "headerFooter", title: "Header and Footer", group: 5),
         ButtonBarEntry(id: "field", title: "Field", group: 5),
         ButtonBarEntry(id: "symbol", title: "Symbol", group: 5),
         ButtonBarEntry(id: "hyperlink", title: "Hyperlink", group: 6),
@@ -39,7 +40,7 @@ enum WordToolCatalog {
         ButtonBarEntry(id: "basicShapes", title: "Basic Shapes", group: 8),
         ButtonBarEntry(id: "drawFunctions", title: "Draw Functions", group: 8),
         ButtonBarEntry(id: "note", title: "Note", group: 9),
-        ButtonBarEntry(id: "exportSheet", title: "Export to Spreadsheet", group: 9)
+        ButtonBarEntry(id: "exportSheet", title: "Export to DagoDigits", group: 9)
     ]
 }
 
@@ -97,7 +98,7 @@ struct WordFlowLayout: Layout {
 /// The Word command row, wrapping so every command stays in view.
 struct WordToolRow<Content: View>: View {
     var bar = "word.tools"
-    var title = "Word Toolbar"
+    var title = "DagoDocs Toolbar"
     var entries = WordToolCatalog.entries
     var spacing: CGFloat = 2
     @ViewBuilder var content: (String) -> Content
@@ -134,15 +135,13 @@ struct WordIconButton: View {
     var help: String
     var active = false
     var action: () -> Void
-    @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         Button(action: action) {
             icon
                 .frame(width: 32, height: 30)
-                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(OfficeToolbarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle(active: active))
         .help(help)
         .accessibilityLabel(help)
     }
@@ -176,18 +175,16 @@ private struct WordMenuButton<Items: View>: View {
     var help: String
     var active = false
     @ViewBuilder var items: () -> Items
-    @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         Menu {
             items()
         } label: {
             WordMenuLabel(image: image)
-                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(OfficeToolbarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle(active: active))
         .fixedSize()
         .help(help)
         .accessibilityLabel(help)
@@ -224,6 +221,14 @@ struct WordExtraToolButton: View {
             WordIconButton(image: "character.textbox", help: "Text Box", active: extras.placing == .textBox) { session.beginDrawing(.textBox) }
         case "pageBreak":
             WordIconButton(image: "rectangle.split.1x2", help: "Page Break") { session.insertPageBreak() }
+        case "headerFooter":
+            WordMenuButton(image: "rectangle.topthird.inset.filled", help: "Header and Footer", active: extras.editingBand != nil) {
+                Button("Edit Header") { session.editBand(footer: false) }
+                Button("Edit Footer") { session.editBand(footer: true) }
+                if extras.editingBand != nil {
+                    Button("Close Header and Footer") { session.finishBandEdit() }
+                }
+            }
         case "field":
             WordFieldMenu(session: session)
         case "symbol":
@@ -303,9 +308,8 @@ private struct WordShapeMenu: View {
     var body: some View {
         Button { open.toggle() } label: {
             WordMenuLabel(image: "pentagon")
-                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(OfficeToolbarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle(active: active))
         .help("Basic Shapes")
         .accessibilityLabel("Basic Shapes")
         .popover(isPresented: $open, arrowEdge: .bottom) {
@@ -343,15 +347,13 @@ struct WordShapeButton: View {
     var kind: WordDrawingKind
     var active: Bool
     var action: () -> Void
-    @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         Button(action: action) {
             WordShapeIcon(kind: kind)
                 .frame(width: 32, height: 30)
-                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(OfficeToolbarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle(active: active))
         .help(kind.title)
         .accessibilityLabel(kind.title)
     }

@@ -313,6 +313,7 @@ extension SpreadsheetSession {
     }
 
     func begin(_ dialog: SheetDialog) {
+        finishBandEdit()
         commitFormula()
         self.dialog = dialog
     }

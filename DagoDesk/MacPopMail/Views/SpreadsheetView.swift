@@ -50,12 +50,7 @@ struct SpreadsheetView: View {
                 Color(white: 0.90)
                 ZStack(alignment: .topLeading) {
                     Color.white
-                    grid
-                    PlacedImageBoard(
-                        images: $session.placedImages,
-                        selectedID: $session.selectedImageID,
-                        onChange: { session.isDirty = true }
-                    )
+                    SheetPageFrame(session: session) { gridBoard }
                     if dropTargeted {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
@@ -102,6 +97,7 @@ struct SpreadsheetView: View {
                 session.editorWasShown = true
                 leaveCellEditing()
             } else {
+                session.finishBandEdit()
                 isEditingCell = false
                 cellEditorFocused = false
                 SpreadsheetRowDeleteMonitor.isEditingCell = false
@@ -206,8 +202,30 @@ struct SpreadsheetView: View {
         }
     }
 
+    private var gridBoard: some View {
+        ZStack(alignment: .topLeading) {
+            grid
+            PlacedImageBoard(
+                images: $session.placedImages,
+                selectedID: $session.selectedImageID,
+                onChange: { session.isDirty = true }
+            )
+        }
+    }
+
     private var commandHost: some View {
         SheetDialogHost(session: session, isActive: isWorkspaceVisible)
+            .onChange(of: session.editingBand) { _, band in
+                if band != nil {
+                    isEditingCell = false
+                    cellEditorFocused = false
+                    formulaBarFocused = false
+                    SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = false
+                    SpreadsheetRowDeleteMonitor.formulaBarWantsFocus = false
+                } else if isWorkspaceVisible, !SpreadsheetRowDeleteMonitor.formulaBarWantsFocus {
+                    leaveCellEditing()
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .dagoSheetCommand)) { note in
                 guard isWorkspaceVisible, let command = note.object as? String else { return }
                 runSheetCommand(command)
@@ -446,7 +464,7 @@ struct SpreadsheetView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
-        .customizableButtonBar("spreadsheet.file", title: "Spreadsheet File Buttons", entries: Self.fileBarEntries)
+        .customizableButtonBar("spreadsheet.file", title: "DagoDigits File Buttons", entries: Self.fileBarEntries)
     }
 
     @ViewBuilder
@@ -465,7 +483,7 @@ struct SpreadsheetView: View {
         case "export":
             Menu("Export") {
                 Button("Export to PDF") { session.saveAsPDF() }
-                Button("Export to Word") { session.exportToWord() }
+                Button("Export to DagoDocs") { session.exportToWord() }
             }
             .menuStyle(.button)
             .buttonStyle(EmulatorBarButtonStyle())
@@ -476,9 +494,10 @@ struct SpreadsheetView: View {
 
     private var toolBar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            standardToolRow
-            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             formatToolRow
+            OfficeCollapsibleToolbar(storageKey: "dagodesk.spreadsheet.commandToolbarExpanded") {
+                standardToolRow
+            }
         }
         .background(appearance.themeTemplate.chromeBackground)
     }
@@ -490,7 +509,7 @@ struct SpreadsheetView: View {
         ButtonBarEntry(id: "savePDF", title: "Export Directly as PDF", group: 1),
         ButtonBarEntry(id: "print", title: "Print", group: 1),
         ButtonBarEntry(id: "printPreview", title: "Print Preview", group: 1),
-        ButtonBarEntry(id: "exportWord", title: "Export to Word", group: 1),
+        ButtonBarEntry(id: "exportWord", title: "Export to DagoDocs", group: 1),
         ButtonBarEntry(id: "cut", title: "Cut", group: 2),
         ButtonBarEntry(id: "copy", title: "Copy", group: 2),
         ButtonBarEntry(id: "paste", title: "Paste", group: 2),
@@ -522,6 +541,7 @@ struct SpreadsheetView: View {
         ButtonBarEntry(id: "hyperlink", title: "Hyperlink", group: 11),
         ButtonBarEntry(id: "note", title: "Comment", group: 11),
         ButtonBarEntry(id: "headerFooter", title: "Headers and Footers", group: 11),
+        ButtonBarEntry(id: "pageLayout", title: "Page Layout", group: 11),
         ButtonBarEntry(id: "printArea", title: "Print Area", group: 12),
         ButtonBarEntry(id: "freeze", title: "Freeze Panes", group: 12),
         ButtonBarEntry(id: "split", title: "Split Window", group: 12)
@@ -535,7 +555,7 @@ struct SpreadsheetView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
-        .customizableButtonBar("spreadsheet.tools", title: "Spreadsheet Toolbar", entries: Self.toolBarEntries)
+        .customizableButtonBar("spreadsheet.tools", title: "DagoDigits Toolbar", entries: Self.toolBarEntries)
     }
 
     @ViewBuilder
@@ -563,7 +583,7 @@ struct SpreadsheetView: View {
         case "savePDF": toolButton("arrow.down.doc", "Export Directly as PDF") { session.saveAsPDF() }
         case "print": toolButton("printer", "Print (⌘P)") { session.printSheet() }
         case "printPreview": toolButton("doc.text.magnifyingglass", "Print Preview (⇧⌘O)") { session.begin(.printPreview) }
-        case "exportWord": toolButton("doc.text", "Export to Word") { session.exportToWord() }
+        case "exportWord": toolButton("doc.text", "Export to DagoDocs") { session.exportToWord() }
         case "cut": toolButton("scissors", "Cut (⌘X)") { session.cutSelection() }
         case "copy": toolButton("doc.on.doc", "Copy (⌘C)") { session.copySelection() }
         case "paste": toolButton("clipboard", "Paste (⌘V)") { session.pasteSelection() }
@@ -626,8 +646,9 @@ struct SpreadsheetView: View {
         case "pivot": toolButton("tablecells.badge.ellipsis", "Pivot Table") { session.beginPivot() }
         case "symbol": symbolButton
         case "hyperlink": toolButton("link", "Hyperlink (⌘K)") { session.begin(.hyperlink) }
-        case "note": toolButton("text.bubble", "Comment (⌥⌘C)", active: showNoteComposer) { beginSheetNote(row: session.selectedRow, column: session.selectedColumn) }
-        case "headerFooter": toolButton("rectangle.topthird.inset.filled", "Headers and Footers", active: !session.extras.bands.isEmpty) { session.begin(.headerFooter) }
+        case "note": toolButton("text.bubble", "Comment (⌥⌘C)", active: showNoteComposer) { if showNoteComposer { closeSheetNote() } else { beginSheetNote(row: session.selectedRow, column: session.selectedColumn) } }
+        case "headerFooter": toolButton("rectangle.topthird.inset.filled", "Headers and Footers", active: session.dialog == .headerFooter) { session.begin(.headerFooter) }
+        case "pageLayout": toolButton("doc.richtext", "Page Layout", active: session.showsPageLayout) { session.togglePageLayout(); leaveCellEditing() }
         case "printArea":
             SheetToolMenu(help: "Print Area", active: session.extras.printArea == nil ? nil : appearance.mailboxIconColor) {
                 Image(systemName: "rectangle.dashed")
@@ -684,7 +705,7 @@ struct SpreadsheetView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
         }
-        .customizableButtonBar("spreadsheet.format", title: "Spreadsheet Format Buttons", entries: Self.formatBarEntries)
+        .customizableButtonBar("spreadsheet.format", title: "DagoDigits Format Buttons", entries: Self.formatBarEntries)
     }
 
     @ViewBuilder
@@ -735,13 +756,13 @@ struct SpreadsheetView: View {
             colorMenu(title: "Highlight", systemImage: "highlighter", selection: fillColorBinding, swatches: Self.highlightSwatches, clearTitle: "No highlight") { color in
                 if let color { session.setFillColor(color) } else { session.clearFill() }
             }
-        case "alignLeft": toolButton("text.alignleft", "Align left", active: session.selectedStyle.alignmentRaw == "leading") { session.setAlign(.leading) }
-        case "alignCenter": toolButton("text.aligncenter", "Align center", active: session.selectedStyle.alignmentRaw == "center") { session.setAlign(.center) }
-        case "alignRight": toolButton("text.alignright", "Align right", active: session.selectedStyle.alignmentRaw == "trailing") { session.setAlign(.trailing) }
+        case "alignLeft": toolButton("text.alignleft", "Align left", active: session.selectedStyle.alignmentRaw == "left") { session.toggleAlign("left") }
+        case "alignCenter": toolButton("text.aligncenter", "Align center", active: session.selectedStyle.alignmentRaw == "center") { session.toggleAlign("center") }
+        case "alignRight": toolButton("text.alignright", "Align right", active: session.selectedStyle.alignmentRaw == "trailing") { session.toggleAlign("trailing") }
         case "wrap": toolButton("text.justify", "Wrap text", active: session.selectedStyle.wrap) { session.toggleWrap() }
-        case "currency": toolButton("dollarsign", "Currency") { session.setNumberFormat("currency") }
-        case "percent": toolButton("percent", "Percent") { session.setNumberFormat("percent") }
-        case "number": toolButton("number", "Number") { session.setNumberFormat("number") }
+        case "currency": toolButton("dollarsign", "Currency", active: session.selectedStyle.numberFormat == "currency") { session.toggleNumberFormat("currency") }
+        case "percent": toolButton("percent", "Percent", active: session.selectedStyle.numberFormat == "percent") { session.toggleNumberFormat("percent") }
+        case "number": toolButton("number", "Number", active: session.selectedStyle.numberFormat == "number") { session.toggleNumberFormat("number") }
         case "general": toolButton("textformat.123", "General") { session.setNumberFormat("general") }
         case "moreDecimals": toolButton("plus.circle", "More decimals") { session.changeDecimals(1) }
         case "fewerDecimals": toolButton("minus.circle", "Fewer decimals") { session.changeDecimals(-1) }
@@ -790,9 +811,8 @@ struct SpreadsheetView: View {
             Image(systemName: image)
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 32, height: 30)
-                .background(active ? appearance.mailboxIconColor.opacity(0.16) : Color.clear)
         }
-        .buttonStyle(OfficeToolbarButtonStyle())
+        .buttonStyle(OfficeToolbarButtonStyle(active: active))
         .help(help)
         .accessibilityLabel(help)
     }
@@ -1014,7 +1034,7 @@ struct SpreadsheetView: View {
                             .help("Select all")
                     }
                     ForEach(pane.columns, id: \.self) { column in
-                        columnHeader(column)
+                        columnHeader(column, previous: previousColumn(column, in: pane))
                     }
                 }
             }
@@ -1089,7 +1109,17 @@ struct SpreadsheetView: View {
             .overlay(Rectangle().strokeBorder(Color.black.opacity(0.16), lineWidth: 0.5))
     }
 
-    private func columnHeader(_ column: Int) -> some View {
+    private func previousColumn(_ column: Int, in pane: SheetPane) -> Int? {
+        guard let i = pane.columns.firstIndex(of: column), i > 0 else { return nil }
+        return pane.columns[i - 1]
+    }
+
+    private func previousRow(_ row: Int, in pane: SheetPane) -> Int? {
+        guard let i = pane.rows.firstIndex(of: row), i > 0 else { return nil }
+        return pane.rows[i - 1]
+    }
+
+    private func columnHeader(_ column: Int, previous: Int?) -> some View {
         let selected = session.selectionKind == .column && session.selectedColumn == column
         return headerCell(SpreadsheetSession.columnName(column), width: session.columnWidth(column), selected: selected)
             .contentShape(Rectangle())
@@ -1104,20 +1134,12 @@ struct SpreadsheetView: View {
                 }
             }
             .overlay(alignment: .trailing) {
-                Rectangle()
-                    .fill(Color.clear)
-                    .frame(width: 8)
-                    .contentShape(Rectangle())
-                    .highPriorityGesture(
-                        DragGesture(minimumDistance: 1)
-                            .onChanged { value in
-                                session.resizeColumn(column, translation: value.translation.width)
-                            }
-                            .onEnded { _ in
-                                session.finishResize()
-                            }
-                    )
-                    .help("Drag to change the column width")
+                SheetResizeHandle(session: session, index: column, rows: false).frame(width: 6)
+            }
+            .overlay(alignment: .leading) {
+                if let previous {
+                    SheetResizeHandle(session: session, index: previous, rows: false).frame(width: 4)
+                }
             }
             .help("Select column \(SpreadsheetSession.columnName(column))")
     }
@@ -1153,20 +1175,12 @@ struct SpreadsheetView: View {
                     }
             )
             .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(Color.clear)
-                    .frame(height: 6)
-                    .contentShape(Rectangle())
-                    .highPriorityGesture(
-                        DragGesture(minimumDistance: 1)
-                            .onChanged { value in
-                                session.resizeRow(row, translation: value.translation.height)
-                            }
-                            .onEnded { _ in
-                                session.finishResize()
-                            }
-                    )
-                    .help("Drag to change the row height")
+                SheetResizeHandle(session: session, index: row, rows: true).frame(height: 4)
+            }
+            .overlay(alignment: .top) {
+                if let previous = previousRow(row, in: pane) {
+                    SheetResizeHandle(session: session, index: previous, rows: true).frame(height: 3)
+                }
             }
             .help("Select row \(row + 1)")
     }
@@ -1220,7 +1234,7 @@ struct SpreadsheetView: View {
                     .strikethrough(style.strike)
                     .baselineOffset(scriptOffset(style))
                     .foregroundStyle(linked ? Color(red: 0.05, green: 0.35, blue: 0.8) : (textColor ?? Color.black))
-                    .lineLimit(style.wrap ? 3 : 1)
+                    .lineLimit(style.wrap ? (session.rowHeights[row] == nil ? 3 : nil) : 1)
             }
         }
             .padding(.horizontal, 4)
@@ -1628,6 +1642,9 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     @Published var notes: [String: String] = [:]
     @Published var extras = SheetExtras() { didSet { hiddenRowCache = nil } }
     @Published var dialog: SheetDialog?
+    @Published var showsPageLayout = false
+    @Published var editingBand: String?
+    @Published var bandDraft = SheetPageText()
     @Published var selectedChartID: UUID?
     @Published var revealToken = 0
     var gridViewport = CGSize(width: 800, height: 500)
@@ -2272,6 +2289,8 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         }
     }
 
+    func setAlignRaw(_ raw: String) { updateStyle { $0.alignmentRaw = raw } }
+
     func setAlign(_ alignment: Alignment) {
         updateStyle { style in
             switch alignment {
@@ -2316,6 +2335,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     }
 
     func copySelection() {
+        finishBandEdit()
         commitFormula()
         let text: String
         let bounds = selectionBounds
@@ -2334,12 +2354,14 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     }
 
     func cutSelection() {
+        finishBandEdit()
         copySelection()
         clearCell()
         setStatus("Cut the selection.", error: false)
     }
 
     func pasteSelection() {
+        finishBandEdit()
         guard let text = NSPasteboard.general.string(forType: .string) else {
             setStatus("The clipboard has no text to paste.", error: true)
             return
@@ -2388,6 +2410,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     }
 
     func undo() {
+        finishBandEdit()
         commitFormula()
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(snapshot())
@@ -2395,6 +2418,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     }
 
     func redo() {
+        finishBandEdit()
         commitFormula()
         guard let next = redoStack.popLast() else { return }
         undoStack.append(snapshot())
@@ -2514,6 +2538,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     func selectSheet(_ id: UUID) {
         guard id != selectedSheetID, sheetTabs.contains(where: { $0.id == id }) else { return }
+        finishBandEdit()
         commitFormula()
         storedSheets[selectedSheetID] = captureCurrentSheet()
         guard let stored = storedSheets[id] else { return }
@@ -2523,6 +2548,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     }
 
     func addSheet() {
+        finishBandEdit()
         commitFormula()
         storedSheets[selectedSheetID] = captureCurrentSheet()
         let id = UUID()
@@ -2551,6 +2577,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     func deleteSheet(_ id: UUID) {
         guard sheetTabs.count > 1, let index = sheetTabs.firstIndex(where: { $0.id == id }) else { return }
+        finishBandEdit()
         commitFormula()
         if id != selectedSheetID {
             storedSheets[selectedSheetID] = captureCurrentSheet()
@@ -2596,6 +2623,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     /// Text still being typed in a cell or the formula bar counts as an edit.
     func prepareForClose() {
+        finishBandEdit()
         guard editorWasShown, editedFormulaAddress == selectedAddress else { return }
         commitFormula()
     }
@@ -2609,13 +2637,14 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         stopAccessing()
         let accessed = url.startAccessingSecurityScopedResource()
         do {
-            try loadSpreadsheet(url)
-            if url.pathExtension.lowercased() != "dagosheet" {
+            let native = try loadSpreadsheet(url)
+            if !native {
                 applySheetNoteSidecar(DocumentNoteSidecar.load([String: [String: String]].self, beside: url))
             }
             if accessed { accessedURL = url }
             fileURL = url
             fileName = url.lastPathComponent
+            showsPageLayout = !extras.bands.isEmpty
             OfficeSaveFolder.shared.rememberFile(url)
             selectedRow = 0
             selectedColumn = 0
@@ -2638,7 +2667,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     func save() {
         commitFormula()
-        let writable: Set<String> = ["csv", "tsv", "tab", "dagosheet", "xlsx"]
+        let writable = Self.writableExtensions
         let existingWritable = fileURL.map { writable.contains($0.pathExtension.lowercased()) } ?? false
         let suggested = existingWritable ? (fileURL?.lastPathComponent ?? "Sheet.dagosheet") : sheetSaveName()
         guard let chosen = OfficeSaveFolder.shared.saveURL(fileURL: existingWritable ? fileURL : nil, suggestedName: suggested, documents: true) else {
@@ -2652,23 +2681,27 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         adopt(destination)
     }
 
+    private static let writableExtensions: Set<String> = ["csv", "tsv", "tab", "dagosheet", "xlsx", "xls", "ods"]
+
     func saveAs() {
         commitFormula()
-        let panel = NSSavePanel()
-        let types = OfficeFileKind.sheetSaveTypes
-        panel.allowedContentTypes = types
-        panel.allowsOtherFileTypes = false
-        panel.canSelectHiddenExtension = true
-        panel.isExtensionHidden = false
-        let suggested = sheetSaveName()
-        panel.nameFieldStringValue = suggested
-        if let current = OfficeFileKind.saveType(for: URL(fileURLWithPath: suggested), in: types) {
-            panel.allowedContentTypes = [current] + types.filter { $0 != current }
+        finishBandEdit()
+        guard let (url, format) = OfficeSaveAsPanel.run(suggestedName: sheetSaveName(), formats: OfficeSaveFormat.sheet, fallback: "dagosheet") else { return }
+        if format.isExport {
+            let data = format.ext == "pdf" ? sheetPDFData() : SheetExport.html(exportPages(), title: (fileName as NSString).deletingPathExtension)
+            let started = url.startAccessingSecurityScopedResource()
+            defer { if started { url.stopAccessingSecurityScopedResource() } }
+            guard !data.isEmpty, (try? data.write(to: url, options: .atomic)) != nil else {
+                setStatus("Could not save \(url.lastPathComponent).", error: true)
+                return
+            }
+            setStatus("Saved a copy as \(url.lastPathComponent).", error: false)
+            if format.ext == "pdf" {
+                PDFTabStore.shared.open(url: url)
+                NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
+            }
+            return
         }
-        panel.message = "Choose a file type and a place to save"
-        panel.canCreateDirectories = true
-        OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
         guard write(to: url) else { return }
         adopt(url)
     }
@@ -2676,7 +2709,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
     private func sheetSaveName() -> String {
         if let fileURL {
             let ext = fileURL.pathExtension.lowercased()
-            if ["csv", "tsv", "tab", "dagosheet", "xlsx"].contains(ext) {
+            if Self.writableExtensions.contains(ext) {
                 return fileURL.lastPathComponent
             }
             return fileURL.deletingPathExtension().lastPathComponent + ".dagosheet"
@@ -2719,7 +2752,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         OfficeExport.saveAndOpen(
             suggestedName: suggested,
             contentType: .rtf,
-            message: "Export this spreadsheet to Word"
+            message: "Export this spreadsheet to DagoDocs"
         ) { url in
             let text = NSAttributedString(
                 string: OfficeExport.documentText(from: rows),
@@ -2754,32 +2787,25 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
                 ? false
                 : url.startAccessingSecurityScopedResource()
             let ext = url.pathExtension.lowercased()
-            if ext == "csv" || ext == "tsv" || ext == "tab" {
-                let separator = (ext == "tsv" || ext == "tab") ? "\t" : ","
+            finishBandEdit()
+            switch ext {
+            case "csv", "tsv", "tab":
+                let separator = ext == "csv" ? "," : "\t"
                 try csvText(separator: separator).write(to: url, atomically: true, encoding: .utf8)
-            } else if ext == "xlsx" {
-                guard let data = xlsxData() else { throw CocoaError(.fileWriteUnknown) }
-                try data.write(to: url, options: .atomic)
-            } else {
-                let pages = savedPages()
-                let active = pages.first(where: { $0.name == currentSheetName }) ?? pages[0]
-                let saved = SavedSheet(
-                    rowCount: active.rowCount,
-                    columnCount: active.columnCount,
-                    values: active.values,
-                    styles: active.styles,
-                    columnWidths: active.columnWidths,
-                    rowHeights: active.rowHeights,
-                    images: active.images,
-                    sheets: pages,
-                    activeSheet: sheetTabs.firstIndex(where: { $0.id == selectedSheetID }),
-                    notes: active.notes
-                )
-                let data = try JSONEncoder().encode(saved)
-                try data.write(to: url, options: .atomic)
-            }
-            if ext != "dagosheet" {
                 DocumentNoteSidecar.save(sheetNoteSidecar(), beside: url)
+            case "xlsx", "xls", "ods":
+                let native = try nativeData()
+                let pages = exportPages()
+                let data: Data?
+                switch ext {
+                case "xlsx": data = SheetExport.xlsx(pages, native: native)
+                case "xls": data = SheetXLS.write(pages, native: native)
+                default: data = SheetExport.ods(pages, native: native)
+                }
+                guard let data else { throw CocoaError(.fileWriteUnknown) }
+                try data.write(to: url, options: .atomic)
+            default:
+                try nativeData().write(to: url, options: .atomic)
             }
             if started { url.stopAccessingSecurityScopedResource() }
             isDirty = false
@@ -2791,15 +2817,43 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         }
     }
 
-    private func loadSpreadsheet(_ url: URL) throws {
+    private func nativeData() throws -> Data {
+        let pages = savedPages()
+        let active = pages.first(where: { $0.name == currentSheetName }) ?? pages[0]
+        let saved = SavedSheet(
+            rowCount: active.rowCount,
+            columnCount: active.columnCount,
+            values: active.values,
+            styles: active.styles,
+            columnWidths: active.columnWidths,
+            rowHeights: active.rowHeights,
+            images: active.images,
+            sheets: pages,
+            activeSheet: sheetTabs.firstIndex(where: { $0.id == selectedSheetID }),
+            notes: active.notes
+        )
+        return try JSONEncoder().encode(saved)
+    }
+
+    /// Returns true when the file carried DagoDigits' own data.
+    @discardableResult
+    private func loadSpreadsheet(_ url: URL) throws -> Bool {
         let ext = url.pathExtension.lowercased()
         let data = try Data(contentsOf: url)
-        if ext == "dagosheet" {
-            let saved = try JSONDecoder().decode(SavedSheet.self, from: data)
+        var embedded: Data?
+        if ext == "xlsx" || ext == "ods" { embedded = SheetEmbeddedCopy.find(inPackage: data) }
+        if ext == "xls" { embedded = SheetXLS.embeddedCopy(in: data) }
+        if ext == "dagosheet" || embedded != nil {
+            let saved = try JSONDecoder().decode(SavedSheet.self, from: embedded ?? data)
             if let pages = saved.sheets, !pages.isEmpty {
                 installSavedPages(pages, active: saved.activeSheet ?? 0)
             } else {
-                resetSheets()
+                if data.starts(with: SheetXLS.signature) {
+            guard let sheets = SheetXLS.sheets(from: data), !sheets.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            installLoadedSheets(sheets)
+            return false
+        }
+        resetSheets()
                 values = saved.values ?? [:]
                 styles = saved.styles ?? [:]
                 rowCount = max(saved.rowCount ?? 40, 1)
@@ -2810,7 +2864,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
                 notes = saved.notes ?? [:]
                 extras = SheetExtras()
             }
-            return
+            return true
         }
         placedImages = []
         notes = [:]
@@ -2819,36 +2873,36 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
                 throw CocoaError(.fileReadCorruptFile)
             }
             installLoadedSheets(sheets)
-            return
+            return false
         }
         if ["ods", "ots"].contains(ext) {
             guard let sheets = OfficeSpreadsheetODS.namedSheets(fromPackage: data), !sheets.isEmpty else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             installLoadedSheets(sheets)
-            return
+            return false
         }
         if ext == "fods" {
             guard let xml = Self.readText(data), let sheets = OfficeSpreadsheetODS.namedSheets(fromXML: xml), !sheets.isEmpty else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             installLoadedSheets(sheets)
-            return
+            return false
         }
         resetSheets()
         if ext == "slk" {
             guard let text = Self.readText(data) else { throw CocoaError(.fileReadCorruptFile) }
             loadRows(OfficeSpreadsheetText.sylkRows(text))
-            return
+            return false
         }
         if ext == "dif" {
             guard let text = Self.readText(data) else { throw CocoaError(.fileReadCorruptFile) }
             loadRows(OfficeSpreadsheetText.difRows(text))
-            return
+            return false
         }
         if ext == "xls", let xml = Self.readText(data), xml.contains("<Workbook") || xml.contains("<ss:Workbook") {
             loadRows(OfficeSpreadsheetText.spreadsheetMLRows(xml))
-            return
+            return false
         }
         guard let text = Self.readText(data) else { throw CocoaError(.fileReadCorruptFile) }
         let separator: Character
@@ -2858,6 +2912,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
             separator = OfficeSpreadsheetText.separator(in: text)
         }
         loadDelimited(text, separator: separator)
+        return false
     }
 
     private static func readText(_ data: Data) -> String? {
@@ -2894,57 +2949,40 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         columnCount = max(widest, 12)
     }
 
-    /// Excel workbook of every sheet. Formulas stay formulas, and other cells keep their text or number.
-    private func xlsxData() -> Data? {
+    private func exportPages() -> [SheetExportPage] {
         commitFormula()
-        let wasDirty = isDirty
-        let originalID = selectedSheetID
-        let originalUndo = undoStack
-        let originalRedo = redoStack
         storedSheets[selectedSheetID] = captureCurrentSheet()
-        var packed: [OfficeSpreadsheetXLSX.PackedSheet] = []
-        var usedNames = Set<String>()
-        for tab in sheetTabs {
-            guard let stored = storedSheets[tab.id] else { continue }
+        let original = values
+        defer { values = original }
+        var used = Set<String>()
+        return sheetTabs.compactMap { tab in
+            guard let stored = storedSheets[tab.id] else { return nil }
             values = stored.values
-            var lastRow = 1
-            var lastColumn = 1
-            for row in 0..<stored.rowCount {
-                for column in 0..<stored.columnCount {
-                    let raw = stored.values[Self.address(row: row, column: column)] ?? ""
-                    if !raw.isEmpty {
-                        lastRow = max(lastRow, row + 1)
-                        lastColumn = max(lastColumn, column + 1)
-                    }
-                }
+            var cells: [SheetExportCell] = []
+            var rows = 1
+            var columns = 1
+            for key in Set(stored.values.keys).union(stored.styles.keys) {
+                guard let at = Self.parseAddress(key), at.row < stored.rowCount, at.column < stored.columnCount else { continue }
+                let raw = stored.values[key] ?? ""
+                let style = stored.styles[key] ?? SpreadsheetCellStyle()
+                if raw.isEmpty && style == SpreadsheetCellStyle() { continue }
+                let value = raw.hasPrefix("=") ? evaluate(String(raw.dropFirst()), visiting: []) : raw
+                cells.append(SheetExportCell(row: at.row, column: at.column, raw: raw, value: value,
+                                             display: formatted(value, style: style), style: style, link: stored.extras.hyperlinks[key]))
+                rows = max(rows, at.row + 1)
+                columns = max(columns, at.column + 1)
             }
-            packed.append(OfficeSpreadsheetXLSX.PackedSheet(
-                name: Self.xlsxSheetName(tab.name, used: &usedNames),
-                rowCount: lastRow,
-                columnCount: lastColumn,
-                cells: stored.values
-            ))
-        }
-        if let stored = storedSheets[originalID] {
-            apply(stored)
-        }
-        selectedSheetID = originalID
-        undoStack = originalUndo
-        redoStack = originalRedo
-        isDirty = wasDirty
-        return OfficeSpreadsheetXLSX.package(sheets: packed) { sheet, row, column in
-            let raw = sheet.cells[Self.address(row: row, column: column)] ?? ""
-            if raw.hasPrefix("=") {
-                let previous = self.values
-                self.values = sheet.cells
-                let result = self.evaluate(String(raw.dropFirst()), visiting: [])
-                self.values = previous
-                return .formula(String(raw.dropFirst()), cached: result)
-            }
-            if Double(raw) != nil, raw.rangeOfCharacter(from: CharacterSet.letters) == nil {
-                return .number(raw)
-            }
-            return .text(raw)
+            return SheetExportPage(
+                name: Self.xlsxSheetName(tab.name, used: &used),
+                rows: rows,
+                columns: columns,
+                cells: cells,
+                columnWidths: stored.columnWidths.filter { $0.key < stored.columnCount }.mapValues { Double($0) },
+                rowHeights: stored.rowHeights.filter { $0.key < stored.rowCount }.mapValues { Double($0) },
+                bands: stored.extras.bands,
+                hiddenRows: Set(stored.extras.hiddenRows.filter { $0 < stored.rowCount }),
+                hiddenColumns: Set(stored.extras.hiddenColumns.filter { $0 < stored.columnCount })
+            )
         }
     }
 
@@ -4007,6 +4045,14 @@ enum OfficeSpreadsheetXLSX {
         zipEntry(named: name, in: data)
     }
 
+    static func packageEntries(in data: Data) -> [(name: String, data: Data)] {
+        zipEntries(in: data.startIndex == 0 ? data : Data(Array(data)))
+    }
+
+    static func package(_ files: [(String, Data)]) -> Data? {
+        zipStore(files)
+    }
+
     enum SavedCell {
         case text(String)
         case number(String)
@@ -4247,6 +4293,10 @@ enum OfficeSpreadsheetXLSX {
         var search = xml.startIndex
         while let start = xml.range(of: "<c ", range: search..<xml.endIndex) {
             let tail = xml[start.lowerBound...]
+            if let tagEnd = tail.firstIndex(of: ">"), tagEnd > start.lowerBound, xml[xml.index(before: tagEnd)] == "/" {
+                search = xml.index(after: tagEnd)
+                continue
+            }
             guard let close = tail.range(of: "</c>") ?? tail.range(of: "/>") else { break }
             let block = String(xml[start.lowerBound..<close.upperBound])
             if let address = attribute("r", in: block),
@@ -4425,8 +4475,9 @@ enum OfficeSpreadsheetODS {
     }
 
     static func namedSheets(fromPackage data: Data) -> [(name: String, rows: [[String]])]? {
-        guard let xmlData = OfficeSpreadsheetXLSX.packageFile(named: "content.xml", in: data),
-              let xml = String(data: xmlData, encoding: .utf8) else { return nil }
+        guard let xmlData = OfficeSpreadsheetXLSX.packageFile(named: "content.xml", in: data) else { return nil }
+        if let sheets = SheetODSReader.sheets(from: xmlData) { return sheets }
+        guard let xml = String(data: xmlData, encoding: .utf8) else { return nil }
         return namedSheets(fromXML: xml)
     }
 
@@ -4681,8 +4732,10 @@ private enum SpreadsheetRowDeleteMonitor {
                 let point = event.locationInWindow
                 clickFlags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 if !formulaBarFrameInWindow.isNull, formulaBarFrameInWindow.contains(point) {
+                    OfficeDocumentStore.shared.activeSheet.finishBandEdit()
                     focusFormulaBar()
                 } else if !gridFrameInWindow.isNull, gridFrameInWindow.contains(point) {
+                    OfficeDocumentStore.shared.activeSheet.finishBandEdit()
                     gridOwnsKeyboard = true
                     formulaBarWantsFocus = false
                 } else {
@@ -4704,7 +4757,7 @@ private enum SpreadsheetRowDeleteMonitor {
                 }
                 return nil
             }
-            if noteComposerOpen {
+            if noteComposerOpen || sheet.editingBand != nil {
                 return event
             }
             if event.keyCode == 53, flags.isEmpty, sheet.formatPainterActive {
@@ -4882,6 +4935,7 @@ private enum SpreadsheetRowDeleteMonitor {
     }
 
     private static func run(_ command: String, on sheet: SpreadsheetSession) {
+        sheet.finishBandEdit()
         let store = OfficeDocumentStore.shared
         switch command {
         case "new":

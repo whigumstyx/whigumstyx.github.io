@@ -474,8 +474,8 @@ enum OfficeEditor: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .word: return "Word"
-        case .spreadsheet: return "Spreadsheet"
+        case .word: return "DagoDocs"
+        case .spreadsheet: return "DagoDigits"
         }
     }
 
@@ -2007,13 +2007,17 @@ struct DocumentTabBar: View {
 
 /// Compact Word and Spreadsheet toolbar button. The background highlights while the pointer is over it.
 struct OfficeToolbarButtonStyle: ButtonStyle {
+    /// A button that is switched on keeps its hover background.
+    var active = false
+
     func makeBody(configuration: Configuration) -> some View {
-        OfficeToolbarButtonBody(configuration: configuration)
+        OfficeToolbarButtonBody(configuration: configuration, active: active)
     }
 }
 
 private struct OfficeToolbarButtonBody: View {
     let configuration: ButtonStyle.Configuration
+    var active: Bool
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
@@ -2021,10 +2025,11 @@ private struct OfficeToolbarButtonBody: View {
         configuration.label
             .background(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(Color.primary.opacity(hovering || configuration.isPressed ? 0.16 : 0))
+                    .fill(Color.primary.opacity(hovering || active || configuration.isPressed ? 0.16 : 0))
             )
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             .onHover { hovering = $0 }
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
 }

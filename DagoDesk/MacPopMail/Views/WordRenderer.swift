@@ -150,6 +150,9 @@ final class WordPagination {
     private var pageStarts: [Int] = []
 
     static let pageBreak = "\u{0C}"
+    var bands = WordPageBands()
+    var title = ""
+    var fileName = ""
 
     init(text: NSAttributedString,
          drawings: [WordDrawing],
@@ -389,7 +392,9 @@ final class WordPagination {
               let context = CGContext(consumer: consumer, mediaBox: &media, nil) else { return Data() }
         let area = Self.content
         NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
-            for page in pages {
+            let header = WordPageBands.decode(bands.header)
+            let footer = WordPageBands.decode(bands.footer)
+            for (number, page) in pages.enumerated() {
                 context.beginPDFPage(nil)
                 context.saveGState()
                 context.translateBy(x: 0, y: Self.pageSize.height)
@@ -398,6 +403,11 @@ final class WordPagination {
                 NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
                 NSColor.white.setFill()
                 CGRect(origin: .zero, size: Self.pageSize).fill()
+                for (band, top) in [(header, CGFloat(16)), (footer, area.maxY + 12)] where band.length > 0 {
+                    let text = WordPageBands.filled(band, page: number + 1, pages: pages.count, title: title, file: fileName)
+                    text.draw(with: CGRect(x: area.minX, y: top, width: area.width, height: 32),
+                              options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine])
+                }
                 if page.glyphs.length > 0 {
                     page.layout.drawBackground(forGlyphRange: page.glyphs, at: area.origin)
                     page.layout.drawGlyphs(forGlyphRange: page.glyphs, at: area.origin)
