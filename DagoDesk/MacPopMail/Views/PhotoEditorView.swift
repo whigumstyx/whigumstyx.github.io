@@ -229,6 +229,7 @@ final class PhotoSession: ObservableObject {
             document.name = url.lastPathComponent
             document.markSaved()
             status = "Saved \(url.lastPathComponent)."
+            NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
             return true
         } catch {
             status = error.localizedDescription
@@ -254,6 +255,7 @@ final class PhotoSession: ObservableObject {
             if document.projectURL == nil { document.markSaved() }
             document.closeDialog()
             status = "Exported \(url.lastPathComponent)."
+            NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
             return true
         } catch {
             status = error.localizedDescription

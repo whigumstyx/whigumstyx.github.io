@@ -12,25 +12,12 @@ struct OfficeWorkspaceView: View {
     @StateObject private var library = OfficeFileLibrary()
     @ObservedObject private var documents = OfficeDocumentStore.shared
     @AppStorage("dagomail.office.selectedEditor") private var selectedRaw = OfficeEditor.word.rawValue
-    @AppStorage("dagomail.office.filesColumnExpanded") private var filesExpanded = true
     @AppStorage("dagomail.office.editorTabTitles") private var editorTabTitlesRaw = "{}"
-    @State private var columnWidth: CGFloat = 340
     @State private var renameEditor: OfficeEditor?
     @State private var renameEditorText = ""
 
     private var selected: OfficeEditor {
         OfficeEditor(rawValue: selectedRaw) ?? .word
-    }
-
-    @Environment(\.workspacePaneWidth) private var paneWidth
-
-    private var displayedFilesWidth: CGFloat {
-        ColumnFit.cappedWidth(
-            preferred: columnWidth,
-            minimum: 180,
-            containerWidth: paneWidth,
-            reserved: 280
-        )
     }
 
     var body: some View {
@@ -70,7 +57,6 @@ struct OfficeWorkspaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             filesColumn
-                .overlappingRightSidebar(stackOrder: 1)
         }
         .background(appearance.windowBackground)
         .onAppear {
@@ -266,108 +252,11 @@ struct OfficeWorkspaceView: View {
     }
 
     private var filesColumn: some View {
-        let collapsed = max(48, appearance.sidebarBarFontSize(.files) + 34)
-        return RightSidebarSlide(
-            isExpanded: filesExpanded,
-            collapsedWidth: collapsed,
-            expandedWidth: displayedFilesWidth + 5
-        ) {
-            expandedFilesColumn
-        } collapsed: {
-            collapsedFilesStrip
-        }
-    }
-
-    private var expandedFilesColumn: some View {
-        HStack(spacing: 0) {
-            ColumnResizeHandle(
-                width: $columnWidth,
-                minWidth: 180,
-                maxWidth: 560,
-                growsWithPositiveTranslation: false,
-                hairline: appearance.themeTemplate.hairline,
-                helpText: "Drag to resize file search",
-                castsShadow: false
-            )
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    EmbeddedSidebarName(
-                        text: "Files",
-                        font: appearance.sidebarBarFont(.files, weight: .semibold)
-                    )
-                    Spacer(minLength: 0)
-                    Button {
-                        withAnimation(RightSidebarMotion.animation) {
-                            filesExpanded = false
-                        }
-                    } label: {
-                        ColumnChevron(pointsLeft: false)
-                            .frame(width: 32, height: 32)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Close file search")
-                }
-                .padding(.horizontal, 8)
-                .padding(.top, 8)
-                .contextMenu {
-                    RightSidebarFontMenu(appearance: appearance, column: .files)
-                }
-
-                HStack(spacing: 6) {
-                    TextField("Search files", text: $library.query)
-                        .textFieldStyle(.roundedBorder)
-                        .font(appearance.rightSidebarFont())
-                        .searchClearButton($library.query)
-                    Button("Folder…") { library.chooseFolder() }
-                        .buttonStyle(EmulatorBarButtonStyle())
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
-
-                Divider().lineShadow()
-
-                OfficeFolderTreeView(library: library) { url in
-                    openFile(url)
-                }
-            }
-            .frame(width: displayedFilesWidth)
-            .frame(maxHeight: .infinity)
-        }
-        .background(appearance.themeTemplate.chromeBackground)
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            openDropped(providers)
-        }
-        .messagesCalendarDrop(isEnabled: isWorkspaceVisible, onDrop: MessagesCalendarDrop.saveToDocuments)
-    }
-
-    private var collapsedFilesStrip: some View {
-        Button {
-            withAnimation(RightSidebarMotion.animation) {
-                filesExpanded = true
-            }
-        } label: {
-            VStack(spacing: 12) {
-                ColumnChevron(pointsLeft: true)
-                    .frame(width: 32, height: 32)
-                    .padding(.top, 10)
-                EmbeddedSidebarName(
-                    text: "Files",
-                    font: appearance.sidebarBarFont(.files, weight: .semibold),
-                    vertical: true
-                )
-                .frame(height: 140, alignment: .top)
-                Spacer(minLength: 0)
-            }
-            .frame(width: max(48, appearance.sidebarBarFontSize(.files) + 34))
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Open file search")
-        .background(appearance.themeTemplate.chromeBackground)
-        .contextMenu {
-            RightSidebarFontMenu(appearance: appearance, column: .files)
-        }
+        OfficeFilesColumn(
+            library: library,
+            drop: OfficeFilesDrop(isEnabled: isWorkspaceVisible, takesCalendarEvents: true, onDrop: openDropped),
+            onOpen: openFile
+        )
     }
 }
 

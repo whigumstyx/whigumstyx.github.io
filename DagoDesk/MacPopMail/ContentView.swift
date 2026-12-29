@@ -680,13 +680,17 @@ struct ContentView: View {
 
     private var videoWorkspace: some View {
         workspaceLayer(.video) {
-            VideoEditorView()
+            WorkspaceFilesLayout(kind: .video, isVisible: isShowingBuiltin(.video)) {
+                VideoEditorView()
+            }
         }
     }
 
     private var audioWorkspace: some View {
         workspaceLayer(.audio) {
-            AudioEditorView()
+            WorkspaceFilesLayout(kind: .audio, isVisible: isShowingBuiltin(.audio)) {
+                AudioEditorView()
+            }
         }
     }
 
@@ -710,7 +714,9 @@ struct ContentView: View {
 
     private var pdfWorkspace: some View {
         workspaceLayer(.pdf) {
-            PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
+            WorkspaceFilesLayout(kind: .pdf, isVisible: isShowingBuiltin(.pdf)) {
+                PDFViewerView(isWorkspaceVisible: isShowingBuiltin(.pdf))
+            }
         }
     }
 
@@ -731,7 +737,9 @@ struct ContentView: View {
 
     private var photoWorkspace: some View {
         workspaceLayer(.photo) {
-            PhotoWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.photo))
+            WorkspaceFilesLayout(kind: .photo, isVisible: isShowingBuiltin(.photo)) {
+                PhotoWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.photo))
+            }
         }
     }
 

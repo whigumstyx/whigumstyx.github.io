@@ -1449,6 +1449,7 @@ final class AudioEditorSession: ObservableObject {
                 }
                 await MainActor.run {
                     self.isExporting = false
+                    NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
                     if let videoCopyError {
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                         self.lastError = videoCopyError

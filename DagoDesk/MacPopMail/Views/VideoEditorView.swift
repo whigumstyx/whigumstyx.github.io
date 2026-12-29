@@ -2012,6 +2012,7 @@ final class VideoEditorSession: ObservableObject {
                 await MainActor.run {
                     self.isExporting = false
                     self.statusMessage = "Exported \(url.lastPathComponent)"
+                    NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
                     self.lastError = nil
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }

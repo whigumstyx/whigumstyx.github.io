@@ -104,6 +104,7 @@
 		2C2A683A04E04111AF31E6D9 /* StocksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */; };
 		2C2A683A04E04111AF31E6DE /* OfficeWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */; };
 		F01DE27EE000000000000002 /* OfficeFolderTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01DE27EE000000000000001 /* OfficeFolderTree.swift */; };
+		F01DE27EE000000000000004 /* OfficeFilesColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01DE27EE000000000000003 /* OfficeFilesColumn.swift */; };
 		2C2A683A04E04111AF31E6DF /* WordProcessorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */; };
 		D0C452D0B1D0000000000000 /* WordDocumentModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C452D0F1E0000000000000 /* WordDocumentModel.swift */; };
 		D0C452D0B1D0000000000001 /* WordDrawingRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C452D0F1E0000000000001 /* WordDrawingRenderer.swift */; };
@@ -245,6 +246,7 @@
 		A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StocksView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeWorkspaceView.swift; sourceTree = "<group>"; };
 		F01DE27EE000000000000001 /* OfficeFolderTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeFolderTree.swift; sourceTree = "<group>"; };
+		F01DE27EE000000000000003 /* OfficeFilesColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeFilesColumn.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordProcessorView.swift; sourceTree = "<group>"; };
 		D0C452D0F1E0000000000000 /* WordDocumentModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordDocumentModel.swift; sourceTree = "<group>"; };
 		D0C452D0F1E0000000000001 /* WordDrawingRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordDrawingRenderer.swift; sourceTree = "<group>"; };
@@ -463,6 +465,7 @@
 				A2B3C4D5E6F74899AABBCC59 /* StocksView.swift */,
 				A2B3C4D5E6F74899AABBCC5E /* OfficeWorkspaceView.swift */,
 				F01DE27EE000000000000001 /* OfficeFolderTree.swift */,
+				F01DE27EE000000000000003 /* OfficeFilesColumn.swift */,
 				A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */,
 				D0C452D0F1E0000000000000 /* WordDocumentModel.swift */,
 				D0C452D0F1E0000000000001 /* WordDrawingRenderer.swift */,
@@ -693,6 +696,7 @@
 				2C2A683A04E04111AF31E6D9 /* StocksView.swift in Sources */,
 				2C2A683A04E04111AF31E6DE /* OfficeWorkspaceView.swift in Sources */,
 				F01DE27EE000000000000002 /* OfficeFolderTree.swift in Sources */,
+				F01DE27EE000000000000004 /* OfficeFilesColumn.swift in Sources */,
 				2C2A683A04E04111AF31E6DF /* WordProcessorView.swift in Sources */,
 				D0C452D0B1D0000000000000 /* WordDocumentModel.swift in Sources */,
 				D0C452D0B1D0000000000001 /* WordDrawingRenderer.swift in Sources */,

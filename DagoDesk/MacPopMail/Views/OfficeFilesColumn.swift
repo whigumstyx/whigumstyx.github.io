@@ -1,0 +1,280 @@
+import AppKit
+import AVFoundation
+import ImageIO
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The workspace a Files column belongs to, and the files it lists.
+enum OfficeFilesKind: String {
+    case documents, photo, video, audio, pdf
+
+    var noun: String {
+        switch self {
+        case .documents: return "documents and spreadsheets"
+        case .photo: return "pictures"
+        case .video: return "video and audio files"
+        case .audio: return "audio files"
+        case .pdf: return "PDFs"
+        }
+    }
+
+    var expandedKey: String {
+        self == .documents ? "dagomail.office.filesColumnExpanded" : "dagodesk.files.\(rawValue).columnExpanded"
+    }
+
+    func lists(_ url: URL) -> Bool {
+        if self == .documents { return OfficeTreeFormats.lists(url) }
+        let ext = url.pathExtension.lowercased()
+        guard !ext.isEmpty else { return false }
+        switch self {
+        case .documents: return false
+        case .photo: return Self.photoExtensions.contains(ext)
+        case .video, .audio: return Self.mediaExtensions.contains(ext)
+        case .pdf: return ext == "pdf"
+        }
+    }
+
+    func icon(for url: URL) -> String {
+        switch self {
+        case .documents:
+            return MessagesCalendarEvents.isCalendarFile(url) ? "calendar" : OfficeFileKind.editor(for: url).systemImage
+        case .photo: return "photo"
+        case .video, .audio:
+            let type = UTType(filenameExtension: url.pathExtension.lowercased())
+            return type?.conforms(to: .audio) == true ? "waveform" : "film"
+        case .pdf: return "doc.richtext"
+        }
+    }
+
+    private static let photoExtensions: Set<String> = {
+        let identifiers = CGImageSourceCopyTypeIdentifiers() as? [String] ?? []
+        var found = extensions(of: identifiers, conformingTo: [.image])
+        found.insert(PhotoImageIO.projectExtension)
+        return found
+    }()
+
+    /// Formats AVFoundation can read, which is what both media editors import.
+    private static let mediaExtensions: Set<String> = {
+        let identifiers = AVURLAsset.audiovisualTypes().map(\.rawValue)
+        var found = extensions(of: identifiers, conformingTo: [.movie, .audio])
+        found.subtract(["m3u", "m3u8", "pls"])
+        return found
+    }()
+
+    private static func extensions(of identifiers: [String], conformingTo parents: [UTType]) -> Set<String> {
+        var found: Set<String> = []
+        for identifier in identifiers {
+            guard let type = UTType(identifier), parents.contains(where: { type.conforms(to: $0) }) else { continue }
+            for ext in type.tags[.filenameExtension] ?? [] { found.insert(ext.lowercased()) }
+        }
+        return found
+    }
+}
+
+/// The right-side Files column shared by Documents, Photo, Video, Audio, and PDF.
+struct OfficeFilesColumn<Drop: ViewModifier>: View {
+    @ObservedObject var library: OfficeFileLibrary
+    var reserved: CGFloat = 280
+    var drop: Drop
+    var onOpen: (URL) -> Void
+
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @Environment(\.workspacePaneWidth) private var paneWidth
+    @AppStorage private var expanded: Bool
+    @State private var columnWidth: CGFloat
+
+    init(
+        library: OfficeFileLibrary,
+        width: CGFloat = 340,
+        reserved: CGFloat = 280,
+        drop: Drop,
+        onOpen: @escaping (URL) -> Void
+    ) {
+        self.library = library
+        self.reserved = reserved
+        self.drop = drop
+        self.onOpen = onOpen
+        _expanded = AppStorage(wrappedValue: true, library.kind.expandedKey)
+        _columnWidth = State(initialValue: width)
+    }
+
+    private var collapsedWidth: CGFloat { max(48, appearance.sidebarBarFontSize(.files) + 34) }
+
+    private var displayedWidth: CGFloat {
+        ColumnFit.cappedWidth(preferred: columnWidth, minimum: 180, containerWidth: paneWidth, reserved: reserved)
+    }
+
+    var body: some View {
+        RightSidebarSlide(isExpanded: expanded, collapsedWidth: collapsedWidth, expandedWidth: displayedWidth + 5) {
+            openColumn
+        } collapsed: {
+            collapsedStrip
+        }
+        .overlappingRightSidebar(stackOrder: 1)
+    }
+
+    private var openColumn: some View {
+        HStack(spacing: 0) {
+            ColumnResizeHandle(
+                width: $columnWidth,
+                minWidth: 180,
+                maxWidth: 560,
+                growsWithPositiveTranslation: false,
+                hairline: appearance.themeTemplate.hairline,
+                helpText: "Drag to resize file search",
+                castsShadow: false
+            )
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                searchBar
+                folderName
+                Divider().lineShadow().padding(.top, 6)
+                OfficeFolderTreeView(library: library, onOpen: onOpen)
+            }
+            .frame(width: displayedWidth)
+            .frame(maxHeight: .infinity)
+        }
+        .background(appearance.themeTemplate.chromeBackground)
+        .modifier(drop)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            EmbeddedSidebarName(text: "Files", font: appearance.sidebarBarFont(.files, weight: .semibold))
+            Spacer(minLength: 0)
+            Button {
+                withAnimation(RightSidebarMotion.animation) { expanded = false }
+            } label: {
+                ColumnChevron(pointsLeft: false).frame(width: 32, height: 32)
+            }
+            .buttonStyle(.plain)
+            .help("Close file search")
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .contextMenu { RightSidebarFontMenu(appearance: appearance, column: .files) }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            TextField("Search files", text: $library.query)
+                .textFieldStyle(.roundedBorder)
+                .font(appearance.rightSidebarFont())
+                .searchClearButton($library.query)
+            Button("Folder…") { library.chooseFolder() }
+                .buttonStyle(EmulatorBarButtonStyle())
+        }
+        .padding(8)
+    }
+
+    private var folderName: some View {
+        Text(library.folderName)
+            .font(appearance.rightSidebarFont(delta: -1))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .help(library.folderURL?.path ?? "")
+    }
+
+    private var collapsedStrip: some View {
+        Button {
+            withAnimation(RightSidebarMotion.animation) { expanded = true }
+        } label: {
+            VStack(spacing: 12) {
+                ColumnChevron(pointsLeft: true).frame(width: 32, height: 32).padding(.top, 10)
+                EmbeddedSidebarName(text: "Files", font: appearance.sidebarBarFont(.files, weight: .semibold), vertical: true)
+                    .frame(height: 140, alignment: .top)
+                Spacer(minLength: 0)
+            }
+            .frame(width: collapsedWidth)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open file search")
+        .background(appearance.themeTemplate.chromeBackground)
+        .contextMenu { RightSidebarFontMenu(appearance: appearance, column: .files) }
+    }
+}
+
+/// Takes files dropped on a Files column.
+struct OfficeFilesDrop: ViewModifier {
+    var isEnabled: Bool
+    var takesCalendarEvents = false
+    var onDrop: ([NSItemProvider]) -> Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onDrop(of: isEnabled ? [.fileURL] : [], isTargeted: nil, perform: onDrop)
+            .messagesCalendarDrop(isEnabled: isEnabled && takesCalendarEvents, onDrop: MessagesCalendarDrop.saveToDocuments)
+    }
+}
+
+/// Places the Files column to the right of the Photo, Video, Audio, or PDF workspace.
+struct WorkspaceFilesLayout<Content: View>: View {
+    let kind: OfficeFilesKind
+    var isVisible: Bool
+    let content: Content
+
+    @StateObject private var library: OfficeFileLibrary
+
+    init(kind: OfficeFilesKind, isVisible: Bool, @ViewBuilder content: () -> Content) {
+        self.kind = kind
+        self.isVisible = isVisible
+        self.content = content()
+        _library = StateObject(wrappedValue: OfficeFileLibrary(kind: kind))
+    }
+
+    var body: some View {
+        WorkspacePaneReader {
+            HStack(spacing: 0) {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                OfficeFilesColumn(
+                    library: library,
+                    width: 280,
+                    reserved: 520,
+                    drop: OfficeFilesDrop(isEnabled: isVisible, onDrop: openDropped),
+                    onOpen: open
+                )
+            }
+        }
+        .onAppear { library.restoreFolder() }
+        .onChange(of: isVisible) { _, visible in
+            if visible { library.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailOfficeFilesChanged)) { _ in
+            if isVisible { library.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if isVisible { library.refresh() }
+        }
+    }
+
+    private func open(_ url: URL) {
+        switch kind {
+        case .photo:
+            let session = PhotoSession.shared
+            if let open = session.documents.first(where: { $0.projectURL?.standardizedFileURL == url.standardizedFileURL }) {
+                session.select(open)
+            } else {
+                session.open(url)
+            }
+        case .video: VideoEditorSession.shared.importDroppedURLs([url])
+        case .audio: AudioEditorSession.shared.importDroppedURLs([url])
+        case .pdf: PDFTabStore.shared.open(url: url)
+        case .documents: OfficeOpening.open(url)
+        }
+    }
+
+    private func openDropped(_ providers: [NSItemProvider]) -> Bool {
+        guard isVisible else { return false }
+        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        for provider in files {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url, kind.lists(url) else { return }
+                DispatchQueue.main.async { open(url) }
+            }
+        }
+        return !files.isEmpty
+    }
+}
