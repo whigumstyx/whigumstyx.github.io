@@ -12,8 +12,16 @@ struct GameWeaverGamesRail: View {
     private let games = GameWeaverGame.atariCatalog
 
     @EnvironmentObject private var appearance: AppearanceSettings
-    @AppStorage("dagomail.linksColumnExpanded") private var isExpanded = true
+    @AppStorage(RightRailPageStates.storageKey) private var pageStatesRaw = "{}"
+    @AppStorage("dagomail.workspace") private var page = "Email"
     @State private var selectedID: String?
+
+    private var isExpanded: Bool {
+        get { RightRailPageStates.state(for: page, in: pageStatesRaw).isExpanded }
+        nonmutating set {
+            pageStatesRaw = RightRailPageStates.updating(pageStatesRaw, page: page) { $0.isExpanded = newValue }
+        }
+    }
 
     private var isTron: Bool {
         appearance.themeTemplate == .tron

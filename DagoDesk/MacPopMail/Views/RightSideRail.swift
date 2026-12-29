@@ -35,15 +35,61 @@ private enum RightRailTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// Each page's selected tab and whether the trailing column is open.
+enum RightRailPageStates {
+    struct PageState: Codable, Equatable {
+        var tab: String
+        var isExpanded: Bool
+    }
+
+    static let storageKey = "dagomail.rightRailPageStates"
+    static let pages = ["Email", "Address Book", "Calendar", "Browser"]
+
+    /// The setting every page shared before each page had its own.
+    private static var shared: PageState {
+        let defaults = UserDefaults.standard
+        return PageState(
+            tab: defaults.string(forKey: "dagomail.rightRailTab") ?? "Weather",
+            isExpanded: defaults.object(forKey: "dagomail.linksColumnExpanded") as? Bool ?? true
+        )
+    }
+
+    private static func decode(_ stored: String) -> [String: PageState] {
+        (try? JSONDecoder().decode([String: PageState].self, from: Data(stored.utf8))) ?? [:]
+    }
+
+    static func state(for page: String, in stored: String) -> PageState {
+        decode(stored)[page] ?? shared
+    }
+
+    /// Stores the shared setting for every page that has none yet, then applies `change` to `page`.
+    static func updating(_ stored: String, page: String, _ change: (inout PageState) -> Void = { _ in }) -> String {
+        var states = decode(stored)
+        let seed = shared
+        for name in pages where states[name] == nil {
+            states[name] = seed
+        }
+        var state = states[page] ?? seed
+        change(&state)
+        states[page] = state
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(states), let raw = String(data: data, encoding: .utf8) else { return stored }
+        return raw
+    }
+}
+
 /// Collapsible trailing column with **Weather**, **Games**, and **Messages** tabs.
 struct RightSideRail: View {
+    /// The workspace showing this column. Each one keeps its own tab and open state.
+    var page: String
+
     @EnvironmentObject private var appearance: AppearanceSettings
     @Environment(\.windowContentWidth) private var windowContentWidth
 
     private let collapsedWidth: CGFloat = 48
 
-    @AppStorage("dagomail.linksColumnExpanded") private var isExpanded = true
-    @AppStorage("dagomail.rightRailTab") private var tabRaw = RightRailTab.weather.rawValue
+    @AppStorage(RightRailPageStates.storageKey) private var pageStatesRaw = "{}"
     @AppStorage(ColumnLayoutStorage.rightRailWidthKey) private var expandedWidthStorage = ColumnLayoutStorage.rightRailDefault
     @AppStorage(RightSidebarTitles.railTabTitlesKey) private var tabTitlesRaw = "{}"
     /// Saved left-to-right order of the tabs.
@@ -58,6 +104,20 @@ struct RightSideRail: View {
     private var expandedWidth: CGFloat {
         get { CGFloat(expandedWidthStorage) }
         nonmutating set { expandedWidthStorage = Double(newValue) }
+    }
+
+    private var isExpanded: Bool {
+        get { RightRailPageStates.state(for: page, in: pageStatesRaw).isExpanded }
+        nonmutating set {
+            pageStatesRaw = RightRailPageStates.updating(pageStatesRaw, page: page) { $0.isExpanded = newValue }
+        }
+    }
+
+    private var tabRaw: String {
+        get { RightRailPageStates.state(for: page, in: pageStatesRaw).tab }
+        nonmutating set {
+            pageStatesRaw = RightRailPageStates.updating(pageStatesRaw, page: page) { $0.tab = newValue }
+        }
     }
 
     private var selectedTab: RightRailTab {
@@ -103,6 +163,10 @@ struct RightSideRail: View {
             collapsedStrip
         }
         .animation(.easeInOut(duration: 0.15), value: tabRaw)
+        .onAppear {
+            let seeded = RightRailPageStates.updating(pageStatesRaw, page: page)
+            if seeded != pageStatesRaw { pageStatesRaw = seeded }
+        }
         .overlay {
             SidebarBorderLights()
         }
@@ -211,7 +275,7 @@ struct RightSideRail: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.trailing, windowEdgeInset)
         case .messages:
-            MessagesRailView()
+            MessagesRailView(isRailOpen: isExpanded)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.trailing, windowEdgeInset)
         }

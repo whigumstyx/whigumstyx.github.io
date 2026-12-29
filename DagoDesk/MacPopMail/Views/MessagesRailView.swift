@@ -3,11 +3,11 @@ import SwiftUI
 
 /// Messages tab in the trailing pop-out: conversation list, thread, and reply.
 struct MessagesRailView: View {
+    var isRailOpen = true
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @ObservedObject private var store = MessagesStore.shared
     @AppStorage("dagomail.layout.messagesEditorHeight") private var editorHeightStorage = 0.0
-    @AppStorage("dagomail.linksColumnExpanded") private var isRailOpen = true
     @State private var pageHeight: CGFloat = 0
     @State private var editorDragStart: CGFloat?
     @State private var createContactChat: MessageChat?

@@ -1496,7 +1496,7 @@ struct ContentView: View {
 
     /// Trailing Weather | Games | Messages column.
     private var linksRail: some View {
-        RightSideRail()
+        RightSideRail(page: shownWorkspaceRaw)
             .frame(maxHeight: .infinity)
     }
 
