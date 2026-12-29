@@ -501,9 +501,29 @@ private struct MessageRowDragModifier<Preview: View>: ViewModifier {
     }
 }
 
-/// Settle open/close — ease in and out (finger-follow stays un-eased while dragging).
+/// Settle open/close with a clearly visible ease in and out.
 /// File-level: generic `SwipeableMessageRow` cannot hold static stored properties.
-private let swipeRowSettleAnimation = Animation.easeInOut(duration: 0.42)
+private let swipeRowSettleDuration: TimeInterval = 0.5
+private let swipeRowSettleAnimation = Animation.easeInOut(duration: swipeRowSettleDuration)
+/// Short smoothing while the fingers are still moving, so the row stays responsive.
+private let swipeRowFollowAnimation = Animation.interactiveSpring(response: 0.12, dampingFraction: 0.9, blendDuration: 0.05)
+
+/// Slides the message lane. The animation is chosen per row, so one row's live
+/// drag never cancels another row's ease-in-out close.
+private struct SwipeSlideModifier: ViewModifier {
+    let offset: CGFloat
+    let isDragging: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .geometryGroup()
+            .offset(x: offset)
+            .transaction(value: offset) { transaction in
+                transaction.disablesAnimations = false
+                transaction.animation = isDragging ? swipeRowFollowAnimation : swipeRowSettleAnimation
+            }
+    }
+}
 
 /// Custom swipe reveal: Reply | Reply All | Forward | Delete.
 ///
@@ -536,6 +556,9 @@ private struct SwipeableMessageRow<Preview: View>: View {
     /// After a swipe settles, keep `.draggable` off briefly so DnD can’t steal the next left-swipe.
     @State private var dragCooldownUntil: Date = .distantPast
     @State private var hovering = false
+    /// Keeps the action panel and row backing drawn while the row eases shut.
+    @State private var revealHeld = false
+    @State private var revealHoldToken = 0
 
     private var revealWidth: CGFloat {
         if showComposeActions {
@@ -552,6 +575,8 @@ private struct SwipeableMessageRow<Preview: View>: View {
         isOpen || isDragging || clampedOffset < -1
     }
 
+    private var revealsActions: Bool { showsActions || revealHeld }
+
     /// When open, the slid message must not eat clicks meant for Reply/Delete.
     private var messageBlocksActions: Bool {
         isOpen || clampedOffset < -(revealWidth * 0.4)
@@ -563,14 +588,13 @@ private struct SwipeableMessageRow<Preview: View>: View {
             swipeActionPanel
                 .frame(width: revealWidth)
                 .frame(maxHeight: .infinity)
-                .opacity(showsActions ? 1 : 0)
+                .opacity(revealsActions ? 1 : 0)
                 .allowsHitTesting(showsActions && messageBlocksActions)
 
             messageLane
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { rowChrome }
-                .offset(x: clampedOffset)
-                .animation(isDragging ? nil : swipeRowSettleAnimation, value: clampedOffset)
+                .modifier(SwipeSlideModifier(offset: clampedOffset, isDragging: isDragging))
                 .allowsHitTesting(!messageBlocksActions)
         }
         .padding(.horizontal, 6)
@@ -589,13 +613,11 @@ private struct SwipeableMessageRow<Preview: View>: View {
                     dragHandleWidth: 6 + 10 + (isThreadChild ? 32 : 40) + 6,
                     isOpen: isOpen,
                     onChanged: { translation in
-                        // Finger-follow must be instantaneous — no implicit animation.
-                        var transaction = Transaction()
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
+                        // Only write once; holding this blocks `.draggable` during the swipe.
+                        if dragCooldownUntil != .distantFuture {
                             dragCooldownUntil = .distantFuture
-                            onLiveSwipe(min(0, max(-revealWidth, translation)))
                         }
+                        onLiveSwipe(min(0, max(-revealWidth, translation)))
                     },
                     onEnded: { translation, predicted in
                         finishSwipe(translation: translation, predicted: predicted)
@@ -614,6 +636,9 @@ private struct SwipeableMessageRow<Preview: View>: View {
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .allowsHitTesting(false)
             }
+        }
+        .onChange(of: showsActions, initial: true) { _, revealing in
+            updateRevealHold(revealing)
         }
         .onChange(of: isOpen) { _, open in
             if !open {
@@ -638,10 +663,26 @@ private struct SwipeableMessageRow<Preview: View>: View {
         !isOpen && !isDragging && clampedOffset > -1 && Date() >= dragCooldownUntil
     }
 
+    private func updateRevealHold(_ revealing: Bool) {
+        guard revealing || revealHeld else { return }
+        revealHoldToken += 1
+        if revealing {
+            revealHeld = true
+            return
+        }
+        let token = revealHoldToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + swipeRowSettleDuration + 0.05) {
+            if self.revealHoldToken == token {
+                self.revealHeld = false
+            }
+        }
+    }
+
     private func armDragCooldown() {
-        dragCooldownUntil = Date().addingTimeInterval(0.55)
+        let cooldown = swipeRowSettleDuration + 0.15
+        dragCooldownUntil = Date().addingTimeInterval(cooldown)
         let deadline = dragCooldownUntil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.56) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + cooldown + 0.01) {
             // Nudge SwiftUI to re-evaluate `canDragMessage` after the cooldown.
             if self.dragCooldownUntil <= deadline {
                 self.dragCooldownUntil = .distantPast
@@ -671,22 +712,32 @@ private struct SwipeableMessageRow<Preview: View>: View {
     }
 
     private var rowChrome: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(
-                isSelected
-                    ? appearance.themeTemplate.listRowSelection
-                    : (hovering
-                        ? appearance.mailboxIconColor.opacity(0.16)
-                        : (showsActions
-                            ? appearance.themeTemplate.listBackground
-                            : Color.clear))
-            )
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(revealsActions ? appearance.themeTemplate.listBackground : Color.clear)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(
+                    isSelected
+                        ? appearance.themeTemplate.listRowSelection
+                        : (hovering
+                            ? appearance.mailboxIconColor.opacity(0.16)
+                            : Color.clear)
+                )
+        }
     }
 
     private func finishSwipe(translation: CGFloat, predicted: CGFloat) {
         let current = min(0, max(-revealWidth, translation))
         let projected = min(0, max(-revealWidth, predicted))
-        let shouldOpen = projected < -(revealWidth * 0.32) || current < -(revealWidth * 0.32)
+        let threshold = revealWidth * 0.32
+        let shouldOpen: Bool
+        if isOpen {
+            // An already-open row closes after the same travel that opens a closed one.
+            let closeAt = -revealWidth + threshold
+            shouldOpen = !(projected > closeAt || current > closeAt)
+        } else {
+            shouldOpen = projected < -threshold || current < -threshold
+        }
         // Parent owns the offset, so only one row can stay revealed.
         onOpenChange(shouldOpen)
     }
