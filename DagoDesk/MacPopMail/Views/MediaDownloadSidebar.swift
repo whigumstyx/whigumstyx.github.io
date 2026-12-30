@@ -270,7 +270,10 @@ struct MediaDownloadSidebarLayout<Content: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             MediaDownloadSidebar(kind: kind, isVisible: isVisible, onOpen: open)
-            content.frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .overlappingLeftSidebar(stackOrder: 1)
+            content
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .zIndex(0)
         }
     }
 

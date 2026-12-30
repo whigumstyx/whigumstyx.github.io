@@ -7,6 +7,11 @@ enum RightSidebarOverlap {
     static let amount: CGFloat = 8
 }
 
+/// How far a left sidebar reaches over the editor on its right.
+enum LeftSidebarOverlap {
+    static let amount: CGFloat = 8
+}
+
 /// Open and close motion for the right sidebar columns.
 enum RightSidebarMotion {
     static let animation = Animation.easeInOut(duration: 0.34)
@@ -88,6 +93,30 @@ struct OverlappingSidebarShape: Shape {
     }
 }
 
+/// Trailing edge of a left sidebar: rounded where it overlaps the editor on its right.
+struct OverlappingLeftSidebarShape: Shape {
+    var radius: CGFloat = LeftSidebarOverlap.amount
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(radius, rect.width / 2, rect.height / 2)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + r),
+            control: CGPoint(x: rect.maxX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - r, y: rect.maxY),
+            control: CGPoint(x: rect.maxX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
 extension View {
     /// Draws this right sidebar over the column or page on its left.
     /// Higher `stackOrder` sits above the sidebar to the left.
@@ -97,6 +126,17 @@ extension View {
             .clipShape(OverlappingSidebarShape())
             .shadow(color: Color.black.opacity(0.32), radius: 3.5, x: -1.5, y: 0)
             .padding(.leading, -overlap)
+            .zIndex(stackOrder)
+    }
+
+    /// Draws this left sidebar over the editor on its right.
+    /// The shadow matches the Files column and falls onto the editor.
+    func overlappingLeftSidebar(stackOrder: Double) -> some View {
+        let overlap = LeftSidebarOverlap.amount
+        return self
+            .clipShape(OverlappingLeftSidebarShape())
+            .shadow(color: Color.black.opacity(0.32), radius: 3.5, x: 1.5, y: 0)
+            .padding(.trailing, -overlap)
             .zIndex(stackOrder)
     }
 }
