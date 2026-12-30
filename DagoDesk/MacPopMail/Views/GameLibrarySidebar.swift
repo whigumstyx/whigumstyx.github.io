@@ -52,10 +52,10 @@ final class GameLibraryStore: ObservableObject {
             : "Choose the folder that holds your Nintendo games"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         remember(url)
-        openFolder(url)
+        openFolder(url, announce: true)
     }
 
-    func refresh() {
+    func refresh(announce: Bool = false) {
         guard let folderURL else {
             games = []
             status = "Choose a folder to list the games inside it."
@@ -64,6 +64,13 @@ final class GameLibraryStore: ObservableObject {
         let system = self.system
         let root = folderURL
         status = "Reading \(root.lastPathComponent)…"
+        if announce {
+            TransferStatus.beginImport(
+                title: system == .atari ? "Importing Atari games…" : "Importing Nintendo games…",
+                detail: root.lastPathComponent,
+                fraction: nil
+            )
+        }
         Task.detached(priority: .userInitiated) {
             let found = Self.scan(root: root, system: system)
             await MainActor.run {
@@ -71,8 +78,15 @@ final class GameLibraryStore: ObservableObject {
                 self.games = found
                 if found.isEmpty {
                     self.status = "No games found in \(root.lastPathComponent)."
+                    if announce { TransferStatus.fail("No games found", detail: root.lastPathComponent) }
                 } else {
                     self.status = "\(found.count) game\(found.count == 1 ? "" : "s")"
+                    if announce {
+                        TransferStatus.succeed(
+                            "Imported \(TransferStatusController.count(found.count, "game"))",
+                            detail: root.lastPathComponent
+                        )
+                    }
                 }
             }
         }
@@ -93,20 +107,20 @@ final class GameLibraryStore: ObservableObject {
             status = "Choose the games folder again."
             return
         }
-        openFolder(url)
+        openFolder(url, announce: false)
         if stale {
             remember(url)
         }
     }
 
-    private func openFolder(_ url: URL) {
+    private func openFolder(_ url: URL, announce: Bool) {
         stopAccessing()
         let accessed = url.startAccessingSecurityScopedResource()
         if accessed {
             accessedURL = url
         }
         folderURL = url
-        refresh()
+        refresh(announce: announce)
     }
 
     private func remember(_ url: URL) {
@@ -392,7 +406,7 @@ struct GameLibrarySidebar: View {
                     .font(appearance.sidebarTitleFont(fontColumn, weight: .semibold))
                 Spacer(minLength: 0)
                 Button {
-                    library.refresh()
+                    library.refresh(announce: true)
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }

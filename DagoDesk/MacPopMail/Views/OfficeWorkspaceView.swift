@@ -714,15 +714,18 @@ enum OfficePDFExport {
         panel.nameFieldStringValue = suggestedName
         panel.message = "Save this document as a PDF"
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        TransferStatus.beginExport(title: "Exporting PDF…", detail: url.lastPathComponent, fraction: nil)
         let accessed = url.startAccessingSecurityScopedResource()
         let wrote = write(url)
         guard wrote else {
             if accessed { url.stopAccessingSecurityScopedResource() }
+            TransferStatus.fail("Couldn’t export PDF", detail: url.lastPathComponent)
             return
         }
         PDFTabStore.shared.open(url: url)
         NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
         if accessed { url.stopAccessingSecurityScopedResource() }
+        TransferStatus.succeed("Exported \(url.lastPathComponent)")
     }
 
     static func writeWordPDF(_ text: NSAttributedString, to url: URL) -> Bool {
@@ -871,10 +874,12 @@ enum OfficeExport {
         panel.nameFieldStringValue = suggestedName
         panel.message = message
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        TransferStatus.beginExport(title: "Exporting…", detail: url.lastPathComponent, fraction: nil)
         let accessed = url.startAccessingSecurityScopedResource()
         let wrote = write(url)
         guard wrote else {
             if accessed { url.stopAccessingSecurityScopedResource() }
+            TransferStatus.fail("Couldn’t export", detail: url.lastPathComponent)
             return
         }
         if contentType == .pdf {
@@ -884,6 +889,7 @@ enum OfficeExport {
             _ = OfficeOpening.open(url)
         }
         if accessed { url.stopAccessingSecurityScopedResource() }
+        TransferStatus.succeed("Exported \(url.lastPathComponent)")
     }
 
     static func rows(fromText text: String) -> [[String]] {

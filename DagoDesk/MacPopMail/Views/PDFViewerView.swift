@@ -1097,7 +1097,23 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         var firstAdded: Int?
         var addedPages = 0
         var addedFrom: [String] = []
-        for file in pdfs {
+        let showBar = TransferStatusController.showsImport(fileCount: pdfs.count)
+        if showBar {
+            TransferStatus.beginImport(
+                title: "Importing PDFs…",
+                detail: TransferStatusController.count(pdfs.count, "file"),
+                fraction: 0
+            )
+        }
+        for (index, file) in pdfs.enumerated() {
+            if showBar {
+                TransferStatus.step(
+                    title: "Importing \(file.url.lastPathComponent)…",
+                    detail: "\(index + 1) of \(pdfs.count)",
+                    done: index,
+                    total: pdfs.count
+                )
+            }
             let name = file.url.lastPathComponent
             if document == nil {
                 open(url: file.url)
@@ -1129,6 +1145,9 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         let failure = failed.isEmpty ? nil : "Could not add \(failed.joined(separator: ", "))."
         guard let firstAdded, let document else {
             if let failure { setStatus(failure, error: true) }
+            if showBar {
+                TransferStatus.fail("Couldn’t import PDFs", detail: failure ?? "No PDF pages were added.")
+            }
             return
         }
         pageCount = document.pageCount
@@ -1143,9 +1162,12 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         if isDirty, statusIsError { return }
         if let failure {
             setStatus(failure, error: true)
+            if showBar { TransferStatus.fail("Imported PDFs with some errors", detail: failure) }
         } else {
             let source = addedFrom.count == 1 ? addedFrom[0] : "\(addedFrom.count) PDFs"
-            setStatus("Added \(addedPages) page\(addedPages == 1 ? "" : "s") from \(source).", error: false)
+            let message = "Added \(addedPages) page\(addedPages == 1 ? "" : "s") from \(source)."
+            setStatus(message, error: false)
+            if showBar { TransferStatus.succeed(message) }
         }
     }
 
@@ -1468,7 +1490,12 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         panel.canCreateDirectories = true
         OfficeSaveFolder.shared.prepareSavePanel(panel)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard write(document, to: url) else { return }
+        TransferStatus.beginExport(title: "Saving PDF…", detail: url.lastPathComponent, fraction: nil)
+        guard write(document, to: url) else {
+            TransferStatus.fail("Couldn’t save PDF", detail: url.lastPathComponent)
+            return
+        }
+        TransferStatus.succeed("Saved \(url.lastPathComponent)")
         if fileURL != url {
             stopAccessing()
             if url.startAccessingSecurityScopedResource() {

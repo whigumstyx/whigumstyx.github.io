@@ -22,12 +22,32 @@ final class MailImportController: ObservableObject {
     func dismiss() {
         guard !isRunning else { return }
         phase = .idle
+        TransferStatusController.shared.dismiss()
     }
 
     func cancel() {
         cancellation?.cancel()
         if case .running(_, let detail, let fraction) = phase {
-            phase = .running(title: "Stopping import…", detail: detail, fraction: fraction)
+            setPhase(.running(title: "Stopping import…", detail: detail, fraction: fraction), cancel: { [weak self] in
+                self?.cancel()
+            })
+        }
+    }
+
+    private func setPhase(_ next: Phase, cancel: (() -> Void)? = nil) {
+        phase = next
+        let status = TransferStatusController.shared
+        switch next {
+        case .idle:
+            status.dismiss()
+        case .running(let title, let detail, let fraction):
+            if status.isRunning {
+                status.show(title: title, detail: detail, fraction: fraction)
+            } else {
+                status.begin(title: title, detail: detail, fraction: fraction, cancel: cancel)
+            }
+        case .finished(let title, let detail, let isError):
+            status.finish(title: title, detail: detail, isError: isError)
         }
     }
 
@@ -46,7 +66,9 @@ final class MailImportController: ObservableObject {
         let token = MailImportReader.Cancellation()
         cancellation = token
         defer { cancellation = nil }
-        phase = .running(title: "Importing mail…", detail: "Looking for messages", fraction: nil)
+        setPhase(.running(title: "Importing mail…", detail: "Looking for messages", fraction: nil), cancel: { [weak self] in
+            self?.cancel()
+        })
 
         let known = store.importedIdentities()
         let controller = self
@@ -57,22 +79,22 @@ final class MailImportController: ObservableObject {
         }.value
 
         if output.cancelled || token.isCancelled {
-            phase = .finished(title: "Import cancelled", detail: "No messages were imported.", isError: false)
+            setPhase(.finished(title: "Import cancelled", detail: "No messages were imported.", isError: false))
             return
         }
         guard !output.mailboxes.isEmpty else {
             let chosen = urls.count == 1 ? "“\(urls[0].lastPathComponent)”" : "the selected items"
             let fallback = "No messages were found in \(chosen). Choose an Apple Mail .mbox export, an mbox file, or a folder of .eml or .emlx messages."
-            phase = .finished(
+            setPhase(.finished(
                 title: "Couldn’t import mail",
                 detail: output.problems.first ?? fallback,
                 isError: true
-            )
+            ))
             return
         }
 
         cancellation = nil
-        phase = .running(title: "Saving imported mail…", detail: "", fraction: nil)
+        setPhase(.running(title: "Saving imported mail…", detail: "", fraction: nil))
         do {
             let commit = try await store.commitImport(output.mailboxes)
             rememberSenders(of: commit.imported)
@@ -87,21 +109,23 @@ final class MailImportController: ObservableObject {
             }
             showResult(commit, output: output)
         } catch {
-            phase = .finished(
+            setPhase(.finished(
                 title: "Couldn’t save imported mail",
                 detail: error.localizedDescription,
                 isError: true
-            )
+            ))
         }
     }
 
     private func show(_ progress: MailImportReader.Progress, token: MailImportReader.Cancellation) {
         guard cancellation === token, !token.isCancelled, !progress.mailbox.isEmpty else { return }
-        phase = .running(
+        setPhase(.running(
             title: "Importing \(progress.mailbox)…",
             detail: Self.count(progress.messages, "message"),
             fraction: progress.fraction
-        )
+        ), cancel: { [weak self] in
+            self?.cancel()
+        })
     }
 
     private func showResult(_ commit: MailStore.ImportCommit, output: MailImportReader.Output) {
@@ -124,7 +148,7 @@ final class MailImportController: ObservableObject {
         if details.isEmpty {
             details.append(names.count == 1 ? "It’s in Folders in the sidebar." : "They’re in Folders in the sidebar.")
         }
-        phase = .finished(title: title, detail: details.joined(separator: " "), isError: false)
+        setPhase(.finished(title: title, detail: details.joined(separator: " "), isError: false))
     }
 
     private func rememberSenders(of messages: [MailMessage]) {

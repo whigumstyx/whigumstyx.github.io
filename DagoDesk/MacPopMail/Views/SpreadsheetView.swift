@@ -2688,22 +2688,30 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
         finishBandEdit()
         guard let (url, format) = OfficeSaveAsPanel.run(suggestedName: sheetSaveName(), formats: OfficeSaveFormat.sheet, fallback: "dagosheet") else { return }
         if format.isExport {
+            TransferStatus.beginExport(title: "Exporting spreadsheet…", detail: url.lastPathComponent, fraction: nil)
             let data = format.ext == "pdf" ? sheetPDFData() : SheetExport.html(exportPages(), title: (fileName as NSString).deletingPathExtension)
             let started = url.startAccessingSecurityScopedResource()
             defer { if started { url.stopAccessingSecurityScopedResource() } }
             guard !data.isEmpty, (try? data.write(to: url, options: .atomic)) != nil else {
                 setStatus("Could not save \(url.lastPathComponent).", error: true)
+                TransferStatus.fail("Couldn’t export spreadsheet", detail: url.lastPathComponent)
                 return
             }
             setStatus("Saved a copy as \(url.lastPathComponent).", error: false)
+            TransferStatus.succeed("Exported \(url.lastPathComponent)")
             if format.ext == "pdf" {
                 PDFTabStore.shared.open(url: url)
                 NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)
             }
             return
         }
-        guard write(to: url) else { return }
+        TransferStatus.beginExport(title: "Saving spreadsheet…", detail: url.lastPathComponent, fraction: nil)
+        guard write(to: url) else {
+            TransferStatus.fail("Couldn’t save spreadsheet", detail: url.lastPathComponent)
+            return
+        }
         adopt(url)
+        TransferStatus.succeed("Saved \(url.lastPathComponent)")
     }
 
     private func sheetSaveName() -> String {

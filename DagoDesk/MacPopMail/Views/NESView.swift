@@ -542,6 +542,7 @@ final class NESSession: ObservableObject {
     }
 
     func openROM(at url: URL) {
+        TransferStatus.beginImport(title: "Importing Nintendo game…", detail: url.lastPathComponent, fraction: nil)
         let accessed = url.startAccessingSecurityScopedResource()
         defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
@@ -550,15 +551,19 @@ final class NESSession: ObservableObject {
             let data = try Data(contentsOf: url)
             guard data.count <= 8 * 1024 * 1024 else {
                 romStatus = "\(url.lastPathComponent) is too large to open."
+                TransferStatus.fail("Couldn’t import Nintendo game", detail: romStatus ?? "")
                 return
             }
             guard Self.isNESROM(data) else {
                 romStatus = "\(url.lastPathComponent) is not a Nintendo ROM."
+                TransferStatus.fail("Couldn’t import Nintendo game", detail: romStatus ?? "")
                 return
             }
             openROM(named: url.lastPathComponent, data: data)
+            TransferStatus.succeed("Opened \(url.lastPathComponent)")
         } catch {
             romStatus = "Could not read \(url.lastPathComponent)."
+            TransferStatus.fail("Couldn’t import Nintendo game", detail: romStatus ?? "")
         }
     }
 

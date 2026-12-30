@@ -196,14 +196,8 @@ struct CalendarView: View {
                             )
                     else { return }
                     DispatchQueue.main.async {
-                        do {
-                            let imported = try calendarStore.importICSFile(at: url)
-                            importStatus = imported.count == 1
-                                ? "Imported “\(imported[0].title)”"
-                                : "Imported \(imported.count) events"
-                        } catch {
-                            importStatus = error.localizedDescription
-                            NSSound.beep()
+                        CalendarImportStatus.importFile(url, store: calendarStore) { status in
+                            importStatus = status
                         }
                     }
                 }
@@ -216,14 +210,8 @@ struct CalendarView: View {
                 provider.loadDataRepresentation(forTypeIdentifier: typeID) { data, _ in
                     guard let data else { return }
                     DispatchQueue.main.async {
-                        do {
-                            let imported = try calendarStore.importICSData(data)
-                            importStatus = imported.count == 1
-                                ? "Imported “\(imported[0].title)”"
-                                : "Imported \(imported.count) events"
-                        } catch {
-                            importStatus = error.localizedDescription
-                            NSSound.beep()
+                        CalendarImportStatus.importData(data, store: calendarStore) { status in
+                            importStatus = status
                         }
                     }
                 }
@@ -1179,5 +1167,41 @@ private extension Array {
             index = next
         }
         return result
+    }
+}
+
+/// Shared calendar-import status for drops and invites.
+@MainActor
+enum CalendarImportStatus {
+    static func importFile(_ url: URL, store: CalendarStore, setStatus: (String) -> Void) {
+        TransferStatus.beginImport(title: "Importing calendar…", detail: url.lastPathComponent, fraction: nil)
+        do {
+            let imported = try store.importICSFile(at: url)
+            let status = imported.count == 1
+                ? "Imported “\(imported[0].title)”"
+                : "Imported \(imported.count) events"
+            setStatus(status)
+            TransferStatus.succeed(status, detail: url.lastPathComponent)
+        } catch {
+            setStatus(error.localizedDescription)
+            TransferStatus.fail("Couldn’t import calendar file", detail: error.localizedDescription)
+            NSSound.beep()
+        }
+    }
+
+    static func importData(_ data: Data, store: CalendarStore, setStatus: (String) -> Void) {
+        TransferStatus.beginImport(title: "Importing calendar…", detail: "", fraction: nil)
+        do {
+            let imported = try store.importICSData(data)
+            let status = imported.count == 1
+                ? "Imported “\(imported[0].title)”"
+                : "Imported \(imported.count) events"
+            setStatus(status)
+            TransferStatus.succeed(status)
+        } catch {
+            setStatus(error.localizedDescription)
+            TransferStatus.fail("Couldn’t import calendar file", detail: error.localizedDescription)
+            NSSound.beep()
+        }
     }
 }

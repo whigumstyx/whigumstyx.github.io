@@ -157,7 +157,61 @@ final class PhotoSession: ObservableObject {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = asLayer ? [.image] : [.image, PhotoImageIO.projectType]
         guard panel.runModal() == .OK else { return }
-        for url in panel.urls { open(url, asLayer: asLayer) }
+        openMany(panel.urls, asLayer: asLayer)
+    }
+
+    func openMany(_ urls: [URL], asLayer: Bool) {
+        let showBar = TransferStatusController.showsImport(fileCount: urls.count, noticeable: urls.count > 1)
+        if showBar {
+            TransferStatus.beginImport(
+                title: asLayer ? "Importing layers…" : "Importing photos…",
+                detail: TransferStatusController.count(urls.count, "file"),
+                fraction: 0
+            )
+        }
+        Task { await openManyAsync(urls, asLayer: asLayer, showBar: showBar) }
+    }
+
+    private func openManyAsync(_ urls: [URL], asLayer: Bool, showBar: Bool) async {
+        var opened = 0
+        var failed: [String] = []
+        for (index, url) in urls.enumerated() {
+            if showBar {
+                TransferStatus.step(
+                    title: "Importing \(url.lastPathComponent)…",
+                    detail: "\(index + 1) of \(urls.count)",
+                    done: index,
+                    total: urls.count
+                )
+            }
+            let scoped = url.startAccessingSecurityScopedResource()
+            let data = await Task.detached(priority: .userInitiated) {
+                try? Data(contentsOf: url)
+            }.value
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            guard let data else {
+                failed.append(url.lastPathComponent)
+                continue
+            }
+            if url.pathExtension.lowercased() == PhotoImageIO.projectExtension {
+                open(url, asLayer: asLayer)
+                opened += 1
+            } else if open(data: data, name: url.lastPathComponent, asLayer: asLayer) {
+                opened += 1
+            } else {
+                failed.append(url.lastPathComponent)
+            }
+            await Task.yield()
+        }
+        if showBar {
+            if failed.isEmpty {
+                TransferStatus.succeed("Imported \(TransferStatusController.count(opened, "photo"))")
+            } else if opened > 0 {
+                TransferStatus.fail("Imported \(opened) with some errors", detail: failed.joined(separator: ", "))
+            } else {
+                TransferStatus.fail("Couldn’t import photos", detail: failed.joined(separator: ", "))
+            }
+        }
     }
 
     func open(_ url: URL, asLayer: Bool = false) {
@@ -246,8 +300,11 @@ final class PhotoSession: ObservableObject {
         panel.nameFieldStringValue = MessagesImageCodec.fileName(document.name, extension: format.fileExtension)
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return false }
-        guard let data = PhotoImageIO.encode(document.flattenedImage(), type: format.type, quality: exportQuality) else {
+        TransferStatus.beginExport(title: "Exporting photo…", detail: url.lastPathComponent, fraction: nil)
+        let flattened = document.flattenedImage()
+        guard let data = PhotoImageIO.encode(flattened, type: format.type, quality: exportQuality) else {
             status = "The image could not be exported."
+            TransferStatus.fail("Couldn’t export photo", detail: url.lastPathComponent)
             return false
         }
         do {
@@ -255,10 +312,12 @@ final class PhotoSession: ObservableObject {
             if document.projectURL == nil { document.markSaved() }
             document.closeDialog()
             status = "Exported \(url.lastPathComponent)."
+            TransferStatus.succeed("Exported \(url.lastPathComponent)")
             NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
             return true
         } catch {
             status = error.localizedDescription
+            TransferStatus.fail("Couldn’t export photo", detail: error.localizedDescription)
             return false
         }
     }
@@ -268,11 +327,14 @@ final class PhotoSession: ObservableObject {
         guard let document = document ?? current else { return }
         document.closeDialog()
         let name = MessagesImageCodec.fileName(document.name, extension: "pdf")
+        TransferStatus.beginExport(title: "Exporting photo to PDF…", detail: document.name, fraction: nil)
         guard let data = PhotoImageIO.pdfData(document.flattenedImage()), PDFOpening.openNewDocument(data, named: name) else {
             status = "The image could not be sent to PDF."
+            TransferStatus.fail("Couldn’t export photo to PDF", detail: document.name)
             return
         }
         status = "Sent to PDF."
+        TransferStatus.succeed("Exported photo to PDF", detail: name)
     }
 
     func applyBack() {
@@ -396,7 +458,7 @@ struct PhotoWorkspaceView: View {
     private func handleDrop(_ pasteboard: NSPasteboard, _ asLayer: Bool) -> Bool {
         let files = PhotoPasteboard.files(in: pasteboard)
         if !files.isEmpty {
-            for url in files { session.open(url, asLayer: asLayer) }
+            session.openMany(files, asLayer: asLayer)
             return true
         }
         let images = PhotoPasteboard.images(in: pasteboard)

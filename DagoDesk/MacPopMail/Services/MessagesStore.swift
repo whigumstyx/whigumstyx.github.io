@@ -145,7 +145,24 @@ final class MessagesStore: ObservableObject {
     }
 
     func attach(urls: [URL]) {
-        for url in urls {
+        let showBar = TransferStatusController.showsImport(fileCount: urls.count)
+        if showBar {
+            TransferStatus.beginImport(
+                title: "Importing attachments…",
+                detail: TransferStatusController.count(urls.count, "file"),
+                fraction: 0
+            )
+        }
+        var attached = 0
+        for (index, url) in urls.enumerated() {
+            if showBar {
+                TransferStatus.step(
+                    title: "Importing \(url.lastPathComponent)…",
+                    detail: "\(index + 1) of \(urls.count)",
+                    done: index,
+                    total: urls.count
+                )
+            }
             guard url.isFileURL else { continue }
             let file = url.standardizedFileURL
             if attachments.contains(where: { $0.url == file || $0.source == file }) { continue }
@@ -154,12 +171,21 @@ final class MessagesStore: ObservableObject {
                 let data = try? Data(contentsOf: file)
                 if accessed { file.stopAccessingSecurityScopedResource() }
                 if let data, attachImage(data: data, name: file.lastPathComponent, source: file) {
+                    attached += 1
                     continue
                 }
             }
             attachments.append(
                 MessagesAttachment(id: UUID(), url: file, name: file.lastPathComponent)
             )
+            attached += 1
+        }
+        if showBar {
+            if attached > 0 {
+                TransferStatus.succeed("Imported \(TransferStatusController.count(attached, "attachment"))")
+            } else {
+                TransferStatus.fail("Couldn’t import attachments", detail: "No files were attached.")
+            }
         }
     }
 

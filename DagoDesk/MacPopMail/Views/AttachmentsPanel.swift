@@ -140,15 +140,18 @@ struct AttachmentsPanel: View {
     }
 
     private func importToCalendar(_ attachment: MailAttachment) {
+        TransferStatus.beginImport(title: "Importing calendar…", detail: attachment.filename, fraction: nil)
         do {
             let imported = try calendarStore.importCalendarAttachment(attachment)
             let label = imported.count == 1
                 ? "Added “\(imported[0].title)” to Calendar"
                 : "Added \(imported.count) events to Calendar"
             importStatus = label
+            TransferStatus.succeed(label, detail: attachment.filename)
             NotificationCenter.default.post(name: .dagoMailOpenCalendar, object: nil)
         } catch {
             importStatus = error.localizedDescription
+            TransferStatus.fail("Couldn’t import calendar file", detail: error.localizedDescription)
             NSSound.beep()
         }
     }
@@ -166,7 +169,13 @@ struct AttachmentsPanel: View {
         panel.nameFieldStringValue = attachment.filename
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? data.write(to: url, options: .atomic)
+        TransferStatus.beginExport(title: "Exporting attachment…", detail: attachment.filename, fraction: nil)
+        do {
+            try data.write(to: url, options: .atomic)
+            TransferStatus.succeed("Exported \(url.lastPathComponent)")
+        } catch {
+            TransferStatus.fail("Couldn’t export attachment", detail: error.localizedDescription)
+        }
     }
 
     private func writeTemporaryFile(_ attachment: MailAttachment) -> URL? {

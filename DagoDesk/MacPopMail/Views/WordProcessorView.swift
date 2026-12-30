@@ -809,11 +809,17 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         }
         guard let (url, chosen) = OfficeSaveAsPanel.run(suggestedName: suggested, formats: OfficeSaveFormat.word, fallback: "rtf") else { return }
         if chosen.isExport {
+            TransferStatus.beginExport(title: "Exporting document…", detail: url.lastPathComponent, fraction: nil)
             exportCopy(to: url, format: chosen.ext)
             return
         }
-        guard write(to: url) else { return }
+        TransferStatus.beginExport(title: "Saving document…", detail: url.lastPathComponent, fraction: nil)
+        guard write(to: url) else {
+            TransferStatus.fail("Couldn’t save document", detail: url.lastPathComponent)
+            return
+        }
         adopt(url)
+        TransferStatus.succeed("Saved \(url.lastPathComponent)")
     }
 
     private func exportCopy(to url: URL, format: String) {
@@ -829,9 +835,11 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         defer { if started { url.stopAccessingSecurityScopedResource() } }
         guard let data, !data.isEmpty, (try? data.write(to: url, options: .atomic)) != nil else {
             setStatus("Could not save \(url.lastPathComponent).", error: true)
+            TransferStatus.fail("Couldn’t export document", detail: url.lastPathComponent)
             return
         }
         setStatus("Saved a copy as \(url.lastPathComponent).", error: false)
+        TransferStatus.succeed("Exported \(url.lastPathComponent)")
         if format == "pdf" {
             PDFTabStore.shared.open(url: url)
             NotificationCenter.default.post(name: .dagoMailOpenPDF, object: nil)

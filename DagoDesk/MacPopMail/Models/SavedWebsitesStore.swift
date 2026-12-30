@@ -510,10 +510,12 @@ final class SavedWebsitesStore: ObservableObject {
         }
         guard let root = resolvedFolderURL(accessing: true) else {
             lastStatusMessage = "Could not open the save folder."
+            TransferStatus.fail("Couldn’t save website", detail: "Could not open the save folder.")
             return nil
         }
         defer { root.stopAccessingSecurityScopedResource() }
 
+        TransferStatus.beginExport(title: "Saving website…", detail: Self.preferredTitle(title, urlString: urlString), fraction: nil)
         let format = format ?? preferredFormat
         let displayTitle = Self.preferredTitle(title, urlString: urlString)
         let folderName = uniqueFolderName(
@@ -537,6 +539,7 @@ final class SavedWebsitesStore: ObservableObject {
             }
         } catch {
             lastStatusMessage = "Save failed: \(error.localizedDescription)"
+            TransferStatus.fail("Couldn’t save website", detail: error.localizedDescription)
             return nil
         }
 
@@ -551,6 +554,7 @@ final class SavedWebsitesStore: ObservableObject {
             replacing: pendingID
         )
         lastStatusMessage = "Saved “\(record.displayTitle)” to \(pageFolder.path)"
+        TransferStatus.succeed("Saved “\(record.displayTitle)”")
         return record
     }
 
@@ -616,6 +620,12 @@ final class SavedWebsitesStore: ObservableObject {
         }
 
         siteSaveProgress = "Saving website…"
+        TransferStatus.beginExport(
+            title: "Saving website…",
+            detail: host,
+            fraction: nil,
+            cancel: { SavedWebsitesStore.shared.stopSavingEntireWebsite() }
+        )
         let pendingID = beginPendingSave(
             title: "\(Self.preferredTitle(title, urlString: normalized)) (Entire Website)",
             urlString: normalized,
@@ -633,6 +643,7 @@ final class SavedWebsitesStore: ObservableObject {
                     Task { @MainActor in
                         let store = SavedWebsitesStore.shared
                         if store.siteSaveProgress != nil { store.siteSaveProgress = message }
+                        store.showWebsiteSaveProgress(message)
                     }
                 }
                 siteMirror = mirror
@@ -643,6 +654,7 @@ final class SavedWebsitesStore: ObservableObject {
                 installSite(result, title: title, urlString: normalized, host: host, pendingID: pendingID)
             } catch {
                 lastStatusMessage = "Save failed: \(error.localizedDescription)"
+                TransferStatus.fail("Couldn’t save website", detail: error.localizedDescription)
             }
         }
     }
@@ -661,6 +673,7 @@ final class SavedWebsitesStore: ObservableObject {
     ) {
         guard let root = resolvedFolderURL(accessing: true) else {
             lastStatusMessage = "Could not open the save folder."
+            TransferStatus.fail("Couldn’t save website", detail: "Could not open the save folder.")
             return
         }
         defer { root.stopAccessingSecurityScopedResource() }
@@ -684,6 +697,7 @@ final class SavedWebsitesStore: ObservableObject {
             try FileManager.default.moveItem(at: result.folder, to: siteFolder)
         } catch {
             lastStatusMessage = "Save failed: \(error.localizedDescription)"
+            TransferStatus.fail("Couldn’t save website", detail: error.localizedDescription)
             return
         }
 
@@ -705,6 +719,24 @@ final class SavedWebsitesStore: ObservableObject {
             message += " Reached the save limit."
         }
         lastStatusMessage = message
+        TransferStatus.succeed(message)
+    }
+
+    fileprivate func showWebsiteSaveProgress(_ message: String) {
+        let pages = Self.pageCount(in: message)
+        TransferStatusController.shared.show(
+            title: "Saving website…",
+            detail: message,
+            fraction: pages.map { TransferStatusController.fraction(done: $0, total: WebsiteMirror.pageLimit) } ?? nil
+        )
+    }
+
+    private static func pageCount(in message: String) -> Int? {
+        if let match = message.range(of: #"\d+ pages?"#, options: .regularExpression) {
+            return Int(message[match].filter(\.isNumber))
+        }
+        if message.contains("page 1") { return 1 }
+        return nil
     }
 
     private func pageDirectoryURL(for record: SavedWebsiteRecord, in root: URL) -> URL? {

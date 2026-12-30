@@ -434,6 +434,7 @@ final class AltirraSession: ObservableObject {
     }
 
     func openROM(at url: URL) {
+        TransferStatus.beginImport(title: "Importing Atari game…", detail: url.lastPathComponent, fraction: nil)
         let accessed = url.startAccessingSecurityScopedResource()
         defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
@@ -442,18 +443,23 @@ final class AltirraSession: ObservableObject {
             let data = try Data(contentsOf: url)
             guard data.count <= 64 * 1024 * 1024 else {
                 romStatus = "\(url.lastPathComponent) is too large to open."
+                TransferStatus.fail("Couldn’t import Atari game", detail: romStatus ?? "")
                 return
             }
             switch Self.classify(url, data: data) {
             case .trainer:
                 romStatus = "\(url.lastPathComponent) is a cheat file, not the game. Open the disk, cartridge, or program file instead, such as a .atr, .rom, .bin, .car, or .xex file."
+                TransferStatus.fail("Couldn’t import Atari game", detail: romStatus ?? "")
             case .unsupported:
                 romStatus = "\(url.lastPathComponent) is not an Atari disk, cartridge, cassette, or program."
+                TransferStatus.fail("Couldn’t import Atari game", detail: romStatus ?? "")
             case .boot(let name):
                 openROM(named: name, data: data)
+                TransferStatus.succeed("Opened \(name)")
             }
         } catch {
             romStatus = "Could not read \(url.lastPathComponent)."
+            TransferStatus.fail("Couldn’t import Atari game", detail: romStatus ?? "")
         }
     }
 

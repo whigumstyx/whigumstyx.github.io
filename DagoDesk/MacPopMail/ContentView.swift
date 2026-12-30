@@ -372,12 +372,7 @@ struct ContentView: View {
             .navigationTitle("")
             .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
             .safeAreaInset(edge: .bottom) {
-                if activeBuiltinWorkspace == .email {
-                    VStack(spacing: 0) {
-                        MailImportStatusView(controller: mailService.importer)
-                        statusBar
-                    }
-                }
+                transferStatusBar
             }
     }
 
@@ -1713,14 +1708,38 @@ struct ContentView: View {
         panel.message = "Choose calendar invite files (.ics, .ical, .vcs)"
         panel.prompt = "Import"
         guard panel.runModal() == .OK else { return }
+        let urls = panel.urls
+        let showBar = !urls.isEmpty
+        if showBar {
+            TransferStatus.beginImport(
+                title: "Importing calendar…",
+                detail: TransferStatusController.count(urls.count, "file"),
+                fraction: 0
+            )
+        }
+        Task { await finishCalendarImport(urls, showBar: showBar) }
+    }
 
+    private func finishCalendarImport(_ urls: [URL], showBar: Bool) async {
         var total = 0
         var failures: [String] = []
-        for url in panel.urls {
+        for (index, url) in urls.enumerated() {
+            if showBar {
+                TransferStatus.step(
+                    title: "Importing \(url.lastPathComponent)…",
+                    detail: "\(index + 1) of \(urls.count)",
+                    done: index,
+                    total: urls.count
+                )
+            }
             let accessed = url.startAccessingSecurityScopedResource()
-            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            let data = await Task.detached(priority: .userInitiated) {
+                try? Data(contentsOf: url)
+            }.value
+            if accessed { url.stopAccessingSecurityScopedResource() }
             do {
-                let imported = try CalendarStore.shared.importICSFile(at: url)
+                guard let data else { throw CalendarICSImporter.ImportError.unreadable }
+                let imported = try CalendarStore.shared.importICSData(data)
                 total += imported.count
             } catch {
                 failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
@@ -1730,7 +1749,21 @@ struct ContentView: View {
         if total > 0 {
             workspace = .calendar
         }
-        if !failures.isEmpty {
+        if showBar {
+            if failures.isEmpty {
+                TransferStatus.succeed(
+                    "Imported \(TransferStatusController.count(total, "event"))",
+                    detail: urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files"
+                )
+            } else if total > 0 {
+                TransferStatus.fail(
+                    "Imported \(total) event(s) with some errors",
+                    detail: failures.joined(separator: " ")
+                )
+            } else {
+                TransferStatus.fail("Couldn’t import calendar file", detail: failures.joined(separator: " "))
+            }
+        } else if !failures.isEmpty {
             let alert = NSAlert()
             alert.messageText = total > 0 ? "Imported \(total) event(s) with some errors" : "Couldn’t import calendar file"
             alert.informativeText = failures.joined(separator: "\n")
@@ -1865,6 +1898,15 @@ struct ContentView: View {
             mailService.lastError = error.localizedDescription
             if !removed.isEmpty {
                 store.selectNeighbor(afterRemoving: removed, fromOrderedIDs: prior)
+            }
+        }
+    }
+
+    private var transferStatusBar: some View {
+        VStack(spacing: 0) {
+            MailImportStatusView()
+            if activeBuiltinWorkspace == .email {
+                statusBar
             }
         }
     }

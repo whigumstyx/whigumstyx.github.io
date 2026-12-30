@@ -1045,7 +1045,23 @@ final class AudioEditorSession: ObservableObject {
         lastError = nil
         var added = 0
         var strippedVideo = 0
-        for url in urls {
+        let showBar = TransferStatusController.showsImport(fileCount: urls.count, noticeable: true)
+        if showBar {
+            TransferStatus.beginImport(
+                title: "Importing audio…",
+                detail: TransferStatusController.count(urls.count, "file"),
+                fraction: urls.isEmpty ? nil : 0
+            )
+        }
+        for (index, url) in urls.enumerated() {
+            if showBar {
+                TransferStatus.step(
+                    title: "Importing \(url.lastPathComponent)…",
+                    detail: "\(index + 1) of \(urls.count)",
+                    done: index,
+                    total: urls.count
+                )
+            }
             if url.startAccessingSecurityScopedResource() {
                 accessedURLs.append(url)
             }
@@ -1101,6 +1117,9 @@ final class AudioEditorSession: ObservableObject {
             }
             lastError = nil
             rebuildPlayer()
+            if showBar { TransferStatus.succeed(statusMessage ?? "Imported tracks") }
+        } else if showBar {
+            TransferStatus.fail("Couldn’t import audio", detail: lastError ?? statusMessage ?? "No tracks were added.")
         }
     }
 
@@ -1420,6 +1439,7 @@ final class AudioEditorSession: ObservableObject {
         statusMessage = "Exporting…"
         lastError = nil
         pause()
+        TransferStatus.beginExport(title: "Exporting audio…", detail: url.lastPathComponent, fraction: nil)
 
         Task {
             do {
@@ -1436,6 +1456,8 @@ final class AudioEditorSession: ObservableObject {
                 if FileManager.default.fileExists(atPath: url.path) {
                     try FileManager.default.removeItem(at: url)
                 }
+                let progress = TransferExportProgress.poll(export, title: "Exporting audio…", detail: url.lastPathComponent)
+                defer { progress.cancel() }
                 try await Self.runExport(export)
                 var videoCopyError: String?
                 if alsoSendToVideo {
@@ -1456,13 +1478,16 @@ final class AudioEditorSession: ObservableObject {
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                         self.lastError = videoCopyError
                         self.statusMessage = "Exported \(url.lastPathComponent), but the Video Editor copy failed: \(videoCopyError)"
+                        TransferStatus.fail("Exported audio with a Video Editor error", detail: videoCopyError)
                     } else if alsoSendToVideo {
                         self.lastError = nil
                         self.statusMessage = "Exported \(url.lastPathComponent) and added a copy to a Video channel"
+                        TransferStatus.succeed(self.statusMessage ?? "Exported audio")
                         NotificationCenter.default.post(name: .dagoMailOpenVideoEditor, object: nil)
                     } else {
                         self.lastError = nil
                         self.statusMessage = "Exported \(url.lastPathComponent)"
+                        TransferStatus.succeed("Exported \(url.lastPathComponent)")
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
                 }
@@ -1470,6 +1495,7 @@ final class AudioEditorSession: ObservableObject {
                 await MainActor.run {
                     self.isExporting = false
                     self.lastError = error.localizedDescription
+                    TransferStatus.fail("Couldn’t export audio", detail: error.localizedDescription)
                     self.statusMessage = error.localizedDescription
                 }
             }

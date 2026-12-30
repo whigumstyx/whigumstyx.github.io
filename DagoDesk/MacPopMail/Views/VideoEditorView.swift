@@ -1434,7 +1434,23 @@ final class VideoEditorSession: ObservableObject {
         lastError = nil
         var added = 0
         var placed = 0
-        for url in urls {
+        let showBar = TransferStatusController.showsImport(fileCount: urls.count, noticeable: true)
+        if showBar {
+            TransferStatus.beginImport(
+                title: "Importing video…",
+                detail: TransferStatusController.count(urls.count, "file"),
+                fraction: urls.isEmpty ? nil : 0
+            )
+        }
+        for (index, url) in urls.enumerated() {
+            if showBar {
+                TransferStatus.step(
+                    title: "Importing \(url.lastPathComponent)…",
+                    detail: "\(index + 1) of \(urls.count)",
+                    done: index,
+                    total: urls.count
+                )
+            }
             let accessed = url.startAccessingSecurityScopedResource()
             if accessed {
                 accessedURLs.append(url)
@@ -1482,6 +1498,9 @@ final class VideoEditorSession: ObservableObject {
                 statusMessage = "Imported \(added) clip\(added == 1 ? "" : "s")"
             }
             lastError = nil
+            if showBar { TransferStatus.succeed(statusMessage ?? "Imported clips") }
+        } else if showBar {
+            TransferStatus.fail("Couldn’t import video", detail: lastError ?? "No clips were added.")
         }
     }
 
@@ -2013,6 +2032,7 @@ final class VideoEditorSession: ObservableObject {
         statusMessage = "Exporting…"
         lastError = nil
         pause()
+        TransferStatus.beginExport(title: "Exporting video…", detail: url.lastPathComponent, fraction: nil)
 
         Task {
             do {
@@ -2030,10 +2050,13 @@ final class VideoEditorSession: ObservableObject {
                 if FileManager.default.fileExists(atPath: url.path) {
                     try FileManager.default.removeItem(at: url)
                 }
+                let progress = TransferExportProgress.poll(export, title: "Exporting video…", detail: url.lastPathComponent)
+                defer { progress.cancel() }
                 try await Self.runExport(export)
                 await MainActor.run {
                     self.isExporting = false
                     self.statusMessage = "Exported \(url.lastPathComponent)"
+                    TransferStatus.succeed("Exported \(url.lastPathComponent)")
                     NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
                     self.lastError = nil
                     NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -2043,6 +2066,7 @@ final class VideoEditorSession: ObservableObject {
                     self.isExporting = false
                     self.lastError = error.localizedDescription
                     self.statusMessage = error.localizedDescription
+                    TransferStatus.fail("Couldn’t export video", detail: error.localizedDescription)
                 }
             }
         }

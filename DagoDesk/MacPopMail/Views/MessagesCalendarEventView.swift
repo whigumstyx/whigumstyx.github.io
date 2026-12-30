@@ -145,12 +145,15 @@ enum MessagesCalendarDrop {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("DagoDesk Messages Exports", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        TransferStatus.beginExport(title: "Exporting calendar event…", detail: event.fileName, fraction: nil)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file = folder.appendingPathComponent(event.fileName)
             try event.ics.write(to: file, options: .atomic)
+            TransferStatus.succeed("Exported \(event.fileName)")
             return file
         } catch {
+            TransferStatus.fail("Couldn’t export calendar event", detail: error.localizedDescription)
             return nil
         }
     }
@@ -164,6 +167,7 @@ enum MessagesCalendarDrop {
     @discardableResult
     static func importEvent(_ data: Data) -> Bool {
         let store = CalendarStore.shared
+        TransferStatus.beginImport(title: "Importing calendar…", detail: "", fraction: nil)
         do {
             let drafts = try CalendarICSImporter.drafts(from: data)
             let fresh = drafts.filter { draft in
@@ -175,15 +179,18 @@ enum MessagesCalendarDrop {
                     $0.title == first.title && abs($0.start.timeIntervalSince(first.start)) < 1
                 }?.id
                 store.dropImportStatus = "“\(first.title)” is already on the calendar"
+                TransferStatus.succeed(store.dropImportStatus ?? "Already on the calendar")
                 return true
             }
             let imported = store.importDrafts(fresh, calendarID: store.visibleCalendars.first?.id)
             store.dropImportStatus = imported.count == 1
                 ? "Imported “\(imported[0].title)”"
                 : "Imported \(imported.count) events"
+            TransferStatus.succeed(store.dropImportStatus ?? "Imported calendar events")
             return true
         } catch {
             store.dropImportStatus = error.localizedDescription
+            TransferStatus.fail("Couldn’t import calendar file", detail: error.localizedDescription)
             NSSound.beep()
             return false
         }

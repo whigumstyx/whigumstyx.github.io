@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Progress and result of Mailbox → Import Messages….
+/// Shared progress and result for imports and exports.
 struct MailImportStatusView: View {
-    @ObservedObject var controller: MailImportController
+    @ObservedObject var controller: TransferStatusController = .shared
 
     var body: some View {
         switch controller.phase {
@@ -33,14 +33,26 @@ struct MailImportStatusView: View {
 
     @ViewBuilder
     private func runningContent(title: String, detail: String, fraction: Double?) -> some View {
-        ProgressView()
-            .controlSize(.small)
         labels(title: title, detail: detail)
         Spacer(minLength: 8)
+        progressMeter(fraction: fraction)
+        if controller.canCancel {
+            Button("Cancel") { controller.cancel() }
+        }
+    }
+
+    @ViewBuilder
+    private func progressMeter(fraction: Double?) -> some View {
         if let fraction {
             ProgressView(value: fraction)
                 .frame(width: 160)
-            Button("Cancel") { controller.cancel() }
+            Text(TransferStatusController.percent(fraction))
+                .monospacedDigit()
+                .frame(minWidth: 40, alignment: .trailing)
+        } else {
+            ProgressView()
+                .progressViewStyle(.linear)
+                .frame(width: 160)
         }
     }
 
