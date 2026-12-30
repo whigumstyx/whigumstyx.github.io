@@ -125,6 +125,14 @@ struct RightSideRail: View {
         nonmutating set { tabRaw = newValue.rawValue }
     }
 
+    private var railFontColumn: SidebarFontColumn {
+        switch selectedTab {
+        case .weather: return .rightRailWeather
+        case .games: return .rightRailGames
+        case .messages: return .rightRailMessages
+        }
+    }
+
     private var isTron: Bool {
         appearance.themeTemplate == .tron
     }
@@ -247,7 +255,7 @@ struct RightSideRail: View {
 
                 tabContent
 
-                RightSidebarFontControls(appearance: appearance)
+                SidebarColumnFontControls(appearance: appearance, column: railFontColumn)
                     .padding(.trailing, windowEdgeInset)
             }
             .frame(width: displayedExpandedWidth)

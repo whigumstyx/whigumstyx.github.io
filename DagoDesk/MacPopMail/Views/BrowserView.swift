@@ -2121,7 +2121,7 @@ struct BrowserView: View {
                             .foregroundStyle(localTabGreen)
                         EmbeddedSidebarName(
                             text: RightSidebarTitles.savedExpandedName(savedWebsitesBarTitle),
-                            font: appearance.sidebarBarFont(.savedWebsites, weight: .semibold)
+                            font: appearance.sidebarTitleFont(.savedWebsites, weight: .semibold)
                         )
                         Spacer(minLength: 0)
                         Button {
@@ -2158,13 +2158,13 @@ struct BrowserView: View {
 
                     if !savedWebsites.hasSaveFolder {
                         Text("Choose a save folder in Settings → Saved websites.")
-                            .font(appearance.rightSidebarFont())
+                            .font(appearance.sidebarListFont(.savedWebsites))
                             .foregroundStyle(.secondary)
                             .padding(12)
                         Spacer(minLength: 0)
                     } else if savedWebsites.records.isEmpty && savedWebsites.pendingSaves.isEmpty {
                         Text("No saved websites yet.\nRight-click a page → Save Website…")
-                            .font(appearance.rightSidebarFont())
+                            .font(appearance.sidebarListFont(.savedWebsites))
                             .foregroundStyle(.secondary)
                             .padding(12)
                         Spacer(minLength: 0)
@@ -2175,13 +2175,13 @@ struct BrowserView: View {
                     if let status = savedWebsites.lastStatusMessage {
                         Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
                         Text(status)
-                            .font(appearance.rightSidebarFont(delta: -1))
+                            .font(appearance.sidebarListFont(.savedWebsites, delta: -1))
                             .foregroundStyle(.secondary)
                             .lineLimit(3)
                             .padding(10)
                     }
 
-                    RightSidebarFontControls(appearance: appearance)
+                    SidebarColumnFontControls(appearance: appearance, column: .savedWebsites)
                 }
                 .frame(width: displayedSavedWebsitesWidth)
                 .frame(maxHeight: .infinity)
@@ -2350,19 +2350,19 @@ struct BrowserView: View {
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(record.displayTitle)
-                        .font(appearance.rightSidebarFont(weight: .semibold))
+                        .font(appearance.sidebarListFont(.savedWebsites, weight: .semibold))
                         .lineLimit(2)
                     Text(record.folderDisplayName)
-                        .font(appearance.rightSidebarFont(delta: -1))
+                        .font(appearance.sidebarListFont(.savedWebsites, delta: -1))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .help(record.folderDisplayName)
                     Text(savedWebsites.categoryName(for: record.categoryID))
-                        .font(appearance.rightSidebarFont(delta: -1, weight: .medium))
+                        .font(appearance.sidebarListFont(.savedWebsites, delta: -1, weight: .medium))
                         .foregroundStyle(localTabGreen.opacity(0.95))
                         .lineLimit(1)
                     Text(record.savedAt.formatted(date: .abbreviated, time: .shortened))
-                        .font(appearance.rightSidebarFont(delta: -1))
+                        .font(appearance.sidebarListFont(.savedWebsites, delta: -1))
                         .foregroundStyle(.secondary.opacity(0.85))
                 }
                 Spacer(minLength: 0)

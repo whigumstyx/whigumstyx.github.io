@@ -560,7 +560,7 @@ struct PDFViewerPane: View {
                     .frame(width: 32, height: 32)
                     .padding(.top, 10)
                 Text("Pages")
-                    .font(appearance.uiFontCaption.weight(.semibold))
+                    .font(appearance.sidebarTitleFont(.pdfPages, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(-90))
                     .fixedSize()
@@ -578,7 +578,7 @@ struct PDFViewerPane: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text("Pages")
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.sidebarTitleFont(.pdfPages))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 if session.document != nil {
@@ -610,7 +610,7 @@ struct PDFViewerPane: View {
 
             if session.document == nil {
                 Text("Drop a PDF here")
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.sidebarListFont(.pdfPages, delta: -2))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -639,6 +639,8 @@ struct PDFViewerPane: View {
                     .padding(.bottom, 10)
                 }
             }
+
+            SidebarColumnFontControls(appearance: appearance, column: .pdfPages)
         }
     }
 
@@ -672,7 +674,7 @@ struct PDFViewerPane: View {
                 }
 
                 Text("\(index + 1)")
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.sidebarListFont(.pdfPages, delta: -2))
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
             }
             .frame(maxWidth: .infinity)

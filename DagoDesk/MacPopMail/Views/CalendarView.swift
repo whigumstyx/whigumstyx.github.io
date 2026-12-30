@@ -259,7 +259,7 @@ struct CalendarView: View {
                 beginNewEvent()
             } label: {
                 Label("New Event", systemImage: "plus")
-                    .font(appearance.uiFont.weight(.semibold))
+                    .font(appearance.sidebarTitleFont(.calendar, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
@@ -272,7 +272,7 @@ struct CalendarView: View {
                 NotificationCenter.default.post(name: .dagoMailImportCalendar, object: nil)
             } label: {
                 Label("Import Calendar…", systemImage: "calendar.badge.plus")
-                    .font(appearance.uiFont)
+                    .font(appearance.sidebarListFont(.calendar))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
@@ -283,14 +283,14 @@ struct CalendarView: View {
 
             if let importStatus {
                 Text(importStatus)
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.sidebarListFont(.calendar, delta: -2))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
             }
 
             Text("Calendars")
-                .font(appearance.uiFontCaption.weight(.semibold))
+                .font(appearance.sidebarTitleFont(.calendar, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
@@ -306,7 +306,7 @@ struct CalendarView: View {
                             .fill(book.color)
                             .frame(width: 8, height: 8)
                         Text(book.name)
-                            .font(appearance.uiFont)
+                            .font(appearance.sidebarListFont(.calendar))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -327,7 +327,7 @@ struct CalendarView: View {
                 )
             } label: {
                 Label("Create New Calendar…", systemImage: "folder.badge.plus")
-                    .font(appearance.uiFontCaption.weight(.medium))
+                    .font(appearance.sidebarListFont(.calendar, delta: -2, weight: .medium))
                     .foregroundStyle(accentBlue)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
@@ -339,16 +339,7 @@ struct CalendarView: View {
 
             Spacer(minLength: 12)
 
-            FontControlsPanel(
-                appearance: appearance,
-                storageKey: "dagomail.calendar.fontControlsExpanded",
-                mailboxTitle: "Sidebar font",
-                headerTitle: "Month / Event font",
-                selectedDateTitle: "Selected date font",
-                showsReadingFont: false,
-                showsSelectedDateFont: true,
-                defaultExpanded: false
-            )
+            SidebarColumnFontControls(appearance: appearance, column: .calendar)
 
             // Keep mini calendar at the bottom of the sidebar (current placement).
             miniMonth
@@ -979,7 +970,7 @@ struct CalendarView: View {
                     Image(systemName: tasksExpanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                     Text("Tasks")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(appearance.sidebarTitleFont(.calendarTasks, weight: .semibold))
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
@@ -1014,7 +1005,7 @@ struct CalendarView: View {
                                 }
                                 .buttonStyle(.plain)
                                 Text(task.title)
-                                    .font(.system(size: 11))
+                                    .font(appearance.sidebarListFont(.calendarTasks))
                                     .strikethrough(task.isCompleted)
                                     .foregroundStyle(task.isCompleted ? .secondary : .primary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1034,7 +1025,7 @@ struct CalendarView: View {
                 HStack(spacing: 6) {
                     TextField("New task", text: $newTaskTitle)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11))
+                        .font(appearance.sidebarListFont(.calendarTasks))
                         .onSubmit { addTask() }
                     Button("Add") { addTask() }
                         .controlSize(.small)
@@ -1044,6 +1035,8 @@ struct CalendarView: View {
             }
 
             Spacer(minLength: 0)
+
+            SidebarColumnFontControls(appearance: appearance, column: .calendarTasks)
         }
     }
 

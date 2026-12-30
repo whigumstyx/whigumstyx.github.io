@@ -1041,6 +1041,131 @@ struct RightSidebarFontControls: View {
     }
 }
 
+/// Font family and size for one sidebar’s title (or parent folder name) and list.
+struct SidebarColumnFontControls: View {
+    @ObservedObject var appearance: AppearanceSettings
+    let column: SidebarFontColumn
+    @AppStorage private var expanded: Bool
+
+    init(appearance: AppearanceSettings, column: SidebarFontColumn) {
+        self.appearance = appearance
+        self.column = column
+        _expanded = AppStorage(wrappedValue: false, "dagodesk.sidebarFonts.expanded.\(column.rawValue)")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    expanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                    Text("Fonts")
+                        .font(appearance.sidebarListFont(column, weight: .semibold))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "Collapse fonts" : "Expand fonts")
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    fontGroup(
+                        title: column.titleLabel,
+                        familyLabel: "\(column.titleLabel) family",
+                        sizeLabel: "\(column.titleLabel) size",
+                        family: titleFontName,
+                        size: titleFontSize,
+                        sizes: appearance.sidebarSizeChoices(column.titleSizes, current: appearance.sidebarFonts(column).titleSize)
+                    )
+                    fontGroup(
+                        title: column.listLabel,
+                        familyLabel: "\(column.listLabel) family",
+                        sizeLabel: "\(column.listLabel) size",
+                        family: listFontName,
+                        size: listFontSize,
+                        sizes: appearance.sidebarSizeChoices(column.listSizes, current: appearance.sidebarFonts(column).listSize)
+                    )
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+        .innerLineShadow()
+    }
+
+    private var titleFontName: Binding<String> {
+        Binding(
+            get: { appearance.sidebarFonts(column).titleName },
+            set: { appearance.setSidebarFonts(column, titleName: $0) }
+        )
+    }
+
+    private var titleFontSize: Binding<Double> {
+        Binding(
+            get: { appearance.sidebarFonts(column).titleSize },
+            set: { appearance.setSidebarFonts(column, titleSize: $0) }
+        )
+    }
+
+    private var listFontName: Binding<String> {
+        Binding(
+            get: { appearance.sidebarFonts(column).listName },
+            set: { appearance.setSidebarFonts(column, listName: $0) }
+        )
+    }
+
+    private var listFontSize: Binding<Double> {
+        Binding(
+            get: { appearance.sidebarFonts(column).listSize },
+            set: { appearance.setSidebarFonts(column, listSize: $0) }
+        )
+    }
+
+    private func fontGroup(
+        title: String,
+        familyLabel: String,
+        sizeLabel: String,
+        family: Binding<String>,
+        size: Binding<Double>,
+        sizes: [Double]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(appearance.fontControlHeaderFont)
+                .foregroundStyle(.secondary)
+            Picker(familyLabel, selection: family) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            Picker(sizeLabel, selection: size) {
+                ForEach(sizes, id: \.self) { value in
+                    Text("\(Int(value)) pt").tag(value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+        }
+    }
+}
+
 /// Font family and size for the Files column parent folder name and folder list.
 struct FilesColumnFontControls: View {
     @ObservedObject var appearance: AppearanceSettings

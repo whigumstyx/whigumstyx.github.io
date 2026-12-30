@@ -476,7 +476,7 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Look-and-feel for DagoDesk: theme colors, fonts, and sizes. The mailbox sidebar Fonts panel edits the same values, including the DagoDesk wordmark. Top tab icons use the Inbox icon color.")
+            Text("Look-and-feel for DagoDesk: theme colors, fonts, and sizes. Each sidebar has a Fonts panel at its base for that sidebar’s title and list. Top tab icons use the Inbox icon color.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -535,7 +535,7 @@ struct SettingsView: View {
 
             displayFontPicker(
                 title: "Right sidebars",
-                help: "Weather, Games, and Messages, plus the Browser Saved websites column. The same control is at the bottom of those sidebars.",
+                help: "Starting font for Weather, Games, Messages, and Saved websites until that sidebar’s Fonts panel sets its own title and list.",
                 family: $appearance.rightSidebarFontName,
                 size: $appearance.rightSidebarFontSize,
                 sizes: AppearanceSettings.rightSidebarSizes,
@@ -548,7 +548,7 @@ struct SettingsView: View {
                     .font(appearance.fontControlHeaderFont)
                     .foregroundStyle(.secondary)
 
-                Text("Chrome date under Calendar (e.g. Friday, December 25, 2026). Also under Calendar → Fonts.")
+                Text("Chrome date under Calendar (e.g. Friday, December 25, 2026).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

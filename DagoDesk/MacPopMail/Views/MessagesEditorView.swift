@@ -126,7 +126,7 @@ struct MessagesEditorView: View {
     private var textEditor: some View {
         MessagesReplyTextView(
             text: $store.draft,
-            font: appearance.rightSidebarNSFont,
+            font: appearance.sidebarListNSFont(.rightRailMessages),
             focusRequest: store.draftFocusRequest,
             store: store,
             onClick: closeExtras
@@ -134,7 +134,7 @@ struct MessagesEditorView: View {
             .overlay(alignment: .topLeading) {
                 if store.draft.isEmpty {
                     Text("Reply")
-                        .font(appearance.rightSidebarFont())
+                        .font(appearance.sidebarListFont(.rightRailMessages))
                         .foregroundStyle(.tertiary)
                         .padding(.leading, 5)
                         .allowsHitTesting(false)
@@ -202,7 +202,7 @@ struct MessagesEditorView: View {
             HStack(spacing: 6) {
                 TextField("Giphy link", text: $giphyLink)
                     .textFieldStyle(.plain)
-                    .font(appearance.rightSidebarFont())
+                    .font(appearance.sidebarListFont(.rightRailMessages))
                     .onSubmit { Task { await addGiphyLink() } }
                 Button("Add") {
                     Task { await addGiphyLink() }
@@ -218,12 +218,12 @@ struct MessagesEditorView: View {
                 }
             }
             .buttonStyle(.plain)
-            .font(appearance.rightSidebarFont())
+            .font(appearance.sidebarListFont(.rightRailMessages))
 
             if GiphyService.apiKey() != nil {
                 TextField("Search Giphy", text: $giphyQuery)
                     .textFieldStyle(.roundedBorder)
-                    .font(appearance.rightSidebarFont())
+                    .font(appearance.sidebarListFont(.rightRailMessages))
                     .onSubmit { Task { await searchGiphy() } }
                     .searchClearButton($giphyQuery)
                 if giphyBusy && giphyResults.isEmpty {
@@ -254,7 +254,7 @@ struct MessagesEditorView: View {
                 }
             } else {
                 Text("A Giphy link places the GIF in the message. Search needs the Giphy key in Settings.")
-                    .font(appearance.rightSidebarFont(delta: -1))
+                    .font(appearance.sidebarListFont(.rightRailMessages, delta: -1))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -270,7 +270,7 @@ struct MessagesEditorView: View {
     private var photoPanel: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Drag pictures into the conversation, paste one into the reply, or choose some.")
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
@@ -284,7 +284,7 @@ struct MessagesEditorView: View {
                     }
                 }
             }
-            .font(appearance.rightSidebarFont())
+            .font(appearance.sidebarListFont(.rightRailMessages))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
@@ -308,13 +308,13 @@ struct MessagesEditorView: View {
     private func filePanel(title: String, button: String, imagesOnly: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(button) {
                 store.chooseFiles(imagesOnly: imagesOnly)
             }
-            .font(appearance.rightSidebarFont())
+            .font(appearance.sidebarListFont(.rightRailMessages))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
@@ -324,7 +324,7 @@ struct MessagesEditorView: View {
         HStack(spacing: 6) {
             TextField("https://", text: $linkDraft)
                 .textFieldStyle(.plain)
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
                 .onSubmit { insertLink() }
             Button("Insert") { insertLink() }
                 .disabled(linkDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -384,7 +384,7 @@ struct MessagesEditorView: View {
         } else {
             HStack(spacing: 4) {
                 Text(attachment.name)
-                    .font(appearance.rightSidebarFont(delta: -1))
+                    .font(appearance.sidebarListFont(.rightRailMessages, delta: -1))
                     .lineLimit(1)
                     .overlay {
                         MessagesFileDragSource(
@@ -412,7 +412,7 @@ struct MessagesEditorView: View {
         HStack(spacing: 6) {
             if store.isEditingMessage {
                 Text("Sends with \(MessagesStore.editedNote)")
-                    .font(appearance.rightSidebarFont(delta: -1))
+                    .font(appearance.sidebarListFont(.rightRailMessages, delta: -1))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Button {
@@ -429,7 +429,7 @@ struct MessagesEditorView: View {
                 store.sendDraft()
             } label: {
                 Text("Send")
-                    .font(appearance.rightSidebarFont(weight: .semibold))
+                    .font(appearance.sidebarListFont(.rightRailMessages, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 5)

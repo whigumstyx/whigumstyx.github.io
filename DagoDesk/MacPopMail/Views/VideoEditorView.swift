@@ -121,10 +121,10 @@ struct VideoEditorView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Project Bin")
-                    .font(appearance.uiFontHeadline)
+                    .font(appearance.sidebarTitleFont(.videoProjectBin, weight: .semibold))
                 Spacer(minLength: 0)
                 Text("\(session.bin.count)")
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.sidebarListFont(.videoProjectBin, delta: -2))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)
@@ -138,7 +138,7 @@ struct VideoEditorView: View {
                         .font(.system(size: 28, weight: .light))
                         .foregroundStyle(.secondary)
                     Text("Import or drop video/audio files, then drag a bin file onto the timeline.")
-                        .font(appearance.uiFontCaption)
+                        .font(appearance.sidebarListFont(.videoProjectBin, delta: -2))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     Button("Import Media…") { session.importMedia() }
@@ -154,9 +154,10 @@ struct VideoEditorView: View {
                                 .foregroundStyle(appearance.mailboxIconColor)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(clip.displayName)
+                                    .font(appearance.sidebarListFont(.videoProjectBin))
                                     .lineLimit(1)
                                 Text(VideoEditorSession.formatTime(clip.duration))
-                                    .font(.caption2)
+                                    .font(appearance.sidebarListFont(.videoProjectBin, delta: -2))
                                     .foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 0)
@@ -206,6 +207,8 @@ struct VideoEditorView: View {
                 }
                 .padding(10)
             }
+
+            SidebarColumnFontControls(appearance: appearance, column: .videoProjectBin)
         }
         .background(appearance.themeTemplate.listBackground)
         .overlay(alignment: .trailing) {

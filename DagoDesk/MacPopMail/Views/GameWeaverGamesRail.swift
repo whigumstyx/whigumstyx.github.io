@@ -126,7 +126,7 @@ struct GameWeaverGamesRail: View {
                 if embedded {
                     Text("Atari · GameWeaver")
                         .font(embedded
-                            ? appearance.rightSidebarFont(delta: -1, weight: .semibold)
+                            ? appearance.sidebarTitleFont(.rightRailGames, weight: .semibold)
                             : .system(size: 10, weight: .semibold, design: isTron ? .monospaced : .default))
                         .foregroundStyle(isTron ? ForecastPalette.muted : .secondary)
                         .padding(.horizontal, 2)
@@ -170,7 +170,7 @@ struct GameWeaverGamesRail: View {
 
                 Text(game.title)
                     .font(embedded
-                        ? appearance.rightSidebarFont(weight: .semibold)
+                        ? appearance.sidebarListFont(.rightRailGames, weight: .semibold)
                         : .system(size: 12, weight: .semibold, design: isTron ? .monospaced : .default))
                     .foregroundStyle(isTron ? ForecastPalette.ink : .primary)
                     .multilineTextAlignment(.center)
@@ -178,7 +178,7 @@ struct GameWeaverGamesRail: View {
 
                 Text(game.workSummary)
                     .font(embedded
-                        ? appearance.rightSidebarFont(delta: -1)
+                        ? appearance.sidebarListFont(.rightRailGames, delta: -1)
                         : .system(size: 10, design: isTron ? .monospaced : .default))
                     .foregroundStyle(isTron ? ForecastPalette.muted : .secondary)
                     .multilineTextAlignment(.center)

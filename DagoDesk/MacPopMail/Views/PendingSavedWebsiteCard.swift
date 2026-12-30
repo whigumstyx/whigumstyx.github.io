@@ -12,9 +12,9 @@ struct PendingSavedWebsiteCard: View {
     var body: some View {
         VStack(spacing: 4) {
             Text("Saving…")
-                .font(appearance.rightSidebarFont(weight: .semibold))
+                .font(appearance.sidebarListFont(.savedWebsites, weight: .semibold))
             Text(title)
-                .font(appearance.rightSidebarFont(delta: -1))
+                .font(appearance.sidebarListFont(.savedWebsites, delta: -1))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)

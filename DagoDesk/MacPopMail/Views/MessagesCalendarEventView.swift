@@ -29,22 +29,22 @@ struct MessagesCalendarEventCard: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(event.title)
-                .font(appearance.rightSidebarFont(weight: .semibold))
+                .font(appearance.sidebarListFont(.rightRailMessages, weight: .semibold))
                 .foregroundStyle(Color.primary)
                 .lineLimit(2)
             Text(whenText)
-                .font(appearance.rightSidebarFont(delta: -1))
+                .font(appearance.sidebarListFont(.rightRailMessages, delta: -1))
                 .foregroundStyle(Color.secondary)
                 .lineLimit(2)
             if !event.location.isEmpty {
                 Text(event.location)
-                    .font(appearance.rightSidebarFont(delta: -1))
+                    .font(appearance.sidebarListFont(.rightRailMessages, delta: -1))
                     .foregroundStyle(Color.secondary)
                     .lineLimit(1)
             }
             if event.eventCount > 1 {
                 Text("+\(event.eventCount - 1) more")
-                    .font(appearance.rightSidebarFont(delta: -2))
+                    .font(appearance.sidebarListFont(.rightRailMessages, delta: -2))
                     .foregroundStyle(Color.secondary)
             }
         }

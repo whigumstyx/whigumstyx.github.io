@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Local games folder for one emulator. The chosen folder is remembered with a security-scoped bookmark.
 @MainActor
 final class GameLibraryStore: ObservableObject {
-    enum System {
+    enum System: Equatable {
         case atari
         case nintendo
     }
@@ -255,6 +255,8 @@ private struct GameFolderPath: View {
     let url: URL?
     @EnvironmentObject private var appearance: AppearanceSettings
 
+    var column: SidebarFontColumn
+
     var body: some View {
         if let url {
             let parts = Self.parts(for: url)
@@ -262,14 +264,14 @@ private struct GameFolderPath: View {
                 ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
                     if index > 0 {
                         Text("/")
-                            .font(appearance.uiFontCaption)
+                            .font(appearance.sidebarTitleFont(column))
                             .foregroundStyle(.secondary)
                     }
                     Button {
                         Self.open(part.url)
                     } label: {
                         Text(part.name)
-                            .font(appearance.uiFontCaption)
+                            .font(appearance.sidebarTitleFont(column))
                             .foregroundStyle(Color.accentColor)
                             .underline()
                             .padding(.vertical, 2)
@@ -282,7 +284,7 @@ private struct GameFolderPath: View {
             .fixedSize(horizontal: false, vertical: true)
         } else {
             Text("No folder chosen")
-                .font(appearance.uiFontCaption)
+                .font(appearance.sidebarTitleFont(column))
                 .foregroundStyle(.secondary)
         }
     }
@@ -379,11 +381,15 @@ struct GameLibrarySidebar: View {
         )
     }
 
+    private var fontColumn: SidebarFontColumn {
+        library.system == .atari ? .atariGames : .nintendoGames
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("Games")
-                    .font(appearance.uiFont.weight(.semibold))
+                    .font(appearance.sidebarTitleFont(fontColumn, weight: .semibold))
                 Spacer(minLength: 0)
                 Button {
                     library.refresh()
@@ -404,13 +410,13 @@ struct GameLibrarySidebar: View {
             .buttonStyle(EmulatorBarButtonStyle())
             .padding(.horizontal, 12)
 
-            GameFolderPath(url: library.folderURL)
+            GameFolderPath(url: library.folderURL, column: fontColumn)
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
 
             TextField("Search games", text: $search)
                 .textFieldStyle(.roundedBorder)
-                .font(appearance.uiFont)
+                .font(appearance.sidebarListFont(fontColumn))
                 .searchClearButton($search)
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
@@ -419,7 +425,7 @@ struct GameLibrarySidebar: View {
 
             if let status = listStatus {
                 Text(status)
-                    .font(appearance.uiFontCaption)
+                    .font(appearance.sidebarListFont(fontColumn, delta: -2))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.top, 2)
@@ -437,11 +443,11 @@ struct GameLibrarySidebar: View {
                         ForEach(visibleGames) { game in
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(game.name)
-                                    .font(appearance.uiFont)
+                                    .font(appearance.sidebarListFont(fontColumn))
                                     .lineLimit(1)
                                     .help(game.name)
                                 Text(game.detail)
-                                    .font(appearance.uiFontCaption)
+                                    .font(appearance.sidebarListFont(fontColumn, delta: -2))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -463,6 +469,8 @@ struct GameLibrarySidebar: View {
                     .padding(.vertical, 4)
                 }
             }
+
+            SidebarColumnFontControls(appearance: appearance, column: fontColumn)
         }
         .frame(width: displayedWidth)
         .frame(maxHeight: .infinity, alignment: .top)

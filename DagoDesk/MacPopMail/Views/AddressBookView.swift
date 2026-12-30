@@ -252,7 +252,7 @@ struct AddressBookView: View {
     private var listsSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("DagoDesk")
-                .font(appearance.uiFontCaption.weight(.semibold))
+                .font(appearance.sidebarTitleFont(.addressBookLists, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
                 .padding(.horizontal, 14)
@@ -271,10 +271,10 @@ struct AddressBookView: View {
                                     .resizable()
                                     .fontWeight(.medium)
                                     .scaledToFit()
-                                    .frame(width: 18, height: appearance.uiFontSize)
+                                    .frame(width: 18, height: appearance.sidebarFonts(.addressBookLists).listSize)
                             } else {
                                 Image(systemName: list.systemImage)
-                                    .font(appearance.uiFont.weight(.medium))
+                                    .font(appearance.sidebarListFont(.addressBookLists, weight: .medium))
                             }
                         }
                         .foregroundStyle(
@@ -286,11 +286,11 @@ struct AddressBookView: View {
                         )
                         .frame(width: 18)
                         Text(list.rawValue)
-                            .font(appearance.uiFont.weight(active ? .semibold : .regular))
+                            .font(appearance.sidebarListFont(.addressBookLists, weight: active ? .semibold : .regular))
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         Text("\(count(for: list))")
-                            .font(appearance.uiFontCaption)
+                            .font(appearance.sidebarListFont(.addressBookLists, delta: -2))
                             .foregroundStyle(active ? Color.white.opacity(0.85) : Color.secondary)
                     }
                     .foregroundStyle(active ? Color.white : Color.primary)
@@ -311,13 +311,7 @@ struct AddressBookView: View {
 
             Spacer(minLength: 0)
 
-            FontControlsPanel(
-                appearance: appearance,
-                storageKey: "dagomail.addressBook.fontControlsExpanded",
-                mailboxTitle: "List font",
-                headerTitle: "Name font",
-                readingTitle: "Detail font"
-            )
+            SidebarColumnFontControls(appearance: appearance, column: .addressBookLists)
         }
     }
 
@@ -348,7 +342,7 @@ struct AddressBookView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("Contacts")
-                    .font(appearance.uiFontHeadline)
+                    .font(appearance.sidebarTitleFont(.addressBookContacts, weight: .semibold))
                 Spacer(minLength: 0)
                 Button {
                     beginAdd()
@@ -431,20 +425,16 @@ struct AddressBookView: View {
                     }
                 }
             }
+
+            SidebarColumnFontControls(appearance: appearance, column: .addressBookContacts)
         }
     }
 
-    /// Alphabet index letters — 2.5× the contact-name (header) font size.
+    /// Alphabet index letters — 2.5× the contact list font size.
     private var sectionIndexFont: Font {
-        let size = appearance.headerFontSize * 2.5
-        let name = appearance.headerFontName
-        if name == "System Rounded" {
-            return .system(size: size, weight: .semibold, design: .rounded)
-        }
-        if name == "System" || name.isEmpty {
-            return .system(size: size, weight: .semibold)
-        }
-        return Font.custom(name, size: size).weight(.semibold)
+        let fonts = appearance.sidebarFonts(.addressBookContacts)
+        let size = fonts.listSize * 2.5
+        return appearance.font(named: fonts.listName, size: size, weight: .semibold)
     }
 
     private func contactRow(_ contact: SavedContact, active: Bool) -> some View {
@@ -475,12 +465,12 @@ struct AddressBookView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(contact.rosterName)
-                    .font(appearance.headerFont.weight(active ? .semibold : .regular))
+                    .font(appearance.sidebarListFont(.addressBookContacts, weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.white : Color.primary)
                     .lineLimit(1)
                 if !contact.roleLine.isEmpty {
                     Text(contact.roleLine)
-                        .font(appearance.uiFontCaption)
+                        .font(appearance.sidebarListFont(.addressBookContacts, delta: -2))
                         .foregroundStyle(active ? Color.white.opacity(0.85) : Color.secondary)
                         .lineLimit(1)
                 }

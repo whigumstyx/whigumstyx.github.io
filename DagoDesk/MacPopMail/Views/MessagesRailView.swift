@@ -102,11 +102,11 @@ struct MessagesRailView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Messages")
-                    .font(appearance.rightSidebarFont(weight: .semibold))
+                    .font(appearance.sidebarTitleFont(.rightRailMessages, weight: .semibold))
                 Spacer(minLength: 0)
                 Button("Refresh") { store.refresh() }
                     .buttonStyle(.plain)
-                    .font(appearance.rightSidebarFont())
+                    .font(appearance.sidebarListFont(.rightRailMessages))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -114,7 +114,7 @@ struct MessagesRailView: View {
             if store.chats.isEmpty {
                 Spacer(minLength: 0)
                 Text(store.status == nil ? "Loading Messages…" : "Messages")
-                    .font(appearance.rightSidebarFont())
+                    .font(appearance.sidebarListFont(.rightRailMessages))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(12)
@@ -131,15 +131,15 @@ struct MessagesRailView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(alignment: .firstTextBaseline) {
                                             Text(conversationTitle(chat))
-                                                .font(appearance.rightSidebarFont(weight: .semibold))
+                                                .font(appearance.sidebarListFont(.rightRailMessages, weight: .semibold))
                                                 .lineLimit(1)
                                             Spacer(minLength: 4)
                                             Text(chat.date == .distantPast ? "" : chat.date.formatted(date: .omitted, time: .shortened))
-                                                .font(appearance.rightSidebarFont(delta: -1))
+                                                .font(appearance.sidebarListFont(.rightRailMessages, delta: -1))
                                                 .foregroundStyle(.secondary)
                                         }
                                         Text(chat.preview.isEmpty ? " " : chat.preview)
-                                            .font(appearance.rightSidebarFont(delta: -1))
+                                            .font(appearance.sidebarListFont(.rightRailMessages, delta: -1))
                                             .foregroundStyle(.secondary)
                                             .lineLimit(2)
                                     }
@@ -237,7 +237,7 @@ struct MessagesRailView: View {
             }
 
             Text(conversationTitle(chat))
-                .font(appearance.rightSidebarFont(weight: .semibold))
+                .font(appearance.sidebarTitleFont(.rightRailMessages, weight: .semibold))
                 .lineLimit(1)
                 .contentShape(Rectangle())
                 .contextMenu {
@@ -254,11 +254,11 @@ struct MessagesRailView: View {
     private var threadSearchField: some View {
         HStack(spacing: 4) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: max(10, appearance.rightSidebarFontSize - 2), weight: .semibold))
+                .font(.system(size: max(10, appearance.sidebarFonts(.rightRailMessages).listSize - 2), weight: .semibold))
                 .foregroundStyle(.secondary)
             TextField("Search", text: $threadQuery)
                 .textFieldStyle(.plain)
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
             SearchClearButton(text: $threadQuery)
         }
         .padding(.horizontal, 8)
@@ -314,7 +314,7 @@ struct MessagesRailView: View {
         let searching = !threadQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if searching || store.isLoadingThread {
             Text(searching ? "No matching messages." : "Loading conversation…")
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.top, 16)
@@ -360,7 +360,7 @@ struct MessagesRailView: View {
                 .environmentObject(savedAddresses)
             }
             Text(bubble.date.formatted(date: .omitted, time: .shortened))
-                .font(appearance.rightSidebarFont(delta: -2))
+                .font(appearance.sidebarListFont(.rightRailMessages, delta: -2))
                 .foregroundStyle(.secondary)
         }
     }
@@ -369,7 +369,7 @@ struct MessagesRailView: View {
         VStack(alignment: bubble.isFromMe ? .trailing : .leading, spacing: 2) {
             if !bubble.text.isEmpty {
                 Text(bubble.text)
-                    .font(appearance.rightSidebarFont())
+                    .font(appearance.sidebarListFont(.rightRailMessages))
                     .foregroundStyle(bubble.isFromMe ? Color.white : Color.primary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
@@ -789,20 +789,20 @@ extension MessagesRailView {
     private func statusBar(_ status: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(status)
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if store.needsMessagesFolderAccess {
                 Button("Choose Messages History…") {
                     store.chooseMessagesHistory()
                 }
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
             }
             if store.needsPrivacyAccess {
                 Button("Open Privacy Settings") {
                     store.openPrivacySettings()
                 }
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
             }
         }
         .padding(8)

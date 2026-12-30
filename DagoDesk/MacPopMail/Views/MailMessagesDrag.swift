@@ -441,7 +441,7 @@ struct MessagesFileChip: View {
                 .resizable()
                 .frame(width: 24, height: 24)
             Text(file.name)
-                .font(appearance.rightSidebarFont())
+                .font(appearance.sidebarListFont(.rightRailMessages))
                 .foregroundStyle(isFromMe ? Color.white : Color.primary)
                 .lineLimit(2)
                 .truncationMode(.middle)

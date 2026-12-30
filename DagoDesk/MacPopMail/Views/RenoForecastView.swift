@@ -12,6 +12,7 @@ struct RenoForecastView: View {
     var trailingInset: CGFloat = 0
 
     @ObservedObject private var weather = RenoWeatherService.shared
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     private let cardMinWidth: CGFloat = 48
     private let cardGap: CGFloat = 4
@@ -47,7 +48,7 @@ struct RenoForecastView: View {
     private var content: some View {
         if let error = weather.lastError, weather.days.isEmpty {
             Text(error)
-                .font(.system(size: 9, design: .monospaced))
+                .font(appearance.sidebarListFont(.rightRailWeather))
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         } else if layout == .vertical {
@@ -88,13 +89,13 @@ struct RenoForecastView: View {
     private var header: some View {
         HStack(spacing: 6) {
             Text("SEVEN-DAY")
-                .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                .font(appearance.sidebarTitleFont(.rightRailWeather, weight: .semibold))
                 .tracking(1.4)
                 .foregroundStyle(ForecastPalette.cyan)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text("Reno, NV")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(appearance.sidebarTitleFont(.rightRailWeather, weight: .semibold))
                 .foregroundStyle(ForecastPalette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -148,6 +149,7 @@ private struct ForecastDayCard: View {
     let cardMinWidth: CGFloat
     let rangeLow: Double
     let rangeHigh: Double
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         Group {
@@ -214,12 +216,12 @@ private struct ForecastDayCard: View {
     private var weekdayRow: some View {
         HStack(spacing: 2) {
             Text(day.weekdayShort.uppercased())
-                .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                .font(appearance.sidebarListFont(.rightRailWeather, weight: .semibold))
                 .tracking(0.8)
                 .foregroundStyle(ForecastPalette.cyan)
             Spacer(minLength: 0)
             Text(day.dayMonthLabel)
-                .font(.system(size: 7, design: .monospaced))
+                .font(appearance.sidebarListFont(.rightRailWeather, delta: -1))
                 .foregroundStyle(ForecastPalette.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -233,7 +235,7 @@ private struct ForecastDayCard: View {
                 conditionIcon(iconSize: iconSize, sunnySize: sunnySize, frameWidth: 22)
                     .help(day.conditionLabel)
                 Text(day.conditionLabel)
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(appearance.sidebarListFont(.rightRailWeather))
                     .foregroundStyle(ForecastPalette.ink.opacity(0.85))
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -267,11 +269,11 @@ private struct ForecastDayCard: View {
     private func tempRow(highFont: CGFloat, lowFont: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text("\(Int(day.highF.rounded()))°")
-                .font(.system(size: highFont, weight: .semibold, design: .monospaced))
+                .font(appearance.sidebarListFont(.rightRailWeather, weight: .semibold))
                 .foregroundStyle(ForecastPalette.tempColor(fahrenheit: day.highF))
             Spacer(minLength: 0)
             Text("\(Int(day.lowF.rounded()))°")
-                .font(.system(size: lowFont, design: .monospaced))
+                .font(appearance.sidebarListFont(.rightRailWeather, delta: -1))
                 .foregroundStyle(ForecastPalette.tempColor(fahrenheit: day.lowF))
         }
     }

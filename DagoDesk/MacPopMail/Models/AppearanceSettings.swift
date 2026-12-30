@@ -22,6 +22,60 @@ struct FilesPageFonts: Codable, Equatable {
     var listSize: Double
 }
 
+/// Title (or parent folder name) and list fonts for one sidebar.
+struct SidebarContentFonts: Codable, Equatable {
+    var titleName: String
+    var titleSize: Double
+    var listName: String
+    var listSize: Double
+}
+
+/// A sidebar whose Fonts panel remembers its own title and list choices.
+enum SidebarFontColumn: String, CaseIterable {
+    case mail
+    case addressBookLists
+    case addressBookContacts
+    case calendar
+    case calendarTasks
+    case savedWebsites
+    case rightRailWeather
+    case rightRailGames
+    case rightRailMessages
+    case atariGames
+    case nintendoGames
+    case pdfPages
+    case videoProjectBin
+
+    var usesFolderLabels: Bool {
+        switch self {
+        case .atariGames, .nintendoGames: return true
+        default: return false
+        }
+    }
+
+    var titleLabel: String { usesFolderLabels ? "Parent folder name" : "Title" }
+    var listLabel: String { usesFolderLabels ? "Folder list" : "List" }
+
+    var titleSizes: [Double] {
+        switch self {
+        case .mail: return AppearanceSettings.brandSizes
+        case .savedWebsites, .rightRailWeather, .rightRailGames, .rightRailMessages:
+            return AppearanceSettings.rightSidebarSizes
+        default:
+            return AppearanceSettings.uiSizes
+        }
+    }
+
+    var listSizes: [Double] {
+        switch self {
+        case .savedWebsites, .rightRailWeather, .rightRailGames, .rightRailMessages:
+            return AppearanceSettings.rightSidebarSizes
+        default:
+            return AppearanceSettings.uiSizes
+        }
+    }
+}
+
 /// Persisted font choices for mailbox UI, message headers, and reading body.
 @MainActor
 final class AppearanceSettings: ObservableObject {
@@ -150,6 +204,14 @@ final class AppearanceSettings: ObservableObject {
             }
         }
     }
+    /// Title and list fonts saved separately for each sidebar.
+    @Published var sidebarContentFonts: [String: SidebarContentFonts] {
+        didSet {
+            if let data = try? JSONEncoder().encode(sidebarContentFonts) {
+                UserDefaults.standard.set(data, forKey: Keys.sidebarContentFonts)
+            }
+        }
+    }
     /// Font of each side column's own name and tabs, separate from the content inside the column.
     @Published var sidebarBarFonts: [String: SidebarBarFont] {
         didSet {
@@ -239,6 +301,7 @@ final class AppearanceSettings: ObservableObject {
         static let filesListFontName = "dagodesk.files.listFontName"
         static let filesListFontSize = "dagodesk.files.listFontSize"
         static let filesPageFonts = "dagodesk.files.pageFonts"
+        static let sidebarContentFonts = "dagodesk.sidebarContentFonts"
         static let sidebarBarFonts = "dagomail.sidebarBarFonts"
         static let brandFontName = "dagomail.brandFontName"
         static let brandFontSize = "dagomail.brandFontSize"
@@ -313,6 +376,8 @@ final class AppearanceSettings: ObservableObject {
         filesListFontSize = listSize > 0 ? listSize : startingFilesListSize
         filesPageFonts = defaults.data(forKey: Keys.filesPageFonts)
             .flatMap { try? JSONDecoder().decode([String: FilesPageFonts].self, from: $0) } ?? [:]
+        sidebarContentFonts = defaults.data(forKey: Keys.sidebarContentFonts)
+            .flatMap { try? JSONDecoder().decode([String: SidebarContentFonts].self, from: $0) } ?? [:]
         var barFonts = defaults.data(forKey: Keys.sidebarBarFonts)
             .flatMap { try? JSONDecoder().decode([String: SidebarBarFont].self, from: $0) } ?? [:]
         let startingBarFont = SidebarBarFont(
@@ -488,6 +553,95 @@ final class AppearanceSettings: ObservableObject {
     func filesListFont(_ page: OfficeFilesPage, delta: Double, weight: Font.Weight = .regular) -> Font {
         let fonts = filesFonts(page)
         return font(named: fonts.listName, size: max(9, fonts.listSize + delta), weight: weight)
+    }
+
+    /// Fonts a sidebar starts from before it has its own saved choice.
+    func startingSidebarFonts(_ column: SidebarFontColumn) -> SidebarContentFonts {
+        switch column {
+        case .mail:
+            return SidebarContentFonts(
+                titleName: brandFontName,
+                titleSize: brandFontSize,
+                listName: uiFontName,
+                listSize: uiFontSize
+            )
+        case .addressBookLists, .addressBookContacts, .calendar, .calendarTasks,
+             .atariGames, .nintendoGames, .pdfPages, .videoProjectBin:
+            return SidebarContentFonts(
+                titleName: uiFontName,
+                titleSize: uiFontSize,
+                listName: uiFontName,
+                listSize: uiFontSize
+            )
+        case .savedWebsites, .rightRailWeather, .rightRailGames, .rightRailMessages:
+            return SidebarContentFonts(
+                titleName: rightSidebarFontName,
+                titleSize: rightSidebarFontSize,
+                listName: rightSidebarFontName,
+                listSize: rightSidebarFontSize
+            )
+        }
+    }
+
+    /// Fonts for one sidebar. A sidebar with no saved choice starts from its earlier font.
+    func sidebarFonts(_ column: SidebarFontColumn) -> SidebarContentFonts {
+        sidebarContentFonts[column.rawValue] ?? startingSidebarFonts(column)
+    }
+
+    func setSidebarFonts(
+        _ column: SidebarFontColumn,
+        titleName: String? = nil,
+        titleSize: Double? = nil,
+        listName: String? = nil,
+        listSize: Double? = nil
+    ) {
+        var fonts = sidebarFonts(column)
+        if let titleName { fonts.titleName = titleName }
+        if let titleSize { fonts.titleSize = titleSize }
+        if let listName { fonts.listName = listName }
+        if let listSize { fonts.listSize = listSize }
+        sidebarContentFonts[column.rawValue] = fonts
+    }
+
+    func sidebarTitleFont(_ column: SidebarFontColumn, weight: Font.Weight = .regular) -> Font {
+        let fonts = sidebarFonts(column)
+        if column == .mail {
+            return brandFont(named: fonts.titleName, size: fonts.titleSize)
+        }
+        return font(named: fonts.titleName, size: fonts.titleSize, weight: weight)
+    }
+
+    func sidebarListFont(_ column: SidebarFontColumn, weight: Font.Weight = .regular) -> Font {
+        let fonts = sidebarFonts(column)
+        return font(named: fonts.listName, size: fonts.listSize, weight: weight)
+    }
+
+    func sidebarListFont(_ column: SidebarFontColumn, delta: Double, weight: Font.Weight = .regular) -> Font {
+        let fonts = sidebarFonts(column)
+        return font(named: fonts.listName, size: max(9, fonts.listSize + delta), weight: weight)
+    }
+
+    func sidebarTitleFont(_ column: SidebarFontColumn, delta: Double, weight: Font.Weight = .regular) -> Font {
+        let fonts = sidebarFonts(column)
+        return font(named: fonts.titleName, size: max(9, fonts.titleSize + delta), weight: weight)
+    }
+
+    /// AppKit font for a Messages reply that follows that sidebar’s list choice.
+    func sidebarListNSFont(_ column: SidebarFontColumn) -> NSFont {
+        let fonts = sidebarFonts(column)
+        let size = CGFloat(fonts.listSize)
+        let name = fonts.listName
+        let system = NSFont.systemFont(ofSize: size)
+        if name.isEmpty || name == "System" { return system }
+        if name == "System Rounded" {
+            guard let rounded = system.fontDescriptor.withDesign(.rounded) else { return system }
+            return NSFont(descriptor: rounded, size: size) ?? system
+        }
+        return NSFont(name: Self.postScriptName(for: name), size: size) ?? NSFont(name: name, size: size) ?? system
+    }
+
+    func sidebarSizeChoices(_ sizes: [Double], current: Double) -> [Double] {
+        sizes.contains(current) ? sizes : (sizes + [current]).sorted()
     }
 
     /// Top workspace tab labels (Email / Address Book / Calendar / Browser).

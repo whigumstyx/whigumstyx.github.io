@@ -50,7 +50,7 @@ struct SidebarView: View {
                         showNewFolderSheet = true
                     } label: {
                         Label("New Folder…", systemImage: "folder.badge.plus")
-                            .font(appearance.uiFont)
+                            .font(appearance.sidebarListFont(.mail))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(appearance.mailboxIconColor)
@@ -60,12 +60,12 @@ struct SidebarView: View {
                 }
             }
             .listStyle(.sidebar)
-            .font(appearance.uiFont)
+            .font(appearance.sidebarListFont(.mail))
             .scrollContentBackground(.hidden)
             .background(appearance.sidebarBackground)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            FontControlsPanel(appearance: appearance, showsBrandFont: true)
+            SidebarColumnFontControls(appearance: appearance, column: .mail)
         }
         .navigationTitle("")
         .onAppear {
@@ -121,7 +121,7 @@ struct SidebarView: View {
             Text("Mail")
                 .foregroundStyle(AppThemeTemplate.italianRed)
         }
-        .font(appearance.brandFont)
+        .font(appearance.sidebarTitleFont(.mail))
         .lineLimit(1)
         .minimumScaleFactor(0.35)
         .frame(maxWidth: .infinity)
@@ -176,7 +176,7 @@ struct SidebarView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 12)
                 Text(title)
-                    .font(appearance.uiFontHeadline)
+                    .font(appearance.sidebarListFont(.mail, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer()
             }
@@ -209,7 +209,7 @@ struct SidebarView: View {
 
             HStack(spacing: 0) {
                 Text(sidebarTitle(for: folder))
-                    .font(appearance.uiFont)
+                    .font(appearance.sidebarListFont(.mail))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 unreadCountLabel(for: folder)
@@ -387,7 +387,7 @@ struct SidebarView: View {
     private func unreadCountLabel(for folder: MailFolder) -> some View {
         if let count = counts[folder], count > 0 {
             Text("\(count)")
-                .font(appearance.uiFontCaption)
+                .font(appearance.sidebarListFont(.mail, delta: -2))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .padding(.horizontal, 6)
@@ -442,7 +442,7 @@ struct SidebarView: View {
     private func folderLabel(_ folder: MailFolder) -> some View {
         Label {
             Text(sidebarTitle(for: folder))
-                .font(appearance.uiFont)
+                .font(appearance.sidebarListFont(.mail))
                 .lineLimit(1)
         } icon: {
             Image(systemName: folder.systemImage)
