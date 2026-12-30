@@ -57,9 +57,9 @@ struct GameWeaverGame: Identifiable, Hashable {
 
     static let groveBlocks = GameWeaverGame(
         id: "grove-blocks",
-        title: "Grove Blocks",
+        title: "DigginDago",
         iconName: "grove-blocks",
-        workSummary: "Java first-person grove — walk, fly, break and place blocks, craft, smelt, and store items. Opens the desktop game when Java is installed.",
+        workSummary: "DigginDago, a Java first-person grove — walk, fly, break and place blocks, craft, smelt, and store items. Opens the desktop game when Java is installed.",
         sitePath: "grove-blocks",
         opensJavaGrove: true
     )
@@ -77,7 +77,7 @@ enum GroveBlocksLaunch {
             return
         }
         let alert = NSAlert()
-        alert.messageText = "Grove Blocks"
+        alert.messageText = "DigginDago"
         alert.informativeText = "The Java game is not ready, and the website game is not published. Install a JDK, build grove-blocks-java, then try again."
         alert.alertStyle = .informational
         alert.runModal()

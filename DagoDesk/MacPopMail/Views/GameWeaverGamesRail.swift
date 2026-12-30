@@ -135,7 +135,7 @@ struct GameWeaverGamesRail: View {
                 ForEach(games) { game in
                     gameRow(game)
                 }
-                Text("Grove Blocks")
+                Text("DigginDago")
                     .font(embedded
                         ? appearance.rightSidebarFont(delta: -1, weight: .semibold)
                         : .system(size: 10, weight: .semibold, design: isTron ? .monospaced : .default))

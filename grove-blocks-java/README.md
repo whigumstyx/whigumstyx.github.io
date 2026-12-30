@@ -1,6 +1,6 @@
-# Grove Blocks (Java)
+# DigginDago (Java)
 
-Desktop version of Grove Blocks: a first-person 64×64×20 grove with caves, ore, tools, torches, slot inventory, crafting, furnace smelting, and chest storage. The character is The Dago. Drawing is original.
+Desktop version of DigginDago: a first-person 64×64×20 grove with caves, ore, tools, torches, slot inventory, crafting, furnace smelting, and chest storage. The character is The Dago. Drawing is original.
 
 The browser game in `grove-blocks/` is unchanged. The page in `grove-blocks-java/web/` is a TeaVM build of these Java sources, not that Three.js page.
 

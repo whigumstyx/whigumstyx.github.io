@@ -99,7 +99,7 @@ final class Gui {
         g.fillRoundRect(x, y, w, h, 18, 18);
         g.setRGB(0xFFF6ECD2);
         g.setFont(BOLD, 32, false);
-        g.drawString("Grove Blocks", x + 28, y + 48);
+        g.drawString("DigginDago", x + 28, y + 48);
         g.setFont(PLAIN, 15, false);
         g.drawString("A small first-person block yard. Click Play to look around.", x + 28, y + 78);
         String[] lines = {

@@ -169,7 +169,7 @@ class GameCore {
     }
 
     String statusText() {
-        if (!playing) return "Grove Blocks";
+        if (!playing) return "DigginDago";
         World.Hit target = aimed();
         String mode = flying ? "Flying" : "Walking";
         String held = Catalog.nameOf(inventory.heldId());

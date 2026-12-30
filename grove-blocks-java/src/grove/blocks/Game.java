@@ -52,7 +52,7 @@ final class Game extends GameCore implements KeyListener, MouseListener, MouseMo
     }
 
     void startWindow() {
-        frame = new JFrame("Grove Blocks");
+        frame = new JFrame("DigginDago");
         canvas = new Canvas();
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setContentPane(canvas);
