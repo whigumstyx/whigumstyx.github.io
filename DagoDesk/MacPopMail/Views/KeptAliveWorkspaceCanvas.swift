@@ -99,11 +99,22 @@ final class KeptAliveCanvasView: NSView {
 
         let previousID = self.visibleID
         let switching = previousID != visibleID
+        if switching {
+            NSLog(
+                "DagoDesk tab sync previous=%@ next=%@ built=%@ host=%@ pages=%ld",
+                previousID,
+                visibleID,
+                builtIDs.contains(visibleID) ? "yes" : "no",
+                hosts[visibleID] == nil ? "no" : "yes",
+                pages.count
+            )
+        }
 
         // A prepared page is already built. Show that tree on this click, and
         // rebuild it after the page has been displayed. Rebuilding first kept
         // the previous page on screen until the new tree finished laying out.
         if switching, builtIDs.contains(visibleID), let host = hosts[visibleID] {
+            let started = CFAbsoluteTimeGetCurrent()
             host.isHidden = false
             host.frame = bounds
             addSubview(host, positioned: .above, relativeTo: nil)
@@ -117,7 +128,12 @@ final class KeptAliveCanvasView: NSView {
             // prepared page is drawn first and rebuilt on the following turn.
             scheduleDeferredApply()
             scheduleDeferredMount()
+            NSLog("DagoDesk tab fast show %.1f ms", (CFAbsoluteTimeGetCurrent() - started) * 1000)
             return
+        }
+
+        if switching {
+            NSLog("DagoDesk tab slow path next=%@", visibleID)
         }
 
         // The shown page is already on screen. Leave its tree alone until the
@@ -173,12 +189,16 @@ final class KeptAliveCanvasView: NSView {
         deferredApplyScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            let paintStarted = CFAbsoluteTimeGetCurrent()
             self.layoutSubtreeIfNeeded()
             self.window?.displayIfNeeded()
+            NSLog("DagoDesk tab paint %.1f ms", (CFAbsoluteTimeGetCurrent() - paintStarted) * 1000)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                let rebuildStarted = CFAbsoluteTimeGetCurrent()
                 self.deferredApplyScheduled = false
                 self.applyDeferredSwitch()
+                NSLog("DagoDesk tab rebuild %.1f ms", (CFAbsoluteTimeGetCurrent() - rebuildStarted) * 1000)
             }
         }
     }

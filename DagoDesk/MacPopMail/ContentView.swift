@@ -1230,12 +1230,14 @@ struct ContentView: View {
         // Switch the workspace on this press. Animating the rest of the window made the tab feel late.
         var transaction = Transaction()
         transaction.disablesAnimations = true
+        let started = CFAbsoluteTimeGetCurrent()
         withTransaction(transaction) {
             workspaceRaw = token
             if chromeWorkspaceIsMounted(token) {
                 shownWorkspaceRaw = token
             }
         }
+        NSLog("DagoDesk tab select %@ %.1f ms", token, (CFAbsoluteTimeGetCurrent() - started) * 1000)
     }
 
     private func chromeWorkspaceIsMounted(_ token: String) -> Bool {
