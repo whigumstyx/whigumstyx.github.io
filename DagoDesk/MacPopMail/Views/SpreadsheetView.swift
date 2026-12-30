@@ -434,6 +434,8 @@ struct SpreadsheetView: View {
         ButtonBarEntry(id: "save", title: "Save"),
         ButtonBarEntry(id: "saveAs", title: "Save As…"),
         ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
+        ButtonBarEntry(id: "print", title: "Print"),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF"),
         ButtonBarEntry(id: "export", title: "Export")
     ]
 
@@ -450,7 +452,7 @@ struct SpreadsheetView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            ButtonBarItems(bar: "spreadsheet.file", entries: Self.fileBarEntries, spacing: 10) { id in
+            ButtonBarItems(bar: "spreadsheet.file", entries: Self.fileBarEntries, spacing: 10, wraps: true) { id in
                 spreadsheetFileButton(id)
             }
             if let status = session.status {
@@ -480,6 +482,10 @@ struct SpreadsheetView: View {
             Button("Save As…") { session.saveAs() }
         case "savePDF":
             Button("Save as PDF") { session.saveAsPDF() }
+        case "print":
+            Button("Print") { session.printSheet() }
+        case "printAsPDF":
+            Button("Print as PDF") { session.printAsPDF() }
         case "export":
             Menu("Export") {
                 Button("Export to PDF") { session.saveAsPDF() }

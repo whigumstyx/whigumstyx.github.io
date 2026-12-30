@@ -138,6 +138,8 @@ struct WordProcessorView: View {
         ButtonBarEntry(id: "save", title: "Save"),
         ButtonBarEntry(id: "saveAs", title: "Save As…"),
         ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
+        ButtonBarEntry(id: "print", title: "Print"),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF"),
         ButtonBarEntry(id: "export", title: "Export")
     ]
 
@@ -154,7 +156,7 @@ struct WordProcessorView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            ButtonBarItems(bar: "word.file", entries: Self.fileBarEntries, spacing: 10) { id in
+            ButtonBarItems(bar: "word.file", entries: Self.fileBarEntries, spacing: 10, wraps: true) { id in
                 wordFileButton(id)
             }
             if let status = session.status {
@@ -190,6 +192,8 @@ struct WordProcessorView: View {
         case "save": Button("Save") { session.save() }
         case "saveAs": Button("Save As…") { session.saveAs() }
         case "savePDF": Button("Save as PDF") { session.saveAsPDF() }
+        case "print": Button("Print") { session.printDocument() }
+        case "printAsPDF": Button("Print as PDF") { session.printAsPDF() }
         case "export":
             Menu("Export") {
                 Button("Export to PDF") { session.saveAsPDF() }
