@@ -197,14 +197,14 @@ struct SidebarView: View {
                 Button {
                     toggleCustomFolderExpanded(row.folder.id)
                 } label: {
-                    mailFolderStateIcon(isOpen: row.isExpanded)
+                    mailFolderStateIcon(isOpen: row.isExpanded, showsDisclosure: true)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(row.isExpanded ? "Collapse" : "Expand")
             } else {
-                // Leaf folders use the closed chevron+folder artwork (non-interactive).
-                mailFolderStateIcon(isOpen: false)
+                // Leaf folders keep the folder artwork and the arrow's space, with the arrow hidden.
+                mailFolderStateIcon(isOpen: false, showsDisclosure: false)
             }
 
             HStack(spacing: 0) {
@@ -252,12 +252,16 @@ struct SidebarView: View {
     }
 
     /// Blue open/closed folder images for custom mail folders.
-    private func mailFolderStateIcon(isOpen: Bool) -> some View {
+    /// The disclosure arrow is part of the artwork; hide it when the folder has no subfolders.
+    private func mailFolderStateIcon(isOpen: Bool, showsDisclosure: Bool) -> some View {
         Image(isOpen ? "MailFolderOpen" : "MailFolderClosed")
             .resizable()
             .interpolation(.high)
             .aspectRatio(contentMode: .fit)
             .frame(height: 16)
+            .mask(alignment: .leading) {
+                MailFolderArrowMask(showsDisclosure: showsDisclosure)
+            }
             .frame(minWidth: 36, alignment: .leading)
     }
 
@@ -521,4 +525,24 @@ private struct CustomFolderRow: Identifiable, Hashable {
     let depth: Int
     let hasChildren: Bool
     let isExpanded: Bool
+}
+
+/// Covers the leading disclosure arrow in the mail-folder artwork and leaves the folder glyph.
+private struct MailFolderArrowMask: View {
+    let showsDisclosure: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                Rectangle()
+                    .fill(showsDisclosure ? Color.black : Color.clear)
+                    .frame(width: geo.size.width * Self.arrowFraction)
+                Rectangle()
+                    .fill(Color.black)
+            }
+        }
+    }
+
+    /// Closed and open artwork both keep the arrow in the leading quarter of the image.
+    private static let arrowFraction: CGFloat = 0.28
 }
