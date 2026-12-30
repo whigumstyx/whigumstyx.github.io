@@ -49,14 +49,26 @@ struct WordFlowLayout: Layout {
     var spacing: CGFloat = 2
     var lineSpacing: CGFloat = 2
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    struct Cache {
+        var sizes: [CGSize] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache(sizes: subviews.map { $0.sizeThatFits(.unspecified) })
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? .infinity
-        let rows = arrange(subviews, width: width)
+        let rows = arrange(sizes: cachedSizes(cache, subviews), width: width)
         return CGSize(width: proposal.width ?? rows.size.width, height: rows.size.height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let rows = arrange(subviews, width: bounds.width)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let rows = arrange(sizes: cachedSizes(cache, subviews), width: bounds.width)
         for (index, subview) in subviews.enumerated() {
             let frame = rows.frames[index]
             subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
@@ -64,11 +76,14 @@ struct WordFlowLayout: Layout {
         }
     }
 
-    private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+    private func cachedSizes(_ cache: Cache, _ subviews: Subviews) -> [CGSize] {
+        cache.sizes.count == subviews.count ? cache.sizes : subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    private func arrange(sizes: [CGSize], width: CGFloat) -> (frames: [CGRect], size: CGSize) {
         var frames: [CGRect] = []
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+        for size in sizes {
             if x > 0, x + size.width > width {
                 x = 0
                 y += line + lineSpacing

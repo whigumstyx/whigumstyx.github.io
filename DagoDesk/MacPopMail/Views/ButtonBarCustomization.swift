@@ -148,16 +148,28 @@ struct WrappingBarLayout: Layout {
     var lineSpacing: CGFloat = 6
     var fillsWidth = true
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    struct Cache {
+        var idealSizes: [CGSize] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache(idealSizes: subviews.map { $0.sizeThatFits(.unspecified) })
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.idealSizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         // Split views probe with a zero width; answer with the one-row height so the bar stays short.
         let limit = (proposal.width ?? 0) > 0 ? proposal.width! : .infinity
-        let result = arrange(subviews, width: limit)
+        let result = arrange(subviews, idealSizes: cachedIdealSizes(cache, subviews), width: limit)
         let width = fillsWidth && limit.isFinite ? limit : result.size.width
         return CGSize(width: width, height: result.size.height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let result = arrange(subviews, width: bounds.width)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let result = arrange(subviews, idealSizes: cachedIdealSizes(cache, subviews), width: bounds.width)
         for (index, subview) in subviews.enumerated() {
             let frame = result.frames[index]
             subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
@@ -165,9 +177,12 @@ struct WrappingBarLayout: Layout {
         }
     }
 
-    private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], size: CGSize) {
-        let sizes = subviews.map { subview -> CGSize in
-            let ideal = subview.sizeThatFits(.unspecified)
+    private func cachedIdealSizes(_ cache: Cache, _ subviews: Subviews) -> [CGSize] {
+        cache.idealSizes.count == subviews.count ? cache.idealSizes : subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    private func arrange(_ subviews: Subviews, idealSizes: [CGSize], width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        let sizes = zip(subviews, idealSizes).map { subview, ideal -> CGSize in
             guard ideal.width > width else { return ideal }
             return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
         }

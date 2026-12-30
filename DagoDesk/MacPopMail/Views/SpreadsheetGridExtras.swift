@@ -31,8 +31,20 @@ struct SheetToolbarItems<Content: View>: View {
 private struct SheetWrapLayout: Layout {
     var spacing: CGFloat
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    struct Cache {
+        var sizes: [CGSize] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache(sizes: measure(subviews))
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.sizes = measure(subviews)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let sizes = cachedSizes(cache, subviews)
         let natural = sizes.reduce(CGFloat(0)) { $0 + $1.width + spacing }
         var width = proposal.width ?? natural
         if !width.isFinite { width = natural }
@@ -40,8 +52,8 @@ private struct SheetWrapLayout: Layout {
         return CGSize(width: width, height: placed.height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let sizes = cachedSizes(cache, subviews)
         let placed = place(sizes, width: bounds.width)
         for (index, view) in subviews.enumerated() {
             let point = placed.points[index]
@@ -71,6 +83,14 @@ private struct SheetWrapLayout: Layout {
             start = end
         }
         return (points, max(y - spacing, 0))
+    }
+
+    private func measure(_ subviews: Subviews) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    private func cachedSizes(_ cache: Cache, _ subviews: Subviews) -> [CGSize] {
+        cache.sizes.count == subviews.count ? cache.sizes : measure(subviews)
     }
 }
 
