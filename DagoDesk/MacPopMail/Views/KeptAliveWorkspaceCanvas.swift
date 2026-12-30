@@ -101,6 +101,11 @@ final class KeptAliveCanvasView: NSView {
     /// Pages that have already been laid out at the canvas size.
     private var laidOutIDs: Set<String> = []
     private var prepareScheduled = false
+    /// Last painted frame of a prepared page, shown before the live view is attached.
+    private var snapshots: [String: NSImage] = [:]
+    private let snapshotView = NSImageView()
+    /// The live page is attached after its snapshot has been displayed.
+    private var liveAttachPending = false
 
     override var isFlipped: Bool { true }
 
@@ -118,6 +123,7 @@ final class KeptAliveCanvasView: NSView {
             hosts[id] = nil
             builtIDs.remove(id)
             laidOutIDs.remove(id)
+            snapshots[id] = nil
         }
 
         let previousID = self.visibleID
@@ -127,18 +133,36 @@ final class KeptAliveCanvasView: NSView {
         // rebuild it after the page has been displayed. Rebuilding first kept
         // the previous page on screen until the new tree finished laying out.
         if switching, builtIDs.contains(visibleID), let host = hosts[visibleID] {
+            attachLivePageIfNeeded()
+            // A prepared page can be shown from its last frame. Attaching the
+            // live Documents view first spent hundreds of milliseconds updating
+            // accessibility focus before the window painted.
+            if showSnapshot(for: visibleID) {
+                self.visibleID = visibleID
+                liveAttachPending = true
+                window?.displayIfNeeded()
+                if !previousID.isEmpty, let previous = hosts[previousID] {
+                    rememberSnapshot(of: previous, id: previousID)
+                    detach(previous)
+                    pagesToPause.insert(previousID)
+                }
+                scheduleDeferredApply()
+                scheduleDeferredMount()
+                return
+            }
             // Hold layout before the page enters the window. Attaching it first
             // let Documents lay out its toolbars and file tree before the window painted.
             host.holdsLayout = true
             attach(host, hidden: false)
+            self.visibleID = visibleID
+            window?.displayIfNeeded()
             if !previousID.isEmpty, let previous = hosts[previousID] {
                 // Keep the page alive, but take it out of the window so its
                 // layout cannot run while another tab is being shown.
+                rememberSnapshot(of: previous, id: previousID)
                 detach(previous)
                 pagesToPause.insert(previousID)
             }
-            self.visibleID = visibleID
-            window?.displayIfNeeded()
             // A main-queue rebuild still runs before the window paints, so the
             // prepared page is drawn first and rebuilt on the following turn.
             scheduleDeferredApply()
@@ -223,6 +247,7 @@ final class KeptAliveCanvasView: NSView {
         host.preparesLayout = false
         if host.bounds.width > 1, host.bounds.height > 1 {
             laidOutIDs.insert(id)
+            rememberSnapshot(of: host, id: id)
         }
         detach(host)
         if builtIDs.contains(where: { $0 != visibleID && canPrepare($0) && !laidOutIDs.contains($0) }) {
@@ -245,12 +270,16 @@ final class KeptAliveCanvasView: NSView {
             self.window?.displayIfNeeded()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                self.attachLivePageIfNeeded()
                 if let host = self.hosts[self.visibleID] {
                     host.holdsLayout = false
                     host.needsLayout = true
                 }
                 self.layoutSubtreeIfNeeded()
                 self.window?.displayIfNeeded()
+                if let host = self.hosts[self.visibleID] {
+                    self.rememberSnapshot(of: host, id: self.visibleID)
+                }
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.deferredApplyScheduled = false
@@ -293,6 +322,9 @@ final class KeptAliveCanvasView: NSView {
 
     override func layout() {
         super.layout()
+        if snapshotView.superview === self, snapshotView.frame != bounds {
+            snapshotView.frame = bounds
+        }
         guard let host = hosts[visibleID], host.superview === self, !host.isHidden else { return }
         if host.frame != bounds {
             host.frame = bounds
@@ -301,6 +333,38 @@ final class KeptAliveCanvasView: NSView {
         if host.bounds.width > 1, host.bounds.height > 1 {
             laidOutIDs.insert(visibleID)
         }
+    }
+
+    private func showSnapshot(for id: String) -> Bool {
+        guard let image = snapshots[id], image.size == bounds.size else { return false }
+        snapshotView.image = image
+        snapshotView.imageScaling = .scaleAxesIndependently
+        snapshotView.frame = bounds
+        if snapshotView.superview !== self {
+            addSubview(snapshotView, positioned: .above, relativeTo: nil)
+        } else {
+            addSubview(snapshotView, positioned: .above, relativeTo: nil)
+        }
+        snapshotView.isHidden = false
+        return true
+    }
+
+    private func attachLivePageIfNeeded() {
+        guard liveAttachPending, let host = hosts[visibleID] else { return }
+        liveAttachPending = false
+        host.holdsLayout = false
+        attach(host, hidden: false)
+        snapshotView.isHidden = true
+        snapshotView.removeFromSuperview()
+    }
+
+    private func rememberSnapshot(of host: NSView, id: String) {
+        guard host.bounds.width > 1, host.bounds.height > 1 else { return }
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let image = NSImage(size: host.bounds.size)
+        image.addRepresentation(rep)
+        snapshots[id] = image
     }
 
     private func attach(_ host: WorkspaceHostView, hidden: Bool) {
