@@ -26,6 +26,7 @@ enum OfficeFilesKind: String {
 /// One Files sidebar and the settings it remembers.
 enum OfficeFilesPage: String, CaseIterable {
     case dagodocs, dagodigits, photo, video, audio, pdf
+    case audioDownloads, videoDownloads
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -41,9 +42,18 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return .documents
         case .photo: return .photo
-        case .video: return .video
-        case .audio: return .audio
+        case .video, .videoDownloads: return .video
+        case .audio, .audioDownloads: return .audio
         case .pdf: return .pdf
+        }
+    }
+
+    /// Download sidebars show the remembered audio or video download folder.
+    var downloadKind: MediaDownloadKind? {
+        switch self {
+        case .audioDownloads: return .audio
+        case .videoDownloads: return .video
+        default: return nil
         }
     }
 
@@ -52,13 +62,14 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
+        case .audioDownloads, .videoDownloads: return nil
         }
     }
 
     var legacyColumnExpandedKey: String? {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.filesColumnExpanded"
-        case .photo, .video, .audio, .pdf: return nil
+        case .photo, .video, .audio, .pdf, .audioDownloads, .videoDownloads: return nil
         }
     }
 

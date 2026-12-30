@@ -340,7 +340,25 @@ final class OfficeFileLibrary: ObservableObject {
         return nil
     }
 
+    /// Opens the remembered download folder for Audio Downloads or Video Downloads.
+    func restoreDownloadFolder() {
+        guard let downloadKind = page.downloadKind else {
+            restoreFolder()
+            return
+        }
+        let url = MediaDownloadStore.shared.folder(for: downloadKind)
+        if folderURL?.standardizedFileURL == url.standardizedFileURL {
+            refresh()
+            return
+        }
+        openFolder(url, restoringExpanded: folderURL == nil)
+    }
+
     func restoreFolder() {
+        if page.downloadKind != nil {
+            restoreDownloadFolder()
+            return
+        }
         guard folderURL == nil else { return }
         guard let data = savedBookmark else {
             status = noFolderStatus
@@ -364,6 +382,11 @@ final class OfficeFileLibrary: ObservableObject {
     }
 
     func chooseFolder() {
+        if let downloadKind = page.downloadKind {
+            MediaDownloadStore.shared.chooseFolder(for: downloadKind)
+            restoreDownloadFolder()
+            return
+        }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true

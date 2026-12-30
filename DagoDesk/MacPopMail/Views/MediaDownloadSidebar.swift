@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Left column of downloaded audio or video files, with its own open state, width, name, and font.
+/// Left column of downloaded audio or video files, laid out like the Files column.
 struct MediaDownloadSidebar: View {
     let kind: MediaDownloadKind
     var isVisible: Bool
@@ -10,6 +10,7 @@ struct MediaDownloadSidebar: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @Environment(\.workspacePaneWidth) private var paneWidth
     @ObservedObject private var store = MediaDownloadStore.shared
+    @StateObject private var library: OfficeFileLibrary
     @AppStorage private var expanded: Bool
     @AppStorage private var storedWidth: Double
     @AppStorage private var selectedPath: String
@@ -21,8 +22,10 @@ struct MediaDownloadSidebar: View {
         self.kind = kind
         self.isVisible = isVisible
         self.onOpen = onOpen
+        let page: OfficeFilesPage = kind == .audio ? .audioDownloads : .videoDownloads
+        _library = StateObject(wrappedValue: OfficeFileLibrary(kind: page.kind, page: page))
         _expanded = AppStorage(wrappedValue: kind.sidebarStartsOpen, kind.sidebarOpenKey)
-        _storedWidth = AppStorage(wrappedValue: 220, kind.sidebarWidthKey)
+        _storedWidth = AppStorage(wrappedValue: 280, kind.sidebarWidthKey)
         _selectedPath = AppStorage(wrappedValue: "", kind.sidebarSelectedKey)
         _storedTitle = AppStorage(wrappedValue: "", kind.sidebarTitleKey)
     }
@@ -58,7 +61,7 @@ struct MediaDownloadSidebar: View {
     private var displayedWidth: CGFloat {
         ColumnFit.cappedWidth(
             preferred: CGFloat(storedWidth),
-            minimum: 160,
+            minimum: 180,
             containerWidth: paneWidth,
             reserved: 520
         )
@@ -82,15 +85,21 @@ struct MediaDownloadSidebar: View {
                 onSave: saveRename
             )
         }
-        .onAppear { refreshIfVisible() }
+        .onAppear { showDownloadFolder() }
         .onChange(of: isVisible) { _, visible in
-            if visible { store.refreshListings() }
+            if visible { showDownloadFolder() }
+        }
+        .onChange(of: store.folder(for: kind)) { _, _ in
+            showDownloadFolder()
+        }
+        .onChange(of: library.selection) { _, selection in
+            if let selection { selectedPath = selection }
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoDeskMediaDownloadsChanged)) { _ in
-            if isVisible { store.refreshListings() }
+            if isVisible { showDownloadFolder() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if isVisible { store.refreshListings() }
+            if isVisible { library.refresh() }
         }
     }
 
@@ -98,16 +107,18 @@ struct MediaDownloadSidebar: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                folderLabel
-                Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-                fileList
+                searchBar
+                folderName
+                Divider().lineShadow().padding(.top, 6)
+                OfficeFolderTreeView(library: library, onOpen: openFile)
+                FilesColumnFontControls(appearance: appearance, page: library.page)
             }
             .frame(width: displayedWidth)
             .frame(maxHeight: .infinity)
             ColumnResizeHandle(
                 width: columnWidth,
-                minWidth: 160,
-                maxWidth: 420,
+                minWidth: 180,
+                maxWidth: 560,
                 growsWithPositiveTranslation: true,
                 hairline: appearance.themeTemplate.hairline,
                 helpText: "Drag to resize \(displayTitle)",
@@ -139,60 +150,37 @@ struct MediaDownloadSidebar: View {
         .contextMenu { barMenu }
     }
 
-    private var folderLabel: some View {
-        let folder = store.folder(for: kind)
-        return Text(folder.lastPathComponent)
-            .font(appearance.uiFontCaption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .help(folder.path)
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            TextField("Search files", text: $library.query)
+                .textFieldStyle(.roundedBorder)
+                .font(appearance.rightSidebarFont())
+                .searchClearButton($library.query)
+            Button("Folder…") { library.chooseFolder() }
+                .buttonStyle(EmulatorBarButtonStyle())
+        }
+        .padding(8)
     }
 
-    private var fileList: some View {
-        let files = store.files(for: kind)
-        return Group {
-            if files.isEmpty {
-                Text("No downloaded \(kind.title.lowercased()) files yet.")
-                    .font(appearance.uiFontCaption)
-                    .foregroundStyle(.secondary)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(files, id: \.path) { url in
-                            fileRow(url)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-            }
+    private var folderName: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: appearance.filesParentFolderIconPointSize(library.page), weight: .regular))
+                .foregroundStyle(appearance.themeTemplate == .macMail ? Color(red: 0.36, green: 0.68, blue: 0.98) : appearance.mailboxIconColor)
+                .frame(
+                    width: appearance.filesParentFolderIconPointSize(library.page) + 2,
+                    height: appearance.filesParentFolderIconPointSize(library.page) + 2
+                )
+            Text(library.folderName)
+                .font(appearance.filesParentFolderFont(library.page))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private func fileRow(_ url: URL) -> some View {
-        let selected = selectedPath == url.path
-        return Button {
-            selectedPath = url.path
-            onOpen(url)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: kind == .audio ? "waveform" : "film")
-                    .foregroundStyle(appearance.mailboxIconColor)
-                Text(url.lastPathComponent)
-                    .font(appearance.uiFont)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(selected ? appearance.mailboxIconColor.opacity(0.22) : Color.clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(url.path)
+        .padding(.horizontal, 10)
+        .help(library.folderURL?.path ?? "")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(library.folderName)
     }
 
     private var collapsedStrip: some View {
@@ -242,8 +230,28 @@ struct MediaDownloadSidebar: View {
         showRename = false
     }
 
-    private func refreshIfVisible() {
-        if isVisible { store.refreshListings() }
+    private func showDownloadFolder() {
+        library.restoreDownloadFolder()
+        restoreSelection()
+    }
+
+    private func restoreSelection() {
+        guard !selectedPath.isEmpty else { return }
+        let url = URL(fileURLWithPath: selectedPath)
+        guard kind == .audio ? OfficeFilesKind.audio.lists(url) : OfficeFilesKind.video.lists(url) else { return }
+        library.select(
+            OfficeLibraryFile(
+                url: url,
+                name: url.lastPathComponent,
+                detail: "",
+                icon: library.kind.icon(for: url)
+            )
+        )
+    }
+
+    private func openFile(_ url: URL) {
+        selectedPath = url.path
+        onOpen(url)
     }
 }
 
