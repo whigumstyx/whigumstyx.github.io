@@ -127,11 +127,11 @@ final class KeptAliveCanvasView: NSView {
         // rebuild it after the page has been displayed. Rebuilding first kept
         // the previous page on screen until the new tree finished laying out.
         if switching, builtIDs.contains(visibleID), let host = hosts[visibleID] {
-            host.isHidden = false
-            host.frame = bounds
-            addSubview(host, positioned: .above, relativeTo: nil)
+            attach(host, hidden: false)
             if !previousID.isEmpty, let previous = hosts[previousID] {
-                previous.isHidden = true
+                // Keep the page alive, but take it out of the window so its
+                // layout cannot run while another tab is being shown.
+                detach(previous)
                 pagesToPause.insert(previousID)
             }
             self.visibleID = visibleID
@@ -166,17 +166,15 @@ final class KeptAliveCanvasView: NSView {
             host.rootView = root(page.make())
             builtIDs.insert(page.id)
             laidOutIDs.remove(page.id)
-            host.isHidden = false
-            host.frame = bounds
-            addSubview(host, positioned: .above, relativeTo: nil)
+            attach(host, hidden: false)
         }
 
         if switching, !previousID.isEmpty, let page = pages.first(where: { $0.id == previousID }) {
             let host = host(for: page.id)
-            host.isHidden = true
             // Pause web views, emulators, and timers on the page that just left.
             host.rootView = root(page.make())
             builtIDs.insert(page.id)
+            detach(host)
         }
 
         mountMissingHiddenPages(pages: pages, root: root, visibleID: visibleID)
@@ -192,12 +190,10 @@ final class KeptAliveCanvasView: NSView {
     ) {
         for page in pages where page.id != visibleID && !builtIDs.contains(page.id) {
             let host = host(for: page.id)
-            host.isHidden = true
             // Build the page once so a later visit keeps this same tree.
             host.rootView = root(page.make())
             builtIDs.insert(page.id)
-            host.frame = bounds
-            addSubview(host, positioned: .below, relativeTo: nil)
+            attach(host, hidden: true)
         }
         schedulePrepareLayout()
     }
@@ -224,6 +220,7 @@ final class KeptAliveCanvasView: NSView {
         }
         guard let id = builtIDs.first(where: { $0 != visibleID && canPrepare($0) && !laidOutIDs.contains($0) }),
               let host = hosts[id] else { return }
+        attach(host, hidden: true)
         host.frame = bounds
         host.preparesLayout = true
         host.needsLayout = true
@@ -232,6 +229,7 @@ final class KeptAliveCanvasView: NSView {
         if host.bounds.width > 1, host.bounds.height > 1 {
             laidOutIDs.insert(id)
         }
+        detach(host)
         if builtIDs.contains(where: { $0 != visibleID && canPrepare($0) && !laidOutIDs.contains($0) }) {
             schedulePrepareLayout()
         }
@@ -293,20 +291,35 @@ final class KeptAliveCanvasView: NSView {
             host.holdsLayout = false
             host.rootView = root(page.make())
             builtIDs.insert(page.id)
+            detach(host)
         }
         pagesToPause.removeAll()
     }
 
     override func layout() {
         super.layout()
-        for host in hosts.values where host.frame != bounds {
+        guard let host = hosts[visibleID], host.superview === self, !host.isHidden else { return }
+        if host.frame != bounds {
             host.frame = bounds
         }
-        guard let host = hosts[visibleID], !host.isHidden else { return }
         host.layoutSubtreeIfNeeded()
         if host.bounds.width > 1, host.bounds.height > 1 {
             laidOutIDs.insert(visibleID)
         }
+    }
+
+    private func attach(_ host: WorkspaceHostView, hidden: Bool) {
+        host.isHidden = hidden
+        host.frame = bounds
+        if host.superview !== self {
+            addSubview(host, positioned: hidden ? .below : .above, relativeTo: nil)
+        }
+    }
+
+    private func detach(_ host: WorkspaceHostView) {
+        host.holdsLayout = false
+        host.isHidden = true
+        host.removeFromSuperview()
     }
 
     private func host(for id: String) -> WorkspaceHostView {
