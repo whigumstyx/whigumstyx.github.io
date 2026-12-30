@@ -10,37 +10,23 @@ struct MailFolderGlyph: View {
     var height: CGFloat = 16
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            folderImage
-            if let iconName, !iconName.isEmpty {
-                Image(systemName: iconName)
-                    .font(.system(size: max(7, height * 0.42), weight: .semibold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.45), radius: 0.6, y: 0.4)
-                    .padding(.trailing, showsDisclosure ? 0 : 1)
-                    .padding(.bottom, 0.5)
-                    .accessibilityHidden(true)
+        Group {
+            if let nsImage = MailFolderArtwork.image(isOpen: isOpen, colorHex: colorHex, iconName: iconName) {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: height)
+                    .mask(alignment: .leading) {
+                        MailFolderArrowMask(showsDisclosure: showsDisclosure)
+                    }
+            } else {
+                Image(systemName: isOpen ? "folder.fill" : "folder")
+                    .font(.system(size: height * 0.85))
+                    .foregroundStyle(MailFolderColor.color(from: colorHex) ?? Color(red: 0, green: 0.47, blue: 1))
             }
         }
         .frame(minWidth: height * 2.25, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var folderImage: some View {
-        if let nsImage = MailFolderArtwork.image(isOpen: isOpen, colorHex: colorHex) {
-            Image(nsImage: nsImage)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(height: height)
-                .mask(alignment: .leading) {
-                    MailFolderArrowMask(showsDisclosure: showsDisclosure)
-                }
-        } else {
-            Image(systemName: isOpen ? "folder.fill" : "folder")
-                .font(.system(size: height * 0.85))
-                .foregroundStyle(MailFolderColor.color(from: colorHex) ?? Color(red: 0, green: 0.47, blue: 1))
-        }
     }
 }
 
@@ -105,15 +91,87 @@ enum MailFolderColor {
 enum MailFolderArtwork {
     private static var cache: [String: NSImage] = [:]
 
-    static func image(isOpen: Bool, colorHex: String?) -> NSImage? {
+    static func image(isOpen: Bool, colorHex: String?, iconName: String? = nil) -> NSImage? {
         let asset = isOpen ? "MailFolderOpen" : "MailFolderClosed"
         guard let base = NSImage(named: asset) else { return nil }
-        guard let colorHex, let color = MailFolderColor.nsColor(from: colorHex) else { return base }
-        let key = "\(asset)|\(colorHex.uppercased())"
+        let color = colorHex.flatMap(MailFolderColor.nsColor(from:))
+        let symbol = iconName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasIcon = symbol?.isEmpty == false
+        if color == nil && !hasIcon { return base }
+
+        let key = "\(asset)|\(colorHex?.uppercased() ?? "")|\(symbol ?? "")"
         if let cached = cache[key] { return cached }
-        let tinted = recolor(base, to: color) ?? base
-        cache[key] = tinted
-        return tinted
+
+        var drawn = base
+        if let color {
+            drawn = recolor(base, to: color) ?? base
+        }
+        if let symbol, hasIcon {
+            drawn = stamp(symbol, onto: drawn) ?? drawn
+        }
+        cache[key] = drawn
+        return drawn
+    }
+
+    /// Draws the chosen icon on the front of the folder, centered on the folder body.
+    private static func stamp(_ symbolName: String, onto folder: NSImage) -> NSImage? {
+        let size = folder.size
+        guard size.width > 1, size.height > 1 else { return folder }
+        let pointSize = max(7, size.height * 0.48)
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+        guard let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else {
+            return folder
+        }
+
+        let output = NSImage(size: size, flipped: false) { _ in
+            folder.draw(
+                in: NSRect(origin: .zero, size: size),
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1
+            )
+
+            // The disclosure arrow stays on the left. The icon sits on the folder face.
+            let bodyMinX = size.width * 0.36
+            let body = NSRect(x: bodyMinX, y: 0, width: size.width - bodyMinX, height: size.height)
+            var iconSize = symbol.size
+            let maxSide = min(body.width * 0.58, body.height * 0.56)
+            let scale = min(maxSide / max(iconSize.width, 1), maxSide / max(iconSize.height, 1), 1.4)
+            iconSize = NSSize(width: iconSize.width * scale, height: iconSize.height * scale)
+            let iconRect = NSRect(
+                x: body.midX - iconSize.width / 2,
+                y: body.midY - iconSize.height / 2 - size.height * 0.05,
+                width: iconSize.width,
+                height: iconSize.height
+            )
+
+            if let shadow = tinted(symbol, color: NSColor.black.withAlphaComponent(0.38)) {
+                shadow.draw(
+                    in: iconRect.offsetBy(dx: 0, dy: -0.35),
+                    from: .zero,
+                    operation: .sourceOver,
+                    fraction: 1
+                )
+            }
+            if let white = tinted(symbol, color: .white) {
+                white.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            return true
+        }
+        output.isTemplate = false
+        return output
+    }
+
+    private static func tinted(_ symbol: NSImage, color: NSColor) -> NSImage? {
+        let image = NSImage(size: symbol.size, flipped: false) { rect in
+            symbol.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 
     /// Keeps the folder shading and outline, and paints them in the chosen color.

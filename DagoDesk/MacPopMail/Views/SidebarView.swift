@@ -280,7 +280,7 @@ struct SidebarView: View {
 
     /// Open/closed folder images for custom mail folders.
     /// The disclosure arrow is part of the artwork; hide it when the folder has no subfolders.
-    /// A saved color tints the drawing, and a saved icon sits on the folder.
+    /// A saved color tints the drawing, and a saved icon sits on the front of the folder.
     private func mailFolderStateIcon(_ folder: CustomMailFolder, isOpen: Bool, showsDisclosure: Bool) -> some View {
         MailFolderGlyph(
             isOpen: isOpen,
