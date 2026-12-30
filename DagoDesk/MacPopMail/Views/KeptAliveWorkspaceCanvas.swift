@@ -127,6 +127,9 @@ final class KeptAliveCanvasView: NSView {
         // rebuild it after the page has been displayed. Rebuilding first kept
         // the previous page on screen until the new tree finished laying out.
         if switching, builtIDs.contains(visibleID), let host = hosts[visibleID] {
+            // Hold layout before the page enters the window. Attaching it first
+            // let Documents lay out its toolbars and file tree before the window painted.
+            host.holdsLayout = true
             attach(host, hidden: false)
             if !previousID.isEmpty, let previous = hosts[previousID] {
                 // Keep the page alive, but take it out of the window so its
@@ -135,15 +138,7 @@ final class KeptAliveCanvasView: NSView {
                 pagesToPause.insert(previousID)
             }
             self.visibleID = visibleID
-            // Show the prepared page from its last frame. Laying it out on this
-            // click kept the previous page up while a large file tree was measured.
-            if laidOutIDs.contains(visibleID) {
-                host.holdsLayout = true
-                window?.displayIfNeeded()
-            } else {
-                host.needsLayout = true
-                needsLayout = true
-            }
+            window?.displayIfNeeded()
             // A main-queue rebuild still runs before the window paints, so the
             // prepared page is drawn first and rebuilt on the following turn.
             scheduleDeferredApply()
@@ -310,7 +305,9 @@ final class KeptAliveCanvasView: NSView {
 
     private func attach(_ host: WorkspaceHostView, hidden: Bool) {
         host.isHidden = hidden
-        host.frame = bounds
+        if host.frame != bounds {
+            host.frame = bounds
+        }
         if host.superview !== self {
             addSubview(host, positioned: hidden ? .below : .above, relativeTo: nil)
         }
