@@ -139,7 +139,9 @@ struct ContentView: View {
     @State private var mountedWebsiteIDs: Set<UUID> = []
     /// Toolbar search text remembered per workspace tab.
     @State private var searchTextByWorkspace: [String: String] = [:]
-    @AppStorage("dagomail.workspace") private var workspaceRaw = AppWorkspace.email.rawValue
+    /// Selected top tab. Kept out of `@AppStorage` so a click does not notify every defaults observer before the page is shown.
+    @State private var workspaceRaw = UserDefaults.standard.string(forKey: "dagomail.workspace") ?? AppWorkspace.email.rawValue
+    @State private var workspacePersistScheduled = false
     /// Workspace actually on screen. Updated after the tab highlight paints, so a heavy page can load without stalling the click.
     @State private var shownWorkspaceRaw = UserDefaults.standard.string(forKey: "dagomail.workspace") ?? AppWorkspace.email.rawValue
     /// Persisted top-tab order (builtins by rawValue, websites as `site:<uuid>`).
@@ -497,6 +499,7 @@ struct ContentView: View {
         store.loadIfNeeded()
         appearance.adoptSharedWorkspaceTabColors(for: orderedChromeTabs.map(\.storageToken))
         Self.restoreChromeIfNeeded(workspaceRaw: $workspaceRaw)
+        persistWorkspace()
         if store.selectedMessageIDs.isEmpty,
            let first = store.messages(in: folder).first?.id {
             store.selectMessages([first], focusing: first)
@@ -534,13 +537,34 @@ struct ContentView: View {
         // A workspace that is already prepared can appear with the tab.
         if chromeWorkspaceIsMounted(newValue) {
             showChromeWorkspace(newValue)
+            scheduleWorkspacePersist()
             return
         }
         // Let the selected tab paint before a first visit starts loading.
         DispatchQueue.main.async {
             guard workspaceRaw == newValue else { return }
             showChromeWorkspace(newValue)
+            scheduleWorkspacePersist()
         }
+    }
+
+    /// Save the selected tab after the destination has had a turn to paint.
+    /// Writing this during the click made every `@AppStorage` view update first.
+    private func scheduleWorkspacePersist() {
+        guard !workspacePersistScheduled else { return }
+        workspacePersistScheduled = true
+        DispatchQueue.main.async {
+            DispatchQueue.main.async {
+                self.workspacePersistScheduled = false
+                self.persistWorkspace()
+            }
+        }
+    }
+
+    private func persistWorkspace() {
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: "dagomail.workspace") != workspaceRaw else { return }
+        defaults.set(workspaceRaw, forKey: "dagomail.workspace")
     }
 
     private var settingsSheet: some View {

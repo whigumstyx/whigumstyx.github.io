@@ -203,8 +203,9 @@ final class KeptAliveCanvasView: NSView {
     }
 
     /// Lay out one hidden page per turn so the first click can show a page that
-    /// already has a frame. Browser, Altirra, and website tabs stay unlaid until
-    /// they are shown, so this does not start a hidden web view or emulator.
+    /// already has a frame. Website tabs stay unlaid until they are shown.
+    /// Browser and Altirra are laid out only after they are mounted hidden, with
+    /// their web views left inactive.
     private func schedulePrepareLayout() {
         guard !prepareScheduled else { return }
         prepareScheduled = true
@@ -237,7 +238,7 @@ final class KeptAliveCanvasView: NSView {
     }
 
     private func canPrepare(_ id: String) -> Bool {
-        id != "Browser" && id != "Altirra" && !id.hasPrefix("site:")
+        !id.hasPrefix("site:")
     }
 
     private func scheduleDeferredApply() {
