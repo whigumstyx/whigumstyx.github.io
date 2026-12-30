@@ -171,6 +171,10 @@ struct BrowserView: View {
                     dismissAddressSuggestions()
                 }
             )
+            BrowserReloadShortcuts.update(active: isWorkspaceVisible)
+        }
+        .onChange(of: isWorkspaceVisible) { _, visible in
+            BrowserReloadShortcuts.update(active: visible)
         }
         .task {
             await session.preloadRemainingTabs()
@@ -179,6 +183,7 @@ struct BrowserView: View {
             addressSuggestionKeys.stop()
             relatedSearchTask?.cancel()
             BrowserAddressBarMenu.shared.stop()
+            BrowserReloadShortcuts.update(active: false)
         }
         .onChange(of: savedWebsites.siteSaveProgress == nil) { _, finished in
             if finished, let status = savedWebsites.lastStatusMessage {
@@ -4171,6 +4176,17 @@ final class BrowserBridge: ObservableObject {
             return
         }
         webView.reload()
+    }
+
+    /// Reloads the current page even while it is loading. Uses the retained web view,
+    /// including when WebViewHost has detached it.
+    func reloadPage() {
+        storedWebView?.reload()
+    }
+
+    /// Reloads from the origin and bypasses the cache.
+    func reloadFromOrigin() {
+        storedWebView?.reloadFromOrigin()
     }
 
     func disposeWebView() {

@@ -47,6 +47,7 @@ struct MacPopMailApp: App {
     @NSApplicationDelegateAdaptor(DagoDeskAppDelegate.self) private var appDelegate
     @StateObject private var store: MailStore
     @StateObject private var mailService: MailService
+    @ObservedObject private var browserFocus = BrowserWorkspaceFocus.shared
 
     init() {
         let store = MailStore()
@@ -96,7 +97,7 @@ struct MacPopMailApp: App {
                 Button("Get New Mail") {
                     Task { await mailService.checkMail() }
                 }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .keyboardShortcut(browserFocus.isActive ? nil : KeyboardShortcut("r", modifiers: [.command, .shift]))
                 Menu("Check for New Messages") {
                     GetMailMenuContent()
                 }
@@ -202,9 +203,12 @@ struct MacPopMailApp: App {
 /// Browser menu with live font dropdowns for the URL, Favorites, and Tabs fields.
 private struct DagoDeskBrowserCommands: Commands {
     @ObservedObject var appearance: AppearanceSettings
+    @ObservedObject var browserFocus = BrowserWorkspaceFocus.shared
 
     var body: some Commands {
         CommandMenu("Browser") {
+            BrowserReloadMenuContent(focus: browserFocus)
+            Divider()
             BrowserFontMenuContent(appearance: appearance)
             Divider()
             Button("Clear History…") {
