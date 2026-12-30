@@ -53,6 +53,11 @@ struct MailTopToolbar: View {
                 action: model.onShowAttachments
             )
 
+            toolbarDivider
+
+            labeledToolbarButton("printer", title: "Print", disabled: !model.hasSelection, action: model.onPrint)
+            labeledToolbarButton("doc.richtext", title: "Print as PDF", disabled: !model.hasSelection, action: model.onPrintAsPDF)
+
             Spacer(minLength: 8)
 
             toolbarButton("gearshape", help: "Settings", action: model.onShowSettings)
@@ -161,5 +166,39 @@ struct MailTopToolbar: View {
         .disabled(disabled)
         .help(help)
         .opacity(disabled ? 0.35 : 1)
+        .accessibilityLabel(help)
+    }
+
+    private func labeledToolbarButton(
+        _ systemImage: String,
+        title: String,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: iconSize, weight: .medium))
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(iconTint)
+            .padding(.horizontal, 8)
+            .frame(height: buttonSide)
+            .contentShape(Rectangle())
+            .overlay {
+                if isTron {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .strokeBorder(AppThemeTemplate.tronLine, lineWidth: 1)
+                        .padding(3)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .help(title)
+        .opacity(disabled ? 0.35 : 1)
+        .accessibilityLabel(title)
     }
 }

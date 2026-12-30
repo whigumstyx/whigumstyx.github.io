@@ -23,6 +23,7 @@ struct MailToolbarModel {
     var onShowAttachments: () -> Void
     var onShowSettings: () -> Void
     var onPrint: () -> Void
+    var onPrintAsPDF: () -> Void
     var onMove: (MailFolder) -> Void
 
     var canUseSelection: Bool { mailActionsEnabled && hasSelection }
@@ -177,7 +178,14 @@ struct MailToolbarSecondary: CustomizableToolbarContent {
             .disabled(!model.canUseSelection)
             .help("Print")
         }
-        .defaultCustomization(.hidden, options: .alwaysAvailable)
+
+        ToolbarItem(id: "print-as-pdf") {
+            Button(action: model.onPrintAsPDF) {
+                Label("Print as PDF", systemImage: "doc.richtext")
+            }
+            .disabled(!model.canUseSelection)
+            .help("Print as PDF")
+        }
 
         ToolbarItem(id: "settings") {
             Button(action: model.onShowSettings) {

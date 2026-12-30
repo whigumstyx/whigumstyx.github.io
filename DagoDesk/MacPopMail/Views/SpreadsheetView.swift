@@ -508,6 +508,7 @@ struct SpreadsheetView: View {
         ButtonBarEntry(id: "save", title: "Save", group: 0),
         ButtonBarEntry(id: "savePDF", title: "Export Directly as PDF", group: 1),
         ButtonBarEntry(id: "print", title: "Print", group: 1),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF", group: 1),
         ButtonBarEntry(id: "printPreview", title: "Print Preview", group: 1),
         ButtonBarEntry(id: "exportWord", title: "Export to DagoDocs", group: 1),
         ButtonBarEntry(id: "cut", title: "Cut", group: 2),
@@ -582,6 +583,7 @@ struct SpreadsheetView: View {
         case "save": toolButton("square.and.arrow.down", "Save (⌘S)") { session.save() }
         case "savePDF": toolButton("arrow.down.doc", "Export Directly as PDF") { session.saveAsPDF() }
         case "print": toolButton("printer", "Print (⌘P)") { session.printSheet() }
+        case "printAsPDF": toolButton("doc.richtext", "Print as PDF") { session.printAsPDF() }
         case "printPreview": toolButton("doc.text.magnifyingglass", "Print Preview (⇧⌘O)") { session.begin(.printPreview) }
         case "exportWord": toolButton("doc.text", "Export to DagoDocs") { session.exportToWord() }
         case "cut": toolButton("scissors", "Cut (⌘X)") { session.cutSelection() }
@@ -2739,11 +2741,22 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     /// Saves the sheet as a PDF and opens that PDF in the PDF viewer.
     func saveAsPDF() {
+        writePrintedPDF()
+    }
+
+    /// Asks where to save the printed sheet as a PDF, then opens that PDF.
+    func printAsPDF() {
+        writePrintedPDF()
+    }
+
+    private func writePrintedPDF() {
         commitFormula()
         let stem = (fileName as NSString).deletingPathExtension
         let suggested = (stem.isEmpty ? "Sheet" : stem) + ".pdf"
+        // Build the printed pages before the save panel. Drawing them after that
+        // panel can produce a blank page even while Print Preview shows the sheet.
+        let data = sheetPDFData()
         OfficePDFExport.saveAndOpen(suggestedName: suggested) { url in
-            let data = sheetPDFData()
             var wrote = false
             if !data.isEmpty, (try? data.write(to: url, options: .atomic)) != nil { wrote = true }
             setStatus(wrote ? "Saved \(url.lastPathComponent)." : "Could not save \(url.lastPathComponent).", error: !wrote)

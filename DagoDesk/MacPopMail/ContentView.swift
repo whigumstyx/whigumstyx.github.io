@@ -327,6 +327,7 @@ struct ContentView: View {
             onShowAttachments: { showAttachments = true },
             onShowSettings: { showSettings = true },
             onPrint: printSelectedMessage,
+            onPrintAsPDF: printSelectedMessageAsPDF,
             onMove: { destination in
                 _ = moveMessages(Array(store.selectedMessageIDs), to: destination)
             }
@@ -1691,24 +1692,12 @@ struct ContentView: View {
 
     private func printSelectedMessage() {
         guard let message = selectedMessage else { return }
-        let text = """
-        From: \(message.from)
-        To: \(message.to)
-        Date: \(message.date.formatted())
-        Subject: \(message.displaySubject)
+        MailMessagePrinter.print(message)
+    }
 
-        \(message.body.isEmpty ? message.preview : message.body)
-        """
-        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
-        view.allowsUndo = false
-        view.string = text
-        let printInfo = NSPrintInfo.shared
-        printInfo.horizontalPagination = .fit
-        printInfo.verticalPagination = .automatic
-        let op = NSPrintOperation(view: view, printInfo: printInfo)
-        op.showsPrintPanel = true
-        op.showsProgressPanel = true
-        op.run()
+    private func printSelectedMessageAsPDF() {
+        guard let message = selectedMessage else { return }
+        MailMessagePrinter.savePDF(message)
     }
 
     private func presentCompose(_ mode: ComposeMode) {

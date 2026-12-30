@@ -707,12 +707,12 @@ struct OfficeSaveArea: View {
 /// Writes a PDF and opens it in the DagoDesk PDF viewer.
 enum OfficePDFExport {
     @MainActor
-    static func saveAndOpen(suggestedName: String, write: (URL) -> Bool) {
+    static func saveAndOpen(suggestedName: String, message: String = "Save this document as a PDF", write: (URL) -> Bool) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = suggestedName
-        panel.message = "Save this document as a PDF"
+        panel.message = message
         guard panel.runModal() == .OK, let url = panel.url else { return }
         TransferStatus.beginExport(title: "Exporting PDF…", detail: url.lastPathComponent, fraction: nil)
         let accessed = url.startAccessingSecurityScopedResource()

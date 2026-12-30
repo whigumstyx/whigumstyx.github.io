@@ -1933,11 +1933,13 @@ struct BrowserView: View {
         ButtonBarEntry(id: "reload", title: "Reload"),
         ButtonBarEntry(id: "home", title: "Home"),
         ButtonBarEntry(id: "go", title: "Go"),
+        ButtonBarEntry(id: "print", title: "Print"),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF"),
         ButtonBarEntry(id: "menu", title: "Browser menu")
     ]
 
     private static let browserLeadingIDs: Set<String> = ["back", "forward", "reload", "home"]
-    private static let browserTrailingIDs: Set<String> = ["go", "menu"]
+    private static let browserTrailingIDs: Set<String> = ["go", "print", "printAsPDF", "menu"]
 
     @ViewBuilder
     private func browserNavButton(_ id: String, bridge: BrowserBridge) -> some View {
@@ -1983,6 +1985,20 @@ struct BrowserView: View {
                 .frame(height: Self.navChromeHitSize)
                 .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .opacity(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+        case "print":
+            Button("Print") { printCurrentPage() }
+                .frame(height: Self.navChromeHitSize)
+                .disabled(!canPrintCurrentPage)
+                .opacity(canPrintCurrentPage ? 1 : 0.45)
+                .help("Print")
+                .accessibilityLabel("Print")
+        case "printAsPDF":
+            Button("Print as PDF") { printCurrentPageAsPDF() }
+                .frame(height: Self.navChromeHitSize)
+                .disabled(!canPrintCurrentPage)
+                .opacity(canPrintCurrentPage ? 1 : 0.45)
+                .help("Print as PDF")
+                .accessibilityLabel("Print as PDF")
         case "menu":
             Menu {
                 BrowserFontMenuContent(appearance: appearance)
@@ -2414,6 +2430,25 @@ struct BrowserView: View {
             ?? session.activeTab?.urlString
             ?? ""
         return Self.isBlankURL(raw)
+    }
+
+    private var canPrintCurrentPage: Bool {
+        activeBridge.webView != nil && !isActiveTabBlank
+    }
+
+    private func printCurrentPage() {
+        guard canPrintCurrentPage, let webView = activeBridge.webView else { return }
+        let title = session.activeTab?.displayTitle ?? activeBridge.pageTitle
+        WebPagePrinter.print(webView, jobTitle: title.isEmpty ? "Page" : title)
+    }
+
+    private func printCurrentPageAsPDF() {
+        guard canPrintCurrentPage, let webView = activeBridge.webView else { return }
+        let title = session.activeTab?.displayTitle ?? activeBridge.pageTitle
+        let stem = (title.isEmpty ? "Page" : title)
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+        WebPagePrinter.savePDF(webView, suggestedName: "\(stem).pdf", jobTitle: title.isEmpty ? "Page" : title)
     }
 
     private static func isBlankURL(_ raw: String) -> Bool {
