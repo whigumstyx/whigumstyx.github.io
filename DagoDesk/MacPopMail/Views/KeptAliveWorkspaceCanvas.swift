@@ -71,7 +71,13 @@ struct KeptAliveWorkspaceCanvas: NSViewRepresentable {
 
 final class KeptAliveCanvasView: NSView {
     private var hosts: [String: NSHostingView<AnyView>] = [:]
+    private var builtIDs: Set<String> = []
     private var visibleID = ""
+    private var latestPages: [KeptAliveCanvasPage] = []
+    private var latestRoot: ((AnyView) -> AnyView)?
+    private var deferredApplyScheduled = false
+    /// Pages hidden by a switch that still need their paused tree.
+    private var pagesToPause: Set<String> = []
 
     override var isFlipped: Bool { true }
 
@@ -80,19 +86,51 @@ final class KeptAliveCanvasView: NSView {
         pages: [KeptAliveCanvasPage],
         root: (AnyView) -> AnyView
     ) {
+        latestPages = pages
+        latestRoot = root
+
         let liveIDs = Set(pages.map(\.id))
         for id in hosts.keys where !liveIDs.contains(id) {
             hosts[id]?.removeFromSuperview()
             hosts[id] = nil
+            builtIDs.remove(id)
         }
 
         let previousID = self.visibleID
         let switching = previousID != visibleID
 
+        // A prepared page is already built. Show that tree on this click, and
+        // rebuild it after the page has been displayed. Rebuilding first kept
+        // the previous page on screen until the new tree finished laying out.
+        if switching, builtIDs.contains(visibleID), let host = hosts[visibleID] {
+            host.isHidden = false
+            host.frame = bounds
+            addSubview(host, positioned: .above, relativeTo: nil)
+            if !previousID.isEmpty, let previous = hosts[previousID] {
+                previous.isHidden = true
+                pagesToPause.insert(previousID)
+            }
+            self.visibleID = visibleID
+            needsLayout = true
+            scheduleDeferredApply()
+            mountMissingHiddenPages(pages: pages, root: root, visibleID: visibleID)
+            return
+        }
+
+        // The shown page is already on screen. Leave its tree alone until the
+        // deferred rebuild runs, so a second update in the same click cannot
+        // hold the previous page up.
+        if deferredApplyScheduled && !switching {
+            mountMissingHiddenPages(pages: pages, root: root, visibleID: visibleID)
+            self.visibleID = visibleID
+            return
+        }
+
         // Put the destination on screen before telling the page being left to pause.
         if let page = pages.first(where: { $0.id == visibleID }) {
             let host = host(for: page.id)
             host.rootView = root(page.make())
+            builtIDs.insert(page.id)
             host.isHidden = false
             host.frame = bounds
             addSubview(host, positioned: .above, relativeTo: nil)
@@ -103,19 +141,54 @@ final class KeptAliveCanvasView: NSView {
             host.isHidden = true
             // Pause web views, emulators, and timers on the page that just left.
             host.rootView = root(page.make())
+            builtIDs.insert(page.id)
         }
 
-        for page in pages where page.id != visibleID && page.id != previousID {
-            guard hosts[page.id] == nil else { continue }
+        mountMissingHiddenPages(pages: pages, root: root, visibleID: visibleID)
+
+        self.visibleID = visibleID
+        needsLayout = true
+    }
+
+    private func mountMissingHiddenPages(
+        pages: [KeptAliveCanvasPage],
+        root: (AnyView) -> AnyView,
+        visibleID: String
+    ) {
+        for page in pages where page.id != visibleID && !builtIDs.contains(page.id) {
             let host = host(for: page.id)
             host.isHidden = true
             // Build the page once so a later visit keeps this same tree.
             host.rootView = root(page.make())
+            builtIDs.insert(page.id)
             addSubview(host, positioned: .below, relativeTo: nil)
         }
+    }
 
-        self.visibleID = visibleID
-        needsLayout = true
+    private func scheduleDeferredApply() {
+        guard !deferredApplyScheduled else { return }
+        deferredApplyScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.deferredApplyScheduled = false
+            self.applyDeferredSwitch()
+        }
+    }
+
+    private func applyDeferredSwitch() {
+        guard let root = latestRoot else { return }
+        if let page = latestPages.first(where: { $0.id == visibleID }), let host = hosts[visibleID] {
+            host.rootView = root(page.make())
+            builtIDs.insert(page.id)
+        }
+        for pauseID in pagesToPause where pauseID != visibleID {
+            guard let page = latestPages.first(where: { $0.id == pauseID }),
+                  let host = hosts[pauseID] else { continue }
+            // Pause web views, emulators, and timers on the page that just left.
+            host.rootView = root(page.make())
+            builtIDs.insert(page.id)
+        }
+        pagesToPause.removeAll()
     }
 
     override func layout() {
