@@ -76,6 +76,7 @@ final class KeptAliveCanvasView: NSView {
     private var latestPages: [KeptAliveCanvasPage] = []
     private var latestRoot: ((AnyView) -> AnyView)?
     private var deferredApplyScheduled = false
+    private var deferredMountScheduled = false
     /// Pages hidden by a switch that still need their paused tree.
     private var pagesToPause: Set<String> = []
 
@@ -112,8 +113,10 @@ final class KeptAliveCanvasView: NSView {
             }
             self.visibleID = visibleID
             needsLayout = true
+            // A main-queue rebuild still runs before the window paints, so the
+            // prepared page is drawn first and rebuilt on the following turn.
             scheduleDeferredApply()
-            mountMissingHiddenPages(pages: pages, root: root, visibleID: visibleID)
+            scheduleDeferredMount()
             return
         }
 
@@ -121,7 +124,7 @@ final class KeptAliveCanvasView: NSView {
         // deferred rebuild runs, so a second update in the same click cannot
         // hold the previous page up.
         if deferredApplyScheduled && !switching {
-            mountMissingHiddenPages(pages: pages, root: root, visibleID: visibleID)
+            scheduleDeferredMount()
             self.visibleID = visibleID
             return
         }
@@ -170,8 +173,24 @@ final class KeptAliveCanvasView: NSView {
         deferredApplyScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.deferredApplyScheduled = false
-            self.applyDeferredSwitch()
+            self.layoutSubtreeIfNeeded()
+            self.window?.displayIfNeeded()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.deferredApplyScheduled = false
+                self.applyDeferredSwitch()
+            }
+        }
+    }
+
+    private func scheduleDeferredMount() {
+        guard !deferredMountScheduled else { return }
+        deferredMountScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.deferredMountScheduled = false
+            guard let root = self.latestRoot else { return }
+            self.mountMissingHiddenPages(pages: self.latestPages, root: root, visibleID: self.visibleID)
         }
     }
 
