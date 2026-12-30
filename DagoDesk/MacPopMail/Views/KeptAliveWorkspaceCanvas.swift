@@ -72,13 +72,18 @@ struct KeptAliveWorkspaceCanvas: NSViewRepresentable {
 /// A workspace hosting view that does not lay out while it is hidden.
 /// The window layout pass otherwise walks every prepared page on a tab switch.
 private final class WorkspaceHostView: NSHostingView<AnyView> {
+    /// Set while a prepared page is being shown from its last frame.
+    var holdsLayout = false
+    /// Set for the one layout that prepares a hidden page before it is shown.
+    var preparesLayout = false
+
     override func layout() {
-        guard !isHidden else { return }
+        guard preparesLayout || (!isHidden && !holdsLayout) else { return }
         super.layout()
     }
 
     override func layoutSubtreeIfNeeded() {
-        guard !isHidden else { return }
+        guard preparesLayout || (!isHidden && !holdsLayout) else { return }
         super.layoutSubtreeIfNeeded()
     }
 }
@@ -93,6 +98,9 @@ final class KeptAliveCanvasView: NSView {
     private var deferredMountScheduled = false
     /// Pages hidden by a switch that still need their paused tree.
     private var pagesToPause: Set<String> = []
+    /// Pages that have already been laid out at the canvas size.
+    private var laidOutIDs: Set<String> = []
+    private var prepareScheduled = false
 
     override var isFlipped: Bool { true }
 
@@ -109,6 +117,7 @@ final class KeptAliveCanvasView: NSView {
             hosts[id]?.removeFromSuperview()
             hosts[id] = nil
             builtIDs.remove(id)
+            laidOutIDs.remove(id)
         }
 
         let previousID = self.visibleID
@@ -120,14 +129,21 @@ final class KeptAliveCanvasView: NSView {
         if switching, builtIDs.contains(visibleID), let host = hosts[visibleID] {
             host.isHidden = false
             host.frame = bounds
-            host.needsLayout = true
             addSubview(host, positioned: .above, relativeTo: nil)
             if !previousID.isEmpty, let previous = hosts[previousID] {
                 previous.isHidden = true
                 pagesToPause.insert(previousID)
             }
             self.visibleID = visibleID
-            needsLayout = true
+            // Show the prepared page from its last frame. Laying it out on this
+            // click kept the previous page up while a large file tree was measured.
+            if laidOutIDs.contains(visibleID) {
+                host.holdsLayout = true
+                window?.displayIfNeeded()
+            } else {
+                host.needsLayout = true
+                needsLayout = true
+            }
             // A main-queue rebuild still runs before the window paints, so the
             // prepared page is drawn first and rebuilt on the following turn.
             scheduleDeferredApply()
@@ -149,6 +165,7 @@ final class KeptAliveCanvasView: NSView {
             let host = host(for: page.id)
             host.rootView = root(page.make())
             builtIDs.insert(page.id)
+            laidOutIDs.remove(page.id)
             host.isHidden = false
             host.frame = bounds
             addSubview(host, positioned: .above, relativeTo: nil)
@@ -179,8 +196,48 @@ final class KeptAliveCanvasView: NSView {
             // Build the page once so a later visit keeps this same tree.
             host.rootView = root(page.make())
             builtIDs.insert(page.id)
+            host.frame = bounds
             addSubview(host, positioned: .below, relativeTo: nil)
         }
+        schedulePrepareLayout()
+    }
+
+    /// Lay out one hidden page per turn so the first click can show a page that
+    /// already has a frame. Browser, Altirra, and website tabs stay unlaid until
+    /// they are shown, so this does not start a hidden web view or emulator.
+    private func schedulePrepareLayout() {
+        guard !prepareScheduled else { return }
+        prepareScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.prepareNextHiddenPage()
+        }
+    }
+
+    private func prepareNextHiddenPage() {
+        prepareScheduled = false
+        guard !deferredApplyScheduled, bounds.width > 1, bounds.height > 1 else {
+            if builtIDs.contains(where: { canPrepare($0) && !laidOutIDs.contains($0) }) {
+                schedulePrepareLayout()
+            }
+            return
+        }
+        guard let id = builtIDs.first(where: { $0 != visibleID && canPrepare($0) && !laidOutIDs.contains($0) }),
+              let host = hosts[id] else { return }
+        host.frame = bounds
+        host.preparesLayout = true
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        host.preparesLayout = false
+        if host.bounds.width > 1, host.bounds.height > 1 {
+            laidOutIDs.insert(id)
+        }
+        if builtIDs.contains(where: { $0 != visibleID && canPrepare($0) && !laidOutIDs.contains($0) }) {
+            schedulePrepareLayout()
+        }
+    }
+
+    private func canPrepare(_ id: String) -> Bool {
+        id != "Browser" && id != "Altirra" && !id.hasPrefix("site:")
     }
 
     private func scheduleDeferredApply() {
@@ -188,6 +245,10 @@ final class KeptAliveCanvasView: NSView {
         deferredApplyScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            if let host = self.hosts[self.visibleID] {
+                host.holdsLayout = false
+                host.needsLayout = true
+            }
             self.layoutSubtreeIfNeeded()
             self.window?.displayIfNeeded()
             DispatchQueue.main.async { [weak self] in
@@ -214,11 +275,14 @@ final class KeptAliveCanvasView: NSView {
         if let page = latestPages.first(where: { $0.id == visibleID }), let host = hosts[visibleID] {
             host.rootView = root(page.make())
             builtIDs.insert(page.id)
+            laidOutIDs.remove(page.id)
+            host.needsLayout = true
         }
         for pauseID in pagesToPause where pauseID != visibleID {
             guard let page = latestPages.first(where: { $0.id == pauseID }),
                   let host = hosts[pauseID] else { continue }
             // Pause web views, emulators, and timers on the page that just left.
+            host.holdsLayout = false
             host.rootView = root(page.make())
             builtIDs.insert(page.id)
         }
@@ -227,9 +291,13 @@ final class KeptAliveCanvasView: NSView {
 
     override func layout() {
         super.layout()
-        guard let host = hosts[visibleID], !host.isHidden else { return }
-        if host.frame != bounds {
+        for host in hosts.values where host.frame != bounds {
             host.frame = bounds
+        }
+        guard let host = hosts[visibleID], !host.isHidden else { return }
+        host.layoutSubtreeIfNeeded()
+        if host.bounds.width > 1, host.bounds.height > 1 {
+            laidOutIDs.insert(visibleID)
         }
     }
 

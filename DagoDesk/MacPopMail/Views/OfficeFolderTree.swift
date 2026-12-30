@@ -645,6 +645,8 @@ struct OfficeFolderTreeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Keep the scroll view inside the column. An unbounded height makes
+            // LazyVStack build every file row when the page is shown.
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(library.rows) { row in
@@ -654,8 +656,10 @@ struct OfficeFolderTreeView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 6)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             OfficeTreeFooter(file: library.selectedFile, event: library.calendarEvent, status: library.status, page: library.page)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
