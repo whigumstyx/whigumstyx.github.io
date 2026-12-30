@@ -392,6 +392,9 @@ final class OfficeFileLibrary: ObservableObject {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
+        if kind == .atari || kind == .nintendo {
+            panel.canCreateDirectories = false
+        }
         panel.message = "Choose the folder that holds your \(kind.noun)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
@@ -598,7 +601,9 @@ final class OfficeFileLibrary: ObservableObject {
                 return
             }
             if children.isEmpty {
-                if !inSearch { note("No compatible files") }
+                if !inSearch {
+                    note(kind == .atari || kind == .nintendo ? "No games" : "No compatible files")
+                }
                 return
             }
             for child in children.folders {
@@ -677,7 +682,14 @@ private struct OfficeTreeRowView: View {
                 library.toggle(folder)
             }
         case .file(let file):
-            OfficeTreeFileRow(file: file, depth: row.depth, selected: selected, page: page, dragsFileURL: library.kind != .documents) {
+            OfficeTreeFileRow(
+                file: file,
+                depth: row.depth,
+                selected: selected,
+                page: page,
+                dragsFileURL: library.kind != .documents,
+                dragsROM: library.kind == .atari || library.kind == .nintendo
+            ) {
                 library.select(file)
             } onOpen: {
                 library.select(file)
@@ -768,6 +780,8 @@ private struct OfficeTreeFileRow: View {
     let page: OfficeFilesPage
     /// The media editors' drop targets need the file's own URL, which a contents-only provider doesn't give them.
     var dragsFileURL = false
+    /// Emulator drops read the ROM through the games drag provider.
+    var dragsROM = false
     var onSelect: () -> Void
     var onOpen: () -> Void
 
@@ -776,7 +790,9 @@ private struct OfficeTreeFileRow: View {
     private var actionHint: String {
         file.isCalendar
             ? "Double-click to add to DagoDesk Calendar, or drag the file"
-            : "Double-click to open, or drag the file"
+            : dragsROM
+                ? "Drag \(file.name) onto the emulator, or double-click to open it"
+                : "Double-click to open, or drag the file"
     }
 
     private var iconColor: Color {
@@ -796,6 +812,7 @@ private struct OfficeTreeFileRow: View {
         .onTapGesture(count: 2) { onOpen() }
         .simultaneousGesture(TapGesture().onEnded { onSelect() })
         .onDrag {
+            if dragsROM { return EmulatorROMDrop.itemProvider(for: file.url) }
             if dragsFileURL { return NSItemProvider(object: file.url as NSURL) }
             return NSItemProvider(contentsOf: file.url) ?? NSItemProvider()
         }

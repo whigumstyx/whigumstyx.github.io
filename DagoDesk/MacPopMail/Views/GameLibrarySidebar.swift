@@ -137,7 +137,7 @@ final class GameLibraryStore: ObservableObject {
         accessedURL = nil
     }
 
-    nonisolated private static func scan(root: URL, system: System) -> [Game] {
+    nonisolated static func scan(root: URL, system: System) -> [Game] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .isHiddenKey]
         guard let enumerator = FileManager.default.enumerator(
             at: root,
@@ -167,7 +167,7 @@ final class GameLibraryStore: ObservableObject {
         }
     }
 
-    nonisolated private static func isGame(_ url: URL, size: Int, system: System) -> Bool {
+    nonisolated static func isGame(_ url: URL, size: Int, system: System) -> Bool {
         switch system {
         case .nintendo:
             if url.pathExtension.lowercased() == "nes" { return true }
@@ -264,226 +264,40 @@ private struct EmulatorBarButtonBody: View {
     }
 }
 
-/// Full folder path under Choose Folder. Each folder name opens that folder in Finder.
-private struct GameFolderPath: View {
-    let url: URL?
-    @EnvironmentObject private var appearance: AppearanceSettings
-
-    var column: SidebarFontColumn
-
-    var body: some View {
-        if let url {
-            let parts = Self.parts(for: url)
-            GameFolderPathLayout(spacing: 2) {
-                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
-                    if index > 0 {
-                        Text("/")
-                            .font(appearance.sidebarTitleFont(column))
-                            .foregroundStyle(.secondary)
-                    }
-                    Button {
-                        Self.open(part.url)
-                    } label: {
-                        Text(part.name)
-                            .font(appearance.sidebarTitleFont(column))
-                            .foregroundStyle(Color.accentColor)
-                            .underline()
-                            .padding(.vertical, 2)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Open \(part.url.path) in Finder")
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-            Text("No folder chosen")
-                .font(appearance.sidebarTitleFont(column))
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private static func open(_ url: URL) {
-        let folder = URL(fileURLWithPath: url.path, isDirectory: true)
-        if !NSWorkspace.shared.open(folder) {
-            NSWorkspace.shared.activateFileViewerSelecting([folder])
-        }
-    }
-
-    private static func parts(for url: URL) -> [(name: String, url: URL)] {
-        var parts: [(name: String, url: URL)] = []
-        var current = url.standardizedFileURL
-        while current.path != "/" {
-            let name = current.lastPathComponent
-            if !name.isEmpty {
-                parts.append((name, current))
-            }
-            let parent = current.deletingLastPathComponent()
-            if parent.path == current.path { break }
-            current = parent
-        }
-        parts.append(("/", URL(fileURLWithPath: "/", isDirectory: true)))
-        return Array(parts.reversed())
-    }
-}
-
-/// Wraps the folder path onto the next line when the sidebar is narrow.
-private struct GameFolderPathLayout: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let proposed = proposal.width ?? 180
-        let width = proposed.isFinite ? proposed : 180
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width {
-                x = 0
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: width, height: y + rowHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + size.width > bounds.maxX {
-                x = bounds.minX
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
-    }
-}
-
-/// Sidebar that lists games from a chosen folder. Double-click or drag a game to open it.
+/// Sidebar that lists games from a chosen folder as a Files-style tree. Double-click or drag a game to open it.
 struct GameLibrarySidebar: View {
-    @ObservedObject var library: GameLibraryStore
+    @ObservedObject var library: OfficeFileLibrary
     var onOpen: (URL) -> Void
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @Environment(\.windowContentWidth) private var windowContentWidth
-    @State private var search = ""
-
-    private var visibleGames: [GameLibraryStore.Game] {
-        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return library.games }
-        return library.games.filter { game in
-            game.name.localizedCaseInsensitiveContains(trimmed)
-                || game.detail.localizedCaseInsensitiveContains(trimmed)
-        }
-    }
 
     private var displayedWidth: CGFloat {
         ColumnFit.cappedWidth(
-            preferred: 220,
-            minimum: 140,
+            preferred: 260,
+            minimum: 180,
             containerWidth: windowContentWidth,
             reserved: 280
         )
     }
 
     private var fontColumn: SidebarFontColumn {
-        library.system == .atari ? .atariGames : .nintendoGames
+        library.kind == .atari ? .atariGames : .nintendoGames
+    }
+
+    private var system: GameLibraryStore.System {
+        library.kind == .atari ? .atari : .nintendo
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Games")
-                    .font(appearance.sidebarTitleFont(fontColumn, weight: .semibold))
-                Spacer(minLength: 0)
-                Button {
-                    library.refresh(announce: true)
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(library.folderURL == nil)
-                .help("Refresh the game list")
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
-
-            Button("Choose Folder…") {
-                library.chooseFolder()
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .padding(.horizontal, 12)
-
-            GameFolderPath(url: library.folderURL, column: fontColumn)
-                .padding(.horizontal, 12)
-                .padding(.top, 6)
-
-            TextField("Search games", text: $search)
-                .textFieldStyle(.roundedBorder)
-                .font(appearance.sidebarListFont(fontColumn))
-                .searchClearButton($search)
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-                .disabled(library.games.isEmpty)
-                .help("Search the games in this folder")
-
-            if let status = listStatus {
-                Text(status)
-                    .font(appearance.sidebarListFont(fontColumn, delta: -2))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 2)
-            }
-
+            header
+            searchBar
+            folderName
             Divider()
                 .lineShadow()
-                .padding(.top, 8)
-
-            if visibleGames.isEmpty {
-                Spacer(minLength: 0)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(visibleGames) { game in
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(game.name)
-                                    .font(appearance.sidebarListFont(fontColumn))
-                                    .lineLimit(1)
-                                    .help(game.name)
-                                Text(game.detail)
-                                    .font(appearance.sidebarListFont(fontColumn, delta: -2))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                            .sidebarRowHover()
-                            .onTapGesture(count: 2) {
-                                onOpen(game.url)
-                            }
-                            .onDrag {
-                                EmulatorROMDrop.itemProvider(for: game.url)
-                            }
-                            .help("Drag \(game.name) onto the emulator, or double-click to open it")
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                }
-            }
-
+                .padding(.top, 6)
+            OfficeFolderTreeView(library: library, onOpen: onOpen)
             SidebarColumnFontControls(appearance: appearance, column: fontColumn)
         }
         .frame(width: displayedWidth)
@@ -495,13 +309,99 @@ struct GameLibrarySidebar: View {
                 .frame(width: 1)
         }
         .lineShadow(.right)
+        .onAppear {
+            library.restoreFolder()
+        }
     }
 
-    private var listStatus: String? {
-        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !library.games.isEmpty else { return library.status }
-        let count = visibleGames.count
-        if count == 0 { return "No matching games." }
-        return "\(count) game\(count == 1 ? "" : "s")"
+    private var header: some View {
+        HStack(spacing: 8) {
+            EmbeddedSidebarName(text: "Games", font: appearance.sidebarTitleFont(fontColumn, weight: .semibold))
+            Spacer(minLength: 0)
+            Button {
+                refresh(announce: true)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(library.folderURL == nil)
+            .help("Refresh the game list")
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            TextField("Search games", text: $library.query)
+                .textFieldStyle(.roundedBorder)
+                .font(appearance.rightSidebarFont())
+                .searchClearButton($library.query)
+                .help("Search the games in this folder")
+            Button("Folder…") {
+                chooseFolder()
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+        }
+        .padding(8)
+    }
+
+    private var folderName: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: appearance.filesParentFolderIconPointSize(library.page), weight: .regular))
+                .foregroundStyle(appearance.themeTemplate == .macMail ? Color(red: 0.36, green: 0.68, blue: 0.98) : appearance.mailboxIconColor)
+                .frame(
+                    width: appearance.filesParentFolderIconPointSize(library.page) + 2,
+                    height: appearance.filesParentFolderIconPointSize(library.page) + 2
+                )
+            Text(library.folderName)
+                .font(appearance.filesParentFolderFont(library.page))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10)
+        .help(library.folderURL?.path ?? "")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(library.folderName)
+    }
+
+    private func chooseFolder() {
+        let before = library.folderURL
+        library.chooseFolder()
+        if library.folderURL != before {
+            announceImport()
+        }
+    }
+
+    private func refresh(announce: Bool) {
+        library.refresh()
+        if announce { announceImport() }
+    }
+
+    /// Keeps the import status bar the games folder refresh already used.
+    private func announceImport() {
+        guard let root = library.folderURL else { return }
+        let system = self.system
+        TransferStatus.beginImport(
+            title: system == .atari ? "Importing Atari games…" : "Importing Nintendo games…",
+            detail: root.lastPathComponent,
+            fraction: nil
+        )
+        Task.detached(priority: .userInitiated) {
+            let found = GameLibraryStore.scan(root: root, system: system)
+            await MainActor.run {
+                guard library.folderURL == root else { return }
+                if found.isEmpty {
+                    TransferStatus.fail("No games found", detail: root.lastPathComponent)
+                } else {
+                    TransferStatus.succeed(
+                        "Imported \(TransferStatusController.count(found.count, "game"))",
+                        detail: root.lastPathComponent
+                    )
+                }
+            }
+        }
     }
 }

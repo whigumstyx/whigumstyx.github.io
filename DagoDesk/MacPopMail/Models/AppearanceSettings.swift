@@ -511,8 +511,18 @@ final class AppearanceSettings: ObservableObject {
     }
 
     /// Fonts for one Files sidebar. A page with no saved choice starts from the shared Files fonts.
+    /// Atari and Nintendo keep the Fonts choices those game sidebars already remembered.
     func filesFonts(_ page: OfficeFilesPage) -> FilesPageFonts {
-        filesPageFonts[page.rawValue] ?? FilesPageFonts(
+        if let column = page.gameFontColumn {
+            let fonts = sidebarFonts(column)
+            return FilesPageFonts(
+                parentName: fonts.titleName,
+                parentSize: fonts.titleSize,
+                listName: fonts.listName,
+                listSize: fonts.listSize
+            )
+        }
+        return filesPageFonts[page.rawValue] ?? FilesPageFonts(
             parentName: filesParentFolderFontName,
             parentSize: filesParentFolderFontSize,
             listName: filesListFontName,
@@ -527,6 +537,16 @@ final class AppearanceSettings: ObservableObject {
         listName: String? = nil,
         listSize: Double? = nil
     ) {
+        if let column = page.gameFontColumn {
+            setSidebarFonts(
+                column,
+                titleName: parentName,
+                titleSize: parentSize,
+                listName: listName,
+                listSize: listSize
+            )
+            return
+        }
         var fonts = filesFonts(page)
         if let parentName { fonts.parentName = parentName }
         if let parentSize { fonts.parentSize = parentSize }

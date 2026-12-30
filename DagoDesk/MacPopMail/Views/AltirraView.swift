@@ -9,7 +9,7 @@ struct AltirraView: View {
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var session = AltirraSession()
-    @StateObject private var library = GameLibraryStore(system: .atari)
+    @StateObject private var library = OfficeFileLibrary(kind: .atari, page: .atariGames)
     @State private var uploadDropTargeted = false
     @State private var confirmCloseGame = false
     @State private var fillsScreen = false
@@ -43,6 +43,7 @@ struct AltirraView: View {
         }
         .onAppear {
             session.start()
+            library.restoreFolder()
             library.refresh()
         }
         .modifier(EmulatorGamepadConnection(

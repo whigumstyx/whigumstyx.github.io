@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// The workspace a Files column belongs to, and the files it lists.
 enum OfficeFilesKind: String {
-    case documents, photo, video, audio, pdf
+    case documents, photo, video, audio, pdf, atari, nintendo
 
     var noun: String {
         switch self {
@@ -15,6 +15,8 @@ enum OfficeFilesKind: String {
         case .video: return "video and audio files"
         case .audio: return "audio files"
         case .pdf: return "PDFs"
+        case .atari: return "Atari games"
+        case .nintendo: return "Nintendo games"
         }
     }
 
@@ -27,6 +29,7 @@ enum OfficeFilesKind: String {
 enum OfficeFilesPage: String, CaseIterable {
     case dagodocs, dagodigits, photo, video, audio, pdf
     case audioDownloads, videoDownloads
+    case atariGames, nintendoGames
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -35,6 +38,8 @@ enum OfficeFilesPage: String, CaseIterable {
         case .video: self = .video
         case .audio: self = .audio
         case .pdf: self = .pdf
+        case .atari: self = .atariGames
+        case .nintendo: self = .nintendoGames
         }
     }
 
@@ -45,6 +50,17 @@ enum OfficeFilesPage: String, CaseIterable {
         case .video, .videoDownloads: return .video
         case .audio, .audioDownloads: return .audio
         case .pdf: return .pdf
+        case .atariGames: return .atari
+        case .nintendoGames: return .nintendo
+        }
+    }
+
+    /// Game sidebars keep the Fonts choices stored for that emulator.
+    var gameFontColumn: SidebarFontColumn? {
+        switch self {
+        case .atariGames: return .atariGames
+        case .nintendoGames: return .nintendoGames
+        default: return nil
         }
     }
 
@@ -62,18 +78,25 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads: return nil
+        case .audioDownloads, .videoDownloads, .atariGames, .nintendoGames: return nil
         }
     }
 
     var legacyColumnExpandedKey: String? {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.filesColumnExpanded"
-        case .photo, .video, .audio, .pdf, .audioDownloads, .videoDownloads: return nil
+        case .photo, .video, .audio, .pdf, .audioDownloads, .videoDownloads, .atariGames, .nintendoGames: return nil
         }
     }
 
-    var folderBookmarkKey: String { "dagodesk.files.\(rawValue).folderBookmark" }
+    /// Atari and Nintendo keep the folders they already remembered.
+    var folderBookmarkKey: String {
+        switch self {
+        case .atariGames: return "dagomail.atari.gamesFolderBookmark"
+        case .nintendoGames: return "dagomail.nintendo.gamesFolderBookmark"
+        default: return "dagodesk.files.\(rawValue).folderBookmark"
+        }
+    }
     var columnExpandedKey: String { "dagodesk.files.\(rawValue).columnExpanded" }
     var columnWidthKey: String { "dagodesk.files.\(rawValue).columnWidth" }
     var searchKey: String { "dagodesk.files.\(rawValue).search" }
@@ -97,10 +120,19 @@ enum OfficeFilesPage: String, CaseIterable {
 extension OfficeFilesKind {
     func lists(_ url: URL) -> Bool {
         if self == .documents { return OfficeTreeFormats.lists(url) }
+        if self == .atari || self == .nintendo {
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values?.isRegularFile == true else { return false }
+            return GameLibraryStore.isGame(
+                url,
+                size: values?.fileSize ?? 0,
+                system: self == .atari ? .atari : .nintendo
+            )
+        }
         let ext = url.pathExtension.lowercased()
         guard !ext.isEmpty else { return false }
         switch self {
-        case .documents: return false
+        case .documents, .atari, .nintendo: return false
         case .photo: return Self.photoExtensions.contains(ext)
         case .video, .audio: return Self.mediaExtensions.contains(ext)
         case .pdf: return ext == "pdf"
@@ -116,6 +148,7 @@ extension OfficeFilesKind {
             let type = UTType(filenameExtension: url.pathExtension.lowercased())
             return type?.conforms(to: .audio) == true ? "waveform" : "film"
         case .pdf: return "doc.richtext"
+        case .atari, .nintendo: return "gamecontroller"
         }
     }
 
@@ -389,6 +422,7 @@ struct WorkspaceFilesLayout<Content: View>: View {
         case .audio: AudioEditorSession.shared.importDroppedURLs([url])
         case .pdf: PDFTabStore.shared.open(url: url)
         case .documents: OfficeOpening.open(url)
+        case .atari, .nintendo: break
         }
     }
 

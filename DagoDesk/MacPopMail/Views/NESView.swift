@@ -8,7 +8,7 @@ struct NESView: View {
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @StateObject private var session = NESSession()
-    @StateObject private var library = GameLibraryStore(system: .nintendo)
+    @StateObject private var library = OfficeFileLibrary(kind: .nintendo, page: .nintendoGames)
     @State private var uploadDropTargeted = false
     @State private var confirmCloseGame = false
     @State private var fillsScreen = false
@@ -51,6 +51,7 @@ struct NESView: View {
         }
         .onAppear {
             session.start()
+            library.restoreFolder()
             library.refresh()
         }
         .modifier(EmulatorGamepadConnection(
