@@ -14,6 +14,14 @@ struct SidebarBarFont: Codable, Equatable {
     var size: Double
 }
 
+/// Parent folder name and folder list fonts for one Files sidebar.
+struct FilesPageFonts: Codable, Equatable {
+    var parentName: String
+    var parentSize: Double
+    var listName: String
+    var listSize: Double
+}
+
 /// Persisted font choices for mailbox UI, message headers, and reading body.
 @MainActor
 final class AppearanceSettings: ObservableObject {
@@ -134,6 +142,14 @@ final class AppearanceSettings: ObservableObject {
     @Published var filesListFontSize: Double {
         didSet { UserDefaults.standard.set(filesListFontSize, forKey: Keys.filesListFontSize) }
     }
+    /// Font choices saved separately for DagoDocs, DagoDigits, Photo, Video, Audio, and PDF.
+    @Published var filesPageFonts: [String: FilesPageFonts] {
+        didSet {
+            if let data = try? JSONEncoder().encode(filesPageFonts) {
+                UserDefaults.standard.set(data, forKey: Keys.filesPageFonts)
+            }
+        }
+    }
     /// Font of each side column's own name and tabs, separate from the content inside the column.
     @Published var sidebarBarFonts: [String: SidebarBarFont] {
         didSet {
@@ -222,6 +238,7 @@ final class AppearanceSettings: ObservableObject {
         static let filesParentFolderFontSize = "dagodesk.files.parentFolderFontSize"
         static let filesListFontName = "dagodesk.files.listFontName"
         static let filesListFontSize = "dagodesk.files.listFontSize"
+        static let filesPageFonts = "dagodesk.files.pageFonts"
         static let sidebarBarFonts = "dagomail.sidebarBarFonts"
         static let brandFontName = "dagomail.brandFontName"
         static let brandFontSize = "dagomail.brandFontSize"
@@ -294,6 +311,8 @@ final class AppearanceSettings: ObservableObject {
         filesListFontName = defaults.string(forKey: Keys.filesListFontName) ?? startingFilesFamily
         let listSize = defaults.double(forKey: Keys.filesListFontSize)
         filesListFontSize = listSize > 0 ? listSize : startingFilesListSize
+        filesPageFonts = defaults.data(forKey: Keys.filesPageFonts)
+            .flatMap { try? JSONDecoder().decode([String: FilesPageFonts].self, from: $0) } ?? [:]
         var barFonts = defaults.data(forKey: Keys.sidebarBarFonts)
             .flatMap { try? JSONDecoder().decode([String: SidebarBarFont].self, from: $0) } ?? [:]
         let startingBarFont = SidebarBarFont(
@@ -424,23 +443,51 @@ final class AppearanceSettings: ObservableObject {
         font(named: rightSidebarFontName, size: max(9, rightSidebarFontSize + delta), weight: weight)
     }
 
+    /// Fonts for one Files sidebar. A page with no saved choice starts from the shared Files fonts.
+    func filesFonts(_ page: OfficeFilesPage) -> FilesPageFonts {
+        filesPageFonts[page.rawValue] ?? FilesPageFonts(
+            parentName: filesParentFolderFontName,
+            parentSize: filesParentFolderFontSize,
+            listName: filesListFontName,
+            listSize: filesListFontSize
+        )
+    }
+
+    func setFilesFonts(
+        _ page: OfficeFilesPage,
+        parentName: String? = nil,
+        parentSize: Double? = nil,
+        listName: String? = nil,
+        listSize: Double? = nil
+    ) {
+        var fonts = filesFonts(page)
+        if let parentName { fonts.parentName = parentName }
+        if let parentSize { fonts.parentSize = parentSize }
+        if let listName { fonts.listName = listName }
+        if let listSize { fonts.listSize = listSize }
+        filesPageFonts[page.rawValue] = fonts
+    }
+
     /// White parent folder name above the Files tree.
-    func filesParentFolderFont(weight: Font.Weight = .regular) -> Font {
-        font(named: filesParentFolderFontName, size: filesParentFolderFontSize, weight: weight)
+    func filesParentFolderFont(_ page: OfficeFilesPage, weight: Font.Weight = .regular) -> Font {
+        let fonts = filesFonts(page)
+        return font(named: fonts.parentName, size: fonts.parentSize, weight: weight)
     }
 
     /// Point size of the larger folder icon beside the parent folder name.
-    var filesParentFolderIconPointSize: CGFloat {
-        CGFloat(max(22, filesParentFolderFontSize + 12))
+    func filesParentFolderIconPointSize(_ page: OfficeFilesPage) -> CGFloat {
+        CGFloat(max(22, filesFonts(page).parentSize + 12))
     }
 
     /// Folder and file names in the Files tree.
-    func filesListFont(weight: Font.Weight = .regular) -> Font {
-        font(named: filesListFontName, size: filesListFontSize, weight: weight)
+    func filesListFont(_ page: OfficeFilesPage, weight: Font.Weight = .regular) -> Font {
+        let fonts = filesFonts(page)
+        return font(named: fonts.listName, size: fonts.listSize, weight: weight)
     }
 
-    func filesListFont(delta: Double, weight: Font.Weight = .regular) -> Font {
-        font(named: filesListFontName, size: max(9, filesListFontSize + delta), weight: weight)
+    func filesListFont(_ page: OfficeFilesPage, delta: Double, weight: Font.Weight = .regular) -> Font {
+        let fonts = filesFonts(page)
+        return font(named: fonts.listName, size: max(9, fonts.listSize + delta), weight: weight)
     }
 
     /// Top workspace tab labels (Email / Address Book / Calendar / Browser).

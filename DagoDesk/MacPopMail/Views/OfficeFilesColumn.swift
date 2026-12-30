@@ -18,10 +18,72 @@ enum OfficeFilesKind: String {
         }
     }
 
-    var expandedKey: String {
-        self == .documents ? "dagomail.office.filesColumnExpanded" : "dagodesk.files.\(rawValue).columnExpanded"
+    var page: OfficeFilesPage {
+        OfficeFilesPage(kind: self)
+    }
+}
+
+/// One Files sidebar and the settings it remembers.
+enum OfficeFilesPage: String, CaseIterable {
+    case dagodocs, dagodigits, photo, video, audio, pdf
+
+    init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
+        switch kind {
+        case .documents: self = editor == .spreadsheet ? .dagodigits : .dagodocs
+        case .photo: self = .photo
+        case .video: self = .video
+        case .audio: self = .audio
+        case .pdf: self = .pdf
+        }
     }
 
+    var kind: OfficeFilesKind {
+        switch self {
+        case .dagodocs, .dagodigits: return .documents
+        case .photo: return .photo
+        case .video: return .video
+        case .audio: return .audio
+        case .pdf: return .pdf
+        }
+    }
+
+    /// Earlier shared Documents keys. The first visit copies them so the current folder and open state stay.
+    var legacyFolderBookmarkKey: String? {
+        switch self {
+        case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
+        case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
+        }
+    }
+
+    var legacyColumnExpandedKey: String? {
+        switch self {
+        case .dagodocs, .dagodigits: return "dagomail.office.filesColumnExpanded"
+        case .photo, .video, .audio, .pdf: return nil
+        }
+    }
+
+    var folderBookmarkKey: String { "dagodesk.files.\(rawValue).folderBookmark" }
+    var columnExpandedKey: String { "dagodesk.files.\(rawValue).columnExpanded" }
+    var columnWidthKey: String { "dagodesk.files.\(rawValue).columnWidth" }
+    var searchKey: String { "dagodesk.files.\(rawValue).search" }
+    var expandedFoldersKey: String { "dagodesk.files.\(rawValue).expandedFolders" }
+
+    /// Copies the shared Documents folder and column state the first time this page is shown.
+    func seedLegacySettings(defaults: UserDefaults = .standard) {
+        if defaults.data(forKey: folderBookmarkKey) == nil,
+           let legacy = legacyFolderBookmarkKey,
+           let data = defaults.data(forKey: legacy) {
+            defaults.set(data, forKey: folderBookmarkKey)
+        }
+        if defaults.object(forKey: columnExpandedKey) == nil,
+           let legacy = legacyColumnExpandedKey,
+           defaults.object(forKey: legacy) != nil {
+            defaults.set(defaults.bool(forKey: legacy), forKey: columnExpandedKey)
+        }
+    }
+}
+
+extension OfficeFilesKind {
     func lists(_ url: URL) -> Bool {
         if self == .documents { return OfficeTreeFormats.lists(url) }
         let ext = url.pathExtension.lowercased()
@@ -81,7 +143,7 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @Environment(\.workspacePaneWidth) private var paneWidth
     @AppStorage private var expanded: Bool
-    @State private var columnWidth: CGFloat
+    @AppStorage private var storedWidth: Double
 
     init(
         library: OfficeFileLibrary,
@@ -94,14 +156,22 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
         self.reserved = reserved
         self.drop = drop
         self.onOpen = onOpen
-        _expanded = AppStorage(wrappedValue: true, library.kind.expandedKey)
-        _columnWidth = State(initialValue: width)
+        library.page.seedLegacySettings()
+        _expanded = AppStorage(wrappedValue: true, library.page.columnExpandedKey)
+        _storedWidth = AppStorage(wrappedValue: Double(width), library.page.columnWidthKey)
+    }
+
+    private var columnWidth: Binding<CGFloat> {
+        Binding(
+            get: { CGFloat(storedWidth) },
+            set: { storedWidth = Double($0) }
+        )
     }
 
     private var collapsedWidth: CGFloat { max(48, appearance.sidebarBarFontSize(.files) + 34) }
 
     private var displayedWidth: CGFloat {
-        ColumnFit.cappedWidth(preferred: columnWidth, minimum: 180, containerWidth: paneWidth, reserved: reserved)
+        ColumnFit.cappedWidth(preferred: CGFloat(storedWidth), minimum: 180, containerWidth: paneWidth, reserved: reserved)
     }
 
     var body: some View {
@@ -111,12 +181,13 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
             collapsedStrip
         }
         .overlappingRightSidebar(stackOrder: 1)
+        .id(library.page)
     }
 
     private var openColumn: some View {
         HStack(spacing: 0) {
             ColumnResizeHandle(
-                width: $columnWidth,
+                width: columnWidth,
                 minWidth: 180,
                 maxWidth: 560,
                 growsWithPositiveTranslation: false,
@@ -130,7 +201,7 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
                 folderName
                 Divider().lineShadow().padding(.top, 6)
                 OfficeFolderTreeView(library: library, onOpen: onOpen)
-                FilesColumnFontControls(appearance: appearance)
+                FilesColumnFontControls(appearance: appearance, page: library.page)
             }
             .frame(width: displayedWidth)
             .frame(maxHeight: .infinity)
@@ -171,11 +242,11 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
     private var folderName: some View {
         HStack(spacing: 6) {
             Image(systemName: "folder.fill")
-                .font(.system(size: appearance.filesParentFolderIconPointSize, weight: .regular))
+                .font(.system(size: appearance.filesParentFolderIconPointSize(library.page), weight: .regular))
                 .foregroundStyle(appearance.themeTemplate == .macMail ? Color(red: 0.36, green: 0.68, blue: 0.98) : appearance.mailboxIconColor)
-                .frame(width: appearance.filesParentFolderIconPointSize + 2, height: appearance.filesParentFolderIconPointSize + 2)
+                .frame(width: appearance.filesParentFolderIconPointSize(library.page) + 2, height: appearance.filesParentFolderIconPointSize(library.page) + 2)
             Text(library.folderName)
-                .font(appearance.filesParentFolderFont())
+                .font(appearance.filesParentFolderFont(library.page))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -266,7 +337,7 @@ struct WorkspaceFilesLayout<Content: View>: View {
         self.kind = kind
         self.isVisible = isVisible
         self.content = content()
-        _library = StateObject(wrappedValue: OfficeFileLibrary(kind: kind))
+        _library = StateObject(wrappedValue: OfficeFileLibrary(kind: kind, page: OfficeFilesPage(kind: kind)))
     }
 
     var body: some View {

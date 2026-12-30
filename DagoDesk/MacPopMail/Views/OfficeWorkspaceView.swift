@@ -60,8 +60,8 @@ struct OfficeWorkspaceView: View {
         }
         .background(appearance.windowBackground)
         .onAppear {
-            library.query = searchText
-            library.editor = selected
+            library.show(page: OfficeFilesPage(kind: .documents, editor: selected))
+            if !searchText.isEmpty { library.query = searchText }
             library.restoreFolder()
             OfficeSaveFolder.shared.restore()
             if let folder = library.folderURL {
@@ -79,7 +79,8 @@ struct OfficeWorkspaceView: View {
             library.query = newValue
         }
         .onChange(of: selectedRaw) { _, _ in
-            library.editor = selected
+            library.show(page: OfficeFilesPage(kind: .documents, editor: selected))
+            if !searchText.isEmpty { library.query = searchText }
         }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenOfficeFile)) { note in
             guard let raw = note.userInfo?["path"] as? String else { return }

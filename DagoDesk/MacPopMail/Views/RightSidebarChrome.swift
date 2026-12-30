@@ -1044,6 +1044,7 @@ struct RightSidebarFontControls: View {
 /// Font family and size for the Files column parent folder name and folder list.
 struct FilesColumnFontControls: View {
     @ObservedObject var appearance: AppearanceSettings
+    let page: OfficeFilesPage
     @AppStorage("dagodesk.files.fontControlsExpanded") private var expanded = false
 
     var body: some View {
@@ -1076,15 +1077,15 @@ struct FilesColumnFontControls: View {
                         title: "Parent folder name",
                         familyLabel: "Parent folder name family",
                         sizeLabel: "Parent folder name size",
-                        family: $appearance.filesParentFolderFontName,
-                        size: $appearance.filesParentFolderFontSize
+                        family: parentFolderFontName,
+                        size: parentFolderFontSize
                     )
                     fontGroup(
                         title: "Folder list",
                         familyLabel: "Folder list family",
                         sizeLabel: "Folder list size",
-                        family: $appearance.filesListFontName,
-                        size: $appearance.filesListFontSize
+                        family: listFontName,
+                        size: listFontSize
                     )
                 }
                 .padding(.horizontal, 10)
@@ -1097,6 +1098,34 @@ struct FilesColumnFontControls: View {
                 .frame(height: 1)
         }
         .innerLineShadow()
+    }
+
+    private var parentFolderFontName: Binding<String> {
+        Binding(
+            get: { appearance.filesFonts(page).parentName },
+            set: { appearance.setFilesFonts(page, parentName: $0) }
+        )
+    }
+
+    private var parentFolderFontSize: Binding<Double> {
+        Binding(
+            get: { appearance.filesFonts(page).parentSize },
+            set: { appearance.setFilesFonts(page, parentSize: $0) }
+        )
+    }
+
+    private var listFontName: Binding<String> {
+        Binding(
+            get: { appearance.filesFonts(page).listName },
+            set: { appearance.setFilesFonts(page, listName: $0) }
+        )
+    }
+
+    private var listFontSize: Binding<Double> {
+        Binding(
+            get: { appearance.filesFonts(page).listSize },
+            set: { appearance.setFilesFonts(page, listSize: $0) }
+        )
     }
 
     private func fontGroup(

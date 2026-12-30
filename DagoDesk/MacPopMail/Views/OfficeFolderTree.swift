@@ -229,10 +229,14 @@ final class OfficeFileLibrary: ObservableObject {
     @Published var query = "" {
         didSet {
             guard query != oldValue else { return }
+            if !restoringSettings {
+                UserDefaults.standard.set(query, forKey: page.searchKey)
+            }
             startSearch()
         }
     }
     @Published var editor: OfficeEditor = .word
+    @Published private(set) var page: OfficeFilesPage
     @Published private(set) var folderURL: URL?
     @Published private(set) var rows: [OfficeTreeRow] = []
     @Published private(set) var status: String?
@@ -253,11 +257,17 @@ final class OfficeFileLibrary: ObservableObject {
     private var searching = false
 
     private static let folderBookmarkKey = "dagomail.office.searchFolderBookmark"
-    private let bookmarkKey: String
+    private var restoringSettings = false
+    private var bookmarkKey: String { page.folderBookmarkKey }
 
-    init(kind: OfficeFilesKind = .documents) {
+    init(kind: OfficeFilesKind = .documents, page: OfficeFilesPage? = nil) {
         self.kind = kind
-        bookmarkKey = kind == .documents ? OfficeFileLibrary.folderBookmarkKey : "dagodesk.files.\(kind.rawValue).folderBookmark"
+        let resolved = page ?? OfficeFilesPage(kind: kind)
+        self.page = resolved
+        resolved.seedLegacySettings()
+        restoringSettings = true
+        query = UserDefaults.standard.string(forKey: resolved.searchKey) ?? ""
+        restoringSettings = false
     }
 
     var folderName: String {
@@ -266,14 +276,19 @@ final class OfficeFileLibrary: ObservableObject {
 
     private var noFolderStatus: String { "Choose a folder to search for \(kind.noun)." }
 
-    /// This workspace's own folder, or the Documents folder until one is chosen here.
+    /// This page's own folder, or the earlier shared Documents folder until one is saved here.
     private var savedBookmark: Data? {
-        UserDefaults.standard.data(forKey: bookmarkKey) ?? UserDefaults.standard.data(forKey: Self.folderBookmarkKey)
+        page.seedLegacySettings()
+        return UserDefaults.standard.data(forKey: bookmarkKey)
+            ?? page.legacyFolderBookmarkKey.flatMap { UserDefaults.standard.data(forKey: $0) }
     }
 
-    /// The folder the Files column lists, read from its saved bookmark.
+    /// The folder a calendar event is saved into: DagoDocs, or the earlier shared Documents folder.
     static func documentsFolder() -> URL? {
-        guard let data = UserDefaults.standard.data(forKey: folderBookmarkKey) else { return nil }
+        let defaults = UserDefaults.standard
+        let data = defaults.data(forKey: OfficeFilesPage.dagodocs.folderBookmarkKey)
+            ?? defaults.data(forKey: folderBookmarkKey)
+        guard let data else { return nil }
         var stale = false
         return try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale)
     }
@@ -281,8 +296,36 @@ final class OfficeFileLibrary: ObservableObject {
     static func rememberDocumentsFolder(_ url: URL) {
         if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(data, forKey: folderBookmarkKey)
+            if UserDefaults.standard.data(forKey: OfficeFilesPage.dagodocs.folderBookmarkKey) == nil {
+                UserDefaults.standard.set(data, forKey: OfficeFilesPage.dagodocs.folderBookmarkKey)
+            }
         }
         OfficeSaveFolder.shared.rememberDocumentsFolder(url)
+    }
+
+    /// Saves this page's Files sidebar and restores the other page's folder, search, and open folders.
+    func show(page next: OfficeFilesPage) {
+        guard next != page else { return }
+        if folderURL != nil { saveExpandedFolders() }
+        UserDefaults.standard.set(query, forKey: page.searchKey)
+        page = next
+        editor = next == .dagodigits ? .spreadsheet : .word
+        folderURL = nil
+        access = nil
+        contents = [:]
+        expanded = [:]
+        loading = []
+        selection = nil
+        calendarEvent = nil
+        searchResults = nil
+        rows = []
+        restoringSettings = true
+        query = UserDefaults.standard.string(forKey: next.searchKey) ?? ""
+        restoringSettings = false
+        restoreFolder()
+        if folderURL == nil {
+            status = noFolderStatus
+        }
     }
 
     private var trimmedQuery: String {
@@ -313,7 +356,7 @@ final class OfficeFileLibrary: ObservableObject {
             status = noFolderStatus
             return
         }
-        openFolder(url)
+        openFolder(url, restoringExpanded: true)
         if stale, UserDefaults.standard.data(forKey: bookmarkKey) != nil,
            let fresh = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(fresh, forKey: bookmarkKey)
@@ -331,21 +374,37 @@ final class OfficeFileLibrary: ObservableObject {
         if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(data, forKey: bookmarkKey)
         }
-        openFolder(url)
+        openFolder(url, restoringExpanded: false)
     }
 
-    private func openFolder(_ url: URL) {
+    private func openFolder(_ url: URL, restoringExpanded: Bool) {
         if let access { earlierAccess.append(access) }
         access = OfficeFolderAccess(url)
         folderURL = url
         contents = [:]
-        expanded = [url.path: url]
+        expanded = restoringExpanded ? restoredExpandedFolders(root: url) : [url.path: url]
         loading = []
         selection = nil
         calendarEvent = nil
         searchResults = nil
         if kind == .documents { OfficeSaveFolder.shared.rememberDocumentsFolder(url) }
+        saveExpandedFolders()
         refresh()
+    }
+
+    private func restoredExpandedFolders(root: URL) -> [String: URL] {
+        var open = [root.path: root]
+        let saved = UserDefaults.standard.stringArray(forKey: page.expandedFoldersKey) ?? []
+        let rootPath = root.path
+        for path in saved {
+            guard path == rootPath || path.hasPrefix(rootPath.hasSuffix("/") ? rootPath : rootPath + "/") else { continue }
+            open[path] = URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return open
+    }
+
+    private func saveExpandedFolders() {
+        UserDefaults.standard.set(Array(expanded.keys).sorted(), forKey: page.expandedFoldersKey)
     }
 
     /// Reads the chosen folder and every expanded subfolder again.
@@ -417,10 +476,12 @@ final class OfficeFileLibrary: ObservableObject {
             return
         }
         if expanded.removeValue(forKey: folder.id) != nil {
+            saveExpandedFolders()
             rebuild()
             return
         }
         expanded[folder.id] = folder.url
+        saveExpandedFolders()
         load(folder.url)
     }
 
@@ -559,13 +620,13 @@ struct OfficeFolderTreeView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(library.rows) { row in
-                        OfficeTreeRowView(row: row, library: library, selected: library.selection == row.id, onOpen: onOpen)
+                        OfficeTreeRowView(row: row, library: library, page: library.page, selected: library.selection == row.id, onOpen: onOpen)
                     }
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 6)
             }
-            OfficeTreeFooter(file: library.selectedFile, event: library.calendarEvent, status: library.status)
+            OfficeTreeFooter(file: library.selectedFile, event: library.calendarEvent, status: library.status, page: library.page)
         }
     }
 }
@@ -582,24 +643,25 @@ private enum OfficeTreeMetrics {
 private struct OfficeTreeRowView: View {
     let row: OfficeTreeRow
     let library: OfficeFileLibrary
+    let page: OfficeFilesPage
     let selected: Bool
     var onOpen: (URL) -> Void
 
     var body: some View {
         switch row.kind {
         case .folder(let folder, let expanded):
-            OfficeTreeFolderRow(folder: folder, depth: row.depth, expanded: expanded, selected: selected) {
+            OfficeTreeFolderRow(folder: folder, depth: row.depth, expanded: expanded, selected: selected, page: page) {
                 library.toggle(folder)
             }
         case .file(let file):
-            OfficeTreeFileRow(file: file, depth: row.depth, selected: selected, dragsFileURL: library.kind != .documents) {
+            OfficeTreeFileRow(file: file, depth: row.depth, selected: selected, page: page, dragsFileURL: library.kind != .documents) {
                 library.select(file)
             } onOpen: {
                 library.select(file)
                 onOpen(file.url)
             }
         case .note(let text):
-            OfficeTreeNoteRow(text: text, depth: row.depth)
+            OfficeTreeNoteRow(text: text, depth: row.depth, page: page)
         }
     }
 }
@@ -608,6 +670,7 @@ private struct OfficeTreeRowView: View {
 private struct OfficeTreeRowChrome<Content: View>: View {
     let depth: Int
     let selected: Bool
+    let page: OfficeFilesPage
     @ViewBuilder var content: () -> Content
 
     @EnvironmentObject private var appearance: AppearanceSettings
@@ -623,7 +686,7 @@ private struct OfficeTreeRowChrome<Content: View>: View {
             content()
             Spacer(minLength: 0)
         }
-        .font(appearance.filesListFont())
+        .font(appearance.filesListFont(page))
         .foregroundStyle(selected && appearance.themeTemplate == .macMail ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
         .padding(.leading, 4 + OfficeTreeMetrics.indent(depth))
         .padding(.trailing, 6)
@@ -639,6 +702,7 @@ private struct OfficeTreeFolderRow: View {
     let depth: Int
     let expanded: Bool
     let selected: Bool
+    let page: OfficeFilesPage
     var onToggle: () -> Void
 
     @EnvironmentObject private var appearance: AppearanceSettings
@@ -648,7 +712,7 @@ private struct OfficeTreeFolderRow: View {
     }
 
     var body: some View {
-        OfficeTreeRowChrome(depth: depth, selected: selected) {
+        OfficeTreeRowChrome(depth: depth, selected: selected, page: page) {
             Image(systemName: "chevron.right")
                 .font(.system(size: 9, weight: .semibold))
                 .opacity(0.7)
@@ -678,6 +742,7 @@ private struct OfficeTreeFileRow: View {
     let file: OfficeLibraryFile
     let depth: Int
     let selected: Bool
+    let page: OfficeFilesPage
     /// The media editors' drop targets need the file's own URL, which a contents-only provider doesn't give them.
     var dragsFileURL = false
     var onSelect: () -> Void
@@ -696,7 +761,7 @@ private struct OfficeTreeFileRow: View {
     }
 
     var body: some View {
-        OfficeTreeRowChrome(depth: depth, selected: selected) {
+        OfficeTreeRowChrome(depth: depth, selected: selected, page: page) {
             Color.clear.frame(width: OfficeTreeMetrics.arrowWidth, height: 1)
             Image(systemName: file.icon)
                 .foregroundStyle(iconColor)
@@ -732,12 +797,13 @@ private struct OfficeTreeFileRow: View {
 private struct OfficeTreeNoteRow: View {
     let text: String
     let depth: Int
+    let page: OfficeFilesPage
 
     @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         Text(text)
-            .font(appearance.filesListFont(delta: -2))
+            .font(appearance.filesListFont(page, delta: -2))
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .padding(.leading, 9 + OfficeTreeMetrics.indent(depth) + OfficeTreeMetrics.arrowWidth)
@@ -750,23 +816,24 @@ private struct OfficeTreeFooter: View {
     let file: OfficeLibraryFile?
     let event: MessageCalendarEvent?
     let status: String?
+    let page: OfficeFilesPage
 
     @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let file, let event, file.isCalendar {
-                OfficeTreeEventPreview(file: file, event: event)
+                OfficeTreeEventPreview(file: file, event: event, page: page)
             }
             if let file {
                 Text(file.detail)
-                    .font(appearance.filesListFont(delta: -2))
+                    .font(appearance.filesListFont(page, delta: -2))
                     .lineLimit(2)
                     .help(file.detail)
             }
             if let status {
                 Text(status)
-                    .font(appearance.filesListFont(delta: -1))
+                    .font(appearance.filesListFont(page, delta: -1))
                     .foregroundStyle(.secondary)
             }
         }
@@ -797,6 +864,7 @@ enum OfficeTreeCalendar {
 private struct OfficeTreeEventPreview: View {
     let file: OfficeLibraryFile
     let event: MessageCalendarEvent
+    let page: OfficeFilesPage
 
     @EnvironmentObject private var appearance: AppearanceSettings
 
@@ -810,15 +878,15 @@ private struct OfficeTreeEventPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(event.title)
-                .font(appearance.filesListFont(delta: -1, weight: .semibold))
+                .font(appearance.filesListFont(page, delta: -1, weight: .semibold))
                 .lineLimit(1)
             Text(when)
-                .font(appearance.filesListFont(delta: -2))
+                .font(appearance.filesListFont(page, delta: -2))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Button("Add to Calendar") { OfficeTreeCalendar.show(file.url) }
                 .buttonStyle(.link)
-                .font(appearance.filesListFont(delta: -2))
+                .font(appearance.filesListFont(page, delta: -2))
                 .help("Add this event to DagoDesk Calendar and show it")
         }
         .padding(.bottom, 3)
