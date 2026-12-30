@@ -4,9 +4,10 @@ import Foundation
 struct MediaDownloadOutcome {
     var fileURL: URL?
     var error: String?
+    var note: String?
 }
 
-/// Direct media files and page links. Page links use a Mac-installed yt-dlp.
+/// Direct media files and page links. Page links use a yt-dlp the sandboxed app can run.
 /// Copy-protected streams are refused. Work stays off the main thread.
 enum MediaDownloadEngine {
     static let audioExtensions: Set<String> = [
@@ -16,30 +17,12 @@ enum MediaDownloadEngine {
         "mp4", "m4v", "mov", "avi", "mkv", "webm", "mpeg", "mpg"
     ]
 
-    static func ytDlpURL() -> URL? {
-        let home = NSHomeDirectory()
-        let candidates = [
-            "/opt/homebrew/bin/yt-dlp",
-            "/usr/local/bin/yt-dlp",
-            "/opt/local/bin/yt-dlp",
-            home + "/.local/bin/yt-dlp",
-            home + "/bin/yt-dlp"
-        ]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        if let fromPath = executableOnPath(named: "yt-dlp") {
-            return fromPath
-        }
-        return nil
+    static func ytDlpURL() async -> URL? {
+        await MediaDownloadHelpers.shared.ytDlpIfPresent()
     }
 
-    static func ffmpegAvailable() -> Bool {
-        let candidates = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg"]
-        if candidates.contains(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
-            return true
-        }
-        return executableOnPath(named: "ffmpeg") != nil
+    static func ffmpegAvailable() async -> Bool {
+        await MediaDownloadHelpers.shared.ffmpegIfPresent() != nil
     }
 
     static func isDirectMediaURL(_ url: URL) -> Bool {
@@ -58,7 +41,8 @@ enum MediaDownloadEngine {
         format: String,
         quality: String,
         destinationFolder: URL,
-        progress: @escaping @Sendable (Double?) -> Void
+        progress: @escaping @Sendable (Double?) -> Void,
+        status: @escaping @Sendable (String) -> Void = { _ in }
     ) async -> MediaDownloadOutcome {
         let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
@@ -86,18 +70,30 @@ enum MediaDownloadEngine {
             return await downloadDirect(url: probed, kind: kind, folder: destinationFolder, progress: progress)
         }
 
-        guard let ytDlp = ytDlpURL() else {
-            return MediaDownloadOutcome(
-                error: "This page link needs yt-dlp, which is not installed on this Mac. Direct media files can still be downloaded."
+        let needsMerge = pageLinkNeedsMerge(kind: kind, format: format)
+        let helpers: MediaDownloadHelpers.Prepared
+        do {
+            helpers = try await MediaDownloadHelpers.shared.prepare(
+                needsMerge: needsMerge,
+                progress: progress,
+                status: status
             )
+        } catch is CancellationError {
+            return MediaDownloadOutcome(error: "The download was cancelled.")
+        } catch {
+            return MediaDownloadOutcome(error: error.localizedDescription)
         }
+        status("Downloading…")
+        progress(nil)
         return await downloadWithYtDlp(
             url: url,
             kind: kind,
             format: format,
             quality: quality,
             folder: destinationFolder,
-            executable: ytDlp,
+            python: helpers.python,
+            script: helpers.ytDlp,
+            ffmpeg: helpers.ffmpeg,
             progress: progress
         )
     }
@@ -166,7 +162,9 @@ enum MediaDownloadEngine {
         format: String,
         quality: String,
         folder: URL,
-        executable: URL,
+        python: URL,
+        script: URL,
+        ffmpeg: URL?,
         progress: @escaping @Sendable (Double?) -> Void
     ) async -> MediaDownloadOutcome {
         let staging = FileManager.default.temporaryDirectory
@@ -179,38 +177,56 @@ enum MediaDownloadEngine {
         defer { try? FileManager.default.removeItem(at: staging) }
 
         var arguments = [
+            script.path,
             "--no-playlist",
             "--newline",
             "--no-mtime",
             "--no-overwrites",
+            "--no-update",
             "-o", staging.appendingPathComponent("%(title).180B.%(ext)s").path
         ]
+        var note: String?
+        if let ffmpeg {
+            arguments += ["--ffmpeg-location", ffmpeg.deletingLastPathComponent().path]
+        }
         if kind == .audio {
-            arguments += ["-x"]
-            if format != "original", format != "best" {
-                arguments += ["--audio-format", format]
+            if ffmpeg != nil {
+                arguments += ["-x"]
+                if format != "original", format != "best" {
+                    arguments += ["--audio-format", format]
+                }
+                arguments += ["-f", "bestaudio/best"]
+            } else {
+                arguments += ["-f", "ba[ext=m4a]/bestaudio/best"]
+                if format != "original", format != "best" {
+                    note = "ffmpeg was not available, so the original audio format was saved."
+                }
             }
-            arguments += ["-f", "bestaudio/best"]
+        } else if ffmpeg != nil {
+            let height = qualityHeight(quality)
+            if let height {
+                arguments += ["-f", "bv*[vcodec^=avc1][height<=\(height)]+ba[acodec^=mp4a]/bv*[height<=\(height)]+ba/b[height<=\(height)]/b"]
+            } else {
+                arguments += ["-f", "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/bv*+ba/b"]
+            }
+            arguments += ["--merge-output-format", "mp4"]
         } else {
             let height = qualityHeight(quality)
             if let height {
-                arguments += ["-f", "bv*[height<=\(height)]+ba/b[height<=\(height)]/b"]
+                arguments += ["-f", "b[height<=\(height)]/b"]
             } else {
-                arguments += ["-f", "bv*+ba/b"]
+                arguments += ["-f", "b"]
             }
-            if format == "mp4" {
-                arguments += ["--merge-output-format", "mp4"]
-            }
-        }
-        if !ffmpegAvailable(), kind == .audio, format != "original", format != "best" {
-            return MediaDownloadOutcome(
-                error: "Changing the audio format needs ffmpeg on this Mac. Choose Original, or install ffmpeg."
-            )
         }
         arguments.append(url.absoluteString)
 
         let runner = YtDlpProcess()
-        let result = await runner.run(executable: executable, arguments: arguments, progress: progress)
+        let result = await runner.run(
+            executable: python,
+            arguments: arguments,
+            helperDirectory: script.deletingLastPathComponent(),
+            progress: progress
+        )
         if Task.isCancelled {
             return MediaDownloadOutcome(error: "The download was cancelled.")
         }
@@ -218,20 +234,29 @@ enum MediaDownloadEngine {
             return MediaDownloadOutcome(error: message)
         }
         if result.status != 0 {
-            let detail = result.output.split(separator: "\n").last.map(String.init) ?? "yt-dlp could not download that link."
-            return MediaDownloadOutcome(error: detail)
+            return MediaDownloadOutcome(error: ytDlpFailureMessage(in: result.output))
         }
         guard let produced = newestMediaFile(in: staging, kind: kind) else {
             return MediaDownloadOutcome(error: "yt-dlp finished without writing a media file.")
+        }
+        if ffmpeg == nil, kind == .video {
+            let saved = produced.pathExtension.isEmpty ? produced.lastPathComponent : produced.pathExtension
+            note = "ffmpeg was not available, so a single-file \(saved) was saved."
         }
         let destination = uniqueFile(in: folder, preferredName: produced.lastPathComponent)
         do {
             try FileManager.default.moveItem(at: produced, to: destination)
             progress(1)
-            return MediaDownloadOutcome(fileURL: destination)
+            return MediaDownloadOutcome(fileURL: destination, note: note)
         } catch {
             return MediaDownloadOutcome(error: "The downloaded file could not be saved in the download folder.")
         }
+    }
+
+    private static func pageLinkNeedsMerge(kind: MediaDownloadKind, format: String) -> Bool {
+        _ = kind
+        _ = format
+        return true
     }
 
     private static func qualityHeight(_ quality: String) -> Int? {
@@ -307,15 +332,13 @@ enum MediaDownloadEngine {
         return text.contains("<html") || text.contains("<!doctype html")
     }
 
-    private static func executableOnPath(named name: String) -> URL? {
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        for directory in path.split(separator: ":") {
-            let candidate = URL(fileURLWithPath: String(directory)).appendingPathComponent(name)
-            if FileManager.default.isExecutableFile(atPath: candidate.path) {
-                return candidate
-            }
+    private static func ytDlpFailureMessage(in output: String) -> String {
+        let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if let error = lines.last(where: { $0.contains("ERROR:") }) {
+            return error
         }
-        return nil
+        let useful = lines.filter { !$0.contains("[PYI-") && !$0.hasPrefix("[download]") }
+        return useful.last ?? lines.last ?? "yt-dlp could not download that link."
     }
 }
 
@@ -403,6 +426,7 @@ private final class YtDlpProcess: @unchecked Sendable {
     func run(
         executable: URL,
         arguments: [String],
+        helperDirectory: URL,
         progress: @escaping @Sendable (Double?) -> Void
     ) async -> Result {
         await withTaskCancellationHandler {
@@ -411,8 +435,10 @@ private final class YtDlpProcess: @unchecked Sendable {
                 process.executableURL = executable
                 process.arguments = arguments
                 var environment = ProcessInfo.processInfo.environment
-                let extra = "/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
+                let extra = helperDirectory.path + ":/usr/bin:/bin"
                 environment["PATH"] = extra + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
+                environment["PYTHONDONTWRITEBYTECODE"] = "1"
+                environment["PYTHONNOUSERSITE"] = "1"
                 process.environment = environment
                 let pipe = Pipe()
                 process.standardOutput = pipe

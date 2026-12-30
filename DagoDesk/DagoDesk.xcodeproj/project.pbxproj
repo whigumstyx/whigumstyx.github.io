@@ -112,6 +112,7 @@
 		F01DE27EE000000000000004 /* OfficeFilesColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01DE27EE000000000000003 /* OfficeFilesColumn.swift */; };
 		A11D0D10AD00000000000011 /* MediaDownloadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000001 /* MediaDownloadStore.swift */; };
 		A11D0D10AD00000000000012 /* MediaDownloadEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000002 /* MediaDownloadEngine.swift */; };
+		A11D0D10AD00000000000017 /* MediaDownloadHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000007 /* MediaDownloadHelpers.swift */; };
 		A11D0D10AD00000000000013 /* MediaDownloadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000003 /* MediaDownloadSession.swift */; };
 		A11D0D10AD00000000000014 /* MediaDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000004 /* MediaDownloadView.swift */; };
 		A11D0D10AD00000000000015 /* MediaDownloadSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */; };
@@ -268,6 +269,7 @@
 		F01DE27EE000000000000003 /* OfficeFilesColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeFilesColumn.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000001 /* MediaDownloadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadStore.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000002 /* MediaDownloadEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadEngine.swift; sourceTree = "<group>"; };
+		A11D0D10AD00000000000007 /* MediaDownloadHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadHelpers.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000003 /* MediaDownloadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadSession.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000004 /* MediaDownloadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadView.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadSidebar.swift; sourceTree = "<group>"; };
@@ -444,6 +446,7 @@
 				C4A1E0D00000000000000001 /* MessagesCalendarEvents.swift */,
 				A11D0D10AD00000000000001 /* MediaDownloadStore.swift */,
 				A11D0D10AD00000000000002 /* MediaDownloadEngine.swift */,
+				A11D0D10AD00000000000007 /* MediaDownloadHelpers.swift */,
 				A11D0D10AD00000000000003 /* MediaDownloadSession.swift */,
 			);
 			path = Services;
@@ -584,6 +587,7 @@
 				A45F15F6C8554FF9B3C36166 /* Sources */,
 				E1135F6888D548168B120DD4 /* Frameworks */,
 				797BDC66D0074A44BDEF9954 /* Resources */,
+				A11D0D10AD00000000000027 /* Embed download runtime */,
 			);
 			buildRules = (
 			);
@@ -642,6 +646,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A11D0D10AD00000000000027 /* Embed download runtime */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed download runtime";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/Scripts/embed-download-runtime.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A45F15F6C8554FF9B3C36166 /* Sources */ = {
@@ -746,6 +772,7 @@
 				F01DE27EE000000000000004 /* OfficeFilesColumn.swift in Sources */,
 				A11D0D10AD00000000000011 /* MediaDownloadStore.swift in Sources */,
 				A11D0D10AD00000000000012 /* MediaDownloadEngine.swift in Sources */,
+				A11D0D10AD00000000000017 /* MediaDownloadHelpers.swift in Sources */,
 				A11D0D10AD00000000000013 /* MediaDownloadSession.swift in Sources */,
 				A11D0D10AD00000000000014 /* MediaDownloadView.swift in Sources */,
 				A11D0D10AD00000000000015 /* MediaDownloadSidebar.swift in Sources */,
