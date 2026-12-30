@@ -120,6 +120,20 @@ final class AppearanceSettings: ObservableObject {
     @Published var rightSidebarFontSize: Double {
         didSet { UserDefaults.standard.set(rightSidebarFontSize, forKey: Keys.rightSidebarFontSize) }
     }
+    /// Parent folder name above the Files column tree, including its white label.
+    @Published var filesParentFolderFontName: String {
+        didSet { UserDefaults.standard.set(filesParentFolderFontName, forKey: Keys.filesParentFolderFontName) }
+    }
+    @Published var filesParentFolderFontSize: Double {
+        didSet { UserDefaults.standard.set(filesParentFolderFontSize, forKey: Keys.filesParentFolderFontSize) }
+    }
+    /// Folder and file rows in the Files column tree.
+    @Published var filesListFontName: String {
+        didSet { UserDefaults.standard.set(filesListFontName, forKey: Keys.filesListFontName) }
+    }
+    @Published var filesListFontSize: Double {
+        didSet { UserDefaults.standard.set(filesListFontSize, forKey: Keys.filesListFontSize) }
+    }
     /// Font of each side column's own name and tabs, separate from the content inside the column.
     @Published var sidebarBarFonts: [String: SidebarBarFont] {
         didSet {
@@ -204,6 +218,10 @@ final class AppearanceSettings: ObservableObject {
         static let browserFavoriteFontSize = "dagomail.browserFavoriteFontSize"
         static let rightSidebarFontName = "dagomail.rightSidebarFontName"
         static let rightSidebarFontSize = "dagomail.rightSidebarFontSize"
+        static let filesParentFolderFontName = "dagodesk.files.parentFolderFontName"
+        static let filesParentFolderFontSize = "dagodesk.files.parentFolderFontSize"
+        static let filesListFontName = "dagodesk.files.listFontName"
+        static let filesListFontSize = "dagodesk.files.listFontSize"
         static let sidebarBarFonts = "dagomail.sidebarBarFonts"
         static let brandFontName = "dagomail.brandFontName"
         static let brandFontSize = "dagomail.brandFontSize"
@@ -268,6 +286,14 @@ final class AppearanceSettings: ObservableObject {
         rightSidebarFontName = defaults.string(forKey: Keys.rightSidebarFontName) ?? "System"
         let rightSidebarSize = defaults.double(forKey: Keys.rightSidebarFontSize)
         rightSidebarFontSize = rightSidebarSize > 0 ? rightSidebarSize : 11
+        let startingFilesFamily = defaults.string(forKey: Keys.rightSidebarFontName) ?? "System"
+        let startingFilesListSize = rightSidebarSize > 0 ? rightSidebarSize : 11
+        filesParentFolderFontName = defaults.string(forKey: Keys.filesParentFolderFontName) ?? startingFilesFamily
+        let parentFolderSize = defaults.double(forKey: Keys.filesParentFolderFontSize)
+        filesParentFolderFontSize = parentFolderSize > 0 ? parentFolderSize : max(10, startingFilesListSize - 1)
+        filesListFontName = defaults.string(forKey: Keys.filesListFontName) ?? startingFilesFamily
+        let listSize = defaults.double(forKey: Keys.filesListFontSize)
+        filesListFontSize = listSize > 0 ? listSize : startingFilesListSize
         var barFonts = defaults.data(forKey: Keys.sidebarBarFonts)
             .flatMap { try? JSONDecoder().decode([String: SidebarBarFont].self, from: $0) } ?? [:]
         let startingBarFont = SidebarBarFont(
@@ -396,6 +422,25 @@ final class AppearanceSettings: ObservableObject {
 
     func rightSidebarFont(delta: Double, weight: Font.Weight = .regular) -> Font {
         font(named: rightSidebarFontName, size: max(9, rightSidebarFontSize + delta), weight: weight)
+    }
+
+    /// White parent folder name above the Files tree.
+    func filesParentFolderFont(weight: Font.Weight = .regular) -> Font {
+        font(named: filesParentFolderFontName, size: filesParentFolderFontSize, weight: weight)
+    }
+
+    /// Point size of the larger folder icon beside the parent folder name.
+    var filesParentFolderIconPointSize: CGFloat {
+        CGFloat(max(22, filesParentFolderFontSize + 12))
+    }
+
+    /// Folder and file names in the Files tree.
+    func filesListFont(weight: Font.Weight = .regular) -> Font {
+        font(named: filesListFontName, size: filesListFontSize, weight: weight)
+    }
+
+    func filesListFont(delta: Double, weight: Font.Weight = .regular) -> Font {
+        font(named: filesListFontName, size: max(9, filesListFontSize + delta), weight: weight)
     }
 
     /// Top workspace tab labels (Email / Address Book / Calendar / Browser).

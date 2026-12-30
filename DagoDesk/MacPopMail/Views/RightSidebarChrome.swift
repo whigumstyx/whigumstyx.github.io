@@ -1041,6 +1041,93 @@ struct RightSidebarFontControls: View {
     }
 }
 
+/// Font family and size for the Files column parent folder name and folder list.
+struct FilesColumnFontControls: View {
+    @ObservedObject var appearance: AppearanceSettings
+    @AppStorage("dagodesk.files.fontControlsExpanded") private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    expanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                    Text("Fonts")
+                        .font(appearance.rightSidebarFont(weight: .semibold))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "Collapse Files fonts" : "Expand Files fonts")
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    fontGroup(
+                        title: "Parent folder name",
+                        familyLabel: "Parent folder name family",
+                        sizeLabel: "Parent folder name size",
+                        family: $appearance.filesParentFolderFontName,
+                        size: $appearance.filesParentFolderFontSize
+                    )
+                    fontGroup(
+                        title: "Folder list",
+                        familyLabel: "Folder list family",
+                        sizeLabel: "Folder list size",
+                        family: $appearance.filesListFontName,
+                        size: $appearance.filesListFontSize
+                    )
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+        .innerLineShadow()
+    }
+
+    private func fontGroup(
+        title: String,
+        familyLabel: String,
+        sizeLabel: String,
+        family: Binding<String>,
+        size: Binding<Double>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(appearance.fontControlHeaderFont)
+                .foregroundStyle(.secondary)
+            Picker(familyLabel, selection: family) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            Picker(sizeLabel, selection: size) {
+                ForEach(AppearanceSettings.rightSidebarSizes, id: \.self) { value in
+                    Text("\(Int(value)) pt").tag(value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+        }
+    }
+}
+
 /// Font family and size for one side column's bar name, chosen from that column’s menu.
 struct RightSidebarFontMenu: View {
     @ObservedObject var appearance: AppearanceSettings

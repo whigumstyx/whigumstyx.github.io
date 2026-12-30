@@ -130,6 +130,7 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
                 folderName
                 Divider().lineShadow().padding(.top, 6)
                 OfficeFolderTreeView(library: library, onOpen: onOpen)
+                FilesColumnFontControls(appearance: appearance)
             }
             .frame(width: displayedWidth)
             .frame(maxHeight: .infinity)
@@ -168,12 +169,21 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
     }
 
     private var folderName: some View {
-        Text(library.folderName)
-            .font(appearance.rightSidebarFont(delta: -1))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .help(library.folderURL?.path ?? "")
+        HStack(spacing: 6) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: appearance.filesParentFolderIconPointSize, weight: .regular))
+                .foregroundStyle(appearance.themeTemplate == .macMail ? Color(red: 0.36, green: 0.68, blue: 0.98) : appearance.mailboxIconColor)
+                .frame(width: appearance.filesParentFolderIconPointSize + 2, height: appearance.filesParentFolderIconPointSize + 2)
+            Text(library.folderName)
+                .font(appearance.filesParentFolderFont())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10)
+        .help(library.folderURL?.path ?? "")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(library.folderName)
     }
 
     private var collapsedStrip: some View {

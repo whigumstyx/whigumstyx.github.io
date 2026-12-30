@@ -623,7 +623,7 @@ private struct OfficeTreeRowChrome<Content: View>: View {
             content()
             Spacer(minLength: 0)
         }
-        .font(appearance.rightSidebarFont())
+        .font(appearance.filesListFont())
         .foregroundStyle(selected && appearance.themeTemplate == .macMail ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
         .padding(.leading, 4 + OfficeTreeMetrics.indent(depth))
         .padding(.trailing, 6)
@@ -737,7 +737,7 @@ private struct OfficeTreeNoteRow: View {
 
     var body: some View {
         Text(text)
-            .font(appearance.rightSidebarFont(delta: -2))
+            .font(appearance.filesListFont(delta: -2))
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .padding(.leading, 9 + OfficeTreeMetrics.indent(depth) + OfficeTreeMetrics.arrowWidth)
@@ -760,13 +760,13 @@ private struct OfficeTreeFooter: View {
             }
             if let file {
                 Text(file.detail)
-                    .font(appearance.rightSidebarFont(delta: -2))
+                    .font(appearance.filesListFont(delta: -2))
                     .lineLimit(2)
                     .help(file.detail)
             }
             if let status {
                 Text(status)
-                    .font(appearance.rightSidebarFont(delta: -1))
+                    .font(appearance.filesListFont(delta: -1))
                     .foregroundStyle(.secondary)
             }
         }
@@ -810,15 +810,15 @@ private struct OfficeTreeEventPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(event.title)
-                .font(appearance.rightSidebarFont(delta: -1, weight: .semibold))
+                .font(appearance.filesListFont(delta: -1, weight: .semibold))
                 .lineLimit(1)
             Text(when)
-                .font(appearance.rightSidebarFont(delta: -2))
+                .font(appearance.filesListFont(delta: -2))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Button("Add to Calendar") { OfficeTreeCalendar.show(file.url) }
                 .buttonStyle(.link)
-                .font(appearance.rightSidebarFont(delta: -2))
+                .font(appearance.filesListFont(delta: -2))
                 .help("Add this event to DagoDesk Calendar and show it")
         }
         .padding(.bottom, 3)
