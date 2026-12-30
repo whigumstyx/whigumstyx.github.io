@@ -353,8 +353,14 @@ final class SavedAddressStore: ObservableObject {
     static let shared = SavedAddressStore()
 
     @Published private(set) var contacts: [SavedContact] {
-        didSet { persist() }
+        didSet {
+            persist()
+            rebuildHandleIndex()
+        }
     }
+
+    /// Email and phone keys rebuilt whenever `contacts` changes.
+    private var handleIndex = HandleIndex()
 
     /// Contact the Address Book should select the next time it is shown.
     @Published var contactToReveal: UUID?
@@ -381,6 +387,7 @@ final class SavedAddressStore: ObservableObject {
         } else {
             contacts = loaded
         }
+        rebuildHandleIndex()
     }
 
     private static func loadContacts() -> [SavedContact] {
@@ -407,18 +414,15 @@ final class SavedAddressStore: ObservableObject {
     }
 
     /// Match a Messages handle: an email address, or a phone number on the contact.
+    /// Group-chat identifiers and phone digit counts outside 7...15 are left unmatched.
     func contact(forHandle raw: String) -> SavedContact? {
-        let handle = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !handle.isEmpty else { return nil }
+        guard let handle = Self.contactHandle(from: raw) else { return nil }
         if handle.contains("@") {
-            return contact(forEmail: handle)
+            guard let id = handleIndex.contactIDByEmail[handle] else { return nil }
+            return handleIndex.contactsByID[id]
         }
         let digits = Self.phoneDigits(handle)
-        guard digits.count >= 7 else { return nil }
-        return contacts.first { contact in
-            let numbers = contact.phones.map(\.number) + [contact.phone]
-            return numbers.contains { Self.phoneNumbersMatch($0, digits) }
-        }
+        return phoneContact(forDigits: digits)
     }
 
     static func phoneDigits(_ raw: String) -> String {
@@ -457,6 +461,58 @@ final class SavedAddressStore: ObservableObject {
         let storedTail = String(storedDigits.suffix(10))
         let incomingTail = String(incomingDigits.suffix(10))
         return storedTail.count >= 7 && storedTail == incomingTail
+    }
+
+    private func phoneContact(forDigits digits: String) -> SavedContact? {
+        var bestOrder: Int?
+        var bestID: UUID?
+        func consider(_ id: UUID?) {
+            guard let id, let order = handleIndex.contactOrder[id] else { return }
+            if let current = bestOrder, current <= order { return }
+            bestOrder = order
+            bestID = id
+        }
+        consider(handleIndex.contactIDByPhoneDigits[digits])
+        let tail = String(digits.suffix(10))
+        if tail.count >= 7 {
+            consider(handleIndex.contactIDByPhoneTail[tail])
+        }
+        guard let bestID else { return nil }
+        return handleIndex.contactsByID[bestID]
+    }
+
+    private func rebuildHandleIndex() {
+        var next = HandleIndex()
+        next.contactsByID.reserveCapacity(contacts.count)
+        next.contactOrder.reserveCapacity(contacts.count)
+        for (order, contact) in contacts.enumerated() {
+            next.contactsByID[contact.id] = contact
+            next.contactOrder[contact.id] = order
+            for email in contact.allEmails where next.contactIDByEmail[email] == nil {
+                next.contactIDByEmail[email] = contact.id
+            }
+            let numbers = contact.phones.map(\.number) + [contact.phone]
+            for number in numbers {
+                let digits = Self.phoneDigits(number)
+                guard digits.count >= 7 else { continue }
+                if next.contactIDByPhoneDigits[digits] == nil {
+                    next.contactIDByPhoneDigits[digits] = contact.id
+                }
+                let tail = String(digits.suffix(10))
+                if tail.count >= 7, next.contactIDByPhoneTail[tail] == nil {
+                    next.contactIDByPhoneTail[tail] = contact.id
+                }
+            }
+        }
+        handleIndex = next
+    }
+
+    private struct HandleIndex {
+        var contactsByID: [UUID: SavedContact] = [:]
+        var contactOrder: [UUID: Int] = [:]
+        var contactIDByEmail: [String: UUID] = [:]
+        var contactIDByPhoneDigits: [String: UUID] = [:]
+        var contactIDByPhoneTail: [String: UUID] = [:]
     }
 
     func image(forEmail raw: String) -> NSImage? {

@@ -44,6 +44,8 @@ struct AddressBookView: View {
     @State private var photoEditSession: ContactPhotoEditSession?
     @State private var messageDialog: ContactMessageDialog?
     @State private var messagesChatBeforeDialog: Int64?
+    /// Most recent matching Messages conversation for each contact, rebuilt once per list update.
+    @State private var messageChatByContactID: [UUID: MessageChat] = [:]
 
     @AppStorage(ColumnLayoutStorage.addressListsWidthKey) private var listsColumnWidthStorage = ColumnLayoutStorage.addressListsDefault
     @AppStorage(ColumnLayoutStorage.addressRosterWidthKey) private var rosterColumnWidthStorage = ColumnLayoutStorage.addressRosterDefault
@@ -187,11 +189,18 @@ struct AddressBookView: View {
             revealRequestedContact()
             ensureSelection()
             messagesStore.refresh()
+            refreshMessageChatIndex()
         }
         .onChange(of: savedAddresses.contactToReveal) { _, _ in
             DispatchQueue.main.async {
                 revealRequestedContact()
             }
+        }
+        .onChange(of: savedAddresses.contacts) { _, _ in
+            refreshMessageChatIndex()
+        }
+        .onChange(of: messagesStore.chats) { _, _ in
+            refreshMessageChatIndex()
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             if visible { messagesStore.refresh() }
@@ -477,7 +486,7 @@ struct AddressBookView: View {
                 }
             }
             Spacer(minLength: 0)
-            if let chat = messagesChat(for: contact) {
+            if let chat = messageChatByContactID[contact.id] {
                 Button("Message") {
                     openMessageDialog(for: contact, chat: chat)
                 }
@@ -509,10 +518,18 @@ struct AddressBookView: View {
         }
     }
 
-    /// Most recent Messages conversation whose handle matches this contact.
-    private func messagesChat(for contact: SavedContact) -> MessageChat? {
-        messagesStore.chats.first { chat in
-            savedAddresses.contact(forHandle: chat.handle)?.id == contact.id
+    /// Most recent Messages conversation for each contact. Built once per list update.
+    private func refreshMessageChatIndex() {
+        var next: [UUID: MessageChat] = [:]
+        next.reserveCapacity(min(savedAddresses.contacts.count, messagesStore.chats.count))
+        for chat in messagesStore.chats {
+            guard let contactID = savedAddresses.contact(forHandle: chat.handle)?.id else { continue }
+            if next[contactID] == nil {
+                next[contactID] = chat
+            }
+        }
+        if messageChatByContactID != next {
+            messageChatByContactID = next
         }
     }
 
