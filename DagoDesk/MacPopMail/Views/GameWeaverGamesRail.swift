@@ -10,6 +10,7 @@ struct GameWeaverGamesRail: View {
     private let collapsedWidth: CGFloat = 48
     private let expandedWidth: CGFloat = 196
     private let games = GameWeaverGame.atariCatalog
+    private let groveBlocks = GameWeaverGame.groveBlocks
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @AppStorage(RightRailPageStates.storageKey) private var pageStatesRaw = "{}"
@@ -134,6 +135,14 @@ struct GameWeaverGamesRail: View {
                 ForEach(games) { game in
                     gameRow(game)
                 }
+                Text("Grove Blocks")
+                    .font(embedded
+                        ? appearance.rightSidebarFont(delta: -1, weight: .semibold)
+                        : .system(size: 10, weight: .semibold, design: isTron ? .monospaced : .default))
+                    .foregroundStyle(isTron ? ForecastPalette.muted : .secondary)
+                    .padding(.horizontal, 2)
+                    .padding(.top, 4)
+                gameRow(groveBlocks)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 12)
@@ -146,7 +155,9 @@ struct GameWeaverGamesRail: View {
 
         Button {
             selectedID = game.id
-            if let url = game.siteURL {
+            if game.opensJavaGrove {
+                GroveBlocksLaunch.openFromGamesRail()
+            } else if let url = game.siteURL {
                 DagoDeskLinkOpening.open(url)
             }
         } label: {
