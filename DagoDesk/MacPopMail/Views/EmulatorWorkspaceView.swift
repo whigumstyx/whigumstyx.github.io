@@ -5,10 +5,27 @@ struct EmulatorWorkspaceView: View {
     var isWorkspaceVisible: Bool = true
 
     @EnvironmentObject private var appearance: AppearanceSettings
-    @AppStorage("dagomail.emulator.selectedSystem") private var selectedRaw = EmulatorSystem.atari.rawValue
+    /// Selected emulator tab. Kept out of `@AppStorage` so a click does not update every defaults observer first.
+    @State private var selectedRaw = UserDefaults.standard.string(forKey: "dagomail.emulator.selectedSystem") ?? EmulatorSystem.atari.rawValue
+    @State private var systemPersistScheduled = false
 
     private var selected: EmulatorSystem {
         EmulatorSystem(rawValue: selectedRaw) ?? .atari
+    }
+
+    private func selectSystem(_ system: EmulatorSystem) {
+        guard selectedRaw != system.rawValue else { return }
+        selectedRaw = system.rawValue
+        guard !systemPersistScheduled else { return }
+        systemPersistScheduled = true
+        DispatchQueue.main.async {
+            DispatchQueue.main.async {
+                self.systemPersistScheduled = false
+                let defaults = UserDefaults.standard
+                guard defaults.string(forKey: "dagomail.emulator.selectedSystem") != self.selectedRaw else { return }
+                defaults.set(self.selectedRaw, forKey: "dagomail.emulator.selectedSystem")
+            }
+        }
     }
 
     var body: some View {
@@ -26,6 +43,15 @@ struct EmulatorWorkspaceView: View {
             }
         }
         .background(appearance.windowBackground)
+        .onDisappear {
+            persistSystem()
+        }
+    }
+
+    private func persistSystem() {
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: "dagomail.emulator.selectedSystem") != selectedRaw else { return }
+        defaults.set(selectedRaw, forKey: "dagomail.emulator.selectedSystem")
     }
 
     private var emulatorTabBar: some View {
@@ -60,7 +86,7 @@ struct EmulatorWorkspaceView: View {
 
         let tabFontSize = appearance.browserTabFontSize + 2
         return Button {
-            selectedRaw = system.rawValue
+            selectSystem(system)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: system.systemImage)
@@ -94,7 +120,7 @@ struct EmulatorWorkspaceView: View {
         }
         .overlay {
             ImmediateTabClick(stackOrder: system == .atari ? 2 : 1) {
-                selectedRaw = system.rawValue
+                selectSystem(system)
             }
         }
         .help(system.title)

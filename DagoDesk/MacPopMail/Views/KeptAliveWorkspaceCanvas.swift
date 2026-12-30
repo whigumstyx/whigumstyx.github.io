@@ -246,16 +246,23 @@ final class KeptAliveCanvasView: NSView {
         deferredApplyScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if let host = self.hosts[self.visibleID] {
-                host.holdsLayout = false
-                host.needsLayout = true
-            }
-            self.layoutSubtreeIfNeeded()
+            // Paint the prepared page before laying it out. A main-queue layout
+            // still runs before the window paints, and that layout kept the
+            // previous page on screen.
             self.window?.displayIfNeeded()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.deferredApplyScheduled = false
-                self.applyDeferredSwitch()
+                if let host = self.hosts[self.visibleID] {
+                    host.holdsLayout = false
+                    host.needsLayout = true
+                }
+                self.layoutSubtreeIfNeeded()
+                self.window?.displayIfNeeded()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.deferredApplyScheduled = false
+                    self.applyDeferredSwitch()
+                }
             }
         }
     }
