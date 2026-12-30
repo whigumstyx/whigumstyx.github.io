@@ -44,7 +44,7 @@ final class World {
     static double hash(int x, int z) {
         int n = x * 374761393 + z * 668265263;
         n = (n ^ (n >>> 13)) * 1274126177;
-        return Integer.toUnsignedLong(n ^ (n >>> 16)) / 4294967296.0;
+        return Catalog.unsignedUnit(n ^ (n >>> 16));
     }
 
     static int terrainHeight(int x, int z) {

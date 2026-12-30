@@ -1,22 +1,21 @@
 package grove.blocks;
 
-import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
 
 final class Textures {
     static final int TILE = 16;
     final int[][] tiles = new int[40][TILE * TILE];
-    final Map<Integer, BufferedImage> icons = new HashMap<>();
-    BufferedImage dago;
-    BufferedImage stone;
-    BufferedImage flame;
-    BufferedImage arrowGray;
-    BufferedImage arrowLit;
-    BufferedImage ghostHelm;
-    BufferedImage ghostChest;
-    BufferedImage ghostLegs;
-    BufferedImage ghostBoots;
+    final Map<Integer, Sprite> icons = new HashMap<>();
+    Sprite dago;
+    Sprite stone;
+    Sprite flame;
+    Sprite arrowGray;
+    Sprite arrowLit;
+    Sprite ghostHelm;
+    Sprite ghostChest;
+    Sprite ghostLegs;
+    Sprite ghostBoots;
 
     Textures() {
         for (int tile = 0; tile < 40; tile++) {
@@ -44,12 +43,12 @@ final class Textures {
         return tiles[tile][x + y * TILE];
     }
 
-    BufferedImage icon(int id) {
+    Sprite icon(int id) {
         return icons.computeIfAbsent(id, this::drawIcon);
     }
 
-    private BufferedImage drawIcon(int id) {
-        BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+    private Sprite drawIcon(int id) {
+        Sprite img = new Sprite(16, 16);
         if (Catalog.isBlock(id) && id != Catalog.TORCH) {
             drawBlockIcon(img, id);
         } else if (id == Catalog.TORCH) {
@@ -72,7 +71,7 @@ final class Textures {
         return img;
     }
 
-    private void drawBlockIcon(BufferedImage img, int id) {
+    private void drawBlockIcon(Sprite img, int id) {
         int topTile = Catalog.tileFor(id, 1);
         int sideTile = Catalog.tileFor(id, 0);
         double[] A = {8, 0.6};
@@ -142,7 +141,7 @@ final class Textures {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
-    private static void sprite(BufferedImage img, String[] rows, Map<Character, Integer> map) {
+    private static void sprite(Sprite img, String[] rows, Map<Character, Integer> map) {
         boolean[][] filled = new boolean[16][16];
         for (int y = 0; y < rows.length; y++) {
             String row = rows[y];
@@ -184,8 +183,8 @@ final class Textures {
         return PICK_ART;
     }
 
-    private static BufferedImage makeStone() {
-        BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB);
+    private static Sprite makeStone() {
+        Sprite img = new Sprite(16, 16);
         for (int y = 0; y < 16; y++) {
             for (int x = 0; x < 16; x++) {
                 double n = Catalog.noise(x, y, 11);
@@ -196,8 +195,8 @@ final class Textures {
         return img;
     }
 
-    private static BufferedImage makeDago() {
-        BufferedImage img = new BufferedImage(32, 64, BufferedImage.TYPE_INT_ARGB);
+    private static Sprite makeDago() {
+        Sprite img = new Sprite(32, 64);
         box(img, 8, 2, 16, 6, 0xFF2A2118);
         box(img, 8, 8, 16, 12, 0xFFE0B088);
         box(img, 8, 8, 2, 8, 0xFF2A2118);
@@ -218,16 +217,16 @@ final class Textures {
         return img;
     }
 
-    private static void box(BufferedImage img, int x, int y, int w, int h, int color) {
+    private static void box(Sprite img, int x, int y, int w, int h, int color) {
         for (int yy = y; yy < y + h; yy++) {
             for (int xx = x; xx < x + w; xx++) {
-                if (xx >= 0 && yy >= 0 && xx < img.getWidth() && yy < img.getHeight()) img.setRGB(xx, yy, color);
+                if (xx >= 0 && yy >= 0 && xx < img.width && yy < img.height) img.setRGB(xx, yy, color);
             }
         }
     }
 
-    private static BufferedImage makeArrow(boolean lit) {
-        BufferedImage img = new BufferedImage(22, 16, BufferedImage.TYPE_INT_ARGB);
+    private static Sprite makeArrow(boolean lit) {
+        Sprite img = new Sprite(22, 16);
         int color = lit ? 0xFFFFFFFF : 0xFF555555;
         box(img, 0, 6, 14, 4, color);
         for (int y = 2; y <= 14; y++) {
@@ -241,7 +240,7 @@ final class Textures {
         return img;
     }
 
-    private static BufferedImage makeFlame() {
+    private static Sprite makeFlame() {
         String[] rows = {
             "......YY......",
             ".....YYYY.....",
@@ -258,7 +257,7 @@ final class Textures {
             ".....##..#....",
             "......##......",
         };
-        BufferedImage img = new BufferedImage(14, 14, BufferedImage.TYPE_INT_ARGB);
+        Sprite img = new Sprite(14, 14);
         for (int y = 0; y < rows.length; y++) {
             for (int x = 0; x < rows[y].length(); x++) {
                 char c = rows[y].charAt(x);
@@ -269,7 +268,7 @@ final class Textures {
         return img;
     }
 
-    private static BufferedImage ghost(String kind) {
+    private static Sprite ghost(String kind) {
         String[] art;
         switch (kind) {
             case "helm":
@@ -285,7 +284,7 @@ final class Textures {
                 art = new String[] {"##......##", "##......##", "###....###", "###....###"};
                 break;
         }
-        BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+        Sprite img = new Sprite(16, 16);
         int y0 = (16 - art.length) / 2;
         for (int y = 0; y < art.length; y++) {
             int x0 = (16 - art[y].length()) / 2;

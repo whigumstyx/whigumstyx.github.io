@@ -1,7 +1,5 @@
 package grove.blocks;
 
-import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferInt;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,8 +13,6 @@ final class Renderer {
     float[] depth;
     int width;
     int height;
-    BufferedImage image;
-
     Renderer(Textures textures) {
         this.textures = textures;
     }
@@ -24,11 +20,10 @@ final class Renderer {
     void resize(int w, int h) {
         if (w < 2) w = 2;
         if (h < 2) h = 2;
-        if (image != null && width == w && height == h) return;
+        if (pixels != null && width == w && height == h) return;
         width = w;
         height = h;
-        image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        pixels = new int[w * h];
         depth = new float[w * h];
     }
 

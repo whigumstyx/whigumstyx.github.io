@@ -415,7 +415,12 @@ final class Catalog {
     static double noise(int x, int y, int seed) {
         int n = x * 374761393 + y * 668265263 + seed * 144067;
         n = (n ^ (n >>> 13)) * 1274126177;
-        return Integer.toUnsignedLong(n ^ (n >>> 16)) / 4294967296.0;
+        return unsignedUnit(n ^ (n >>> 16));
+    }
+
+    static double unsignedUnit(int n) {
+        double value = n < 0 ? n + 4294967296.0 : n;
+        return value / 4294967296.0;
     }
 
     static int clampByte(double v) {
