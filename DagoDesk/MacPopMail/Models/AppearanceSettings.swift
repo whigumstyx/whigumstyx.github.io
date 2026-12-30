@@ -7,6 +7,8 @@ enum SidebarBarColumn: String, CaseIterable {
     case rightRail
     case savedWebsites
     case files
+    case audioDownloads
+    case videoDownloads
 }
 
 struct SidebarBarFont: Codable, Equatable {
@@ -867,7 +869,7 @@ final class AppearanceSettings: ObservableObject {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let builtins = [
-            "Email", "Address Book", "Calendar", "Browser", "Video", "Audio",
+            "Email", "Address Book", "Calendar", "Browser", "Video", "Audio", "Download",
             "Calculator", "Map", "Altirra", "PDF", "Documents", "Stocks", "Photo"
         ]
         for name in builtins where !tokens.contains(name) {

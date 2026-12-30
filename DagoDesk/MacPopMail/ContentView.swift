@@ -10,6 +10,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case browser = "Browser"
     case video = "Video"
     case audio = "Audio"
+    case download = "Download"
     case calculator = "Calculator"
     case map = "Map"
     case altirra = "Altirra"
@@ -28,6 +29,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .browser: return "globe"
         case .video: return "film"
         case .audio: return "waveform"
+        case .download: return "arrow.down.circle.fill"
         case .calculator: return "plus.forwardslash.minus"
         case .map: return "map.fill"
         case .altirra: return "desktopcomputer"
@@ -46,6 +48,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .browser: return "Search"
         case .video: return "Video"
         case .audio: return "Audio"
+        case .download: return "Paste a media link"
         case .calculator: return "Calculator"
         case .map: return "Search address"
         case .altirra: return "Altirra"
@@ -649,6 +652,7 @@ struct ContentView: View {
             browserWorkspace
             videoWorkspace
             audioWorkspace
+            downloadWorkspace
             calculatorWorkspace
             mapWorkspace
             altirraWorkspace
@@ -694,7 +698,9 @@ struct ContentView: View {
     private var videoWorkspace: some View {
         workspaceLayer(.video) {
             WorkspaceFilesLayout(kind: .video, isVisible: isShowingBuiltin(.video)) {
-                VideoEditorView()
+                MediaDownloadSidebarLayout(kind: .video, isVisible: isShowingBuiltin(.video)) {
+                    VideoEditorView()
+                }
             }
         }
     }
@@ -702,8 +708,16 @@ struct ContentView: View {
     private var audioWorkspace: some View {
         workspaceLayer(.audio) {
             WorkspaceFilesLayout(kind: .audio, isVisible: isShowingBuiltin(.audio)) {
-                AudioEditorView()
+                MediaDownloadSidebarLayout(kind: .audio, isVisible: isShowingBuiltin(.audio)) {
+                    AudioEditorView()
+                }
             }
+        }
+    }
+
+    private var downloadWorkspace: some View {
+        workspaceLayer(.download) {
+            MediaDownloadView()
         }
     }
 
