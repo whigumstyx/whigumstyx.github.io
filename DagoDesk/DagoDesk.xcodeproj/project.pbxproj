@@ -114,6 +114,7 @@
 		A11D0D10AD00000000000013 /* MediaDownloadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000003 /* MediaDownloadSession.swift */; };
 		A11D0D10AD00000000000014 /* MediaDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000004 /* MediaDownloadView.swift */; };
 		A11D0D10AD00000000000015 /* MediaDownloadSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */; };
+		A11D0D10AD00000000000016 /* BrowserPageMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D0D10AD00000000000006 /* BrowserPageMediaView.swift */; };
 		2C2A683A04E04111AF31E6DF /* WordProcessorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */; };
 		D0C452D0B1D0000000000000 /* WordDocumentModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C452D0F1E0000000000000 /* WordDocumentModel.swift */; };
 		D0C452D0B1D0000000000001 /* WordDrawingRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C452D0F1E0000000000001 /* WordDrawingRenderer.swift */; };
@@ -266,6 +267,7 @@
 		A11D0D10AD00000000000003 /* MediaDownloadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadSession.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000004 /* MediaDownloadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadView.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadSidebar.swift; sourceTree = "<group>"; };
+		A11D0D10AD00000000000006 /* BrowserPageMediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserPageMediaView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5F /* WordProcessorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordProcessorView.swift; sourceTree = "<group>"; };
 		D0C452D0F1E0000000000000 /* WordDocumentModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordDocumentModel.swift; sourceTree = "<group>"; };
 		D0C452D0F1E0000000000001 /* WordDrawingRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordDrawingRenderer.swift; sourceTree = "<group>"; };
@@ -525,6 +527,7 @@
 				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
 				A11D0D10AD00000000000004 /* MediaDownloadView.swift */,
 				A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */,
+				A11D0D10AD00000000000006 /* BrowserPageMediaView.swift */,
 				A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */,
 				A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */,
 				A2B3C4D5E6F74899AABBCC23 /* BrowserFavoritesManagerView.swift */,
@@ -736,6 +739,7 @@
 				A11D0D10AD00000000000013 /* MediaDownloadSession.swift in Sources */,
 				A11D0D10AD00000000000014 /* MediaDownloadView.swift in Sources */,
 				A11D0D10AD00000000000015 /* MediaDownloadSidebar.swift in Sources */,
+				A11D0D10AD00000000000016 /* BrowserPageMediaView.swift in Sources */,
 				2C2A683A04E04111AF31E6DF /* WordProcessorView.swift in Sources */,
 				D0C452D0B1D0000000000000 /* WordDocumentModel.swift in Sources */,
 				D0C452D0B1D0000000000001 /* WordDrawingRenderer.swift in Sources */,

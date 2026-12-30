@@ -29,6 +29,7 @@ struct BrowserView: View {
     @State private var browserButtonsCustomizing = false
     @ObservedObject private var buttonBars = ButtonBarLayout.shared
     @ObservedObject private var downloads = BrowserDownloadStore.shared
+    @ObservedObject private var pageMedia = BrowserPageMediaStore.shared
     @State private var renamingTabGroupID: UUID?
     @State private var tabGroupNameDraft = ""
     @State private var confirmClearCache = false
@@ -172,9 +173,13 @@ struct BrowserView: View {
                 }
             )
             BrowserReloadShortcuts.update(active: isWorkspaceVisible)
+            pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             BrowserReloadShortcuts.update(active: visible)
+            if visible {
+                pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
+            }
         }
         .task {
             await session.preloadRemainingTabs()
@@ -197,6 +202,7 @@ struct BrowserView: View {
             DispatchQueue.main.async {
                 guard session.selectedTabID == tabID else { return }
                 activeBridge.refreshNavigationState()
+                pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
                 if pendingAddressBarSelectAll || isActiveTabBlank {
                     focusAddressBarSelectingAll()
                 }
@@ -205,6 +211,7 @@ struct BrowserView: View {
         .onChange(of: activeBridge.pageURL) { _, url in
             guard let url else { return }
             if Self.isBlankURL(url.absoluteString) {
+                pageMedia.clear()
                 setAddressText("")
                 session.updateActiveTab(url: BrowserSessionController.blankURL, title: activeBridge.pageTitle)
                 if pendingAddressBarSelectAll {
@@ -215,6 +222,7 @@ struct BrowserView: View {
             setAddressText(url.absoluteString)
             session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
             visitHistory.record(urlString: url.absoluteString, title: activeBridge.pageTitle)
+            pageMedia.scan(webView: activeBridge.webView, pageURL: url)
             // Homepage (and other loads) often steal first responder — re-select if requested.
             if pendingAddressBarSelectAll {
                 focusAddressBarSelectingAll()
@@ -1846,6 +1854,10 @@ struct BrowserView: View {
             ForEach(buttonBars.visibleIDs(bar: "browser.nav", entries: Self.browserNavEntries).filter { Self.browserTrailingIDs.contains($0) }, id: \.self) { id in
                 browserNavButton(id, bridge: bridge)
                     .buttonBarDragReorder(bar: "browser.nav", id: id, entries: Self.browserNavEntries)
+            }
+
+            if !pageMedia.files.isEmpty {
+                BrowserPageMediaButton()
             }
 
             if !downloads.items.isEmpty {
@@ -4559,6 +4571,7 @@ private struct BrowserWebView: NSViewRepresentable {
             if bridge.isLoading { bridge.isLoading = false }
             bridge.refreshNavigationState()
             bridge.refreshFavicon()
+            BrowserPageMediaStore.shared.scan(webView: webView, pageURL: webView.url)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
