@@ -69,6 +69,7 @@
 		2C2A683A04E04111AF31E6D2 /* RightSidebarChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC52 /* RightSidebarChrome.swift */; };
 		E7A1C0DE5B2F4A8C9D3E6F02 /* AmbientEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A1C0DE5B2F4A8C9D3E6F01 /* AmbientEffects.swift */; };
 		E7A1C0DE5B2F4A8C9D3E6F04 /* WebViewHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A1C0DE5B2F4A8C9D3E6F03 /* WebViewHost.swift */; };
+		C8A1B2C3D4E546778899AA02 /* KeptAliveWorkspaceCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A1B2C3D4E546778899AA01 /* KeptAliveWorkspaceCanvas.swift */; };
 		B7E10AD15B2F4A8C9D3E6F11 /* BrowserReloadShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E10AD15B2F4A8C9D3E6F10 /* BrowserReloadShortcuts.swift */; };
 		2C2A683A04E04111AF31E6D3 /* MessagesEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC53 /* MessagesEditorView.swift */; };
 		7DB7A0000000000000000022 /* MessagesReplyTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7A0000000000000000021 /* MessagesReplyTextView.swift */; };
@@ -234,6 +235,7 @@
 		A2B3C4D5E6F74899AABBCC52 /* RightSidebarChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightSidebarChrome.swift; sourceTree = "<group>"; };
 		E7A1C0DE5B2F4A8C9D3E6F01 /* AmbientEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmbientEffects.swift; sourceTree = "<group>"; };
 		E7A1C0DE5B2F4A8C9D3E6F03 /* WebViewHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewHost.swift; sourceTree = "<group>"; };
+		C8A1B2C3D4E546778899AA01 /* KeptAliveWorkspaceCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeptAliveWorkspaceCanvas.swift; sourceTree = "<group>"; };
 		B7E10AD15B2F4A8C9D3E6F10 /* BrowserReloadShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserReloadShortcuts.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC53 /* MessagesEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesEditorView.swift; sourceTree = "<group>"; };
 		7DB7A0000000000000000021 /* MessagesReplyTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesReplyTextView.swift; sourceTree = "<group>"; };
@@ -472,6 +474,7 @@
 				A2B3C4D5E6F74899AABBCC52 /* RightSidebarChrome.swift */,
 				E7A1C0DE5B2F4A8C9D3E6F01 /* AmbientEffects.swift */,
 				E7A1C0DE5B2F4A8C9D3E6F03 /* WebViewHost.swift */,
+				C8A1B2C3D4E546778899AA01 /* KeptAliveWorkspaceCanvas.swift */,
 				B7E10AD15B2F4A8C9D3E6F10 /* BrowserReloadShortcuts.swift */,
 				A2B3C4D5E6F74899AABBCC51 /* MessagesRailView.swift */,
 				A2B3C4D5E6F74899AABBCC53 /* MessagesEditorView.swift */,
@@ -712,6 +715,7 @@
 				2C2A683A04E04111AF31E6D2 /* RightSidebarChrome.swift in Sources */,
 				E7A1C0DE5B2F4A8C9D3E6F02 /* AmbientEffects.swift in Sources */,
 				E7A1C0DE5B2F4A8C9D3E6F04 /* WebViewHost.swift in Sources */,
+				C8A1B2C3D4E546778899AA02 /* KeptAliveWorkspaceCanvas.swift in Sources */,
 				B7E10AD15B2F4A8C9D3E6F11 /* BrowserReloadShortcuts.swift in Sources */,
 				2C2A683A04E04111AF31E692 /* CalendarEvent.swift in Sources */,
 				2C2A683A04E04111AF31E6C1 /* CalendarICSImporter.swift in Sources */,

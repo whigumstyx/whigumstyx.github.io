@@ -84,26 +84,6 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     }
 }
 
-/// Holds a visited workspace in place and skips updates while that workspace is hidden.
-private struct KeptAliveWorkspace<Content: View>: View, Equatable {
-    let visible: Bool
-    let content: Content
-
-    init(visible: Bool, @ViewBuilder content: () -> Content) {
-        self.visible = visible
-        self.content = content()
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        // Hidden workspaces stay as they were until the tab is selected again.
-        lhs.visible == rhs.visible && !lhs.visible
-    }
-
-    var body: some View {
-        content
-    }
-}
-
 /// Built-in workspace or a user-pinned website top tab.
 private struct ChromeTabColorEdit: Identifiable {
     var tab: ChromeTabItem
@@ -639,27 +619,67 @@ struct ContentView: View {
     }
 
     /// Built-in workspaces and pinned website tabs, kept alive after the first visit.
+    /// Hidden pages stay mounted in their own hosting views and are not laid out again until shown.
     private var workspaceCanvas: some View {
-        ZStack {
-            emailWorkspace
-            contactsWorkspace
-            calendarWorkspace
-            browserWorkspace
-            videoWorkspace
-            audioWorkspace
-            downloadWorkspace
-            calculatorWorkspace
-            mapWorkspace
-            altirraWorkspace
-            pdfWorkspace
-            documentsWorkspace
-            stocksWorkspace
-            photoWorkspace
-            websiteWorkspaceLayers
-        }
+        KeptAliveWorkspaceCanvas(
+            visibleID: shownWorkspaceRaw,
+            pages: keptAliveCanvasPages,
+            store: store,
+            mailService: mailService,
+            appearance: appearance
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .messagesCalendarDropShield(isEnabled: !isShowingBuiltin(.calendar) && !isShowingBuiltin(.documents))
         .zIndex(0)
+    }
+
+    private var keptAliveCanvasPages: [KeptAliveCanvasPage] {
+        var pages: [KeptAliveCanvasPage] = []
+        for tab in AppWorkspace.allCases where mountedWorkspaces.contains(tab) || isShowingBuiltin(tab) {
+            pages.append(
+                KeptAliveCanvasPage(id: tab.rawValue) {
+                    AnyView(self.builtinCanvasContent(tab))
+                }
+            )
+        }
+        for site in websiteWorkspaces.sites where mountedWebsiteIDs.contains(site.id) || isShowingWebsite(site.id) {
+            let siteID = site.id
+            pages.append(
+                KeptAliveCanvasPage(id: ChromeTabItem.website(siteID).storageToken) {
+                    AnyView(self.websiteCanvasContent(siteID))
+                }
+            )
+        }
+        return pages
+    }
+
+    @ViewBuilder
+    private func builtinCanvasContent(_ tab: AppWorkspace) -> some View {
+        switch tab {
+        case .email: emailWorkspace
+        case .contacts: contactsWorkspace
+        case .calendar: calendarWorkspace
+        case .browser: browserWorkspace
+        case .video: videoWorkspace
+        case .audio: audioWorkspace
+        case .download: downloadWorkspace
+        case .calculator: calculatorWorkspace
+        case .map: mapWorkspace
+        case .altirra: altirraWorkspace
+        case .pdf: pdfWorkspace
+        case .documents: documentsWorkspace
+        case .stocks: stocksWorkspace
+        case .photo: photoWorkspace
+        }
+    }
+
+    @ViewBuilder
+    private func websiteCanvasContent(_ id: UUID) -> some View {
+        if let site = websiteWorkspaces.sites.first(where: { $0.id == id }) {
+            websiteLayer(site.id) {
+                WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
+            }
+        }
     }
 
     private var emailWorkspace: some View {
@@ -765,16 +785,8 @@ struct ContentView: View {
         }
     }
 
-    private var websiteWorkspaceLayers: some View {
-        ForEach(websiteWorkspaces.sites) { site in
-            websiteLayer(site.id) {
-                WebsiteWorkspaceView(site: site, isWorkspaceVisible: isShowingWebsite(site.id))
-            }
-        }
-    }
-
-    /// Keep each visited workspace in the hierarchy (hidden) so pages don’t reload on tab switch.
-    /// A hidden workspace skips later updates until it is shown again.
+    /// Keep each visited workspace alive so pages don’t reload on tab switch.
+    /// The canvas shows one page and leaves the others hidden, with their state kept.
     @ViewBuilder
     private func workspaceLayer<Content: View>(
         _ tab: AppWorkspace,
@@ -782,17 +794,11 @@ struct ContentView: View {
     ) -> some View {
         let visible = isShowingBuiltin(tab)
         if mountedWorkspaces.contains(tab) || visible {
-            KeptAliveWorkspace(visible: visible) {
-                content()
-                    .ambientEffects(enabled: visible)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .opacity(visible ? 1 : 0)
-                    .allowsHitTesting(visible)
-                    .accessibilityHidden(!visible)
-            }
-            .equatable()
-            // Keep the shown workspace above the hidden ones, whose drop areas would otherwise take drags.
-            .zIndex(visible ? 1 : 0)
+            content()
+                .ambientEffects(enabled: visible)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(visible)
+                .accessibilityHidden(!visible)
         }
     }
 
@@ -803,17 +809,11 @@ struct ContentView: View {
     ) -> some View {
         let visible = isShowingWebsite(id)
         if mountedWebsiteIDs.contains(id) || visible {
-            KeptAliveWorkspace(visible: visible) {
-                content()
-                    .ambientEffects(enabled: visible)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .opacity(visible ? 1 : 0)
-                    .allowsHitTesting(visible)
-                    .accessibilityHidden(!visible)
-            }
-            .equatable()
-            // Keep the shown workspace above the hidden ones, whose drop areas would otherwise take drags.
-            .zIndex(visible ? 1 : 0)
+            content()
+                .ambientEffects(enabled: visible)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(visible)
+                .accessibilityHidden(!visible)
         }
     }
 
