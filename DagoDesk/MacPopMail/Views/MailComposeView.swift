@@ -733,24 +733,20 @@ struct MailComposeView: View {
     /// Drag one or more mailbox messages onto compose → attach each as `.eml`.
     @MainActor
     private func importDraggedMessages(_ ids: [UUID]) async {
-        let showBar = TransferStatusController.showsImport(fileCount: ids.count)
-        if showBar {
-            TransferStatus.beginExport(
-                title: "Exporting mail…",
-                detail: TransferStatusController.count(ids.count, "message"),
-                fraction: 0
-            )
-        }
+        guard !ids.isEmpty else { return }
+        TransferStatus.beginExport(
+            title: "Exporting mail…",
+            detail: TransferStatusController.count(ids.count, "message"),
+            fraction: 0
+        )
         var exported = 0
         for (index, id) in ids.enumerated() {
-            if showBar {
-                TransferStatus.step(
-                    title: "Exporting mail…",
-                    detail: "\(index + 1) of \(ids.count)",
-                    done: index,
-                    total: ids.count
-                )
-            }
+            TransferStatus.step(
+                title: "Exporting mail…",
+                detail: "\(index + 1) of \(ids.count)",
+                done: index,
+                total: ids.count
+            )
             if store.messages.first(where: { $0.id == id })?.needsAttachmentRefresh == true {
                 await mailService.ensureAttachments(for: id)
             }
@@ -758,12 +754,10 @@ struct MailComposeView: View {
                   let attachment = MailEMLExporter.attachment(from: message) else { continue }
             if appendAttachment(attachment) { exported += 1 }
         }
-        if showBar {
-            if exported > 0 {
-                TransferStatus.succeed("Exported \(TransferStatusController.count(exported, "message"))")
-            } else {
-                TransferStatus.fail("Couldn’t export mail", detail: "No messages were attached.")
-            }
+        if exported > 0 {
+            TransferStatus.succeed("Exported \(TransferStatusController.count(exported, "message"))")
+        } else {
+            TransferStatus.fail("Couldn’t export mail", detail: "No messages were attached.")
         }
     }
 

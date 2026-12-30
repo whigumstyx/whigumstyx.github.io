@@ -723,20 +723,12 @@ final class SavedWebsitesStore: ObservableObject {
     }
 
     fileprivate func showWebsiteSaveProgress(_ message: String) {
-        let pages = Self.pageCount(in: message)
+        // The crawl does not know the final page count, so the bar stays indeterminate.
         TransferStatusController.shared.show(
             title: "Saving website…",
             detail: message,
-            fraction: pages.map { TransferStatusController.fraction(done: $0, total: WebsiteMirror.pageLimit) } ?? nil
+            fraction: nil
         )
-    }
-
-    private static func pageCount(in message: String) -> Int? {
-        if let match = message.range(of: #"\d+ pages?"#, options: .regularExpression) {
-            return Int(message[match].filter(\.isNumber))
-        }
-        if message.contains("page 1") { return 1 }
-        return nil
     }
 
     private func pageDirectoryURL(for record: SavedWebsiteRecord, in root: URL) -> URL? {
