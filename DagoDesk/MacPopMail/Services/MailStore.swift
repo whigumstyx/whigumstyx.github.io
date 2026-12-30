@@ -429,6 +429,16 @@ final class MailStore: ObservableObject {
         try persistCustomFolders()
     }
 
+    /// Saves a local folder’s icon and color. Nil restores the default folder look for that choice.
+    func customizeFolder(_ id: UUID, iconName: String?, folderColor: String?) throws {
+        guard let index = customFolders.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedIcon = iconName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        customFolders[index].iconName = (trimmedIcon?.isEmpty == false) ? trimmedIcon : nil
+        let trimmedColor = folderColor?.trimmingCharacters(in: .whitespacesAndNewlines)
+        customFolders[index].folderColor = (trimmedColor?.isEmpty == false) ? trimmedColor : nil
+        try persistCustomFolders()
+    }
+
     /// Deletes a custom folder and its descendants. Messages move to Inbox.
     func deleteFolder(_ id: UUID) throws {
         var doomed = Set<UUID>()

@@ -158,19 +158,27 @@ struct CustomMailFolder: Identifiable, Codable, Hashable {
     var importSource: String?
     /// Order among folders that share the same parent. Missing on older saves.
     var sortIndex: Int?
+    /// SF Symbol shown on the folder. Missing keeps the plain folder drawing.
+    var iconName: String?
+    /// Folder drawing color as `#RRGGBB`. Missing keeps the current folder look.
+    var folderColor: String?
 
     init(
         id: UUID = UUID(),
         name: String,
         parentID: UUID? = nil,
         importSource: String? = nil,
-        sortIndex: Int? = nil
+        sortIndex: Int? = nil,
+        iconName: String? = nil,
+        folderColor: String? = nil
     ) {
         self.id = id
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.parentID = parentID
         self.importSource = importSource
         self.sortIndex = sortIndex
+        self.iconName = iconName
+        self.folderColor = folderColor
     }
 
     var asFolder: MailFolder { .custom(id) }

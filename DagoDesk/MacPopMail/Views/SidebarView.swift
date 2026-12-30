@@ -16,6 +16,7 @@ struct SidebarView: View {
     @State private var newFolderParentID: UUID?
     @State private var renameTarget: CustomMailFolder?
     @State private var renameText = ""
+    @State private var customizeFolderID: UUID?
     @State private var folderError: String?
     @State private var dropTargetedFolder: MailFolder?
     @State private var hoveredFolder: MailFolder?
@@ -90,6 +91,16 @@ struct SidebarView: View {
                 onCancel: { showNewFolderSheet = false },
                 onSave: createFolderFromSheet
             )
+        }
+        .sheet(isPresented: Binding(
+            get: { customizeFolderID != nil },
+            set: { if !$0 { customizeFolderID = nil } }
+        )) {
+            if let folderID = customizeFolderID {
+                MailFolderCustomizeView(folderID: folderID) {
+                    customizeFolderID = nil
+                }
+            }
         }
         .sheet(item: $renameTarget) { folder in
             folderNameSheet(
@@ -204,14 +215,14 @@ struct SidebarView: View {
                 Button {
                     toggleCustomFolderExpanded(row.folder.id)
                 } label: {
-                    mailFolderStateIcon(isOpen: row.isExpanded, showsDisclosure: true)
+                    mailFolderStateIcon(row.folder, isOpen: row.isExpanded, showsDisclosure: true)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(row.isExpanded ? "Collapse" : "Expand")
             } else {
                 // Leaf folders keep the folder artwork and the arrow's space, with the arrow hidden.
-                mailFolderStateIcon(isOpen: false, showsDisclosure: false)
+                mailFolderStateIcon(row.folder, isOpen: false, showsDisclosure: false)
             }
 
             HStack(spacing: 0) {
@@ -267,18 +278,16 @@ struct SidebarView: View {
         }
     }
 
-    /// Blue open/closed folder images for custom mail folders.
+    /// Open/closed folder images for custom mail folders.
     /// The disclosure arrow is part of the artwork; hide it when the folder has no subfolders.
-    private func mailFolderStateIcon(isOpen: Bool, showsDisclosure: Bool) -> some View {
-        Image(isOpen ? "MailFolderOpen" : "MailFolderClosed")
-            .resizable()
-            .interpolation(.high)
-            .aspectRatio(contentMode: .fit)
-            .frame(height: 16)
-            .mask(alignment: .leading) {
-                MailFolderArrowMask(showsDisclosure: showsDisclosure)
-            }
-            .frame(minWidth: 36, alignment: .leading)
+    /// A saved color tints the drawing, and a saved icon sits on the folder.
+    private func mailFolderStateIcon(_ folder: CustomMailFolder, isOpen: Bool, showsDisclosure: Bool) -> some View {
+        MailFolderGlyph(
+            isOpen: isOpen,
+            showsDisclosure: showsDisclosure,
+            iconName: folder.iconName,
+            colorHex: folder.folderColor
+        )
     }
 
     /// Account name sits above that account’s Inbox, Sent, Drafts, Spam, and Trash.
@@ -509,6 +518,9 @@ struct SidebarView: View {
             renameText = folder.name
             renameTarget = folder
         }
+        Button("Customize Folder…") {
+            customizeFolderID = folder.id
+        }
         Divider()
         MailboxContentsMenuItem(folder: folder.asFolder, store: store, request: $contentsRequest)
         Button("Delete Folder", role: .destructive) {
@@ -671,24 +683,4 @@ private struct CustomFolderRow: Identifiable, Hashable {
     let depth: Int
     let hasChildren: Bool
     let isExpanded: Bool
-}
-
-/// Covers the leading disclosure arrow in the mail-folder artwork and leaves the folder glyph.
-private struct MailFolderArrowMask: View {
-    let showsDisclosure: Bool
-
-    var body: some View {
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                Rectangle()
-                    .fill(showsDisclosure ? Color.black : Color.clear)
-                    .frame(width: geo.size.width * Self.arrowFraction)
-                Rectangle()
-                    .fill(Color.black)
-            }
-        }
-    }
-
-    /// Closed and open artwork both keep the arrow in the leading quarter of the image.
-    private static let arrowFraction: CGFloat = 0.28
 }

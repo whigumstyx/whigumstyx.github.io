@@ -1,0 +1,485 @@
+import AppKit
+import SwiftUI
+
+/// Draws a local mail folder with its saved color and optional icon.
+struct MailFolderGlyph: View {
+    let isOpen: Bool
+    let showsDisclosure: Bool
+    var iconName: String? = nil
+    var colorHex: String? = nil
+    var height: CGFloat = 16
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            folderImage
+            if let iconName, !iconName.isEmpty {
+                Image(systemName: iconName)
+                    .font(.system(size: max(7, height * 0.42), weight: .semibold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.45), radius: 0.6, y: 0.4)
+                    .padding(.trailing, showsDisclosure ? 0 : 1)
+                    .padding(.bottom, 0.5)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minWidth: height * 2.25, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var folderImage: some View {
+        if let nsImage = MailFolderArtwork.image(isOpen: isOpen, colorHex: colorHex) {
+            Image(nsImage: nsImage)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(height: height)
+                .mask(alignment: .leading) {
+                    MailFolderArrowMask(showsDisclosure: showsDisclosure)
+                }
+        } else {
+            Image(systemName: isOpen ? "folder.fill" : "folder")
+                .font(.system(size: height * 0.85))
+                .foregroundStyle(MailFolderColor.color(from: colorHex) ?? Color(red: 0, green: 0.47, blue: 1))
+        }
+    }
+}
+
+/// Covers the leading disclosure arrow in the mail-folder artwork and leaves the folder glyph.
+struct MailFolderArrowMask: View {
+    let showsDisclosure: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                Rectangle()
+                    .fill(showsDisclosure ? Color.black : Color.clear)
+                    .frame(width: geo.size.width * Self.arrowFraction)
+                Rectangle()
+                    .fill(Color.black)
+            }
+        }
+    }
+
+    /// Closed and open artwork both keep the arrow in the leading quarter of the image.
+    private static let arrowFraction: CGFloat = 0.28
+}
+
+enum MailFolderColor {
+    static let presets: [(name: String, hex: String)] = [
+        ("Red", "#E24B4A"),
+        ("Orange", "#F08A24"),
+        ("Yellow", "#E0B400"),
+        ("Green", "#34A853"),
+        ("Teal", "#1AA6A6"),
+        ("Blue", "#0079FF"),
+        ("Purple", "#8E5AD7"),
+        ("Pink", "#E35D9A"),
+        ("Gray", "#8E8E93")
+    ]
+
+    static func color(from hex: String?) -> Color? {
+        guard let hex, let nsColor = nsColor(from: hex) else { return nil }
+        return Color(nsColor: nsColor)
+    }
+
+    static func nsColor(from hex: String) -> NSColor? {
+        var raw = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.hasPrefix("#") { raw.removeFirst() }
+        guard raw.count == 6, let value = UInt32(raw, radix: 16) else { return nil }
+        let red = CGFloat((value >> 16) & 0xFF) / 255
+        let green = CGFloat((value >> 8) & 0xFF) / 255
+        let blue = CGFloat(value & 0xFF) / 255
+        return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+    }
+
+    static func hex(from color: Color) -> String? {
+        let nsColor = NSColor(color)
+        guard let converted = nsColor.usingColorSpace(.sRGB) else { return nil }
+        let red = Int((converted.redComponent * 255).rounded())
+        let green = Int((converted.greenComponent * 255).rounded())
+        let blue = Int((converted.blueComponent * 255).rounded())
+        return String(format: "#%02X%02X%02X", red, green, blue)
+    }
+}
+
+enum MailFolderArtwork {
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(isOpen: Bool, colorHex: String?) -> NSImage? {
+        let asset = isOpen ? "MailFolderOpen" : "MailFolderClosed"
+        guard let base = NSImage(named: asset) else { return nil }
+        guard let colorHex, let color = MailFolderColor.nsColor(from: colorHex) else { return base }
+        let key = "\(asset)|\(colorHex.uppercased())"
+        if let cached = cache[key] { return cached }
+        let tinted = recolor(base, to: color) ?? base
+        cache[key] = tinted
+        return tinted
+    }
+
+    /// Keeps the folder shading and outline, and paints them in the chosen color.
+    private static func recolor(_ image: NSImage, to color: NSColor) -> NSImage? {
+        guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let width = source.width
+        let height = source.height
+        let bytesPerPixel = 4
+        let bytesPerRow = width * bytesPerPixel
+        var pixels = [UInt8](repeating: 0, count: height * bytesPerRow)
+        guard let context = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        guard let target = color.usingColorSpace(.sRGB) else { return nil }
+        var targetHue: CGFloat = 0
+        var targetSaturation: CGFloat = 0
+        var targetBrightness: CGFloat = 0
+        var targetAlpha: CGFloat = 0
+        target.getHue(&targetHue, saturation: &targetSaturation, brightness: &targetBrightness, alpha: &targetAlpha)
+
+        for index in stride(from: 0, to: pixels.count, by: bytesPerPixel) {
+            let alpha = pixels[index + 3]
+            guard alpha > 0 else { continue }
+            let scale = CGFloat(alpha) / 255
+            let red = min(1, CGFloat(pixels[index]) / 255 / scale)
+            let green = min(1, CGFloat(pixels[index + 1]) / 255 / scale)
+            let blue = min(1, CGFloat(pixels[index + 2]) / 255 / scale)
+            let brightness = max(red, green, blue)
+            let recolored = NSColor(
+                hue: targetHue,
+                saturation: targetSaturation,
+                brightness: brightness,
+                alpha: scale
+            )
+            var outRed: CGFloat = 0
+            var outGreen: CGFloat = 0
+            var outBlue: CGFloat = 0
+            var outAlpha: CGFloat = 0
+            recolored.getRed(&outRed, green: &outGreen, blue: &outBlue, alpha: &outAlpha)
+            pixels[index] = UInt8((outRed * outAlpha * 255).rounded())
+            pixels[index + 1] = UInt8((outGreen * outAlpha * 255).rounded())
+            pixels[index + 2] = UInt8((outBlue * outAlpha * 255).rounded())
+            pixels[index + 3] = alpha
+        }
+
+        guard let output = context.makeImage() else { return nil }
+        let tinted = NSImage(cgImage: output, size: image.size)
+        tinted.isTemplate = false
+        return tinted
+    }
+}
+
+struct MailFolderIconChoice: Identifiable, Hashable {
+    var id: String { symbol }
+    let symbol: String
+    let name: String
+}
+
+struct MailFolderIconGroup: Identifiable {
+    var id: String { title }
+    let title: String
+    let icons: [MailFolderIconChoice]
+}
+
+enum MailFolderIconCatalog {
+    static let groups: [MailFolderIconGroup] = [
+        MailFolderIconGroup(title: "People", icons: [
+            MailFolderIconChoice(symbol: "person", name: "Person"),
+            MailFolderIconChoice(symbol: "person.2", name: "People"),
+            MailFolderIconChoice(symbol: "person.3", name: "Group"),
+            MailFolderIconChoice(symbol: "figure.stand", name: "Figure"),
+            MailFolderIconChoice(symbol: "heart", name: "Heart"),
+            MailFolderIconChoice(symbol: "hand.raised", name: "Hand"),
+            MailFolderIconChoice(symbol: "face.smiling", name: "Smile"),
+            MailFolderIconChoice(symbol: "brain.head.profile", name: "Mind")
+        ]),
+        MailFolderIconGroup(title: "Animals & Nature", icons: [
+            MailFolderIconChoice(symbol: "pawprint", name: "Paw"),
+            MailFolderIconChoice(symbol: "hare", name: "Hare"),
+            MailFolderIconChoice(symbol: "tortoise", name: "Tortoise"),
+            MailFolderIconChoice(symbol: "bird", name: "Bird"),
+            MailFolderIconChoice(symbol: "fish", name: "Fish"),
+            MailFolderIconChoice(symbol: "leaf", name: "Leaf"),
+            MailFolderIconChoice(symbol: "tree", name: "Tree"),
+            MailFolderIconChoice(symbol: "flame", name: "Flame"),
+            MailFolderIconChoice(symbol: "drop", name: "Drop"),
+            MailFolderIconChoice(symbol: "snowflake", name: "Snow"),
+            MailFolderIconChoice(symbol: "moon.stars", name: "Night"),
+            MailFolderIconChoice(symbol: "sun.max", name: "Sun")
+        ]),
+        MailFolderIconGroup(title: "Food & Drink", icons: [
+            MailFolderIconChoice(symbol: "fork.knife", name: "Meal"),
+            MailFolderIconChoice(symbol: "cup.and.saucer", name: "Coffee"),
+            MailFolderIconChoice(symbol: "wineglass", name: "Wine"),
+            MailFolderIconChoice(symbol: "birthday.cake", name: "Cake"),
+            MailFolderIconChoice(symbol: "carrot", name: "Carrot"),
+            MailFolderIconChoice(symbol: "takeoutbag.and.cup.and.straw", name: "Takeout")
+        ]),
+        MailFolderIconGroup(title: "Activity", icons: [
+            MailFolderIconChoice(symbol: "sportscourt", name: "Sports"),
+            MailFolderIconChoice(symbol: "figure.run", name: "Run"),
+            MailFolderIconChoice(symbol: "bicycle", name: "Bicycle"),
+            MailFolderIconChoice(symbol: "dumbbell", name: "Fitness"),
+            MailFolderIconChoice(symbol: "gamecontroller", name: "Games"),
+            MailFolderIconChoice(symbol: "music.note", name: "Music"),
+            MailFolderIconChoice(symbol: "theatermasks", name: "Theater"),
+            MailFolderIconChoice(symbol: "paintpalette", name: "Art")
+        ]),
+        MailFolderIconGroup(title: "Travel & Places", icons: [
+            MailFolderIconChoice(symbol: "house", name: "Home"),
+            MailFolderIconChoice(symbol: "building.2", name: "Building"),
+            MailFolderIconChoice(symbol: "car", name: "Car"),
+            MailFolderIconChoice(symbol: "airplane", name: "Airplane"),
+            MailFolderIconChoice(symbol: "tram", name: "Tram"),
+            MailFolderIconChoice(symbol: "ferry", name: "Ferry"),
+            MailFolderIconChoice(symbol: "map", name: "Map"),
+            MailFolderIconChoice(symbol: "globe", name: "Globe")
+        ]),
+        MailFolderIconGroup(title: "Objects", icons: [
+            MailFolderIconChoice(symbol: "folder", name: "Folder"),
+            MailFolderIconChoice(symbol: "tray", name: "Tray"),
+            MailFolderIconChoice(symbol: "envelope", name: "Mail"),
+            MailFolderIconChoice(symbol: "paperclip", name: "Clip"),
+            MailFolderIconChoice(symbol: "doc", name: "Document"),
+            MailFolderIconChoice(symbol: "book", name: "Book"),
+            MailFolderIconChoice(symbol: "bookmark", name: "Bookmark"),
+            MailFolderIconChoice(symbol: "briefcase", name: "Work"),
+            MailFolderIconChoice(symbol: "cart", name: "Cart"),
+            MailFolderIconChoice(symbol: "creditcard", name: "Card"),
+            MailFolderIconChoice(symbol: "gift", name: "Gift"),
+            MailFolderIconChoice(symbol: "camera", name: "Camera"),
+            MailFolderIconChoice(symbol: "photo", name: "Photo"),
+            MailFolderIconChoice(symbol: "film", name: "Film"),
+            MailFolderIconChoice(symbol: "headphones", name: "Audio"),
+            MailFolderIconChoice(symbol: "calendar", name: "Calendar"),
+            MailFolderIconChoice(symbol: "clock", name: "Clock"),
+            MailFolderIconChoice(symbol: "bell", name: "Bell"),
+            MailFolderIconChoice(symbol: "flag", name: "Flag"),
+            MailFolderIconChoice(symbol: "tag", name: "Tag"),
+            MailFolderIconChoice(symbol: "star", name: "Star"),
+            MailFolderIconChoice(symbol: "lock", name: "Lock"),
+            MailFolderIconChoice(symbol: "key", name: "Key"),
+            MailFolderIconChoice(symbol: "wrench.and.screwdriver", name: "Tools")
+        ]),
+        MailFolderIconGroup(title: "Symbols", icons: [
+            MailFolderIconChoice(symbol: "checkmark.circle", name: "Check"),
+            MailFolderIconChoice(symbol: "exclamationmark.triangle", name: "Alert"),
+            MailFolderIconChoice(symbol: "questionmark.circle", name: "Question"),
+            MailFolderIconChoice(symbol: "info.circle", name: "Info"),
+            MailFolderIconChoice(symbol: "plus.circle", name: "Plus"),
+            MailFolderIconChoice(symbol: "minus.circle", name: "Minus"),
+            MailFolderIconChoice(symbol: "lightbulb", name: "Idea"),
+            MailFolderIconChoice(symbol: "bolt", name: "Bolt")
+        ])
+    ]
+}
+
+/// Panel for a local folder’s icon and color.
+struct MailFolderCustomizeView: View {
+    @EnvironmentObject private var store: MailStore
+    let folderID: UUID
+    var onDone: () -> Void
+
+    @State private var customColor = Color(red: 0, green: 0.47, blue: 1)
+    @State private var colorPickerReady = false
+    @State private var saveError: String?
+
+    private var folder: CustomMailFolder? {
+        store.customFolders.first(where: { $0.id == folderID })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let folder {
+                header(folder)
+                colorRow(folder)
+                iconGrid(folder)
+            } else {
+                Text("That folder is no longer available.")
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack {
+                Spacer()
+                Button("Done", action: onDone)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 520, height: 560)
+        .onAppear {
+            if let hex = folder?.folderColor, let color = MailFolderColor.color(from: hex) {
+                customColor = color
+            }
+            colorPickerReady = true
+        }
+        .alert("Folder", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) { saveError = nil }
+        } message: {
+            Text(saveError ?? "")
+        }
+    }
+
+    private func header(_ folder: CustomMailFolder) -> some View {
+        HStack(spacing: 14) {
+            MailFolderGlyph(
+                isOpen: false,
+                showsDisclosure: false,
+                iconName: folder.iconName,
+                colorHex: folder.folderColor,
+                height: 56
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text(folder.name)
+                    .font(.title2.weight(.semibold))
+                    .lineLimit(2)
+                Text("Choose a color and an icon for this folder.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func colorRow(_ folder: CustomMailFolder) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Color")
+                .font(.headline)
+            HStack(spacing: 8) {
+                colorSwatch(
+                    name: "Default",
+                    selected: folder.folderColor == nil,
+                    fill: Color(red: 0, green: 0.47, blue: 1)
+                ) {
+                    apply(iconName: folder.iconName, folderColor: nil)
+                }
+
+                ForEach(MailFolderColor.presets, id: \.hex) { preset in
+                    colorSwatch(
+                        name: preset.name,
+                        selected: folder.folderColor?.uppercased() == preset.hex,
+                        fill: MailFolderColor.color(from: preset.hex) ?? .blue
+                    ) {
+                        apply(iconName: folder.iconName, folderColor: preset.hex)
+                    }
+                }
+
+                ColorPicker("Custom color", selection: $customColor, supportsOpacity: false)
+                    .labelsHidden()
+                    .help("Custom color")
+                    .onChange(of: customColor) { _, newValue in
+                        guard colorPickerReady else { return }
+                        guard let hex = MailFolderColor.hex(from: newValue) else { return }
+                        apply(iconName: folder.iconName, folderColor: hex)
+                    }
+            }
+        }
+    }
+
+    private func colorSwatch(name: String, selected: Bool, fill: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Circle()
+                .fill(fill)
+                .frame(width: 22, height: 22)
+                .overlay {
+                    Circle()
+                        .strokeBorder(selected ? Color.primary : Color.primary.opacity(0.2), lineWidth: selected ? 2.5 : 1)
+                }
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func iconGrid(_ folder: CustomMailFolder) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Icon")
+                .font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    iconChoiceButton(
+                        title: "Folder",
+                        symbol: nil,
+                        selected: folder.iconName == nil
+                    ) {
+                        apply(iconName: nil, folderColor: folder.folderColor)
+                    }
+
+                    ForEach(MailFolderIconCatalog.groups) { group in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(group.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 8)], spacing: 8) {
+                                ForEach(group.icons) { choice in
+                                    iconChoiceButton(
+                                        title: choice.name,
+                                        symbol: choice.symbol,
+                                        selected: folder.iconName == choice.symbol
+                                    ) {
+                                        apply(iconName: choice.symbol, folderColor: folder.folderColor)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private func iconChoiceButton(
+        title: String,
+        symbol: String?,
+        selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .frame(width: 18)
+                } else {
+                    Image(systemName: "folder")
+                        .frame(width: 18)
+                }
+                Text(title)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+            }
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func apply(iconName: String?, folderColor: String?) {
+        do {
+            try store.customizeFolder(folderID, iconName: iconName, folderColor: folderColor)
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+}
