@@ -37,9 +37,13 @@ class GameCore {
     boolean mouseRight;
     boolean captured;
     boolean suppressShift;
+    boolean pressSwipe;
+    boolean brokeThisPress;
+    int lookTravel;
     long lastShiftTap;
     long miningStart;
     String miningKey;
+    String pressTarget;
     long placeAt;
     Screen screen;
     int mouseX;
@@ -80,7 +84,6 @@ class GameCore {
         }
         inventory.tickFurnaces(world, dt);
         if (screen == null) {
-            if (mouseLeft) tryBreak();
             if (mouseRight) tryPlace();
         }
     }
@@ -197,11 +200,26 @@ class GameCore {
             miningStart = now;
         }
         if (now - miningStart < Catalog.breakMs(world.get(hit.x, hit.y, hit.z), inventory.heldId())) return false;
+        return finishBreak(hit);
+    }
+
+    boolean finishBreak(World.Hit hit) {
+        if (hit == null) return false;
         if (!breakBlock(hit.x, hit.y, hit.z)) return false;
         miningKey = null;
+        brokeThisPress = true;
         renderer.rebuild(world);
         saveSoon();
         return true;
+    }
+
+    void clickBreak() {
+        if (pressSwipe || brokeThisPress || screen != null || pressTarget == null) return;
+        World.Hit hit = aimed();
+        if (hit == null) return;
+        String key = hit.x + "," + hit.y + "," + hit.z;
+        if (!pressTarget.equals(key)) return;
+        finishBreak(hit);
     }
 
     boolean tryPlace() {
@@ -439,10 +457,12 @@ class GameCore {
     }
 
     void keyDown(int code) {
-        keys.add(code);
+        boolean repeat = !keys.add(code);
+        if (repeat) return;
         if (code == VK_SHIFT) {
             long now = System.currentTimeMillis();
             if (now - lastShiftTap <= SHIFT_TAP) {
+                // Same double tap starts flight, and while flying it drops the player back to the ground.
                 flying = !flying;
                 lastShiftTap = 0;
                 player.vy = 0;
@@ -491,7 +511,11 @@ class GameCore {
         }
         if (button == 1) {
             mouseLeft = true;
-            tryBreak();
+            pressSwipe = false;
+            brokeThisPress = false;
+            lookTravel = 0;
+            World.Hit hit = aimed();
+            pressTarget = hit == null ? null : hit.x + "," + hit.y + "," + hit.z;
         } else if (button == 3) {
             boolean sneak = keys.contains(VK_SHIFT);
             World.Hit hit = aimed();
@@ -507,8 +531,12 @@ class GameCore {
 
     void pointerUp(int button) {
         if (button == 1) {
+            if (mouseLeft) clickBreak();
             mouseLeft = false;
             miningKey = null;
+            pressTarget = null;
+            pressSwipe = false;
+            lookTravel = 0;
         }
         if (button == 3) mouseRight = false;
     }
@@ -521,6 +549,13 @@ class GameCore {
     void lookDelta(int dx, int dy) {
         if (!captured || screen != null) return;
         if (dx == 0 && dy == 0) return;
+        if (mouseLeft) {
+            lookTravel += Math.abs(dx) + Math.abs(dy);
+            if (lookTravel > 18) {
+                pressSwipe = true;
+                miningKey = null;
+            }
+        }
         player.yaw -= dx * 0.0035;
         player.pitch -= dy * 0.0035;
         if (player.pitch > 1.4) player.pitch = 1.4;

@@ -18,6 +18,9 @@ public final class WebGrove {
     private static ImageData image;
     private static long lastMs;
     private static boolean locked;
+    private static int lastMouseX;
+    private static int lastMouseY;
+    private static boolean haveMouse;
 
     private WebGrove() {}
 
@@ -90,19 +93,26 @@ public final class WebGrove {
             canvas.focus();
             int button = mouseButton(evt);
             game.pointerDown(mouseX(evt), mouseY(evt), button, shiftKey(evt));
-            if (game.captured && game.screen == null) requestLock();
+            if (game.playing && game.screen == null) requestLock();
             evt.preventDefault();
         });
-        canvas.addEventListener("mouseup", evt -> {
+        Window.current().getDocument().addEventListener("mouseup", evt -> {
             game.pointerUp(mouseButton(evt));
         });
         canvas.addEventListener("mousemove", evt -> {
             int x = mouseX(evt);
             int y = mouseY(evt);
             game.pointerMove(x, y);
-            if (locked && game.captured && game.screen == null) {
-                game.lookDelta(movementX(evt), movementY(evt));
+            if (game.captured && game.screen == null) {
+                if (locked) {
+                    game.lookDelta(movementX(evt), movementY(evt));
+                } else if (haveMouse) {
+                    game.lookDelta(x - lastMouseX, y - lastMouseY);
+                }
             }
+            lastMouseX = x;
+            lastMouseY = y;
+            haveMouse = true;
         });
         canvas.addEventListener("wheel", evt -> {
             game.wheel(wheelDelta(evt));
@@ -121,7 +131,6 @@ public final class WebGrove {
         });
         Window.current().getDocument().addEventListener("pointerlockchange", evt -> {
             locked = pointerLocked();
-            if (!locked && game.screen == null) game.captured = false;
         });
         canvas.setAttribute("tabindex", "0");
     }
@@ -146,7 +155,7 @@ public final class WebGrove {
     @JSBody(params = "text", script = "window.groveStatus = text;")
     private static native void setStatus(String text);
 
-    @JSBody(script = "var c = document.getElementById('grove'); if (c && c.requestPointerLock) c.requestPointerLock();")
+    @JSBody(script = "var c = document.getElementById('grove'); if (!c || !c.requestPointerLock) return; try { var pending = c.requestPointerLock(); if (pending && pending.catch) pending.catch(function() {}); } catch (e) {}")
     private static native void requestLock();
 
     @JSBody(script = "if (document.exitPointerLock) document.exitPointerLock();")

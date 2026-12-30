@@ -58,9 +58,9 @@ Screenshots land in `grove-blocks-java/smoke-out/`.
 ## Controls
 
 - WASD move, Shift run, Space jump
-- Double-tap Shift to fly. Space rises, Shift descends
+- Double-tap Shift to fly. Space rises, Shift descends. Double-tap Shift again to stop flying and fall back to the ground
 - Mouse look after Play. Esc frees the mouse
-- Left click breaks. Right click places, or opens a furnace, chest, or bench
+- Left click breaks the targeted block. Dragging or swiping looks around and does not break blocks. Right click places, or opens a furnace, chest, or bench
 - Hold Shift and right click to place against those stations
 - 1–9 or the scroll wheel pick a hotbar slot
 - E opens The Dago’s inventory
