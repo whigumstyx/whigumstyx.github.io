@@ -367,12 +367,27 @@ final class AltirraSession: ObservableObject {
         pageReady = false
     }
 
+    private(set) var shown = true
+
+    /// Starts or stops the emulator's main loop and audio along with the view.
+    func setShown(_ visible: Bool) {
+        shown = visible
+        guard pageReady, let webView else { return }
+        // The page skips a resume unless it was paused, so calling this twice is harmless.
+        let script = visible
+            ? "window.dagoDeskResumeAltirra && window.dagoDeskResumeAltirra();"
+            : "window.dagoDeskAltirraPause && window.dagoDeskAltirraPause();"
+        webView.evaluateJavaScript(script)
+    }
+
     func notePageReady() {
         pageReady = false
         installROMBridge { [weak self] in
             guard let self else { return }
             self.applyScreenLook()
             self.pageReady = true
+            // The page stops its loop while hidden; a shown page must be running.
+            self.setShown(self.shown)
             if let pendingROM = self.pendingROM {
                 self.pendingROM = nil
                 self.openROM(named: pendingROM.name, data: pendingROM.data)
@@ -1036,7 +1051,7 @@ private struct AltirraWebView: NSViewRepresentable {
     @ObservedObject var session: AltirraSession
     var isActive: Bool = true
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> WebViewHost {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -1056,17 +1071,20 @@ private struct AltirraWebView: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
-        webView.isHidden = !isActive
         session.webView = webView
         context.coordinator.session = session
         if let url = session.pageURL {
             session.isLoading = true
             webView.load(URLRequest(url: url))
         }
-        return webView
+        let host = WebViewHost(webView: webView)
+        host.setActive(isActive)
+        session.setShown(isActive)
+        return host
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ host: WebViewHost, context: Context) {
+        let webView = host.webView
         session.webView = webView
         context.coordinator.session = session
         if let dropView = webView as? AltirraDropWebView {
@@ -1079,8 +1097,9 @@ private struct AltirraWebView: NSViewRepresentable {
                 session?.screenDropTargeted = targeted
             }
         }
-        if webView.isHidden == isActive {
-            webView.isHidden = !isActive
+        if host.isActive != isActive {
+            host.setActive(isActive)
+            session.setShown(isActive)
             if isActive {
                 DispatchQueue.main.async {
                     webView.window?.makeFirstResponder(webView)

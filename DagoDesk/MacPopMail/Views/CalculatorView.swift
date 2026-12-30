@@ -102,7 +102,7 @@ private struct CalculatorWebView: NSViewRepresentable {
     @ObservedObject var bridge: CalculatorWebBridge
     var isActive: Bool = true
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> WebViewHost {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.websiteDataStore = .nonPersistent()
@@ -112,20 +112,23 @@ private struct CalculatorWebView: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
         webView.allowsMagnification = false
-        webView.isHidden = !isActive
         bridge.webView = webView
         context.coordinator.bridge = bridge
         bridge.isLoading = true
         bridge.loadCalculator(into: webView)
-        return webView
+        let host = WebViewHost(webView: webView)
+        host.setActive(isActive)
+        return host
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
-        bridge.webView = webView
+    func updateNSView(_ host: WebViewHost, context: Context) {
+        bridge.webView = host.webView
         context.coordinator.bridge = bridge
-        if webView.isHidden == isActive {
-            webView.isHidden = !isActive
-        }
+        host.setActive(isActive)
+    }
+
+    static func dismantleNSView(_ host: WebViewHost, coordinator: Coordinator) {
+        host.setActive(false)
     }
 
     func makeCoordinator() -> Coordinator {

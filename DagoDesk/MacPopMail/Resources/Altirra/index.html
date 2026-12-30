@@ -2175,6 +2175,9 @@
       // ATWasmIsPaused() is a no-arg int → int — Module._ATWasmIsPaused
       // is the cheapest call form (cwrap/ccall add marshalling overhead
       // we don't need for a 250 ms poll).
+      // The DagoDesk view is detached while it is hidden, and a poll
+      // that touches the simulator then would keep the page awake.
+      if (dagoDeskStopped || document.hidden) return;
       let p = -1;
       if (typeof Module !== 'undefined' && Module._ATWasmIsPaused) {
         try { p = Module._ATWasmIsPaused(); } catch (e) { p = -1; }
@@ -2218,6 +2221,59 @@
         }
       }
     }
+    let dagoDeskStopped = false;
+    // While hidden the Emscripten main loop keeps ticking and the audio
+    // device stays open. Stop both, and start them again when shown.
+    let hiddenPauseTries = 0;
+    window.dagoDeskAltirraPause = function() {
+      if (dagoDeskStopped) return;
+      dagoDeskStopped = true;
+      pauseWhileHidden();
+    };
+    function pauseWhileHidden() {
+      if (!dagoDeskStopped) return;
+      if (typeof Module === 'undefined') {
+        if (hiddenPauseTries++ < 240) setTimeout(pauseWhileHidden, 250);
+        return;
+      }
+      let p = -1;
+      try { p = Module._ATWasmIsPaused ? Module._ATWasmIsPaused() : -1; } catch (e) { p = -1; }
+      if (p < 0) {
+        // The simulator loop is not up yet.
+        if (hiddenPauseTries++ < 240) setTimeout(pauseWhileHidden, 250);
+        return;
+      }
+      hiddenPauseTries = 0;
+      try { if (Module.pauseMainLoop) { Module.pauseMainLoop(); dagoDeskLoopPaused = true; } } catch (e) {}
+      try {
+        const audio = Module.SDL3 && Module.SDL3.audioContext;
+        if (audio && audio.state === 'running') audio.suspend();
+      } catch (e) {}
+    }
+    let dagoDeskLoopPaused = false;
+    function resumeWhenShown() {
+      // A resume without an earlier pause would run the emulator twice as fast.
+      if (!dagoDeskStopped) return;
+      dagoDeskStopped = false;
+      hiddenPauseTries = 0;
+      if (!dagoDeskLoopPaused || typeof Module === 'undefined') return;
+      dagoDeskLoopPaused = false;
+      try {
+        const audio = Module.SDL3 && Module.SDL3.audioContext;
+        if (audio && audio.state === 'suspended') audio.resume();
+      } catch (e) {}
+      try { if (Module.resumeMainLoop) Module.resumeMainLoop(); } catch (e) {}
+      lastPauseUiState = -99;
+      refreshPauseUi();
+    }
+    window.dagoDeskResumeAltirra = resumeWhenShown;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (!dagoDeskStopped) { dagoDeskStopped = true; pauseWhileHidden(); }
+      } else if (dagoDeskStopped) {
+        resumeWhenShown();
+      }
+    });
     function startPausePoller() {
       if (pausePollHandle) return;
       // 250 ms — fast enough that an F9 press feels instant on the
@@ -7516,6 +7572,7 @@
         // The C export ATWasmIsPaused returns -1 until g_sim is ready;
         // until then the poller leaves the "Running" placeholder up.
         startPausePoller();
+        if (document.hidden) { dagoDeskStopped = true; pauseWhileHidden(); }
         // preventScroll: avoid scrolling the parent page when this
         // WASM page runs inside an iframe.  Without it, focusing the
         // canvas at startup pulls the iframe into view and the

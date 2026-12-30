@@ -14,20 +14,22 @@ struct HTMLMailView: NSViewRepresentable {
         Coordinator()
     }
 
-    func makeNSView(context: Context) -> MailHTMLWebView {
+    func makeNSView(context: Context) -> WebViewHost {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         let webView = MailHTMLWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsBackForwardNavigationGestures = false
-        webView.isHidden = !isActive
         // Selection is cached for the right-click menu only — do not auto-open Map.
-        return webView
+        let host = WebViewHost(webView: webView)
+        host.setActive(isActive)
+        return host
     }
 
-    func updateNSView(_ webView: MailHTMLWebView, context: Context) {
-        webView.isHidden = !isActive
+    func updateNSView(_ host: WebViewHost, context: Context) {
+        guard let webView = host.webView as? MailHTMLWebView else { return }
+        host.setActive(isActive)
         // Prefer page zoom for size so inline HTML font-size styles still scale.
         let zoom = max(0.7, min(2.0, fontSize / 15.0))
         if abs(webView.pageZoom - zoom) > 0.01 {

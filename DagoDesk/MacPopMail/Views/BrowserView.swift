@@ -4377,12 +4377,11 @@ private struct BrowserWebView: NSViewRepresentable {
         Coordinator(bridge: bridge, onOpenInNewTab: onOpenInNewTab)
     }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> WebViewHost {
         if let existing = bridge.webView {
             // Re-attach after leaving/returning to the Browser workspace — do not reload.
             existing.navigationDelegate = context.coordinator
             existing.uiDelegate = context.coordinator
-            existing.isHidden = !isActive
             context.coordinator.observe(existing)
             if isActive {
                 bridge.refreshNavigationState()
@@ -4390,7 +4389,9 @@ private struct BrowserWebView: NSViewRepresentable {
                     bridge.refreshFavicon()
                 }
             }
-            return existing
+            let host = WebViewHost(webView: existing)
+            host.setActive(isActive)
+            return host
         }
 
         let config = WKWebViewConfiguration()
@@ -4402,7 +4403,6 @@ private struct BrowserWebView: NSViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
-        webView.isHidden = !isActive
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.setValue(true, forKey: "drawsBackground")
@@ -4429,25 +4429,27 @@ private struct BrowserWebView: NSViewRepresentable {
                 webView.load(URLRequest(url: url))
             }
         }
-        return webView
+        let host = WebViewHost(webView: webView)
+        host.setActive(isActive)
+        return host
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ host: WebViewHost, context: Context) {
+        let webView = host.webView
         if bridge.webView !== webView {
             bridge.attachWebView(webView)
         }
-        if webView.isHidden == isActive {
-            webView.isHidden = !isActive
-        }
+        host.setActive(isActive)
         context.coordinator.bridge = bridge
         context.coordinator.onOpenInNewTab = onOpenInNewTab
     }
 
-    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+    static func dismantleNSView(_ host: WebViewHost, coordinator: Coordinator) {
+        host.setActive(false)
         // Keep the WKWebView alive on the bridge so returning to Browser does not reload.
         coordinator.invalidateObservations()
-        nsView.navigationDelegate = nil
-        nsView.uiDelegate = nil
+        host.webView.navigationDelegate = nil
+        host.webView.uiDelegate = nil
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {

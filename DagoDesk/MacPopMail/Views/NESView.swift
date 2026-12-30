@@ -708,27 +708,19 @@ private final class NESDropWebView: WKWebView {
 }
 
 /// Holds the emulator screen. During a file drag, this view takes the drop so the web view cannot swallow it.
-private final class NESDropHostView: NSView {
-    let webView: NESDropWebView
+private final class NESDropHostView: WebViewHost {
+    let nesWebView: NESDropWebView
     var onDropROMs: (([URL]) -> Void)?
     var onDropTargeted: ((Bool) -> Void)?
 
     init(webView: NESDropWebView) {
-        self.webView = webView
-        super.init(frame: .zero)
-        webView.frame = bounds
-        webView.autoresizingMask = [.width, .height]
-        addSubview(webView)
+        self.nesWebView = webView
+        super.init(webView: webView)
         registerForDraggedTypes(NESLocalFileDrop.draggedTypes)
     }
 
     required init?(coder: NSCoder) {
         nil
-    }
-
-    override func layout() {
-        super.layout()
-        webView.frame = bounds
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -799,19 +791,19 @@ private struct NESWebView: NSViewRepresentable {
         }
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
-        host.isHidden = !isActive
-        webView.isHidden = !isActive
         session.webView = webView
         context.coordinator.session = session
         if let url = session.pageURL {
             session.isLoading = true
             webView.load(URLRequest(url: url))
         }
+        host.setActive(isActive)
+        session.setPaused(!isActive)
         return host
     }
 
     func updateNSView(_ host: NESDropHostView, context: Context) {
-        let webView = host.webView
+        let webView = host.nesWebView
         session.webView = webView
         context.coordinator.session = session
         host.onDropROMs = { [weak session] urls in
@@ -828,9 +820,8 @@ private struct NESWebView: NSViewRepresentable {
         webView.onDropTargeted = { [weak session] targeted in
             session?.screenDropTargeted = targeted
         }
-        if host.isHidden == isActive {
-            host.isHidden = !isActive
-            webView.isHidden = !isActive
+        if host.isActive != isActive {
+            host.setActive(isActive)
             session.setPaused(!isActive)
             if isActive {
                 DispatchQueue.main.async {

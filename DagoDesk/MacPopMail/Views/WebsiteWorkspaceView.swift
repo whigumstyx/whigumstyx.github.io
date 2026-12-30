@@ -213,7 +213,7 @@ private struct WebsitePageWebView: NSViewRepresentable {
     private static let safariUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> WebViewHost {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.websiteDataStore = .default()
@@ -225,16 +225,18 @@ private struct WebsitePageWebView: NSViewRepresentable {
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
-        webView.isHidden = !isActive
         webView.customUserAgent = Self.safariUserAgent
         bridge.webView = webView
         context.coordinator.bridge = bridge
         context.coordinator.observe(webView)
         bridge.load(urlString: urlString, force: true)
-        return webView
+        let host = WebViewHost(webView: webView)
+        host.setActive(isActive)
+        return host
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ host: WebViewHost, context: Context) {
+        let webView = host.webView
         // Do not re-install KVO or republish state here — that freezes the app.
         if bridge.webView !== webView {
             bridge.webView = webView
@@ -243,15 +245,14 @@ private struct WebsitePageWebView: NSViewRepresentable {
         context.coordinator.bridge = bridge
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
-        if webView.isHidden == isActive {
-            webView.isHidden = !isActive
-        }
+        host.setActive(isActive)
     }
 
-    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+    static func dismantleNSView(_ host: WebViewHost, coordinator: Coordinator) {
+        host.setActive(false)
         coordinator.invalidateObservations()
-        nsView.navigationDelegate = nil
-        nsView.uiDelegate = nil
+        host.webView.navigationDelegate = nil
+        host.webView.uiDelegate = nil
     }
 
     func makeCoordinator() -> Coordinator {
