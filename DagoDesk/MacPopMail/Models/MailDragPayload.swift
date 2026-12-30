@@ -12,6 +12,11 @@ extension UTType {
     static var dagomailAttachment: UTType {
         UTType(exportedAs: "com.whigumstyx.MacPopMail.attachment-drag")
     }
+
+    /// In-app drag of a local mail folder in the sidebar tree.
+    static var dagomailFolder: UTType {
+        UTType(exportedAs: "com.whigumstyx.dagodesk.mail-folder-drag")
+    }
 }
 
 /// Drag payload for moving one or more local messages between folders.

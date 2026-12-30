@@ -20,6 +20,7 @@ struct SidebarView: View {
     @State private var dropTargetedFolder: MailFolder?
     @State private var hoveredFolder: MailFolder?
     @State private var contentsRequest: MailboxContentsRequest?
+    @State private var folderReorderHighlight: MailFolderReorderHighlight?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,6 +40,12 @@ struct SidebarView: View {
                 }
 
                 outlineHeader("Folders", isExpanded: $foldersExpanded)
+                    .mailFolderTopLevelDrop(
+                        store: store,
+                        highlight: $folderReorderHighlight,
+                        tint: appearance.mailboxIconColor,
+                        onMoved: noteFolderTreeChanged
+                    )
                 if foldersExpanded {
                     ForEach(visibleCustomRows) { row in
                         customFolderRow(row)
@@ -229,6 +236,15 @@ struct SidebarView: View {
         .tag(folder)
         .listRowBackground(folderRowBackground(for: folder))
         .mailboxDropTarget(folder, store: store, targeted: $dropTargetedFolder, onMove: onDropMessage)
+        .onDrag {
+            MailFolderDrag.begin(folderID: row.folder.id)
+        }
+        .mailFolderReorderDrop(
+            row.folder.id,
+            store: store,
+            highlight: $folderReorderHighlight,
+            onMoved: noteFolderTreeChanged
+        )
         .contextMenu { customFolderMenu(row.folder) }
     }
 
@@ -413,7 +429,7 @@ struct SidebarView: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            if dropTargetedFolder == folder {
+            if dropTargetedFolder == folder || folderReorderHighlight == .nest(folder) {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(appearance.mailboxIconColor.opacity(0.35))
                     .overlay {
@@ -427,7 +443,34 @@ struct SidebarView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.primary.opacity(0.16))
             }
+            if case .custom(let id) = folder {
+                if folderReorderHighlight == .before(id) {
+                    folderInsertLine(alignment: .top)
+                } else if folderReorderHighlight == .after(id) {
+                    folderInsertLine(alignment: .bottom)
+                }
+            }
         }
+    }
+
+    private func folderInsertLine(alignment: Alignment) -> some View {
+        RoundedRectangle(cornerRadius: 1, style: .continuous)
+            .fill(appearance.mailboxIconColor)
+            .frame(height: 3)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+    }
+
+    /// Refresh disclosure arrows and keep the moved folder visible after a tree change.
+    private func noteFolderTreeChanged(_ movedID: UUID) {
+        if case .custom(let selectedID) = selection, selectedID == movedID {
+            revealSelectedFolder()
+        } else if let parent = store.customFolders.first(where: { $0.id == movedID })?.parentID {
+            expandedCustomIDs.insert(parent)
+            foldersExpanded = true
+        }
+        selection = .custom(movedID)
+        revealSelectedFolder()
     }
 
     /// Sidebar rows show the short mailbox name. Move menus keep the account name.
@@ -516,6 +559,109 @@ struct SidebarView: View {
         }
         .padding(20)
         .frame(width: 320)
+    }
+}
+
+private enum MailFolderReorderHighlight: Equatable {
+    case nest(MailFolder)
+    case before(UUID)
+    case after(UUID)
+    case topLevel
+}
+
+private extension View {
+    func mailFolderReorderDrop(
+        _ folderID: UUID,
+        store: MailStore,
+        highlight: Binding<MailFolderReorderHighlight?>,
+        onMoved: @escaping (UUID) -> Void
+    ) -> some View {
+        overlay {
+            MailFolderDropCatcher(
+                accepts: { pasteboard in
+                    guard let dragged = MailFolderDrag.folderID(from: pasteboard) else { return false }
+                    return dragged != folderID && store.customFolders.contains(where: { $0.id == dragged })
+                },
+                onTargeted: { isOver, zone in
+                    guard isOver, let dragged = MailFolderDrag.activeFolderID else {
+                        if highlight.wrappedValue == .nest(.custom(folderID))
+                            || highlight.wrappedValue == .before(folderID)
+                            || highlight.wrappedValue == .after(folderID) {
+                            highlight.wrappedValue = nil
+                        }
+                        return
+                    }
+                    switch zone {
+                    case .into:
+                        highlight.wrappedValue = store.canPlaceFolder(dragged, under: folderID) ? .nest(.custom(folderID)) : nil
+                    case .before:
+                        let parent = store.customFolders.first(where: { $0.id == folderID })?.parentID
+                        highlight.wrappedValue = store.canPlaceFolder(dragged, under: parent) ? .before(folderID) : nil
+                    case .after:
+                        let parent = store.customFolders.first(where: { $0.id == folderID })?.parentID
+                        highlight.wrappedValue = store.canPlaceFolder(dragged, under: parent) ? .after(folderID) : nil
+                    }
+                },
+                onDrop: { pasteboard, zone in
+                    highlight.wrappedValue = nil
+                    guard let dragged = MailFolderDrag.folderID(from: pasteboard) else { return false }
+                    let placement: MailFolderPlacement
+                    switch zone {
+                    case .into: placement = .into(folderID)
+                    case .before: placement = .before(folderID)
+                    case .after: placement = .after(folderID)
+                    }
+                    guard store.moveFolder(dragged, to: placement) else { return false }
+                    onMoved(dragged)
+                    return true
+                }
+            )
+            .padding(.vertical, -4)
+            .padding(.horizontal, -8)
+        }
+    }
+
+    func mailFolderTopLevelDrop(
+        store: MailStore,
+        highlight: Binding<MailFolderReorderHighlight?>,
+        tint: Color,
+        onMoved: @escaping (UUID) -> Void
+    ) -> some View {
+        listRowBackground(
+            ZStack {
+                Color.clear
+                if highlight.wrappedValue == .topLevel {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(tint.opacity(0.35))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(tint, lineWidth: 2)
+                        }
+                }
+            }
+        )
+        .overlay {
+            MailFolderDropCatcher(
+                accepts: { pasteboard in
+                    guard let dragged = MailFolderDrag.folderID(from: pasteboard) else { return false }
+                    return store.canPlaceFolder(dragged, under: nil)
+                },
+                onTargeted: { isOver, _ in
+                    if isOver {
+                        highlight.wrappedValue = .topLevel
+                    } else if highlight.wrappedValue == .topLevel {
+                        highlight.wrappedValue = nil
+                    }
+                },
+                onDrop: { pasteboard, _ in
+                    highlight.wrappedValue = nil
+                    guard let dragged = MailFolderDrag.folderID(from: pasteboard) else { return false }
+                    guard store.moveFolder(dragged, to: .topLevel) else { return false }
+                    onMoved(dragged)
+                    return true
+                }
+            )
+        }
     }
 }
 

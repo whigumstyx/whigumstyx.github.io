@@ -117,6 +117,167 @@ enum MailMessagesDrag {
     }
 }
 
+/// Carries a local mail folder while it is dragged in the sidebar tree.
+@MainActor
+enum MailFolderDrag {
+    static let payloadType = NSPasteboard.PasteboardType(UTType.dagomailFolder.identifier)
+    static let markerType = NSPasteboard.PasteboardType("com.whigumstyx.dagodesk.mail-folder")
+    static let draggedTypes: [NSPasteboard.PasteboardType] = [payloadType, markerType]
+
+    /// Folder currently being dragged. Used when the pasteboard has not delivered the id yet.
+    private(set) static var activeFolderID: UUID?
+
+    static func begin(folderID: UUID) -> NSItemProvider {
+        activeFolderID = folderID
+        let provider = NSItemProvider()
+        let data = Data(folderID.uuidString.utf8)
+        provider.registerDataRepresentation(
+            forTypeIdentifier: payloadType.rawValue,
+            visibility: .ownProcess
+        ) { completion in
+            completion(data, nil)
+            return nil
+        }
+        provider.registerDataRepresentation(
+            forTypeIdentifier: markerType.rawValue,
+            visibility: .ownProcess
+        ) { completion in
+            completion(data, nil)
+            return nil
+        }
+        return provider
+    }
+
+    static func isFolderDrag(_ pasteboard: NSPasteboard) -> Bool {
+        guard !MailMessagesDrag.isMailDrag(pasteboard) else { return false }
+        if let types = pasteboard.types, draggedTypes.contains(where: { types.contains($0) }) {
+            return true
+        }
+        // SwiftUI may not publish the custom type until the drop. The id is set when the drag starts.
+        return activeFolderID != nil && NSEvent.pressedMouseButtons & 1 != 0
+    }
+
+    static func folderID(from pasteboard: NSPasteboard) -> UUID? {
+        guard isFolderDrag(pasteboard) else { return nil }
+        for type in [markerType, payloadType] {
+            if let raw = pasteboard.string(forType: type), let id = UUID(uuidString: raw) {
+                return id
+            }
+            if let data = pasteboard.data(forType: type),
+               let raw = String(data: data, encoding: .utf8),
+               let id = UUID(uuidString: raw.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return id
+            }
+        }
+        return activeFolderID
+    }
+
+    static func noteFinished() {
+        activeFolderID = nil
+        EmulatorROMDrop.noteDragFinished()
+    }
+}
+
+/// Where the pointer is over a folder row while a folder is dragged.
+enum MailFolderDropZone {
+    case before
+    case into
+    case after
+
+    static func zone(at point: NSPoint, in bounds: NSRect, flipped: Bool) -> MailFolderDropZone {
+        let height = max(bounds.height, 1)
+        let yFromTop = flipped ? point.y - bounds.minY : bounds.maxY - point.y
+        let fraction = yFromTop / height
+        if fraction < 0.28 { return .before }
+        if fraction > 0.72 { return .after }
+        return .into
+    }
+}
+
+/// Drop target for rearranging local folders. Email drops stay on `mailboxDropTarget`.
+struct MailFolderDropCatcher: NSViewRepresentable {
+    var accepts: (NSPasteboard) -> Bool
+    var onTargeted: (Bool, MailFolderDropZone) -> Void
+    var onDrop: (NSPasteboard, MailFolderDropZone) -> Bool
+
+    func makeNSView(context: Context) -> MailFolderDropView {
+        let view = MailFolderDropView()
+        view.registerForDraggedTypes(MailFolderDrag.draggedTypes)
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: MailFolderDropView, context: Context) {
+        view.accepts = accepts
+        view.onTargeted = onTargeted
+        view.onDrop = onDrop
+    }
+}
+
+final class MailFolderDropView: NSView {
+    var accepts: ((NSPasteboard) -> Bool)?
+    var onTargeted: ((Bool, MailFolderDropZone) -> Void)?
+    var onDrop: ((NSPasteboard, MailFolderDropZone) -> Bool)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        EmulatorROMDrop.startWatchingDrags()
+    }
+
+    private var checkedCount = -1
+    private var checkedResult = false
+
+    private func canDrop(_ pasteboard: NSPasteboard) -> Bool {
+        if pasteboard.changeCount != checkedCount {
+            checkedCount = pasteboard.changeCount
+            checkedResult = accepts?(pasteboard) ?? false
+        }
+        return checkedResult
+    }
+
+    private func zone(for sender: NSDraggingInfo) -> MailFolderDropZone {
+        let point = convert(sender.draggingLocation, from: nil)
+        return MailFolderDropZone.zone(at: point, in: bounds, flipped: isFlipped)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, EmulatorROMDrop.isDragActive, canDrop(NSPasteboard(name: .drag)) else { return nil }
+        return bounds.contains(convert(point, from: superview)) ? self : nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepted = canDrop(sender.draggingPasteboard)
+        onTargeted?(accepted, zone(for: sender))
+        return accepted ? .move : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepted = canDrop(sender.draggingPasteboard)
+        onTargeted?(accepted, zone(for: sender))
+        return accepted ? .move : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onTargeted?(false, .into)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onTargeted?(false, .into)
+        MailFolderDrag.noteFinished()
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        canDrop(sender.draggingPasteboard)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onTargeted?(false, .into)
+        let moved = onDrop?(sender.draggingPasteboard, zone(for: sender)) ?? false
+        MailFolderDrag.noteFinished()
+        return moved
+    }
+}
+
 private final class MailRowDragSource: NSObject, NSDraggingSource {
     static let shared = MailRowDragSource()
 

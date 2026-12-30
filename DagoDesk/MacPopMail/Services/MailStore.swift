@@ -146,7 +146,8 @@ final class MailStore: ObservableObject {
         assignUntaggedMessagesToDefaultAccount()
         if let data = try? Data(contentsOf: customFoldersURL),
            let decoded = try? decoder.decode([CustomMailFolder].self, from: data) {
-            customFolders = decoded.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            customFolders = decoded
+            normalizeCustomFolderOrder()
         }
         pruneOrphanCustomFolderSelection()
         if selectedFolder.scopedAccountID == nil, MailFolder.systemCases.contains(selectedFolder) {
@@ -337,7 +338,69 @@ final class MailStore: ObservableObject {
     func childFolders(of parentID: UUID?) -> [CustomMailFolder] {
         customFolders
             .filter { $0.parentID == parentID }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .sorted(by: Self.folderDisplayOrder)
+    }
+
+    /// True when `folderID` can become a child of `parentID` (nil is the top level).
+    func canPlaceFolder(_ folderID: UUID, under parentID: UUID?) -> Bool {
+        guard customFolders.contains(where: { $0.id == folderID }) else { return false }
+        guard let parentID else { return true }
+        guard parentID != folderID else { return false }
+        guard customFolders.contains(where: { $0.id == parentID }) else { return false }
+        return !isCustomFolder(parentID, descendantOf: folderID)
+    }
+
+    /// Moves a local folder and its messages. Only the folder’s place in the tree changes.
+    @discardableResult
+    func moveFolder(_ id: UUID, to placement: MailFolderPlacement) -> Bool {
+        guard let movingIndex = customFolders.firstIndex(where: { $0.id == id }) else { return false }
+        let oldParent = customFolders[movingIndex].parentID
+
+        let newParent: UUID?
+        var insertAt: Int
+        switch placement {
+        case .into(let parentID):
+            guard canPlaceFolder(id, under: parentID) else { return false }
+            newParent = parentID
+            insertAt = childFolders(of: parentID).filter { $0.id != id }.count
+        case .before(let targetID):
+            guard targetID != id,
+                  let target = customFolders.first(where: { $0.id == targetID }),
+                  canPlaceFolder(id, under: target.parentID) else { return false }
+            newParent = target.parentID
+            let siblings = childFolders(of: newParent).filter { $0.id != id }
+            insertAt = siblings.firstIndex(where: { $0.id == targetID }) ?? siblings.count
+        case .after(let targetID):
+            guard targetID != id,
+                  let target = customFolders.first(where: { $0.id == targetID }),
+                  canPlaceFolder(id, under: target.parentID) else { return false }
+            newParent = target.parentID
+            let siblings = childFolders(of: newParent).filter { $0.id != id }
+            if let index = siblings.firstIndex(where: { $0.id == targetID }) {
+                insertAt = index + 1
+            } else {
+                insertAt = siblings.count
+            }
+        case .topLevel:
+            guard canPlaceFolder(id, under: nil) else { return false }
+            newParent = nil
+            insertAt = childFolders(of: nil).filter { $0.id != id }.count
+        }
+
+        customFolders[movingIndex].parentID = newParent
+        var siblings = childFolders(of: newParent).filter { $0.id != id }
+        insertAt = min(max(insertAt, 0), siblings.count)
+        siblings.insert(customFolders[movingIndex], at: insertAt)
+        reindexCustomFolders(siblings)
+        if oldParent != newParent {
+            reindexCustomFolders(childFolders(of: oldParent))
+        }
+        do {
+            try persistCustomFolders()
+            return true
+        } catch {
+            return false
+        }
     }
 
     @discardableResult
@@ -351,9 +414,9 @@ final class MailStore: ObservableObject {
                 throw MailStoreError.missingParentFolder
             }
         }
-        let folder = CustomMailFolder(name: trimmed, parentID: parentID)
+        let nextIndex = (childFolders(of: parentID).compactMap(\.sortIndex).max() ?? -1) + 1
+        let folder = CustomMailFolder(name: trimmed, parentID: parentID, sortIndex: nextIndex)
         customFolders.append(folder)
-        customFolders.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         try persistCustomFolders()
         return folder
     }
@@ -363,7 +426,6 @@ final class MailStore: ObservableObject {
         guard !trimmed.isEmpty else { throw MailStoreError.emptyFolderName }
         guard let index = customFolders.firstIndex(where: { $0.id == id }) else { return }
         customFolders[index].name = trimmed
-        customFolders.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         try persistCustomFolders()
     }
 
@@ -585,7 +647,13 @@ final class MailStore: ObservableObject {
                         folders[index].importSource = step.source
                         resolved = folders[index]
                     } else {
-                        let created = CustomMailFolder(name: step.name, parentID: parentID, importSource: step.source)
+                        let nextIndex = (folders.filter { $0.parentID == parentID }.compactMap(\.sortIndex).max() ?? -1) + 1
+                        let created = CustomMailFolder(
+                            name: step.name,
+                            parentID: parentID,
+                            importSource: step.source,
+                            sortIndex: nextIndex
+                        )
                         folders.append(created)
                         resolved = created
                     }
@@ -616,7 +684,8 @@ final class MailStore: ObservableObject {
         }
 
         if folders != customFolders {
-            customFolders = folders.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            customFolders = folders
+            normalizeCustomFolderOrder()
             try persistCustomFolders()
         }
         if !commit.imported.isEmpty {
@@ -909,6 +978,41 @@ final class MailStore: ObservableObject {
             let legacy = try encoder.encode(primary)
             try legacy.write(to: accountURL, options: Data.WritingOptions.atomic)
         }
+    }
+
+    /// Older saves have no sort index. Keep their alphabetical order until the user rearranges them.
+    private func normalizeCustomFolderOrder() {
+        let parents = Set(customFolders.map(\.parentID))
+        for parent in parents {
+            var siblings = customFolders.filter { $0.parentID == parent }
+            guard siblings.contains(where: { $0.sortIndex == nil }) else { continue }
+            siblings.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            reindexCustomFolders(siblings)
+        }
+    }
+
+    private func reindexCustomFolders(_ siblings: [CustomMailFolder]) {
+        for (index, folder) in siblings.enumerated() {
+            guard let stored = customFolders.firstIndex(where: { $0.id == folder.id }) else { continue }
+            customFolders[stored].sortIndex = index
+        }
+    }
+
+    private func isCustomFolder(_ folderID: UUID, descendantOf ancestorID: UUID) -> Bool {
+        var current = customFolders.first(where: { $0.id == folderID })?.parentID
+        var seen: Set<UUID> = [folderID]
+        while let id = current, seen.insert(id).inserted {
+            if id == ancestorID { return true }
+            current = customFolders.first(where: { $0.id == id })?.parentID
+        }
+        return false
+    }
+
+    private static func folderDisplayOrder(_ lhs: CustomMailFolder, _ rhs: CustomMailFolder) -> Bool {
+        let left = lhs.sortIndex ?? Int.max
+        let right = rhs.sortIndex ?? Int.max
+        if left != right { return left < right }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
     }
 
     private func persistCustomFolders() throws {

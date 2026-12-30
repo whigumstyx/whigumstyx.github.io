@@ -156,13 +156,34 @@ struct CustomMailFolder: Identifiable, Codable, Hashable {
     var parentID: UUID?
     /// Path of the mailbox or folder this was imported from, so importing it again reuses this folder.
     var importSource: String?
+    /// Order among folders that share the same parent. Missing on older saves.
+    var sortIndex: Int?
 
-    init(id: UUID = UUID(), name: String, parentID: UUID? = nil, importSource: String? = nil) {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        parentID: UUID? = nil,
+        importSource: String? = nil,
+        sortIndex: Int? = nil
+    ) {
         self.id = id
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.parentID = parentID
         self.importSource = importSource
+        self.sortIndex = sortIndex
     }
 
     var asFolder: MailFolder { .custom(id) }
+}
+
+/// Where a dragged local folder should land in the Folders tree.
+enum MailFolderPlacement: Equatable {
+    /// Nest under this folder, as its last child.
+    case into(UUID)
+    /// Become a sibling immediately before this folder.
+    case before(UUID)
+    /// Become a sibling immediately after this folder.
+    case after(UUID)
+    /// Move to the top level of Folders, after the current top-level folders.
+    case topLevel
 }
