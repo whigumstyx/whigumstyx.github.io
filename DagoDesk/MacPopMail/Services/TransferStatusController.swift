@@ -78,7 +78,7 @@ final class TransferStatusController: ObservableObject {
     }
 
     static func percent(_ fraction: Double) -> String {
-        "\(Int((clamp(fraction) ?? 0) * 100).rounded())%"
+        "\(Int(((clamp(fraction) ?? 0) * 100).rounded()))%"
     }
 
     static func fraction(done: Int, total: Int) -> Double? {
