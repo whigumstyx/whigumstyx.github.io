@@ -7,6 +7,7 @@ struct AddressBookView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.hostedComposeOpen) private var hostedComposeOpen
     @ObservedObject private var messagesStore = MessagesStore.shared
     @ObservedObject private var sidebarLayout = ButtonBarLayout.shared
 
@@ -846,7 +847,11 @@ struct AddressBookView: View {
             body: ""
         )
         let sessionID = ComposeSessionStore.shared.register(.draft(draft))
-        openWindow(id: "compose", value: sessionID)
+        if let hostedComposeOpen {
+            hostedComposeOpen(sessionID)
+        } else {
+            openWindow(id: "compose", value: sessionID)
+        }
     }
 
     private func pickPhoto(for contact: SavedContact) {

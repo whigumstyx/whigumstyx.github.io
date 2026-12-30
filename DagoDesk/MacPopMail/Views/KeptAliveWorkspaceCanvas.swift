@@ -8,6 +8,19 @@ struct KeptAliveCanvasPage {
     let make: () -> AnyView
 }
 
+/// Opens a compose window from a page hosted outside the main SwiftUI tree.
+/// `openWindow` itself cannot be written back into the environment on this SDK.
+private struct HostedComposeOpenKey: EnvironmentKey {
+    static let defaultValue: ((UUID) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var hostedComposeOpen: ((UUID) -> Void)? {
+        get { self[HostedComposeOpenKey.self] }
+        set { self[HostedComposeOpenKey.self] = newValue }
+    }
+}
+
 /// Keeps each visited workspace alive in its own hosting view.
 /// Only the shown workspace is updated and laid out, so a tab switch does not
 /// redraw every hidden page. Hidden pages keep their state and stay out of layout.
@@ -46,7 +59,9 @@ struct KeptAliveWorkspaceCanvas: NSViewRepresentable {
                 .environmentObject(SavedWebsitesStore.shared)
                 .environmentObject(WebsiteWorkspaceStore.shared)
                 .environment(\.openURL, openURL)
-                .environment(\.openWindow, openWindow)
+                .environment(\.hostedComposeOpen) { sessionID in
+                    openWindow(id: "compose", value: sessionID)
+                }
                 .environment(\.windowContentWidth, windowContentWidth)
                 .preferredColorScheme(appearance.preferredColorScheme)
                 .tint(appearance.accentColor)
