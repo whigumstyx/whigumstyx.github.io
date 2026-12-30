@@ -2265,6 +2265,7 @@
       try { if (Module.resumeMainLoop) Module.resumeMainLoop(); } catch (e) {}
       lastPauseUiState = -99;
       refreshPauseUi();
+      refreshQuickToggles();
     }
     window.dagoDeskResumeAltirra = resumeWhenShown;
     document.addEventListener('visibilitychange', () => {
@@ -2620,6 +2621,9 @@
     let touchPrefSeeded = false;
     function refreshQuickToggles() {
       if (typeof Module === 'undefined') return;
+      // Rewriting a button label, even with the same text, makes WebKit
+      // redraw and keeps a display link running while the view is hidden.
+      if (dagoDeskStopped || document.hidden) return;
 
       // Sim-ready gate: ATWasmIsPaused() returns -1 before the
       // simulator is initialised (g_wasmSimReady is the C-side
@@ -2645,10 +2649,9 @@
         try {
           if (simReady) {
             const is50 = Module._ATWasmGetVideoStandard();
-            btnRegion.disabled = is50 < 0;
-            btnRegion.textContent = is50 > 0 ? 'PAL' : 'NTSC';
+            setToggle(btnRegion, is50 < 0, is50 > 0 ? 'PAL' : 'NTSC');
           } else {
-            btnRegion.disabled = true;
+            setToggle(btnRegion, true);
           }
         } catch (e) {}
       }
@@ -2664,10 +2667,9 @@
         try {
           if (simReady) {
             const m = Module._ATWasmGetCRTMode();   // 0 None, 1 Basic, 2 Preset
-            btnCrt.disabled = false;
-            btnCrt.textContent = (m === 0) ? 'CRT' : 'CRT (on)';
+            setToggle(btnCrt, false, (m === 0) ? 'CRT' : 'CRT (on)');
           } else {
-            btnCrt.disabled = true;
+            setToggle(btnCrt, true);
           }
         } catch (e) {}
       }
@@ -2677,10 +2679,9 @@
         try {
           if (simReady) {
             const on = Module._ATWasmGetVirtualKeyboard();
-            btnOsk.disabled = false;
-            btnOsk.textContent = on ? '⌨ Keyboard (on)' : '⌨ Keyboard';
+            setToggle(btnOsk, false, on ? '⌨ Keyboard (on)' : '⌨ Keyboard');
           } else {
-            btnOsk.disabled = true;
+            setToggle(btnOsk, true);
           }
         } catch (e) {}
       }
@@ -2696,19 +2697,24 @@
         catch (e) { gaming = false; }
       }
       if (btnMenu && Module._ATWasmOpenMenu) {
-        btnMenu.style.display = gaming ? '' : 'none';
-        btnMenu.disabled = false;
+        const menuDisplay = gaming ? '' : 'none';
+        if (btnMenu.style.display !== menuDisplay) btnMenu.style.display = menuDisplay;
+        setToggle(btnMenu, false);
       }
       if (btnTouch && Module._ATWasmGetTouchControls) {
-        btnTouch.style.display = gaming ? '' : 'none';
+        const touchDisplay = gaming ? '' : 'none';
+        if (btnTouch.style.display !== touchDisplay) btnTouch.style.display = touchDisplay;
         if (gaming) {
           try {
             const on = Module._ATWasmGetTouchControls();
-            btnTouch.disabled = false;
-            btnTouch.textContent = on ? '✦ Touch (on)' : '✦ Touch';
+            setToggle(btnTouch, false, on ? '✦ Touch (on)' : '✦ Touch');
           } catch (e) {}
         }
       }
+    }
+    function setToggle(button, disabled, text) {
+      if (button.disabled !== disabled) button.disabled = disabled;
+      if (text !== undefined && button.textContent !== text) button.textContent = text;
     }
     // Hook into the existing pause-poller's tick so we only have one
     // 250 ms heartbeat for all the quick toggles.
