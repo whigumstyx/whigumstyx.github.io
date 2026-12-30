@@ -68,7 +68,7 @@ enum DDSearchClear {
                 button.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Clear")
                 cell.cancelButtonCell = button
             }
-            cell.cancelButtonCell?.isEnabled = true
+            if let cancel = cell.cancelButtonCell, !cancel.isEnabled { cancel.isEnabled = true }
         }
         for child in view.subviews {
             walk(child)

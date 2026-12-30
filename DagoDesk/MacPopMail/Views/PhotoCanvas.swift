@@ -88,6 +88,7 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
         next.redraw = { [weak self] in
             self?.positionTextEditor()
             self?.needsDisplay = true
+            self?.updateTimer()
         }
         next.syncTextEditor = { [weak self] in self?.syncTextEditor() }
     }
@@ -115,23 +116,36 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
     func setVisible(_ shown: Bool) {
         visible = shown
         isHidden = !shown
-        if shown, timer == nil {
-            let next = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
-            }
-            RunLoop.main.add(next, forMode: .common)
-            timer = next
-        } else if !shown {
+        updateTimer()
+        if !shown {
             finishTextLater()
-            timer?.invalidate()
-            timer = nil
             spaceHeld = false
             if let window, window.firstResponder === self { window.makeFirstResponder(nil) }
         }
     }
 
+    /// Animates the selection outline only while one is shown.
+    private func updateTimer() {
+        let needed = visible && document.hasSelection && document.showSelection
+        if needed, timer == nil {
+            let next = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+            next.tolerance = 0.02
+            RunLoop.main.add(next, forMode: .common)
+            timer = next
+        } else if !needed, let timer {
+            timer.invalidate()
+            self.timer = nil
+        }
+    }
+
     private func tick() {
-        guard document.hasSelection, document.showSelection, window?.isVisible == true else { return }
+        guard document.hasSelection, document.showSelection else {
+            updateTimer()
+            return
+        }
+        guard NSApp.isActive, window?.isVisible == true else { return }
         phase = (phase + 1).truncatingRemainder(dividingBy: 8)
         needsDisplay = true
     }

@@ -572,14 +572,19 @@ struct VideoEditorView: View {
                 .onChange(of: timelineZoom) { _, _ in
                     timelineScrollX = min(timelineScrollX, maxScroll)
                 }
-                .onReceive(Timer.publish(every: 0.03, on: .main, in: .common).autoconnect()) { _ in
-                    scrollTimelineForPlayheadEdge(
-                        labelWidth: labelWidth,
-                        trackWidth: trackWidth,
-                        pixelsPerSecond: pixelsPerSecond,
-                        viewportWidth: geo.size.width,
-                        maxScroll: maxScroll
-                    )
+                .background {
+                    if playheadDragActive && playheadEdgeDirection != 0 {
+                        Color.clear
+                            .onReceive(Timer.publish(every: 0.03, on: .main, in: .common).autoconnect()) { _ in
+                                scrollTimelineForPlayheadEdge(
+                                    labelWidth: labelWidth,
+                                    trackWidth: trackWidth,
+                                    pixelsPerSecond: pixelsPerSecond,
+                                    viewportWidth: geo.size.width,
+                                    maxScroll: maxScroll
+                                )
+                            }
+                    }
                 }
             }
             .padding(.bottom, 8)

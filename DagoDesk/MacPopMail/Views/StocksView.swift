@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Top-tab workspace for saved stock tickers. Each stock has a tab that shows its one-year graph.
 struct StocksView: View {
+    var isWorkspaceVisible: Bool = true
+
     @ObservedObject private var board = StockBoard.shared
 
     var body: some View {
@@ -34,11 +36,7 @@ struct StocksView: View {
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .tracking(1.4)
                 .foregroundStyle(ForecastPalette.cyan)
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                Text(StockMarketCalendar.statusText(context.date))
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(ForecastPalette.ink)
-            }
+            StockMarketStatus(isVisible: isWorkspaceVisible)
             Spacer(minLength: 0)
             if board.isLoading {
                 ProgressView()
@@ -788,4 +786,25 @@ private struct ChartPlot {
 private struct ChartTick {
     var price: Double
     var y: CGFloat
+}
+
+/// Market status that refreshes once a minute while the Stocks page is shown.
+private struct StockMarketStatus: View {
+    var isVisible: Bool
+    @State private var now = Date()
+
+    var body: some View {
+        Text(StockMarketCalendar.statusText(now))
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(ForecastPalette.ink)
+            .task(id: isVisible) {
+                guard isVisible else { return }
+                now = Date()
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    now = Date()
+                }
+            }
+    }
 }

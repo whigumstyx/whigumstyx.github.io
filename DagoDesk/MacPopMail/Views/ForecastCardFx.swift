@@ -1,3 +1,5 @@
+import AppKit
+import QuartzCore
 import SwiftUI
 
 /// Soft spinning/glowing sun for clear / mainly clear days (weather-page sunny slot).
@@ -5,39 +7,105 @@ struct ForecastSunnyIcon: View {
     var size: CGFloat
     var accent: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ambientEffectsEnabled) private var enabled
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 60 : 1.0 / 20.0, paused: reduceMotion)) { context in
-            SunnyGlyph(size: size, accent: accent, reduceMotion: reduceMotion, t: context.date.timeIntervalSinceReferenceDate)
-        }
-        .accessibilityHidden(true)
+        ForecastSunnyHost(size: size, accent: accent, reduceMotion: reduceMotion, paused: reduceMotion || !enabled)
+            .frame(width: size * 1.2, height: size * 1.2)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
-private struct SunnyGlyph: View {
+private struct ForecastSunnyHost: NSViewRepresentable {
     let size: CGFloat
     let accent: Color
     let reduceMotion: Bool
-    let t: TimeInterval
+    let paused: Bool
 
-    var body: some View {
-        let spin = reduceMotion ? 0.0 : t.truncatingRemainder(dividingBy: 18) / 18 * .pi * 2
-        let pulse = reduceMotion ? 0.55 : 0.45 + 0.2 * (0.5 + 0.5 * sin(t * 1.4))
-        return ZStack {
-            Circle()
-                .fill(accent.opacity(0.22 * pulse))
-                .blur(radius: size * 0.35)
-                .frame(width: size * 1.6, height: size * 1.6)
-            Image(systemName: "sun.max.fill")
-                .font(.system(size: size, weight: .regular))
-                .foregroundStyle(accent)
-                .rotationEffect(.radians(spin))
-        }
-        .frame(width: size * 1.2, height: size * 1.2)
+    func makeNSView(context: Context) -> ForecastSunnyView {
+        let view = ForecastSunnyView(frame: .zero)
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: ForecastSunnyView, context: Context) {
+        view.configure(size: size, accent: accent, reduceMotion: reduceMotion)
+        view.paused = paused
     }
 }
 
-/// Rain / snow particles drawn with `Canvas` so SwiftUI type-checking stays cheap.
+private final class ForecastSunnyView: AmbientEffectView {
+    private let glow = CALayer()
+    private let sun = CALayer()
+    private var size: CGFloat = 0
+    private var accent: Color?
+    private var reduceMotion = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        layer?.masksToBounds = false
+        stage.addSublayer(glow)
+        stage.addSublayer(sun)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(size: CGFloat, accent: Color, reduceMotion: Bool) {
+        guard size != self.size || accent != self.accent || reduceMotion != self.reduceMotion else { return }
+        self.size = size
+        self.accent = accent
+        self.reduceMotion = reduceMotion
+        let color = AmbientSprite.color(accent)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let radius = size * 0.8
+        let blur = size * 0.35
+        let outer = radius + 2 * blur
+        glow.bounds = CGRect(x: 0, y: 0, width: outer * 2, height: outer * 2)
+        glow.contents = AmbientSprite.glow(radius: radius, blur: blur, color: color)
+        if let image = Self.sunImage(size: size, color: color) {
+            sun.bounds = CGRect(origin: .zero, size: image.size)
+            sun.contents = image.image
+        }
+        render(at: Date.timeIntervalSinceReferenceDate)
+        CATransaction.commit()
+    }
+
+    private static func sunImage(size: CGFloat, color: CGColor) -> (image: CGImage, size: CGSize)? {
+        let config = NSImage.SymbolConfiguration(pointSize: size, weight: .regular)
+        guard let symbol = NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return nil }
+        let side = max(symbol.size.width, symbol.size.height)
+        let box = CGSize(width: side, height: side)
+        let image = AmbientSprite.image(size: box) { context in
+            let rect = CGRect(
+                x: (side - symbol.size.width) / 2, y: (side - symbol.size.height) / 2,
+                width: symbol.size.width, height: symbol.size.height
+            )
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            symbol.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            context.setBlendMode(.sourceIn)
+            context.setFillColor(color)
+            context.fill(CGRect(origin: .zero, size: box))
+        }
+        return image.map { ($0, box) }
+    }
+
+    override func render(at t: TimeInterval) {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let spin = reduceMotion ? 0.0 : t.truncatingRemainder(dividingBy: 18) / 18 * .pi * 2
+        let pulse = reduceMotion ? 0.55 : 0.45 + 0.2 * (0.5 + 0.5 * sin(t * 1.4))
+        glow.position = center
+        glow.opacity = Float(0.22 * pulse)
+        sun.position = center
+        sun.transform = CATransform3DMakeRotation(-spin, 0, 0, 1)
+    }
+}
+
+/// Rain / snow particles drawn with Core Animation layers.
 struct ForecastBoxPrecipFx: View {
     var chance: Int
     var amountInches: Double
@@ -46,57 +114,165 @@ struct ForecastBoxPrecipFx: View {
     var compact: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ambientEffectsEnabled) private var enabled
 
-    private var intensity: Double {
+    var body: some View {
+        ForecastPrecipHost(
+            settings: ForecastPrecipSettings(
+                chance: chance, amountInches: amountInches, snow: snow,
+                windMph: windMph, compact: compact, reduceMotion: reduceMotion
+            ),
+            paused: reduceMotion || !enabled
+        )
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ForecastPrecipSettings: Equatable {
+    var chance: Int
+    var amountInches: Double
+    var snow: Bool
+    var windMph: Double
+    var compact: Bool
+    var reduceMotion: Bool
+
+    var intensity: Double {
         let t = min(1, max(0, Double(chance) / 80))
         return min(1, max(0.35, 0.35 + 0.65 * t + min(amountInches, 0.5) * 0.4))
     }
 
-    private var slantDegrees: Double {
+    var slantDegrees: Double {
         guard !snow else { return 0 }
         return min(18, max(-18, 0.3 * (5 + min(windMph, 30) * 0.45)))
     }
 
-    private var particleCount: Int {
+    var particleCount: Int {
         let far = compact ? 3 : 5
         let near = compact ? 2 : 3
         let extra = Int((intensity * (compact ? 4 : 8)).rounded()) + (snow ? (compact ? 3 : 5) : 0)
         return far + near + extra
     }
 
-    private var splashCount: Int {
+    var splashCount: Int {
         guard !snow else { return 0 }
         return compact ? 1 : 2 + Int((intensity * 2).rounded())
     }
+}
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 60 : 1.0 / 24.0, paused: reduceMotion)) { context in
-            Canvas { canvas, size in
-                drawPrecip(
-                    into: canvas,
-                    size: size,
-                    now: context.date.timeIntervalSinceReferenceDate
-                )
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+private struct ForecastPrecipHost: NSViewRepresentable {
+    let settings: ForecastPrecipSettings
+    let paused: Bool
+
+    func makeNSView(context: Context) -> ForecastPrecipView {
+        let view = ForecastPrecipView(frame: .zero)
+        updateNSView(view, context: context)
+        return view
     }
 
-    private func drawPrecip(into canvas: GraphicsContext, size: CGSize, now: TimeInterval) {
-        var ctx = canvas
-        let far = compact ? 3 : 5
+    func updateNSView(_ view: ForecastPrecipView, context: Context) {
+        view.configure(settings)
+        view.paused = paused
+    }
+}
+
+private final class ForecastPrecipView: AmbientEffectView {
+    private var settings: ForecastPrecipSettings?
+    private var particles: [CALayer] = []
+    private var splashes: [CAShapeLayer] = []
+
+    private static let cyan = AmbientSprite.color(ForecastPalette.cyan)
+    private static let cyanSoft = AmbientSprite.color(ForecastPalette.cyanSoft)
+
+    func configure(_ next: ForecastPrecipSettings) {
+        guard next != settings else { return }
+        settings = next
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stage.sublayers = nil
+        let far = next.compact ? 3 : 5
+        particles = (0..<next.particleCount).map { i in
+            let layer = i < far ? 0 : 1
+            let opacity = (next.snow ? (layer == 0 ? 0.75 : 1.0) : (layer == 0 ? 0.6 : 0.95)) * (0.7 + 0.3 * next.intensity)
+            let particle = next.snow
+                ? snowflake(id: i, layer: layer, opacity: next.reduceMotion ? opacity * 0.7 : opacity, compact: next.compact)
+                : raindrop(layer: layer, opacity: next.reduceMotion ? opacity * 0.6 : opacity, lengthScale: next.compact ? 0.55 : 1)
+            stage.addSublayer(particle)
+            return particle
+        }
+        splashes = (0..<next.splashCount).map { _ in
+            let splash = CAShapeLayer()
+            splash.fillColor = nil
+            splash.strokeColor = Self.cyanSoft
+            splash.lineWidth = 1
+            stage.addSublayer(splash)
+            return splash
+        }
+        sizeChanged(bounds.size)
+        render(at: Date.timeIntervalSinceReferenceDate)
+        CATransaction.commit()
+    }
+
+    override func sizeChanged(_ size: CGSize) {
+        let slant = settings?.slantDegrees ?? 0
+        stage.transform = CATransform3DIdentity
+        stage.bounds = CGRect(origin: .zero, size: size)
+        stage.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        stage.transform = CATransform3DMakeRotation(-slant * .pi / 180, 0, 0, 1)
+    }
+
+    private func snowflake(id: Int, layer: Int, opacity: Double, compact: Bool) -> CALayer {
+        let r2 = Double((id * 53 + 7) % 100) / 100
+        let size = ((layer == 0 ? 10.0 : 12.5) + r2 * 3.5) * 0.75 * (compact ? 0.72 : 1) * 0.85
+        let arm = CGFloat(size)
+        let half = arm + 1
+        let box = CGSize(width: half * 2, height: half * 2)
+        let sprite = CALayer()
+        sprite.bounds = CGRect(origin: .zero, size: box)
+        sprite.contents = AmbientSprite.image(size: box) { context in
+            context.translateBy(x: half, y: half)
+            context.setStrokeColor(Self.cyanSoft)
+            context.setLineWidth(1.1)
+            let d = arm * 0.7
+            context.strokeLineSegments(between: [
+                CGPoint(x: -arm, y: 0), CGPoint(x: arm, y: 0),
+                CGPoint(x: 0, y: -arm), CGPoint(x: 0, y: arm),
+                CGPoint(x: -d, y: -d), CGPoint(x: d, y: d),
+                CGPoint(x: -d, y: d), CGPoint(x: d, y: -d)
+            ])
+        }
+        sprite.opacity = Float(opacity)
+        return sprite
+    }
+
+    private func raindrop(layer: Int, opacity: Double, lengthScale: CGFloat) -> CALayer {
+        let length: CGFloat = (layer == 0 ? 14 : 26) * lengthScale
+        let width: CGFloat = layer == 0 ? 1.4 : 2
+        let drop = CAGradientLayer()
+        drop.bounds = CGRect(x: 0, y: 0, width: width, height: length)
+        drop.cornerRadius = width / 2
+        drop.masksToBounds = true
+        drop.startPoint = CGPoint(x: 0.5, y: 1)
+        drop.endPoint = CGPoint(x: 0.5, y: 0)
+        drop.colors = [
+            Self.cyan.copy(alpha: 0) ?? Self.cyan,
+            Self.cyan.copy(alpha: 0.55 * opacity) ?? Self.cyan,
+            AmbientSprite.color(0.84, 1, 1, opacity)
+        ]
+        return drop
+    }
+
+    override func render(at now: TimeInterval) {
+        guard let settings else { return }
+        let size = bounds.size
+        let reduceMotion = settings.reduceMotion
+        let snow = settings.snow
+        let far = settings.compact ? 3 : 5
         let drawW = size.width * 1.4
         let drawH = size.height * 1.2
         let origin = CGPoint(x: (size.width - drawW) / 2, y: (size.height - drawH) / 2)
 
-        if slantDegrees != 0 {
-            ctx.translateBy(x: size.width / 2, y: size.height / 2)
-            ctx.rotate(by: .degrees(slantDegrees))
-            ctx.translateBy(x: -size.width / 2, y: -size.height / 2)
-        }
-
-        for i in 0..<particleCount {
+        for (i, particle) in particles.enumerated() {
             let layer = i < far ? 0 : 1
             let r1 = Double((i * 37 + 11) % 100) / 100
             let r2 = Double((i * 53 + 7) % 100) / 100
@@ -107,48 +283,62 @@ struct ForecastBoxPrecipFx: View {
                 ? (layer == 0 ? 5.2 : 3.8) + r1 * 1.2
                 : (layer == 0 ? 1.5 : 0.95) + r2 * 0.35
             let delay = -r2 * 3
-            let phase = particlePhase(id: i, now: now, delay: delay, duration: duration)
+            let phase = particlePhase(id: i, now: now, delay: delay, duration: duration, reduceMotion: reduceMotion)
             let left = 4 + CGFloat(r1) * 92
             let x = origin.x + drawW * left / 100
-            let baseOpacity = (snow ? (layer == 0 ? 0.75 : 1.0) : (layer == 0 ? 0.6 : 0.95)) * (0.7 + 0.3 * intensity)
 
             if snow {
-                drawSnowflake(
-                    into: &ctx,
-                    id: i,
-                    x: x,
-                    originY: origin.y,
-                    height: drawH,
-                    phase: phase,
-                    now: now,
-                    r2: r2,
-                    r3: r3,
-                    r4: r4,
-                    r5: r5,
-                    layer: layer,
-                    opacity: baseOpacity
-                )
+                let driftX = reduceMotion ? 0 : CGFloat(sin(phase * .pi * 2) * 5)
+                let y = origin.y - 12 + CGFloat(phase) * (drawH + 40)
+                let flipDur = 2.5 + r4 * 3.5
+                let spinDur = 6 + Double((i * 37 + 11) % 100) / 100 * 8
+                let flipT = ((now / flipDur) + r5).truncatingRemainder(dividingBy: 1)
+                let flipAngle = (r4 < 0.5 ? 1.0 : -1.0) * flipT * .pi * 2
+                let scaleX = reduceMotion ? 1.0 : max(0.32, abs(cos(flipAngle))) * (cos(flipAngle) < 0 ? -1 : 1)
+                let spinT = (now / spinDur).truncatingRemainder(dividingBy: 1)
+                let spin = reduceMotion
+                    ? r3 * .pi * 2
+                    : (r2 < 0.5 ? 1.0 : -1.0) * spinT * .pi * 2 + r3 * .pi * 2
+                particle.position = place(CGPoint(x: x + driftX, y: y))
+                let rotation = CATransform3DMakeRotation(-spin, 0, 0, 1)
+                particle.transform = CATransform3DScale(rotation, scaleX, 1, 1)
             } else {
-                drawRaindrop(
-                    into: &ctx,
-                    x: x,
-                    originY: origin.y,
-                    height: drawH,
-                    phase: phase,
-                    layer: layer,
-                    opacity: baseOpacity,
-                    lengthScale: compact ? 0.55 : 1
-                )
+                let y = origin.y - 30 + CGFloat(phase) * (drawH + 50)
+                particle.position = place(CGPoint(x: x, y: y))
             }
         }
 
-        guard !snow else { return }
-        for i in 0..<splashCount {
-            drawSplash(into: &ctx, index: i, width: drawW, height: drawH, origin: origin, now: now)
+        for (i, splash) in splashes.enumerated() {
+            let delay = -Double((i * 29 + 5) % 100) / 100 * 2.2
+            let duration = 1.6 + Double(i % 3) * 0.4
+            let left = 12 + CGFloat(Double((i * 41 + 17) % 100) / 100) * 76
+            let phase: Double
+            if reduceMotion {
+                phase = 0.35
+            } else {
+                let cycle = max(0.05, duration)
+                var raw = (now + delay).truncatingRemainder(dividingBy: cycle) / cycle
+                if raw < 0 { raw += 1 }
+                phase = raw
+            }
+            let scale = 0.3 + 1.4 * phase
+            let opacity: Double
+            if reduceMotion {
+                opacity = 0.45
+            } else if phase < 0.15 {
+                opacity = phase / 0.15 * 0.7
+            } else {
+                opacity = max(0, 0.7 * (1 - (phase - 0.15) / 0.85))
+            }
+            let w = 12 * scale
+            let h = 4 * scale
+            splash.position = place(CGPoint(x: origin.x + drawW * left / 100, y: origin.y + drawH - 4))
+            splash.path = CGPath(ellipseIn: CGRect(x: -w / 2, y: -h / 2, width: w, height: h), transform: nil)
+            splash.opacity = Float(opacity)
         }
     }
 
-    private func particlePhase(id: Int, now: TimeInterval, delay: Double, duration: Double) -> Double {
+    private func particlePhase(id: Int, now: TimeInterval, delay: Double, duration: Double, reduceMotion: Bool) -> Double {
         if reduceMotion {
             let slots: [Double] = [0.12, 0.36, 0.58, 0.80]
             return slots[id % slots.count]
@@ -157,125 +347,5 @@ struct ForecastBoxPrecipFx: View {
         var raw = (now + delay).truncatingRemainder(dividingBy: cycle) / cycle
         if raw < 0 { raw += 1 }
         return raw
-    }
-
-    private func drawSnowflake(
-        into ctx: inout GraphicsContext,
-        id: Int,
-        x: CGFloat,
-        originY: CGFloat,
-        height: CGFloat,
-        phase: Double,
-        now: TimeInterval,
-        r2: Double,
-        r3: Double,
-        r4: Double,
-        r5: Double,
-        layer: Int,
-        opacity: Double
-    ) {
-        let driftX = reduceMotion ? 0 : CGFloat(sin(phase * .pi * 2) * 5)
-        let y = originY - 12 + CGFloat(phase) * (height + 40)
-        let size = ((layer == 0 ? 10.0 : 12.5) + r2 * 3.5) * 0.75 * (compact ? 0.72 : 1) * 0.85
-        let flipDur = 2.5 + r4 * 3.5
-        let spinDur = 6 + Double((id * 37 + 11) % 100) / 100 * 8
-        let flipT = ((now / flipDur) + r5).truncatingRemainder(dividingBy: 1)
-        let flipAngle = (r4 < 0.5 ? 1.0 : -1.0) * flipT * .pi * 2
-        let scaleX = reduceMotion ? 1.0 : max(0.32, abs(cos(flipAngle))) * (cos(flipAngle) < 0 ? -1 : 1)
-        let spinT = (now / spinDur).truncatingRemainder(dividingBy: 1)
-        let spin = reduceMotion
-            ? r3 * .pi * 2
-            : (r2 < 0.5 ? 1.0 : -1.0) * spinT * .pi * 2 + r3 * .pi * 2
-
-        var local = ctx
-        local.translateBy(x: x + driftX, y: y)
-        local.rotate(by: .radians(spin))
-        local.scaleBy(x: scaleX, y: 1)
-
-        let color = ForecastPalette.cyanSoft.opacity(reduceMotion ? opacity * 0.7 : opacity)
-        let arm = CGFloat(size)
-        var path = Path()
-        path.move(to: CGPoint(x: -arm, y: 0))
-        path.addLine(to: CGPoint(x: arm, y: 0))
-        path.move(to: CGPoint(x: 0, y: -arm))
-        path.addLine(to: CGPoint(x: 0, y: arm))
-        path.move(to: CGPoint(x: -arm * 0.7, y: -arm * 0.7))
-        path.addLine(to: CGPoint(x: arm * 0.7, y: arm * 0.7))
-        path.move(to: CGPoint(x: -arm * 0.7, y: arm * 0.7))
-        path.addLine(to: CGPoint(x: arm * 0.7, y: -arm * 0.7))
-        local.stroke(path, with: .color(color), lineWidth: 1.1)
-    }
-
-    private func drawRaindrop(
-        into ctx: inout GraphicsContext,
-        x: CGFloat,
-        originY: CGFloat,
-        height: CGFloat,
-        phase: Double,
-        layer: Int,
-        opacity: Double,
-        lengthScale: CGFloat
-    ) {
-        let y = originY - 30 + CGFloat(phase) * (height + 50)
-        let length: CGFloat = (layer == 0 ? 14 : 26) * lengthScale
-        let width: CGFloat = layer == 0 ? 1.4 : 2
-        let alpha = reduceMotion ? opacity * 0.6 : opacity
-        let rect = CGRect(x: x - width / 2, y: y - length / 2, width: width, height: length)
-        ctx.fill(
-            Path(roundedRect: rect, cornerRadius: width),
-            with: .linearGradient(
-                Gradient(colors: [
-                    ForecastPalette.cyan.opacity(0),
-                    ForecastPalette.cyan.opacity(0.55 * alpha),
-                    Color(red: 0.84, green: 1, blue: 1).opacity(alpha),
-                ]),
-                startPoint: CGPoint(x: rect.midX, y: rect.minY),
-                endPoint: CGPoint(x: rect.midX, y: rect.maxY)
-            )
-        )
-    }
-
-    private func drawSplash(
-        into ctx: inout GraphicsContext,
-        index i: Int,
-        width: CGFloat,
-        height: CGFloat,
-        origin: CGPoint,
-        now: TimeInterval
-    ) {
-        let delay = -Double((i * 29 + 5) % 100) / 100 * 2.2
-        let duration = 1.6 + Double(i % 3) * 0.4
-        let left = 12 + CGFloat(Double((i * 41 + 17) % 100) / 100) * 76
-        let phase: Double
-        if reduceMotion {
-            phase = 0.35
-        } else {
-            let cycle = max(0.05, duration)
-            var raw = (now + delay).truncatingRemainder(dividingBy: cycle) / cycle
-            if raw < 0 { raw += 1 }
-            phase = raw
-        }
-        let scale = 0.3 + 1.4 * phase
-        let opacity: Double
-        if reduceMotion {
-            opacity = 0.45
-        } else if phase < 0.15 {
-            opacity = phase / 0.15 * 0.7
-        } else {
-            opacity = max(0, 0.7 * (1 - (phase - 0.15) / 0.85))
-        }
-        let w = 12 * scale
-        let h = 4 * scale
-        let rect = CGRect(
-            x: origin.x + width * left / 100 - w / 2,
-            y: origin.y + height - 4 - h / 2,
-            width: w,
-            height: h
-        )
-        ctx.stroke(
-            Path(ellipseIn: rect),
-            with: .color(ForecastPalette.cyanSoft.opacity(opacity)),
-            lineWidth: 1
-        )
     }
 }

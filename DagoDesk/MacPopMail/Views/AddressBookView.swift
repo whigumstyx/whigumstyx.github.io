@@ -11,6 +11,7 @@ struct AddressBookView: View {
     @ObservedObject private var sidebarLayout = ButtonBarLayout.shared
 
     var searchText: String = ""
+    var isWorkspaceVisible: Bool = true
 
     enum SidebarList: String, CaseIterable, Identifiable {
         case all = "All Contacts"
@@ -191,8 +192,16 @@ struct AddressBookView: View {
                 revealRequestedContact()
             }
         }
-        .onReceive(Timer.publish(every: 8, on: .main, in: .common).autoconnect()) { _ in
-            messagesStore.refresh()
+        .onChange(of: isWorkspaceVisible) { _, visible in
+            if visible { messagesStore.refresh() }
+        }
+        .task(id: isWorkspaceVisible) {
+            guard isWorkspaceVisible else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                guard !Task.isCancelled else { return }
+                if NSApp.isActive { messagesStore.refresh() }
+            }
         }
         .onChange(of: filteredContacts.map(\.id)) { _, ids in
             if let selectedContactID, !ids.contains(selectedContactID) {

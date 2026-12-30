@@ -1,3 +1,5 @@
+import AppKit
+import QuartzCore
 import SwiftUI
 
 /// Placeholder shown in the Saved websites column while a website is being saved.
@@ -32,37 +34,77 @@ private struct PendingSavedWebsiteOutline: View {
     var paused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
-
-    private let period: TimeInterval = 1.8
-    private let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    @Environment(\.ambientEffectsEnabled) private var enabled
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: paused)) { timeline in
-            outline
-                .opacity(Self.opacity(at: timeline.date.timeIntervalSinceReferenceDate, period: period))
-        }
-        .accessibilityHidden(true)
+        PendingSavedWebsiteOutlineHost(light: colorScheme == .light, paused: paused || !enabled)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct PendingSavedWebsiteOutlineHost: NSViewRepresentable {
+    var light: Bool
+    var paused: Bool
+
+    func makeNSView(context: Context) -> PendingSavedWebsiteOutlineView {
+        let view = PendingSavedWebsiteOutlineView(frame: .zero)
+        updateNSView(view, context: context)
+        return view
     }
 
-    private var outline: some View {
-        ZStack {
-            if colorScheme == .light {
-                // Keeps the white dots readable on a light background.
-                shape.stroke(
-                    Color.black.opacity(0.35),
-                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round, dash: [0.5, 6])
-                )
-            }
-            shape.stroke(
-                Color.white,
-                style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.5, 6])
-            )
+    func updateNSView(_ view: PendingSavedWebsiteOutlineView, context: Context) {
+        view.light = light
+        view.paused = paused
+    }
+}
+
+private final class PendingSavedWebsiteOutlineView: AmbientEffectView {
+    private let period: TimeInterval = 1.8
+    private let shade = CAShapeLayer()
+    private let dots = CAShapeLayer()
+
+    var light = false {
+        didSet {
+            guard light != oldValue else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            shade.isHidden = !light
+            CATransaction.commit()
         }
-        .padding(1.5)
     }
 
-    private static func opacity(at time: TimeInterval, period: TimeInterval) -> Double {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        layer?.masksToBounds = false
+        // Keeps the white dots readable on a light background.
+        style(shade, color: AmbientSprite.color(0, 0, 0, 0.35), width: 3.5)
+        style(dots, color: AmbientSprite.color(1, 1, 1), width: 2)
+        shade.isHidden = true
+        stage.addSublayer(shade)
+        stage.addSublayer(dots)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func style(_ shape: CAShapeLayer, color: CGColor, width: CGFloat) {
+        shape.fillColor = nil
+        shape.strokeColor = color
+        shape.lineWidth = width
+        shape.lineCap = .round
+        shape.lineDashPattern = [0.5, 6]
+    }
+
+    override func sizeChanged(_ size: CGSize) {
+        let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5)
+        guard rect.width > 0, rect.height > 0 else { return }
+        let path = RoundedRectangle(cornerRadius: 8, style: .continuous).path(in: rect).cgPath
+        shade.path = path
+        dots.path = path
+    }
+
+    override func render(at time: TimeInterval) {
         let wave = 0.5 + 0.5 * sin(time / period * 2 * .pi)
-        return 0.12 + 0.88 * wave
+        stage.opacity = Float(0.12 + 0.88 * wave)
     }
 }

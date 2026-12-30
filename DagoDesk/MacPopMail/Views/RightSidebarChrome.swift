@@ -1,3 +1,5 @@
+import AppKit
+import QuartzCore
 import SwiftUI
 
 /// How far a right sidebar reaches over the column, or the page, on its left.
@@ -42,11 +44,13 @@ struct RightSidebarSlide<Expanded: View, Collapsed: View>: View {
         let width = isExpanded ? expandedWidth : collapsedWidth
         ZStack(alignment: .trailing) {
             expanded()
+                .ambientEffects(enabled: isExpanded)
                 .frame(width: expandedWidth, alignment: .trailing)
                 .opacity(isExpanded ? 1 : 0)
                 .allowsHitTesting(isExpanded)
                 .accessibilityHidden(!isExpanded)
             collapsed()
+                .ambientEffects(enabled: !isExpanded)
                 .frame(width: collapsedWidth)
                 .opacity(isExpanded ? 0 : 1)
                 .allowsHitTesting(!isExpanded)
@@ -197,77 +201,92 @@ struct SidebarBorderLights: View {
     /// Pause while this sidebar is hidden so tab clicks are not waiting on the lights.
     var paused: Bool = false
 
+    @Environment(\.ambientEffectsEnabled) private var enabled
+
+    var body: some View {
+        SidebarBorderLightsHost(paused: paused || !enabled)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SidebarBorderLightsHost: NSViewRepresentable {
+    var paused: Bool
+
+    func makeNSView(context: Context) -> SidebarBorderLightsView {
+        let view = SidebarBorderLightsView(frame: .zero)
+        view.paused = paused
+        return view
+    }
+
+    func updateNSView(_ view: SidebarBorderLightsView, context: Context) {
+        view.paused = paused
+    }
+}
+
+private final class SidebarBorderLightsView: AmbientEffectView {
     private let headRadius: CGFloat = 1.55
     private let tailCount = 14
     private let pointsPerSecond: CGFloat = 92
+    private var comets: [AmbientComet] = []
+    private var haloSteps = [-1, -1]
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: paused)) { timeline in
-            Canvas { context, size in
-                draw(in: &context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    private static let haloShades: [CGImage?] = (0...12).map { step in
+        AmbientSprite.glow(radius: 1.55 * 1.5, blur: 1.6, color: mix(Double(step) / 12))
     }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        comets = (0..<2).map { _ in
+            AmbientComet(
+                tailCount: tailCount, color: Self.mix(0.5), haloColor: Self.mix(0.5),
+                haloRadius: headRadius * 1.5, haloBlur: 1.6, hasCore: true
+            )
+        }
+        for comet in comets { stage.addSublayer(comet.root) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func render(at time: TimeInterval) {
+        let size = bounds.size
         let inset: CGFloat = 1.2
         let rect = CGRect(x: inset, y: inset, width: max(0, size.width - inset * 2), height: max(0, size.height - inset * 2))
-        guard rect.width > 8, rect.height > 8 else { return }
+        let fits = rect.width > 8 && rect.height > 8
+        stage.isHidden = !fits
+        guard fits else { return }
         let path = BorderPath(rect: rect)
         let travel = CGFloat(time) * pointsPerSecond
-        drawComet(in: &context, path: path, distance: travel, time: time, phase: 0)
-        drawComet(in: &context, path: path, distance: travel + path.length / 2, time: time, phase: .pi)
+        drawComet(0, path: path, distance: travel, time: time, phase: 0)
+        drawComet(1, path: path, distance: travel + path.length / 2, time: time, phase: .pi)
     }
 
-    private func drawComet(
-        in context: inout GraphicsContext,
-        path: BorderPath,
-        distance: CGFloat,
-        time: TimeInterval,
-        phase: Double
-    ) {
+    private func drawComet(_ index: Int, path: BorderPath, distance: CGFloat, time: TimeInterval, phase: Double) {
+        let comet = comets[index]
         let pulse = 0.5 + 0.5 * sin((time / 1.5) * .pi * 2 + phase)
         let head = headRadius * (0.84 + 0.28 * pulse)
         let spacing: CGFloat = 1.15
-        for step in stride(from: tailCount, through: 0, by: -1) {
-            let point = path.point(at: distance - CGFloat(step) * spacing)
-            if step == 0 {
-                let glow = head * (1.35 + 0.45 * pulse)
-                var halo = context
-                halo.addFilter(.blur(radius: 1.6))
-                halo.fill(
-                    Path(ellipseIn: CGRect(x: point.x - glow, y: point.y - glow, width: glow * 2, height: glow * 2)),
-                    with: .color(mix(pulse).opacity(0.35 + 0.4 * pulse))
-                )
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - head, y: point.y - head, width: head * 2, height: head * 2)),
-                    with: .color(mix(pulse))
-                )
-                let core = head * 0.48
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - core, y: point.y - core, width: core * 2, height: core * 2)),
-                    with: .color(.white.opacity(0.55 + 0.45 * pulse))
-                )
-            } else {
-                let t = CGFloat(step) / CGFloat(tailCount)
-                let radius = head * (1 - t) + 0.28 * t
-                let fade = (1 - t) * (1 - t)
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)),
-                    with: .color(mix(pulse).opacity(0.78 * fade + 0.05))
-                )
-            }
+        comet.setColor(Self.mix(pulse))
+        let shade = Int((pulse * 12).rounded())
+        if shade != haloSteps[index] {
+            haloSteps[index] = shade
+            comet.setHaloImage(Self.haloShades[shade])
         }
+        for step in 1...tailCount {
+            let t = CGFloat(step) / CGFloat(tailCount)
+            let radius = head * (1 - t) + 0.28 * t
+            let fade = (1 - t) * (1 - t)
+            comet.setTail(step, at: place(path.point(at: distance - CGFloat(step) * spacing)), radius: radius, opacity: 0.78 * fade + 0.05)
+        }
+        comet.setHead(
+            at: place(path.point(at: distance)), radius: head, opacity: 1,
+            glow: head * (1.35 + 0.45 * pulse), glowOpacity: 0.35 + 0.4 * pulse,
+            coreOpacity: 0.55 + 0.45 * pulse
+        )
     }
 
-    private func mix(_ pulse: Double) -> Color {
-        Color(
-            red: 0.16 + 0.84 * pulse,
-            green: 0.42 + 0.58 * pulse,
-            blue: 1.0
-        )
+    private static func mix(_ pulse: Double) -> CGColor {
+        AmbientSprite.color(0.16 + 0.84 * pulse, 0.42 + 0.58 * pulse, 1.0)
     }
 }
 
@@ -301,65 +320,83 @@ private struct BorderPath {
 struct TabBorderLights: View {
     var paused: Bool = false
 
+    @Environment(\.ambientEffectsEnabled) private var enabled
+
+    var body: some View {
+        TabBorderLightsHost(paused: paused || !enabled)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct TabBorderLightsHost: NSViewRepresentable {
+    var paused: Bool
+
+    func makeNSView(context: Context) -> TabBorderLightsView {
+        let view = TabBorderLightsView(frame: .zero)
+        view.paused = paused
+        return view
+    }
+
+    func updateNSView(_ view: TabBorderLightsView, context: Context) {
+        view.paused = paused
+    }
+}
+
+private final class TabBorderLightsView: AmbientEffectView {
     private let headRadius: CGFloat = 1.45
     private let tailCount = 12
     private let pointsPerSecond: CGFloat = 78
+    private var comets: [AmbientComet] = []
+    private var path: FolderTabPerimeter?
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: paused)) { timeline in
-            Canvas { context, size in
-                draw(in: &context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
-            }
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let white = AmbientSprite.color(1, 1, 1)
+        comets = (0..<2).map { _ in
+            AmbientComet(
+                tailCount: tailCount, color: white, haloColor: white,
+                haloRadius: headRadius * 1.5, haloBlur: 1.5, hasCore: false
+            )
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        for comet in comets { stage.addSublayer(comet.root) }
     }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func sizeChanged(_ size: CGSize) {
         let inset: CGFloat = 1.4
         let rect = CGRect(x: inset, y: inset, width: max(0, size.width - inset * 2), height: max(0, size.height - inset * 2))
-        guard rect.width > 16, rect.height > 12 else { return }
-        let path = FolderTabPerimeter(rect: rect)
-        guard path.length > 20 else { return }
-        let travel = CGFloat(time) * pointsPerSecond
-        drawComet(in: &context, path: path, distance: travel, time: time, phase: 0)
-        drawComet(in: &context, path: path, distance: travel + path.length / 2, time: time, phase: .pi)
+        guard rect.width > 16, rect.height > 12 else {
+            path = nil
+            return
+        }
+        let next = FolderTabPerimeter(rect: rect)
+        path = next.length > 20 ? next : nil
     }
 
-    private func drawComet(
-        in context: inout GraphicsContext,
-        path: FolderTabPerimeter,
-        distance: CGFloat,
-        time: TimeInterval,
-        phase: Double
-    ) {
+    override func render(at time: TimeInterval) {
+        stage.isHidden = path == nil
+        guard let path else { return }
+        let travel = CGFloat(time) * pointsPerSecond
+        drawComet(comets[0], path: path, distance: travel, time: time, phase: 0)
+        drawComet(comets[1], path: path, distance: travel + path.length / 2, time: time, phase: .pi)
+    }
+
+    private func drawComet(_ comet: AmbientComet, path: FolderTabPerimeter, distance: CGFloat, time: TimeInterval, phase: Double) {
         let pulse = 0.5 + 0.5 * sin((time / 1.5) * .pi * 2 + phase)
         let head = headRadius * (0.84 + 0.28 * pulse)
         let spacing: CGFloat = 1.1
-        for step in stride(from: tailCount, through: 0, by: -1) {
-            let point = path.point(at: distance - CGFloat(step) * spacing)
-            if step == 0 {
-                let glow = head * (1.35 + 0.4 * pulse)
-                var halo = context
-                halo.addFilter(.blur(radius: 1.5))
-                halo.fill(
-                    Path(ellipseIn: CGRect(x: point.x - glow, y: point.y - glow, width: glow * 2, height: glow * 2)),
-                    with: .color(.white.opacity(0.28 + 0.4 * pulse))
-                )
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - head, y: point.y - head, width: head * 2, height: head * 2)),
-                    with: .color(.white.opacity(0.72 + 0.28 * pulse))
-                )
-            } else {
-                let t = CGFloat(step) / CGFloat(tailCount)
-                let radius = head * (1 - t) + 0.24 * t
-                let fade = (1 - t) * (1 - t)
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)),
-                    with: .color(.white.opacity(0.7 * fade + 0.04))
-                )
-            }
+        for step in 1...tailCount {
+            let t = CGFloat(step) / CGFloat(tailCount)
+            let radius = head * (1 - t) + 0.24 * t
+            let fade = (1 - t) * (1 - t)
+            comet.setTail(step, at: place(path.point(at: distance - CGFloat(step) * spacing)), radius: radius, opacity: 0.7 * fade + 0.04)
         }
+        comet.setHead(
+            at: place(path.point(at: distance)), radius: head, opacity: 0.72 + 0.28 * pulse,
+            glow: head * (1.35 + 0.4 * pulse), glowOpacity: 0.28 + 0.4 * pulse
+        )
     }
 }
 
@@ -515,53 +552,84 @@ private struct TopTabLightsOverlay: View {
 struct TopTabLights: View {
     let frames: [CGRect]
 
-    @State private var swarm = TopTabLightSwarm()
-
-    private let headRadius: CGFloat = 1.7
-    private let tailCount = 14
+    @Environment(\.ambientEffectsEnabled) private var enabled
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
-            Canvas { context, _ in
-                let time = timeline.date.timeIntervalSinceReferenceDate
-                swarm.advance(frames: frames, time: time)
-                for ball in swarm.balls {
-                    drawComet(in: &context, ball: ball, time: time)
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        TopTabLightsHost(frames: frames, paused: !enabled)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct TopTabLightsHost: NSViewRepresentable {
+    let frames: [CGRect]
+    var paused: Bool
+
+    func makeNSView(context: Context) -> TopTabLightsView {
+        let view = TopTabLightsView(frame: .zero)
+        updateNSView(view, context: context)
+        return view
     }
 
-    private func drawComet(in context: inout GraphicsContext, ball: TopTabLightSwarm.Ball, time: TimeInterval) {
+    func updateNSView(_ view: TopTabLightsView, context: Context) {
+        view.paused = paused
+        view.frames = frames
+    }
+}
+
+private final class TopTabLightsView: AmbientEffectView {
+    private let swarm = TopTabLightSwarm()
+    private let headRadius: CGFloat = 1.7
+    private let tailCount = 14
+    private var comets: [AmbientComet] = []
+
+    var frames: [CGRect] = [] {
+        didSet {
+            if frames != oldValue { redraw() }
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let white = AmbientSprite.color(1, 1, 1)
+        comets = (0..<3).map { _ in
+            AmbientComet(
+                tailCount: tailCount, color: white, haloColor: AmbientSprite.color(0.45, 0.68, 1),
+                haloRadius: headRadius * 1.6, haloBlur: 1.7, hasCore: false
+            )
+        }
+        for comet in comets { stage.addSublayer(comet.root) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func render(at time: TimeInterval) {
+        swarm.advance(frames: frames, time: time)
+        for (index, comet) in comets.enumerated() {
+            guard index < swarm.balls.count else {
+                comet.root.isHidden = true
+                continue
+            }
+            comet.root.isHidden = false
+            drawComet(comet, ball: swarm.balls[index], time: time)
+        }
+    }
+
+    private func drawComet(_ comet: AmbientComet, ball: TopTabLightSwarm.Ball, time: TimeInterval) {
         let pulse = 0.5 + 0.5 * sin((time / 1.5) * .pi * 2 + ball.phase)
         let head = headRadius * (0.84 + 0.28 * pulse)
         let spacing: CGFloat = 1.2
-        for step in stride(from: tailCount, through: 0, by: -1) {
-            guard let point = ball.trailPoint(back: CGFloat(step) * spacing) else { continue }
-            if step == 0 {
-                let glow = head * (1.4 + 0.45 * pulse)
-                var halo = context
-                halo.addFilter(.blur(radius: 1.7))
-                halo.fill(
-                    Path(ellipseIn: CGRect(x: point.x - glow, y: point.y - glow, width: glow * 2, height: glow * 2)),
-                    with: .color(Color(red: 0.45, green: 0.68, blue: 1).opacity(0.4 + 0.35 * pulse))
-                )
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - head, y: point.y - head, width: head * 2, height: head * 2)),
-                    with: .color(.white.opacity(0.78 + 0.22 * pulse))
-                )
-            } else {
-                let t = CGFloat(step) / CGFloat(tailCount)
-                let radius = head * (1 - t) + 0.26 * t
-                let fade = (1 - t) * (1 - t)
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)),
-                    with: .color(.white.opacity(0.72 * fade + 0.04))
-                )
-            }
+        for step in 1...tailCount {
+            let t = CGFloat(step) / CGFloat(tailCount)
+            let radius = head * (1 - t) + 0.26 * t
+            let fade = (1 - t) * (1 - t)
+            let point = ball.trailPoint(back: CGFloat(step) * spacing).map(place)
+            comet.setTail(step, at: point, radius: radius, opacity: 0.72 * fade + 0.04)
         }
+        comet.setHead(
+            at: ball.trailPoint(back: 0).map(place), radius: head, opacity: 0.78 + 0.22 * pulse,
+            glow: head * (1.4 + 0.45 * pulse), glowOpacity: 0.4 + 0.35 * pulse
+        )
     }
 }
 

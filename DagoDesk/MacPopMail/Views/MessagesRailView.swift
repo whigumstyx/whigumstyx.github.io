@@ -59,12 +59,19 @@ struct MessagesRailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { store.refresh() }
-        .task {
+        .task(id: isRailOpen) {
+            guard isRailOpen else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 guard !Task.isCancelled else { break }
-                store.poll()
+                if NSApp.isActive { store.poll() }
             }
+        }
+        .onChange(of: isRailOpen) { _, open in
+            if open { store.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if isRailOpen { store.poll() }
         }
         .sheet(item: $createContactChat) { chat in
             createContactSheet(chat)

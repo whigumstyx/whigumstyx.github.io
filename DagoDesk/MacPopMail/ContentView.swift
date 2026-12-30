@@ -675,7 +675,7 @@ struct ContentView: View {
 
     private var contactsWorkspace: some View {
         workspaceLayer(.contacts) {
-            AddressBookView(searchText: searchText)
+            AddressBookView(searchText: searchText, isWorkspaceVisible: isShowingBuiltin(.contacts))
         }
     }
 
@@ -744,7 +744,7 @@ struct ContentView: View {
 
     private var stocksWorkspace: some View {
         workspaceLayer(.stocks) {
-            StocksView()
+            StocksView(isWorkspaceVisible: isShowingBuiltin(.stocks))
         }
     }
 
@@ -775,6 +775,7 @@ struct ContentView: View {
         if mountedWorkspaces.contains(tab) || visible {
             KeptAliveWorkspace(visible: visible) {
                 content()
+                    .ambientEffects(enabled: visible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(visible ? 1 : 0)
                     .allowsHitTesting(visible)
@@ -795,6 +796,7 @@ struct ContentView: View {
         if mountedWebsiteIDs.contains(id) || visible {
             KeptAliveWorkspace(visible: visible) {
                 content()
+                    .ambientEffects(enabled: visible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(visible ? 1 : 0)
                     .allowsHitTesting(visible)
