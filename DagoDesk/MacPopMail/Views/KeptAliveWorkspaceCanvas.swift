@@ -84,7 +84,7 @@ final class KeptAliveCanvasView: NSView {
     func sync(
         visibleID: String,
         pages: [KeptAliveCanvasPage],
-        root: (AnyView) -> AnyView
+        root: @escaping (AnyView) -> AnyView
     ) {
         latestPages = pages
         latestRoot = root
