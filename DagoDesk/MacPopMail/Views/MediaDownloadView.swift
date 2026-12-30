@@ -20,9 +20,7 @@ struct MediaDownloadView: View {
                     folderRow
                     actionRow
                     progressBlock
-                    if session.ytDlpMissing {
-                        ytDlpNote
-                    }
+                    ytDlpNote
                     recentsList
                 }
                 .padding(20)
@@ -31,7 +29,6 @@ struct MediaDownloadView: View {
         }
         .background(appearance.windowBackground)
         .onAppear {
-            session.refreshYtDlpStatus()
             store.refreshListings()
         }
     }
@@ -148,7 +145,7 @@ struct MediaDownloadView: View {
                             .font(appearance.uiFont)
                             .monospacedDigit()
                     } else {
-                        Text("Downloading…")
+                        Text(session.statusMessage ?? "Downloading…")
                             .font(appearance.uiFont)
                     }
                 }
@@ -169,7 +166,7 @@ struct MediaDownloadView: View {
     }
 
     private var ytDlpNote: some View {
-        Text("Page links need yt-dlp installed on this Mac. Direct media files such as mp3, m4a, wav, mp4, and mov can be downloaded without it. Copy-protected streams are not downloaded.")
+        Text("Page links use the official yt-dlp release, run with the Python and ffmpeg stored in DagoDesk. If yt-dlp is not ready yet, DagoDesk downloads it and shows progress while it is prepared, then reuses it on later downloads. If separate video and audio streams cannot be joined, a playable single-file format is saved and named on this page. Direct media files such as mp3, m4a, wav, mp4, and mov can be downloaded without yt-dlp. Copy-protected streams are not downloaded.")
             .font(appearance.uiFontCaption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)

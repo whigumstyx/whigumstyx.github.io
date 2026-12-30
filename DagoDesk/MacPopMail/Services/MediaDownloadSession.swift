@@ -16,7 +16,6 @@ final class MediaDownloadSession: ObservableObject {
     @Published private(set) var statusMessage: String?
     @Published private(set) var lastError: String?
     @Published private(set) var lastFile: URL?
-    @Published private(set) var ytDlpMissing = MediaDownloadEngine.ytDlpURL() == nil
 
     private var task: Task<Void, Never>?
 
@@ -55,7 +54,7 @@ final class MediaDownloadSession: ObservableObject {
 
     var showsFormatChoices: Bool {
         let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed) else { return !ytDlpMissing }
+        guard let url = URL(string: trimmed) else { return true }
         return !MediaDownloadEngine.isDirectMediaURL(url)
     }
 
@@ -64,13 +63,8 @@ final class MediaDownloadSession: ObservableObject {
         return "\(Int((percent * 100).rounded()))%"
     }
 
-    func refreshYtDlpStatus() {
-        ytDlpMissing = MediaDownloadEngine.ytDlpURL() == nil
-    }
-
     func start() {
         guard !isDownloading else { return }
-        refreshYtDlpStatus()
         let source = link.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !source.isEmpty else {
             lastError = "Paste a media link first."
@@ -98,6 +92,11 @@ final class MediaDownloadSession: ObservableObject {
                         Task { @MainActor in
                             MediaDownloadSession.shared.applyProgress(fraction)
                         }
+                    },
+                    status: { message in
+                        Task { @MainActor in
+                            MediaDownloadSession.shared.applyStatus(message)
+                        }
                     }
                 )
             }.value
@@ -115,11 +114,19 @@ final class MediaDownloadSession: ObservableObject {
     private func applyProgress(_ fraction: Double?) {
         guard isDownloading else { return }
         percent = fraction
+        if let statusMessage, statusMessage.hasPrefix("Preparing") {
+            return
+        }
         if let fraction {
             statusMessage = "Downloading \(Int((fraction * 100).rounded()))%"
         } else {
             statusMessage = "Downloading…"
         }
+    }
+
+    private func applyStatus(_ message: String) {
+        guard isDownloading else { return }
+        statusMessage = message
     }
 
     private func finish(_ outcome: MediaDownloadOutcome, kind: MediaDownloadKind, source: String) {
@@ -129,7 +136,11 @@ final class MediaDownloadSession: ObservableObject {
             percent = 1
             lastFile = file
             lastError = nil
-            statusMessage = "Saved \(file.lastPathComponent)"
+            if let note = outcome.note, !note.isEmpty {
+                statusMessage = "Saved \(file.lastPathComponent). \(note)"
+            } else {
+                statusMessage = "Saved \(file.lastPathComponent)"
+            }
             MediaDownloadStore.shared.recordSuccess(kind: kind, source: source, file: file)
         } else {
             percent = nil
