@@ -138,6 +138,8 @@ struct WordProcessorView: View {
         ButtonBarEntry(id: "save", title: "Save"),
         ButtonBarEntry(id: "saveAs", title: "Save As…"),
         ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
+        ButtonBarEntry(id: "print", title: "Print"),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF"),
         ButtonBarEntry(id: "export", title: "Export")
     ]
 
@@ -154,7 +156,7 @@ struct WordProcessorView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            ButtonBarItems(bar: "word.file", entries: Self.fileBarEntries, spacing: 10) { id in
+            ButtonBarItems(bar: "word.file", entries: Self.fileBarEntries, spacing: 10, wraps: true) { id in
                 wordFileButton(id)
             }
             if let status = session.status {
@@ -190,6 +192,8 @@ struct WordProcessorView: View {
         case "save": Button("Save") { session.save() }
         case "saveAs": Button("Save As…") { session.saveAs() }
         case "savePDF": Button("Save as PDF") { session.saveAsPDF() }
+        case "print": Button("Print") { session.printDocument() }
+        case "printAsPDF": Button("Print as PDF") { session.printAsPDF() }
         case "export":
             Menu("Export") {
                 Button("Export to PDF") { session.saveAsPDF() }
@@ -226,6 +230,7 @@ struct WordProcessorView: View {
         case "save": toolButton("square.and.arrow.down", "Save") { session.save() }
         case "savePDF": toolButton("arrow.down.doc", "Export Directly as PDF") { session.saveAsPDF() }
         case "print": toolButton("printer", "Print") { session.printDocument() }
+        case "printAsPDF": toolButton("doc.richtext", "Print as PDF") { session.printAsPDF() }
         case "cut": toolButton("scissors", "Cut") { session.cut() }
         case "copy": toolButton("doc.on.doc", "Copy") { session.copy() }
         case "paste": toolButton("clipboard", "Paste") { session.paste() }
@@ -866,11 +871,20 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
 
     /// Saves the document as a PDF and opens that PDF in the PDF viewer.
     func saveAsPDF() {
+        writePrintedPDF(panelMessage: "Save this document as a PDF")
+    }
+
+    /// Asks where to save the printed pages as a PDF, then opens that PDF.
+    func printAsPDF() {
+        writePrintedPDF(panelMessage: "Print this document as a PDF")
+    }
+
+    private func writePrintedPDF(panelMessage: String) {
         let stem = (fileName as NSString).deletingPathExtension
         let suggested = (stem.isEmpty ? "Document" : stem) + ".pdf"
         commitDrawingEdit()
         let data = pdfDocumentData()
-        OfficePDFExport.saveAndOpen(suggestedName: suggested) { url in
+        OfficePDFExport.saveAndOpen(suggestedName: suggested, message: panelMessage) { url in
             let wrote = !data.isEmpty && (try? data.write(to: url, options: .atomic)) != nil
             setStatus(wrote ? "Saved \(url.lastPathComponent)." : "Could not save \(url.lastPathComponent).", error: !wrote)
             return wrote

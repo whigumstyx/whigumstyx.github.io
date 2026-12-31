@@ -9,6 +9,7 @@ enum WordToolCatalog {
         ButtonBarEntry(id: "save", title: "Save", group: 0),
         ButtonBarEntry(id: "savePDF", title: "Export Directly as PDF", group: 0),
         ButtonBarEntry(id: "print", title: "Print", group: 0),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF", group: 0),
         ButtonBarEntry(id: "printPreview", title: "Print Preview", group: 0),
         ButtonBarEntry(id: "cut", title: "Cut", group: 1),
         ButtonBarEntry(id: "copy", title: "Copy", group: 1),

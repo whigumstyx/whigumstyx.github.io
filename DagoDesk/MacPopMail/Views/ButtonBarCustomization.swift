@@ -86,7 +86,12 @@ final class ButtonBarLayout: ObservableObject {
         let known = Set(defaults)
         var ids = (UserDefaults.standard.stringArray(forKey: orderKey(bar)) ?? []).filter { known.contains($0) }
         for id in defaults where !ids.contains(id) {
-            ids.append(id)
+            if let catalogIndex = defaults.firstIndex(of: id), catalogIndex > 0,
+               let previous = ids.firstIndex(of: defaults[catalogIndex - 1]) {
+                ids.insert(id, at: previous + 1)
+            } else {
+                ids.append(id)
+            }
         }
         return ids
     }
