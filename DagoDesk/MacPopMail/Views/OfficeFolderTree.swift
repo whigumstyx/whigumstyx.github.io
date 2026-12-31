@@ -249,6 +249,8 @@ final class OfficeFileLibrary: ObservableObject {
     @Published private(set) var calendarEvent: MessageCalendarEvent?
     /// True when Back can return this Documents Files page to the folder shown before a save.
     @Published private(set) var canGoBack = false
+    /// True when Forward can return this Documents Files page to the folder left by Back.
+    @Published private(set) var canGoForward = false
 
     let kind: OfficeFilesKind
     private var access: OfficeFolderAccess?
@@ -264,6 +266,8 @@ final class OfficeFileLibrary: ObservableObject {
     private var searching = false
     /// Folder each Documents Files page was showing before a save jumped to the saved directory.
     private var previousFolderByPage: [OfficeFilesPage: URL] = [:]
+    /// Folder each Documents Files page left when Back returned to the previous directory.
+    private var nextFolderByPage: [OfficeFilesPage: URL] = [:]
     /// Save-panel grants for the file and the folder it was written into, kept so the tree can list that folder.
     private var savedAccess: [OfficeFolderAccess] = []
     /// The file just saved, shown when macOS lets the app read the file but not list its folder.
@@ -364,6 +368,7 @@ final class OfficeFileLibrary: ObservableObject {
         } else {
             previousFolderByPage[savedPage] = nil
         }
+        nextFolderByPage[savedPage] = nil
         if let data = try? folder.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(data, forKey: savedPage.folderBookmarkKey)
         }
@@ -398,11 +403,25 @@ final class OfficeFileLibrary: ObservableObject {
     func goBackToPreviousFolder() {
         guard page == .dagodocs || page == .dagodigits else { return }
         guard let previous = previousFolderByPage[page] else { return }
+        nextFolderByPage[page] = folderURL
         previousFolderByPage[page] = nil
         if let data = try? previous.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(data, forKey: bookmarkKey)
         }
         openFolder(previous, restoringExpanded: true)
+        refreshBackState()
+    }
+
+    /// Returns this Documents Files page to the folder that Back just left.
+    func goForwardToNextFolder() {
+        guard page == .dagodocs || page == .dagodigits else { return }
+        guard let next = nextFolderByPage[page] else { return }
+        previousFolderByPage[page] = folderURL
+        nextFolderByPage[page] = nil
+        if let data = try? next.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: bookmarkKey)
+        }
+        openFolder(next, restoringExpanded: true)
         refreshBackState()
     }
 
@@ -425,7 +444,9 @@ final class OfficeFileLibrary: ObservableObject {
     }
 
     private func refreshBackState() {
-        canGoBack = (page == .dagodocs || page == .dagodigits) && previousFolderByPage[page] != nil
+        let documentsPage = page == .dagodocs || page == .dagodigits
+        canGoBack = documentsPage && previousFolderByPage[page] != nil
+        canGoForward = documentsPage && nextFolderByPage[page] != nil
     }
 
     private var trimmedQuery: String {
@@ -502,6 +523,7 @@ final class OfficeFileLibrary: ObservableObject {
         }
         if page == .dagodocs || page == .dagodigits {
             previousFolderByPage[page] = nil
+            nextFolderByPage[page] = nil
             revealedSavedFile = nil
         }
         openFolder(url, restoringExpanded: false)
