@@ -1096,7 +1096,7 @@ struct SpreadsheetView: View {
     }
 
     private func selectWholeSheet() {
-        session.selectRange(SheetRange(minRow: 0, maxRow: session.rowCount - 1, minColumn: 0, maxColumn: session.columnCount - 1))
+        session.selectEveryCell()
         leaveCellEditing()
     }
 

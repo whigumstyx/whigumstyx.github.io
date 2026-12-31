@@ -30,18 +30,29 @@ final class SheetResizeHandleView: NSView {
     var rows = false
     private var start: CGPoint?
     private var dragging = false
+    private var everyCellAtPress = false
 
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(convert(point, from: superview)) ? self : nil
+    }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: rows ? .resizeUpDown : .resizeLeftRight)
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 {
+        if event.clickCount == 1 {
+            everyCellAtPress = session?.everyCellSelected ?? false
+        }
+        if event.clickCount >= 2 {
             start = nil
+            let keepEveryCell = everyCellAtPress || (session?.everyCellSelected ?? false)
+            if keepEveryCell { session?.selectEveryCell() }
             session?.fitLine(index, rows: rows)
+            if keepEveryCell { session?.selectEveryCell() }
             return
         }
         start = event.locationInWindow
@@ -65,9 +76,43 @@ final class SheetResizeHandleView: NSView {
 }
 
 extension SpreadsheetSession {
+    var everyCellSelected: Bool {
+        guard rowCount > 0, columnCount > 0 else { return false }
+        let bounds = selectionBounds
+        return bounds.minRow == 0 && bounds.maxRow == rowCount - 1
+            && bounds.minColumn == 0 && bounds.maxColumn == columnCount - 1
+    }
+
+    func selectEveryCell() {
+        selectRange(SheetRange(minRow: 0, maxRow: max(rowCount - 1, 0), minColumn: 0, maxColumn: max(columnCount - 1, 0)))
+    }
+
     func fitLine(_ index: Int, rows: Bool) {
         commitFormula()
         finishResize()
+        let fitEveryLine = everyCellSelected
+        let lines = fitEveryLine ? Array(0..<(rows ? rowCount : columnCount)) : [index]
+        var pending: [(line: Int, size: CGFloat)] = []
+        for line in lines {
+            let size = fittedLineSize(line, rows: rows)
+            let current = rows ? baseRowHeight(line) : (columnWidths[line] ?? 88)
+            if abs(size - current) > 0.5 {
+                pending.append((line, size))
+            }
+        }
+        guard !pending.isEmpty else {
+            if fitEveryLine { selectEveryCell() }
+            return
+        }
+        recordUndo()
+        for change in pending {
+            if rows { rowHeights[change.line] = change.size } else { columnWidths[change.line] = change.size }
+        }
+        if fitEveryLine { selectEveryCell() }
+        isDirty = true
+    }
+
+    private func fittedLineSize(_ index: Int, rows: Bool) -> CGFloat {
         func font(_ look: SpreadsheetCellStyle) -> NSFont {
             var size = CGFloat(look.fontSize)
             if look.superscript || look.subscripted { size *= 0.72 }
@@ -90,24 +135,16 @@ extension SpreadsheetSession {
                                             attributes: [.font: font(look)])
                 tallest = max(tallest, ceil(box.height) + 8)
             }
-            tallest = min(tallest, 400)
-            guard abs(tallest - baseRowHeight(index)) > 0.5 else { return }
-            recordUndo()
-            rowHeights[index] = tallest
-        } else {
-            var widest: CGFloat = filled.isEmpty ? 88 : 36
-            for at in filled {
-                let look = style(row: at.row, column: at.column)
-                let text = display(row: at.row, column: at.column) as NSString
-                let width = text.size(withAttributes: [.font: font(look)]).width
-                widest = max(widest, ceil(width) + (hasFilterButton(row: at.row, column: at.column) ? 30 : 14))
-            }
-            widest = min(widest, 800)
-            guard abs(widest - (columnWidths[index] ?? 88)) > 0.5 else { return }
-            recordUndo()
-            columnWidths[index] = widest
+            return min(tallest, 400)
         }
-        isDirty = true
+        var widest: CGFloat = filled.isEmpty ? 88 : 36
+        for at in filled {
+            let look = style(row: at.row, column: at.column)
+            let text = display(row: at.row, column: at.column) as NSString
+            let width = text.size(withAttributes: [.font: font(look)]).width
+            widest = max(widest, ceil(width) + (hasFilterButton(row: at.row, column: at.column) ? 30 : 14))
+        }
+        return min(widest, 800)
     }
 
     func printedPageCount() -> Int {
