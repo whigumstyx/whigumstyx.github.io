@@ -59,6 +59,15 @@ struct BrowserView: View {
     @State private var addressBarHeight: CGFloat = 32
     /// Create New Tab focuses the URL without opening the list over the tab row.
     @State private var holdAddressSuggestionsClosed = false
+    @State private var findBarVisible = true
+    @State private var findQuery = ""
+    @State private var findMatchIndex = 0
+    @State private var findMatchCount = 0
+    @State private var findHasMatch = false
+    @State private var findDidSearch = false
+    @State private var findSearchTask: Task<Void, Never>?
+    @State private var findGeneration = 0
+    @FocusState private var findFocused: Bool
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = BrowserDragPayload.tabPrefix
@@ -122,6 +131,18 @@ struct BrowserView: View {
             VStack(spacing: 0) {
                 navigationBar
                     .zIndex(showAddressSuggestions ? 30 : 0)
+                if findBarVisible {
+                    BrowserFindBar(
+                        query: $findQuery,
+                        focused: $findFocused,
+                        canSearch: canFindOnCurrentPage,
+                        statusText: findStatusText,
+                        onQueryChange: { scheduleFind(fromStart: true) },
+                        onNext: { runFind(backwards: false, fromStart: false) },
+                        onPrevious: { runFind(backwards: true, fromStart: false) },
+                        onClose: { closeFindBar() }
+                    )
+                }
                 if favoritesBarVisible {
                     favoritesBar
                 }
@@ -173,13 +194,24 @@ struct BrowserView: View {
                 }
             )
             BrowserReloadShortcuts.update(active: isWorkspaceVisible)
+            BrowserFindBarFocus.shared.isOpen = findBarVisible
             pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             BrowserReloadShortcuts.update(active: visible)
+            BrowserFindBarFocus.shared.isOpen = visible && findBarVisible
             if visible {
                 pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
             }
+        }
+        .onChange(of: findBarVisible) { _, visible in
+            BrowserFindBarFocus.shared.isOpen = isWorkspaceVisible && visible
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoDeskBrowserFind)) { _ in
+            openFindBar()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoDeskBrowserFindClose)) { _ in
+            closeFindBar()
         }
         .task {
             await session.preloadRemainingTabs()
@@ -187,17 +219,20 @@ struct BrowserView: View {
         .onDisappear {
             addressSuggestionKeys.stop()
             relatedSearchTask?.cancel()
+            findSearchTask?.cancel()
             BrowserAddressBarMenu.shared.stop()
             BrowserReloadShortcuts.update(active: false)
+            BrowserFindBarFocus.shared.isOpen = false
         }
         .onChange(of: savedWebsites.siteSaveProgress == nil) { _, finished in
             if finished, let status = savedWebsites.lastStatusMessage {
                 showPrivacyStatus(status)
             }
         }
-        .onChange(of: session.selectedTabID) { _, _ in
+        .onChange(of: session.selectedTabID) { oldID, _ in
             syncAddressFromActiveTab()
             let tabID = session.selectedTabID
+            clearFindHighlights(on: oldID)
             // Let the selected tab and its page paint before reading the web view.
             DispatchQueue.main.async {
                 guard session.selectedTabID == tabID else { return }
@@ -205,6 +240,14 @@ struct BrowserView: View {
                 pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
                 if pendingAddressBarSelectAll || isActiveTabBlank {
                     focusAddressBarSelectingAll()
+                }
+                if findBarVisible, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    scheduleFind(fromStart: true)
+                } else {
+                    findMatchIndex = 0
+                    findMatchCount = 0
+                    findHasMatch = false
+                    findDidSearch = false
                 }
             }
         }
@@ -226,6 +269,14 @@ struct BrowserView: View {
             // Homepage (and other loads) often steal first responder — re-select if requested.
             if pendingAddressBarSelectAll {
                 focusAddressBarSelectingAll()
+            }
+            if findBarVisible, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                scheduleFind(fromStart: true)
+            }
+        }
+        .onChange(of: activeBridge.isLoading) { _, loading in
+            if !loading, findBarVisible, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                scheduleFind(fromStart: true)
             }
         }
         .onChange(of: activeBridge.pageTitle) { _, title in
@@ -1851,6 +1902,17 @@ struct BrowserView: View {
 
             addressField(bridge: bridge)
 
+            Button {
+                openFindBar()
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!canFindOnCurrentPage)
+            .help("Find on page")
+
             ForEach(buttonBars.visibleIDs(bar: "browser.nav", entries: Self.browserNavEntries).filter { Self.browserTrailingIDs.contains($0) }, id: \.self) { id in
                 browserNavButton(id, bridge: bridge)
                     .buttonBarDragReorder(bar: "browser.nav", id: id, entries: Self.browserNavEntries)
@@ -2414,6 +2476,123 @@ struct BrowserView: View {
             ?? session.activeTab?.urlString
             ?? ""
         return Self.isBlankURL(raw)
+    }
+
+    /// Find needs a loaded page. A blank tab has nothing to search.
+    private var canFindOnCurrentPage: Bool {
+        !isActiveTabBlank && activeBridge.webView != nil
+    }
+
+    private var findStatusText: String {
+        let trimmed = findQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard findBarVisible, !trimmed.isEmpty else { return "" }
+        guard canFindOnCurrentPage else { return "" }
+        if findHasMatch, findMatchCount > 0 {
+            let index = min(max(findMatchIndex, 1), findMatchCount)
+            return "\(index) of \(findMatchCount)"
+        }
+        if findDidSearch, !findHasMatch {
+            return "No matches"
+        }
+        return ""
+    }
+
+    private func openFindBar() {
+        guard isWorkspaceVisible else { return }
+        findBarVisible = true
+        BrowserFindBarFocus.shared.isOpen = true
+        DispatchQueue.main.async {
+            self.findFocused = true
+        }
+        if !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            scheduleFind(fromStart: true)
+        }
+    }
+
+    private func closeFindBar() {
+        findSearchTask?.cancel()
+        findGeneration += 1
+        findQuery = ""
+        findMatchIndex = 0
+        findMatchCount = 0
+        findHasMatch = false
+        findDidSearch = false
+        findFocused = false
+        findBarVisible = false
+        BrowserFindBarFocus.shared.isOpen = false
+        clearFindHighlights(on: session.selectedTabID)
+        clearFindHighlightsOnAllTabs()
+    }
+
+    private func scheduleFind(fromStart: Bool) {
+        findSearchTask?.cancel()
+        let query = findQuery
+        findSearchTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            guard findQuery == query else { return }
+            runFind(backwards: false, fromStart: fromStart)
+        }
+    }
+
+    private func runFind(backwards: Bool, fromStart: Bool) {
+        findSearchTask?.cancel()
+        let trimmed = findQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canFindOnCurrentPage, let webView = activeBridge.webView else {
+            findMatchIndex = 0
+            findMatchCount = 0
+            findHasMatch = false
+            findDidSearch = false
+            return
+        }
+        guard !trimmed.isEmpty else {
+            findMatchIndex = 0
+            findMatchCount = 0
+            findHasMatch = false
+            findDidSearch = false
+            clearFindHighlights(on: session.selectedTabID)
+            return
+        }
+        findGeneration += 1
+        let generation = findGeneration
+        let tabID = session.selectedTabID
+        findSearchTask = Task { @MainActor in
+            let outcome = await BrowserPageFind.search(
+                in: webView,
+                query: trimmed,
+                backwards: backwards,
+                fromStart: fromStart
+            )
+            guard !Task.isCancelled, generation == findGeneration, session.selectedTabID == tabID else { return }
+            findDidSearch = true
+            findHasMatch = outcome.matchFound
+            findMatchCount = outcome.matchCount
+            if outcome.matchFound {
+                if fromStart || findMatchIndex == 0 {
+                    findMatchIndex = 1
+                } else if backwards {
+                    findMatchIndex = findMatchIndex <= 1 ? max(findMatchCount, 1) : findMatchIndex - 1
+                } else {
+                    findMatchIndex = findMatchIndex >= findMatchCount ? 1 : findMatchIndex + 1
+                }
+            } else {
+                findMatchIndex = 0
+            }
+        }
+    }
+
+    private func clearFindHighlights(on tabID: UUID?) {
+        guard let tabID else { return }
+        guard let webView = session.bridge(for: tabID).webView else { return }
+        Task { @MainActor in
+            await BrowserPageFind.clear(in: webView)
+        }
+    }
+
+    private func clearFindHighlightsOnAllTabs() {
+        for tab in session.tabs {
+            clearFindHighlights(on: tab.id)
+        }
     }
 
     private static func isBlankURL(_ raw: String) -> Bool {

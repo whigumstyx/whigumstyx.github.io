@@ -11,7 +11,7 @@ struct AddressBookView: View {
     @ObservedObject private var messagesStore = MessagesStore.shared
     @ObservedObject private var sidebarLayout = ButtonBarLayout.shared
 
-    var searchText: String = ""
+    @Binding var searchText: String
     var isWorkspaceVisible: Bool = true
 
     enum SidebarList: String, CaseIterable, Identifiable {
@@ -365,6 +365,29 @@ struct AddressBookView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.secondary)
+                TextField("Search contacts", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(appearance.sidebarListFont(.addressBookContacts))
+                    .searchClearButton($searchText)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color(nsColor: .textBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(appearance.themeTemplate.hairline, lineWidth: 1)
+            )
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .help("Search contacts")
 
             Divider().lineShadow()
 

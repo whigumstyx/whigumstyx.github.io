@@ -7,6 +7,10 @@ extension Notification.Name {
     static let dagoMailClearBrowserHistory = Notification.Name("com.whigumstyx.MacPopMail.clearBrowserHistory")
     /// Browser: clear WKWebView HTTP disk/memory caches.
     static let dagoMailClearBrowserCache = Notification.Name("com.whigumstyx.MacPopMail.clearBrowserCache")
+    /// Browser: open the find-on-page bar and focus it.
+    static let dagoDeskBrowserFind = Notification.Name("com.whigumstyx.DagoDesk.browserFind")
+    /// Browser: close the find-on-page bar and clear highlights.
+    static let dagoDeskBrowserFindClose = Notification.Name("com.whigumstyx.DagoDesk.browserFindClose")
     /// Mailbox → Import Messages… (Apple Mail .eml/.emlx/.mbox and folders).
     static let dagoMailImportMail = Notification.Name("com.whigumstyx.MacPopMail.importMail")
     /// Open Settings (sheet). Optional `userInfo["tab"]` raw value selects a settings sidebar tab.
