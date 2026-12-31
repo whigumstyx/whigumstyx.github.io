@@ -95,6 +95,7 @@ struct SpreadsheetView: View {
             SpreadsheetRowDeleteMonitor.gridOwnsKeyboard = visible
             if visible {
                 session.editorWasShown = true
+                session.formulaText = session.rawText(row: session.selectedRow, column: session.selectedColumn)
                 leaveCellEditing()
             } else {
                 session.finishBandEdit()
@@ -922,7 +923,7 @@ struct SpreadsheetView: View {
                 onSubmit: { moveEditedSelection(rowDelta: 1, columnDelta: 0) },
                 onFocus: { formulaBarFocused = true }
             )
-            .frame(height: 24)
+            .frame(minWidth: 80, maxWidth: .infinity, minHeight: 24, maxHeight: 24)
             .background(Color.white)
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -3781,6 +3782,9 @@ private final class FormulaEditorTextView: NSTextView {
 
     override func layout() {
         super.layout()
+        if let scroll = enclosingScrollView {
+            FormulaTextView.fitFormulaTextView(self, in: scroll)
+        }
         reportFormulaBarFrame()
     }
 
@@ -3823,15 +3827,28 @@ private struct FormulaTextView: NSViewRepresentable {
         textView.typingAttributes[.font] = NSFont.systemFont(ofSize: 13)
         textView.isHorizontallyResizable = true
         textView.isVerticallyResizable = false
-        textView.textContainer?.widthTracksTextView = false
+        textView.minSize = NSSize(width: 0, height: 24)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 24)
+        textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 24)
         textView.textContainerInset = NSSize(width: 4, height: 3)
         textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.frame = NSRect(x: 0, y: 0, width: 80, height: 24)
         scroll.documentView = textView
         scroll.isHidden = !isActive
         textView.delegate = context.coordinator
         SpreadsheetRowDeleteMonitor.formulaTextView = textView
+        Self.fitFormulaTextView(textView, in: scroll)
         return scroll
+    }
+
+    /// The formula text view starts with no height, so it has to be sized to the bar.
+    static func fitFormulaTextView(_ textView: NSTextView, in scroll: NSScrollView) {
+        let width = max(scroll.contentSize.width, scroll.bounds.width, 80)
+        if abs(textView.frame.width - width) > 0.5 || abs(textView.frame.height - 24) > 0.5 {
+            textView.frame = NSRect(x: 0, y: 0, width: width, height: 24)
+        }
+        textView.minSize = NSSize(width: width, height: 24)
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
@@ -3852,6 +3869,7 @@ private struct FormulaTextView: NSViewRepresentable {
         }
         guard let textView = scroll.documentView as? NSTextView else { return }
         SpreadsheetRowDeleteMonitor.formulaTextView = textView as? FormulaEditorTextView
+        Self.fitFormulaTextView(textView, in: scroll)
         scroll.isHidden = !isActive
         textView.isHidden = !isActive
         if !isActive, textView.window?.firstResponder === textView {
@@ -4347,6 +4365,9 @@ enum OfficeSpreadsheetXLSX {
     }
 
     private static func cellValue(_ block: String, shared: [String]) -> String {
+        if let formula = storedFormula(in: block) {
+            return formula
+        }
         let type = attribute("t", in: block) ?? ""
         if type == "inlineStr" {
             return textRuns(in: block)
@@ -4356,6 +4377,14 @@ enum OfficeSpreadsheetXLSX {
             return shared[index]
         }
         return raw
+    }
+
+    /// Keeps an Excel formula, including a leading equals sign, instead of the cached result.
+    static func storedFormula(in block: String) -> String? {
+        guard let raw = element("f", in: block) else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.hasPrefix("=") ? trimmed : "=" + trimmed
     }
 
     private static func textRuns(in xml: String) -> String {
@@ -4566,7 +4595,7 @@ enum OfficeSpreadsheetODS {
             let close = slice.range(of: "</table:table-cell>") ?? slice.range(of: "</table:covered-table-cell>") ?? slice.range(of: "/>")
             guard let close else { break }
             let cellXML = String(rowXML[start.lowerBound..<close.upperBound])
-            let text = paragraphText(in: cellXML)
+            let text = formulaText(in: cellXML) ?? paragraphText(in: cellXML)
             let repeated = min(repeatCount(named: "table:number-columns-repeated", in: cellXML), text.isEmpty ? 1 : 26)
             for _ in 0..<max(repeated, 1) {
                 cells.append(text)
@@ -4575,6 +4604,48 @@ enum OfficeSpreadsheetODS {
             search = close.upperBound
         }
         return cells
+    }
+
+    /// Turns an OpenDocument formula into the form DagoDigits evaluates.
+    static func formulaText(in xml: String) -> String? {
+        guard let raw = attribute("table:formula", in: xml) else { return nil }
+        return normalizedODSFormula(decode(raw))
+    }
+
+    static func normalizedODSFormula(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if let marker = text.range(of: ":=") {
+            text = String(text[marker.upperBound...])
+        } else if text.hasPrefix("=") {
+            text = String(text.dropFirst())
+        }
+        text = rewriteODSReferences(text).replacingOccurrences(of: ";", with: ",")
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.hasPrefix("=") ? trimmed : "=" + trimmed
+    }
+
+    /// OpenDocument writes `[.A1]` and `[.A1:.C3]`. DagoDigits evaluates `A1` and `A1:C3`.
+    private static func rewriteODSReferences(_ formula: String) -> String {
+        let pattern = #"\[\s*(?:\$?[^.\]]+)?\.\s*\$?([A-Za-z]{1,3})\$?([0-9]+)\s*(?::\s*(?:\$?[^.\]]+)?\.\s*\$?([A-Za-z]{1,3})\$?([0-9]+))?\s*\]"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return formula }
+        let ns = formula as NSString
+        var out = ""
+        var cursor = 0
+        for match in regex.matches(in: formula, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            let start = ns.substring(with: match.range(at: 1)).uppercased() + ns.substring(with: match.range(at: 2))
+            if match.range(at: 3).location != NSNotFound {
+                let end = ns.substring(with: match.range(at: 3)).uppercased() + ns.substring(with: match.range(at: 4))
+                out += start + ":" + end
+            } else {
+                out += start
+            }
+            cursor = NSMaxRange(match.range)
+        }
+        out += ns.substring(from: cursor)
+        return out.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
     }
 
     private static func paragraphText(in xml: String) -> String {
@@ -4688,17 +4759,50 @@ enum OfficeSpreadsheetText {
             let rowXML = String(xml[rowStart.lowerBound..<rowEnd])
             var cells: [String] = []
             var cellSearch = rowXML.startIndex
-            while let dataStart = rowXML.range(of: "<Data", range: cellSearch..<rowXML.endIndex) ?? rowXML.range(of: "<ss:Data", range: cellSearch..<rowXML.endIndex) {
-                guard let openEnd = rowXML.range(of: ">", range: dataStart.upperBound..<rowXML.endIndex),
-                      let dataEnd = rowXML.range(of: "</Data>", range: openEnd.upperBound..<rowXML.endIndex)
-                        ?? rowXML.range(of: "</ss:Data>", range: openEnd.upperBound..<rowXML.endIndex) else { break }
-                cells.append(String(rowXML[openEnd.upperBound..<dataEnd.lowerBound]))
-                cellSearch = dataEnd.upperBound
+            while let cellStart = rowXML.range(of: "<Cell", range: cellSearch..<rowXML.endIndex) ?? rowXML.range(of: "<ss:Cell", range: cellSearch..<rowXML.endIndex) {
+                let cellTail = rowXML[cellStart.lowerBound...]
+                let cellEnd = cellTail.range(of: "</Cell>")?.upperBound
+                    ?? cellTail.range(of: "</ss:Cell>")?.upperBound
+                    ?? cellTail.range(of: "/>")?.upperBound
+                    ?? rowXML.endIndex
+                let cellXML = String(rowXML[cellStart.lowerBound..<cellEnd])
+                if let formula = spreadsheetMLFormula(in: cellXML) {
+                    cells.append(formula)
+                } else if let dataStart = cellXML.range(of: "<Data") ?? cellXML.range(of: "<ss:Data"),
+                          let openEnd = cellXML.range(of: ">", range: dataStart.upperBound..<cellXML.endIndex),
+                          let dataEnd = cellXML.range(of: "</Data>", range: openEnd.upperBound..<cellXML.endIndex)
+                            ?? cellXML.range(of: "</ss:Data>", range: openEnd.upperBound..<cellXML.endIndex) {
+                    cells.append(String(cellXML[openEnd.upperBound..<dataEnd.lowerBound]))
+                } else {
+                    cells.append("")
+                }
+                cellSearch = cellEnd
             }
             rows.append(cells)
             search = rowEnd
         }
         return rows
+    }
+
+    private static func spreadsheetMLFormula(in xml: String) -> String? {
+        let raw = spreadsheetMLAttribute("ss:Formula", in: xml) ?? spreadsheetMLAttribute("Formula", in: xml)
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.hasPrefix("=") ? trimmed : "=" + trimmed
+    }
+
+    private static func spreadsheetMLAttribute(_ name: String, in xml: String) -> String? {
+        let key = name + "=\""
+        guard let start = xml.range(of: key) else { return nil }
+        let rest = xml[start.upperBound...]
+        guard let end = rest.firstIndex(of: "\"") else { return nil }
+        return String(rest[..<end])
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     private static func grid(cells: [String: String], maxRow: Int, maxColumn: Int) -> [[String]] {

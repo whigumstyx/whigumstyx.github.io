@@ -435,6 +435,7 @@ final class SheetODSReader: NSObject, XMLParserDelegate {
     private var rowRepeat = 1
     private var cellRepeat = 1
     private var cellValue: String?
+    private var cellFormula: String?
     private var paragraphs: [String] = []
     private var paragraph: String?
     private var depth = 0
@@ -462,6 +463,7 @@ final class SheetODSReader: NSObject, XMLParserDelegate {
             cellRepeat = max(1, Int(a["table:number-columns-repeated"] ?? "1") ?? 1)
             paragraphs = []
             cellValue = nil
+            cellFormula = OfficeSpreadsheetODS.normalizedODSFormula(a["table:formula"] ?? "")
             if let type = a["office:value-type"], ["float", "percentage", "currency"].contains(type) {
                 cellValue = a["office:value"]
             }
@@ -491,7 +493,7 @@ final class SheetODSReader: NSObject, XMLParserDelegate {
             paragraph = nil
         case "table:table-cell", "table:covered-table-cell":
             guard depth == 1 else { return }
-            let text = cellValue ?? paragraphs.joined(separator: "\n")
+            let text = cellFormula ?? cellValue ?? paragraphs.joined(separator: "\n")
             let count = min(cellRepeat, max(0, 1024 - row.count))
             if count > 0 { row.append(contentsOf: repeatElement(text, count: count)) }
         case "table:table-row" where depth == 1:
