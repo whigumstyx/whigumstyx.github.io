@@ -15,6 +15,13 @@ final class BrowserWorkspaceFocus: ObservableObject {
     }
 }
 
+/// Escape closes the Browser find bar while that bar is open.
+@MainActor
+final class BrowserFindBarFocus {
+    static let shared = BrowserFindBarFocus()
+    var isOpen = false
+}
+
 /// Firefox-style reload for the Browser workspace.
 /// Command-R, F5, and the Reload Page menu item reload the current tab.
 /// Command-Shift-R and Hard Reload bypass the cache.
@@ -75,6 +82,14 @@ enum BrowserReloadShortcuts {
         if flags == [.command, .shift], key == "r" {
             guard canReload else { return false }
             hardReload()
+            return true
+        }
+        if flags == .command, key == "f" {
+            NotificationCenter.default.post(name: .dagoDeskBrowserFind, object: nil)
+            return true
+        }
+        if flags.isEmpty, Int(event.keyCode) == kVK_Escape, BrowserFindBarFocus.shared.isOpen {
+            NotificationCenter.default.post(name: .dagoDeskBrowserFindClose, object: nil)
             return true
         }
         return false

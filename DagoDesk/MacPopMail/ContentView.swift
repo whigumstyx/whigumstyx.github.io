@@ -719,7 +719,7 @@ struct ContentView: View {
 
     private var contactsWorkspace: some View {
         workspaceLayer(.contacts) {
-            AddressBookView(searchText: searchText, isWorkspaceVisible: isShowingBuiltin(.contacts))
+            AddressBookView(searchText: $searchText, isWorkspaceVisible: isShowingBuiltin(.contacts))
         }
     }
 
