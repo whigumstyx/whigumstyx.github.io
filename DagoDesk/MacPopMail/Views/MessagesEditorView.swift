@@ -70,6 +70,7 @@ struct MessagesEditorView: View {
         return OverlappingTabLayout(overlap: tabOverlap, fillsWidth: true) {
             ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                 tabChip(tab)
+                    .tabWidthEase(animateFromZero: false)
                     .zIndex(Double(tabs.count - index))
             }
         }

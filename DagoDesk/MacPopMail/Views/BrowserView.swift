@@ -68,6 +68,15 @@ struct BrowserView: View {
     @State private var findSearchTask: Task<Void, Never>?
     @State private var findGeneration = 0
     @FocusState private var findFocused: Bool
+    /// Tabs whose width is easing shut before the session removes them.
+    @State private var collapsingPageTabIDs: Set<UUID> = []
+    /// After the first tab row layout, new tabs grow in instead of snapping open.
+    @State private var pageTabWidthEaseReady = false
+    /// Favorites grow in after the favorites row has appeared once.
+    @State private var favoriteTabWidthEaseReady = false
+    /// Favorites easing shut before they leave the bar.
+    @State private var collapsingFavoriteIDs: Set<UUID> = []
+    private static let pageTabWidthEaseDuration: Double = 0.28
 
     /// Drag payload so page-tab reorder doesn’t collide with favorites URL drops.
     private static let tabDragPrefix = BrowserDragPayload.tabPrefix
@@ -456,6 +465,10 @@ struct BrowserView: View {
                         OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
                             ForEach(Array(favorites.favorites.enumerated()), id: \.element.id) { index, favorite in
                                 favoriteChip(favorite, index: index)
+                                    .tabWidthEase(
+                                        collapsed: collapsingFavoriteIDs.contains(favorite.id),
+                                        animateFromZero: favoriteTabWidthEaseReady
+                                    )
                                     .zIndex(Double(favorites.favorites.count - index))
                             }
                             // Drop zone at end → move favorite to the end / add new URL.
@@ -483,6 +496,11 @@ struct BrowserView: View {
                         .padding(.top, 8)
                         .padding(.bottom, 0)
                         .frame(maxHeight: .infinity, alignment: .bottom)
+                        .onAppear {
+                            DispatchQueue.main.async {
+                                favoriteTabWidthEaseReady = true
+                            }
+                        }
                     }
                 }
             }
@@ -729,7 +747,7 @@ struct BrowserView: View {
             .disabled(!Self.canSaveEntireWebsite(favorite.urlString) || savedWebsites.siteSaveProgress != nil)
             Divider()
             Button("Remove from Favorites", role: .destructive) {
-                favorites.remove(id: favorite.id)
+                removeFavoriteEasing(favorite.id)
             }
             Button(favoritesBarToggleTitle) {
                 favoritesBarVisible.toggle()
@@ -1069,41 +1087,25 @@ struct BrowserView: View {
         max(ordinaryFaviconSize, appearance.browserTabLineHeight)
     }
 
-    /// Pinned tabs stand tall enough for a pin outline and a larger favicon,
-    /// so they stay taller than the blue and green tabs at every font size.
-    private var pinnedPageTabHeight: CGFloat {
-        let line = max(14, appearance.browserTabLineHeight)
-        let greenHeight = pageTabContentHeight + greenPageTabPadding * 2
-        return max(60, line * 2 + 28, greenHeight + 20)
-    }
-
-    /// Width of a pin-shaped pinned tab, including the side room used for overlap.
-    private var pinnedPageTabWidth: CGFloat { 50 }
-
     /// Favicon size next to the website name on an ordinary page tab.
     /// Twice the earlier 12-point icon.
     private var ordinaryFaviconSize: CGFloat { 24 }
 
-    /// Favicon size on a pinned tab. At least as large as an ordinary tab favicon,
-    /// and small enough to stay inside the pin head.
+    /// Favicon size on a pinned tab. Same size as an ordinary tab favicon.
     private var pinnedFaviconSize: CGFloat { max(24, ordinaryFaviconSize) }
 
-    /// Top inset that places the larger favicon in the pin head.
-    private var pinnedFaviconTopInset: CGFloat {
-        PinTabShape.headTopInset(in: CGSize(width: pinnedPageTabWidth, height: pinnedPageTabHeight), faviconSize: pinnedFaviconSize)
-    }
+    /// Pushpin image is about the same size as the favicon.
+    private var pinnedPushpinSize: CGFloat { pinnedFaviconSize }
 
-    private var regularPageTabTopInset: CGFloat { 8 }
+    private var regularPageTabTopInset: CGFloat {
+        // Room above the tab so a pushpin can overlap the top edge.
+        regularPageTabs.contains(where: \.isPinned) ? 22 : 8
+    }
     private var greenPageTabTopInset: CGFloat { 6 }
 
-    /// Vertical padding for one page tab. Pinned tabs use an explicit height instead.
+    /// Vertical padding for one page tab, pinned or not.
     private func pageTabVerticalPadding(for tab: BrowserTabItem) -> CGFloat {
-        if tab.isPinned { return 0 }
-        return tab.isLocal ? greenPageTabPadding : regularPageTabPadding
-    }
-
-    private func pageTabFixedHeight(for tab: BrowserTabItem) -> CGFloat? {
-        tab.isPinned ? pinnedPageTabHeight : nil
+        tab.isLocal ? greenPageTabPadding : regularPageTabPadding
     }
 
     private func pageTabGroupPadding(for group: BrowserTabGroup) -> CGFloat {
@@ -1118,10 +1120,7 @@ struct BrowserView: View {
     }
 
     private var regularPageTabBarHeight: CGFloat {
-        var tallest = pageTabReservedContentHeight + regularPageTabPadding * 2
-        if regularPageTabs.contains(where: \.isPinned) {
-            tallest = max(tallest, pinnedPageTabHeight)
-        }
+        let tallest = pageTabReservedContentHeight + regularPageTabPadding * 2
         return max(pageTabBarHeight, tallest + regularPageTabTopInset)
     }
 
@@ -1144,6 +1143,7 @@ struct BrowserView: View {
                                 pageTabStripEntry(entry)
                             }
                         }
+                        .animation(.easeInOut(duration: Self.pageTabWidthEaseDuration), value: localPageTabs.map(\.id))
                         .padding(.leading, 8)
                         .padding(.trailing, 14)
                         .padding(.top, greenPageTabTopInset)
@@ -1162,8 +1162,13 @@ struct BrowserView: View {
                         pageTabStripEntry(entry)
                     }
                     createNewTabChip
+                        .tabWidthEase(
+                            collapsed: false,
+                            animateFromZero: pageTabWidthEaseReady
+                        )
                         .zIndex(0.5)
                 }
+                .animation(.easeInOut(duration: Self.pageTabWidthEaseDuration), value: regularPageTabs.map(\.id))
                 .padding(.leading, 8)
                 .padding(.trailing, 10)
                 .padding(.top, regularPageTabTopInset)
@@ -1179,6 +1184,33 @@ struct BrowserView: View {
         .background(appearance.themeTemplate.chromeBackground)
         .background(BrowserPageTabDragMarker(slot: .strip))
         .animation(.easeInOut(duration: 0.15), value: showGreenTabRow)
+        .onAppear {
+            DispatchQueue.main.async {
+                pageTabWidthEaseReady = true
+            }
+        }
+    }
+
+    /// Eases a favorite shut, then removes it so the remaining favorites can widen.
+    private func removeFavoriteEasing(_ id: UUID) {
+        guard !collapsingFavoriteIDs.contains(id) else { return }
+        collapsingFavoriteIDs.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageTabWidthEaseDuration) {
+            favorites.remove(id: id)
+            collapsingFavoriteIDs.remove(id)
+        }
+    }
+
+    /// Eases a page tab shut, then removes it so the remaining tabs can widen.
+    private func closePageTabEasing(_ id: UUID) {
+        guard session.tabs.count > 1 else { return }
+        guard !collapsingPageTabIDs.contains(id) else { return }
+        collapsingPageTabIDs.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageTabWidthEaseDuration) {
+            session.closeTab(id)
+            collapsingPageTabIDs.remove(id)
+            syncAddressFromActiveTab()
+        }
     }
 
     /// Folder-style “Create New Tab” chip — plus in the same slot as the globe on page tabs.
@@ -1282,9 +1314,30 @@ struct BrowserView: View {
         switch entry {
         case .group(let group):
             pageTabGroupChip(group)
+                .tabWidthEase(
+                    collapsed: false,
+                    animateFromZero: pageTabWidthEaseReady
+                )
                 .zIndex(Double(session.tabs.count) + 1)
         case .tab(let tab, let index):
             pageTabChip(tab, index: index)
+                .tabWidthEase(
+                    collapsed: collapsingPageTabIDs.contains(tab.id),
+                    animateFromZero: pageTabWidthEaseReady
+                )
+                .overlay(alignment: .top) {
+                    if tab.isPinned {
+                        BrowserPinnedPushpin(
+                            colorIndex: tab.pinColorIndex ?? 0,
+                            size: pinnedPushpinSize,
+                            flyIn: session.pendingPinFlyIDs.contains(tab.id)
+                        ) {
+                            session.finishPinFly(tab.id)
+                        }
+                        .offset(x: 6, y: -pinnedPushpinSize * 0.38)
+                        .allowsHitTesting(false)
+                    }
+                }
                 .zIndex(tabStackZIndex(for: tab, index: index))
         }
     }
@@ -1405,7 +1458,7 @@ struct BrowserView: View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
-        let shape: AnyShape = tab.isPinned ? AnyShape(PinTabShape()) : AnyShape(FolderTabShape())
+        let shape = FolderTabShape()
         let titleMaxWidth: CGFloat = 140
         let reorderTargeted = tabReorderDropID == tab.id || pageTabDrag.draggedID == tab.id
         let iconColor: Color = {
@@ -1445,7 +1498,6 @@ struct BrowserView: View {
         }()
         let borderWidth: CGFloat = (selected || reorderTargeted) ? 2.25 : 1.5
         let verticalPadding = pageTabVerticalPadding(for: tab)
-        let fixedHeight = pageTabFixedHeight(for: tab)
 
         return HStack(spacing: 6) {
             Button {
@@ -1465,7 +1517,7 @@ struct BrowserView: View {
                             .frame(maxWidth: titleMaxWidth, alignment: .leading)
                     }
                 }
-                .contentShape(tab.isPinned ? AnyShape(PinTabShape()) : AnyShape(Rectangle()))
+                .contentShape(Rectangle())
                 .accessibilityLabel(tab.isPinned ? "Pinned, \(tab.displayTitle)" : tab.displayTitle)
             }
             .buttonStyle(.plain)
@@ -1473,8 +1525,7 @@ struct BrowserView: View {
             // Pinned tabs stay compact — close from the context menu (or unpin first).
             if !tab.isPinned, session.tabs.count > 1 {
                 Button {
-                    session.closeTab(tab.id)
-                    syncAddressFromActiveTab()
+                    closePageTabEasing(tab.id)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
@@ -1486,15 +1537,9 @@ struct BrowserView: View {
                 .help("Close tab")
             }
         }
-        .padding(.leading, tab.isPinned ? 0 : FolderTabShape.defaultFlare + 6)
-        .padding(.trailing, tab.isPinned ? 0 : FolderTabShape.defaultFlare + 12)
-        .padding(.top, tab.isPinned ? pinnedFaviconTopInset : 0)
+        .padding(.leading, FolderTabShape.defaultFlare + 6)
+        .padding(.trailing, tab.isPinned ? FolderTabShape.defaultFlare + 6 : FolderTabShape.defaultFlare + 12)
         .padding(.vertical, verticalPadding)
-        .frame(
-            width: tab.isPinned ? pinnedPageTabWidth : nil,
-            height: fixedHeight,
-            alignment: tab.isPinned ? .top : .center
-        )
         .background {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
@@ -1504,30 +1549,17 @@ struct BrowserView: View {
                 }
                 // Folder tabs keep the blue or green outline on the sides and top.
                 // The closed bottom edge is left off so those tabs do not draw a
-                // colored line underneath. A pinned tab strokes the full pin,
-                // including the point.
-                if tab.isPinned {
-                    PinTabShape()
-                        .stroke(
-                            borderColor,
-                            style: StrokeStyle(lineWidth: borderWidth, lineCap: .round, lineJoin: .round)
-                        )
-                } else {
-                    FolderTabOutline()
-                        .stroke(
-                            borderColor,
-                            style: StrokeStyle(lineWidth: borderWidth, lineCap: .round, lineJoin: .round)
-                        )
-                }
+                // colored line underneath.
+                FolderTabOutline()
+                    .stroke(
+                        borderColor,
+                        style: StrokeStyle(lineWidth: borderWidth, lineCap: .round, lineJoin: .round)
+                    )
             }
         }
         .contentShape(shape)
         .background(alignment: .trailing) {
-            if tab.isPinned {
-                PinTabRightShadow()
-            } else {
-                FolderTabRightShadow()
-            }
+            FolderTabRightShadow()
         }
         .help(
             tab.isLocal
@@ -1540,8 +1572,7 @@ struct BrowserView: View {
             ImmediateTabClick(
                 stackOrder: tabStackZIndex(for: tab, index: index),
                 isEnabled: isWorkspaceVisible,
-                browserTabID: tab.id,
-                usesPinShape: tab.isPinned
+                browserTabID: tab.id
             ) {
                 selectPageTab(tab.id)
             }
@@ -1650,8 +1681,7 @@ struct BrowserView: View {
         Divider()
 
         Button("Close Tab") {
-            session.closeTab(tab.id)
-            syncAddressFromActiveTab()
+            closePageTabEasing(tab.id)
         }
         .disabled(session.tabs.count <= 1)
     }
@@ -1945,11 +1975,15 @@ struct BrowserView: View {
             } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: Self.navChromeSymbolPoints, weight: .medium))
+                    .foregroundStyle(findBarVisible ? Color.blue : Color(red: 118 / 255, green: 174 / 255, blue: 255 / 255))
                     .frame(width: Self.navChromeHitSize, height: Self.navChromeHitSize)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(BrowserFindToolbarButtonStyle(highlighted: findBarVisible))
             .disabled(!canFindOnCurrentPage)
             .help("Find on page")
+            .accessibilityLabel("Find on page")
+            .accessibilityAddTraits(findBarVisible ? .isSelected : [])
 
             ForEach(buttonBars.visibleIDs(bar: "browser.nav", entries: Self.browserNavEntries).filter { Self.browserTrailingIDs.contains($0) }, id: \.self) { id in
                 browserNavButton(id, bridge: bridge)
@@ -3539,6 +3573,76 @@ struct OverlappingTabLayout: Layout {
     }
 }
 
+private struct TabMeasuredWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// Eases a tab's width so the trailing edge of the row moves smoothly.
+struct TabWidthEase: ViewModifier {
+    var collapsed: Bool
+    var animateFromZero: Bool
+    @State private var displayedWidth: CGFloat?
+    @State private var measuredWidth: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: displayedWidth, alignment: .leading)
+            .clipped()
+            .background(alignment: .topLeading) {
+                // Measure the tab's natural width without letting the eased frame shrink the reading.
+                content
+                    .fixedSize(horizontal: true, vertical: false)
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(key: TabMeasuredWidthKey.self, value: geo.size.width)
+                        }
+                    )
+            }
+            .onPreferenceChange(TabMeasuredWidthKey.self) { width in
+                guard width > 1 else { return }
+                measuredWidth = width
+                applyTarget(width)
+            }
+            .onChange(of: collapsed) { _, _ in
+                applyTarget(measuredWidth)
+            }
+            .allowsHitTesting(!collapsed)
+    }
+
+    private func applyTarget(_ open: CGFloat) {
+        let target = collapsed ? 0 : open
+        guard target > 0 || collapsed else { return }
+        if displayedWidth == nil {
+            if animateFromZero, !collapsed {
+                displayedWidth = 0
+                withAnimation(.easeInOut(duration: 0.28)) {
+                    displayedWidth = target
+                }
+            } else {
+                displayedWidth = target
+            }
+            return
+        }
+        guard abs((displayedWidth ?? 0) - target) > 0.5 else { return }
+        withAnimation(.easeInOut(duration: 0.28)) {
+            displayedWidth = target
+        }
+    }
+}
+
+extension View {
+    /// Eases this tab's width when it is added, closed, renamed, or otherwise resized.
+    func tabWidthEase(collapsed: Bool = false, animateFromZero: Bool) -> some View {
+        modifier(TabWidthEase(collapsed: collapsed, animateFromZero: animateFromZero))
+    }
+}
+
 // MARK: - Folder tab outline
 
 /// Overlapping file-folder browser tab: rounded top + flared concave bottoms on both sides
@@ -3628,90 +3732,44 @@ struct FolderTabOutline: Shape {
     }
 }
 
-/// Pushpin outline for a pinned Browser page tab: a wide rounded head that holds
-/// the favicon, and a narrower stem below it that ends in a point.
-struct PinTabShape: Shape {
-    /// Side room so neighboring tabs can overlap without covering the pin.
-    var sideInset: CGFloat = FolderTabShape.defaultFlare
+/// Colored pushpin that sits on the upper part of a pinned Browser tab.
+private struct BrowserPinnedPushpin: View {
+    var colorIndex: Int
+    var size: CGFloat
+    var flyIn: Bool
+    var onLanded: () -> Void
+    @State private var landed = false
 
-    func path(in rect: CGRect) -> Path {
-        let inset = min(max(sideInset, 4), rect.width * 0.2)
-        let pin = rect.insetBy(dx: inset, dy: 1)
-        guard pin.width > 10, pin.height > 18 else { return Path(rect) }
+    private static let imageNames = [
+        "BrowserPushpinBlue",
+        "BrowserPushpinGreen",
+        "BrowserPushpinRed",
+        "BrowserPushpinOrange",
+        "BrowserPushpinYellow"
+    ]
 
-        let headHeight = min(pin.width * 0.94, pin.height * 0.54)
-        let head = CGRect(x: pin.minX, y: pin.minY, width: pin.width, height: headHeight)
-        let radius = min(head.width, head.height) * 0.42
-        let stemWidth = pin.width * 0.34
-        let stemLeft = pin.midX - stemWidth / 2
-        let stemRight = pin.midX + stemWidth / 2
-        let shoulderY = head.maxY - radius * 0.2
-        let neckY = shoulderY + max(4, radius * 0.45)
-        let taperY = pin.maxY - max(10, pin.height * 0.22)
-        let tip = CGPoint(x: pin.midX, y: pin.maxY)
-
-        var path = Path()
-        path.move(to: CGPoint(x: head.minX + radius, y: head.minY))
-        path.addLine(to: CGPoint(x: head.maxX - radius, y: head.minY))
-        path.addQuadCurve(
-            to: CGPoint(x: head.maxX, y: head.minY + radius),
-            control: CGPoint(x: head.maxX, y: head.minY)
-        )
-        path.addLine(to: CGPoint(x: head.maxX, y: head.maxY - radius))
-        path.addQuadCurve(
-            to: CGPoint(x: head.maxX - radius * 0.55, y: shoulderY),
-            control: CGPoint(x: head.maxX, y: head.maxY)
-        )
-        path.addQuadCurve(
-            to: CGPoint(x: stemRight, y: neckY),
-            control: CGPoint(x: stemRight + (head.maxX - stemRight) * 0.2, y: shoulderY)
-        )
-        path.addLine(to: CGPoint(x: stemRight, y: taperY))
-        path.addLine(to: tip)
-        path.addLine(to: CGPoint(x: stemLeft, y: taperY))
-        path.addLine(to: CGPoint(x: stemLeft, y: neckY))
-        path.addQuadCurve(
-            to: CGPoint(x: head.minX + radius * 0.55, y: shoulderY),
-            control: CGPoint(x: stemLeft - (stemLeft - head.minX) * 0.2, y: shoulderY)
-        )
-        path.addQuadCurve(
-            to: CGPoint(x: head.minX, y: head.maxY - radius),
-            control: CGPoint(x: head.minX, y: head.maxY)
-        )
-        path.addLine(to: CGPoint(x: head.minX, y: head.minY + radius))
-        path.addQuadCurve(
-            to: CGPoint(x: head.minX + radius, y: head.minY),
-            control: CGPoint(x: head.minX, y: head.minY)
-        )
-        path.closeSubpath()
-        return path
-    }
-
-    /// Top padding that centers a favicon in the pin head.
-    static func headTopInset(in size: CGSize, faviconSize: CGFloat) -> CGFloat {
-        let inset = min(max(FolderTabShape.defaultFlare, 4), size.width * 0.2)
-        let pinHeight = max(0, size.height - 2)
-        let pinWidth = max(0, size.width - inset * 2)
-        let headHeight = min(pinWidth * 0.94, pinHeight * 0.54)
-        return 1 + max(0, (headHeight - faviconSize) / 2)
-    }
-}
-
-/// Shadow under the right side of a pin so it still reads as sitting over the tab on its right.
-private struct PinTabRightShadow: View {
     var body: some View {
-        PinTabShape()
-            .fill(Color.black.opacity(0.78))
-            .blur(radius: 3.6)
-            .offset(x: 3.5, y: 1.5)
-            .mask {
-                HStack(spacing: 0) {
-                    Color.clear
-                    Rectangle()
-                        .frame(width: 20)
+        let name = Self.imageNames[abs(colorIndex) % Self.imageNames.count]
+        Image(name)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size, height: size)
+            .offset(x: flyIn && !landed ? 18 : 0, y: flyIn && !landed ? -22 : 0)
+            .opacity(flyIn && !landed ? 0.15 : 1)
+            .onAppear {
+                guard flyIn else {
+                    landed = true
+                    return
+                }
+                landed = false
+                withAnimation(.easeInOut(duration: 0.38)) {
+                    landed = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    onLanded()
                 }
             }
-            .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 }
@@ -3809,6 +3867,8 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
     var groupID: UUID?
     /// Saved website this tab was opened from, if any.
     var savedWebsiteID: UUID?
+    /// Pushpin color while this tab stays pinned: blue, green, red, orange, or yellow.
+    var pinColorIndex: Int?
 
     init(
         id: UUID = UUID(),
@@ -3817,7 +3877,8 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         isPinned: Bool = false,
         isLocal: Bool = false,
         groupID: UUID? = nil,
-        savedWebsiteID: UUID? = nil
+        savedWebsiteID: UUID? = nil,
+        pinColorIndex: Int? = nil
     ) {
         self.id = id
         self.urlString = urlString
@@ -3826,10 +3887,11 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         self.isLocal = isLocal
         self.groupID = groupID
         self.savedWebsiteID = savedWebsiteID
+        self.pinColorIndex = pinColorIndex
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, urlString, title, isPinned, isLocal, groupID, savedWebsiteID
+        case id, urlString, title, isPinned, isLocal, groupID, savedWebsiteID, pinColorIndex
     }
 
     init(from decoder: Decoder) throws {
@@ -3841,6 +3903,13 @@ struct BrowserTabItem: Identifiable, Codable, Hashable {
         isLocal = try c.decodeIfPresent(Bool.self, forKey: .isLocal) ?? false
         groupID = try c.decodeIfPresent(UUID.self, forKey: .groupID)
         savedWebsiteID = try c.decodeIfPresent(UUID.self, forKey: .savedWebsiteID)
+        pinColorIndex = try c.decodeIfPresent(Int.self, forKey: .pinColorIndex)
+    }
+
+    static let pinColorCount = 5
+
+    static func randomPinColorIndex() -> Int {
+        Int.random(in: 0..<pinColorCount)
     }
 
     var displayTitle: String {
@@ -3875,6 +3944,8 @@ final class BrowserSessionController: ObservableObject {
     @Published private(set) var loadedTabIDs: Set<UUID> = []
     /// Bumped to recreate WKWebViews (clears back/forward lists).
     @Published private(set) var webViewEpoch: Int = 0
+    /// Tabs whose pushpin should fly in because the tab was just pinned.
+    @Published private(set) var pendingPinFlyIDs: Set<UUID> = []
     private var persistScheduled = false
 
     private var bridges: [UUID: BrowserBridge] = [:]
@@ -3927,6 +3998,7 @@ final class BrowserSessionController: ObservableObject {
         tabGroups = loadedGroups
         selectedTabID = selected
         loadedTabIDs = [selected]
+        assignMissingPinColors()
         pruneEmptyTabGroups()
 
         for tab in tabs {
@@ -4120,10 +4192,33 @@ final class BrowserSessionController: ObservableObject {
         tab.isPinned = pinned
         // A group stays on one side of the tab bar, so pinning or unpinning leaves the group.
         tab.groupID = nil
+        if pinned {
+            if tab.pinColorIndex == nil {
+                tab.pinColorIndex = BrowserTabItem.randomPinColorIndex()
+            }
+            pendingPinFlyIDs.insert(id)
+        } else {
+            tab.pinColorIndex = nil
+            pendingPinFlyIDs.remove(id)
+        }
         tabs.insert(tab, at: 0)
         tabs = Self.orderedTabs(tabs)
         pruneEmptyTabGroups()
         persist()
+    }
+
+    func finishPinFly(_ id: UUID) {
+        pendingPinFlyIDs.remove(id)
+    }
+
+    /// Older pinned tabs had no saved pin color. Give each one a color and keep it.
+    private func assignMissingPinColors() {
+        var changed = false
+        for index in tabs.indices where tabs[index].isPinned && tabs[index].pinColorIndex == nil {
+            tabs[index].pinColorIndex = BrowserTabItem.randomPinColorIndex()
+            changed = true
+        }
+        if changed { persist() }
     }
 
     /// Moves `id` into the place of `targetID` (or to the end when `targetID` is nil).
@@ -4136,16 +4231,30 @@ final class BrowserSessionController: ObservableObject {
 
         var tab = tabs.remove(at: from)
         if let targetID, let target = tabs.first(where: { $0.id == targetID }) {
+            let wasPinned = tab.isPinned
             tab.isPinned = target.isPinned
             tab.isLocal = target.isLocal
             if tab.isLocal {
                 tab.isPinned = false
+                tab.pinColorIndex = nil
+                pendingPinFlyIDs.remove(tab.id)
+            }
+            if tab.isPinned, !wasPinned {
+                if tab.pinColorIndex == nil {
+                    tab.pinColorIndex = BrowserTabItem.randomPinColorIndex()
+                }
+                pendingPinFlyIDs.insert(tab.id)
+            } else if !tab.isPinned {
+                tab.pinColorIndex = nil
+                pendingPinFlyIDs.remove(tab.id)
             }
             // Dropping onto a tab joins that tab's group, or leaves the group when the target has none.
             tab.groupID = target.groupID
         } else {
             // Trailing drop (Create New Tab chip) → end of normal (non-local) strip.
             tab.isPinned = false
+            tab.pinColorIndex = nil
+            pendingPinFlyIDs.remove(tab.id)
             tab.isLocal = false
             tab.groupID = nil
         }
@@ -4293,6 +4402,7 @@ final class BrowserSessionController: ObservableObject {
         let local = tabs.filter(\.isLocal).map { tab -> BrowserTabItem in
             var copy = tab
             copy.isPinned = false
+            copy.pinColorIndex = nil
             return copy
         }
         return clusterGroupedTabs(pinned) + clusterGroupedTabs(normal) + clusterGroupedTabs(local)

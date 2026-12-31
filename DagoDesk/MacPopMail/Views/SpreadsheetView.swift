@@ -24,6 +24,8 @@ struct SpreadsheetView: View {
     @State private var dropColumn: Int?
     @State private var renamingSheetID: UUID?
     @State private var sheetNameDraft = ""
+    @State private var sheetTabWidthEaseReady = false
+    @State private var collapsingSheetIDs: Set<UUID> = []
     @State private var gridGrowthScrollToken = 0
     @State private var showNoteComposer = false
     @State private var noteDraft = ""
@@ -306,9 +308,14 @@ struct SpreadsheetView: View {
                 OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
                     ForEach(Array(session.sheetTabs.enumerated()), id: \.element.id) { index, sheet in
                         sheetTab(sheet, index: index, fontSize: fontSize)
+                            .tabWidthEase(
+                                collapsed: collapsingSheetIDs.contains(sheet.id),
+                                animateFromZero: sheetTabWidthEaseReady
+                            )
                             .zIndex(Double(session.sheetTabs.count - index))
                     }
                     addSheetTab(fontSize: fontSize)
+                        .tabWidthEase(animateFromZero: sheetTabWidthEaseReady)
                         .zIndex(0.5)
                 }
                 Spacer(minLength: 0)
@@ -319,6 +326,20 @@ struct SpreadsheetView: View {
         }
         .frame(height: max(46, CGFloat(fontSize) + 32))
         .background(appearance.themeTemplate.chromeBackground)
+        .onAppear {
+            DispatchQueue.main.async {
+                sheetTabWidthEaseReady = true
+            }
+        }
+    }
+
+    private func deleteSheetEasing(_ id: UUID) {
+        guard session.sheetTabs.count > 1, !collapsingSheetIDs.contains(id) else { return }
+        collapsingSheetIDs.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            session.deleteSheet(id)
+            collapsingSheetIDs.remove(id)
+        }
     }
 
     private func sheetTab(_ sheet: SpreadsheetSheetTab, index: Int, fontSize: Double) -> some View {
@@ -349,7 +370,7 @@ struct SpreadsheetView: View {
             .buttonStyle(.plain)
             if session.sheetTabs.count > 1 {
                 Button {
-                    session.deleteSheet(sheet.id)
+                    deleteSheetEasing(sheet.id)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
@@ -384,7 +405,7 @@ struct SpreadsheetView: View {
             }
             if session.sheetTabs.count > 1 {
                 Button("Delete Sheet", role: .destructive) {
-                    session.deleteSheet(sheet.id)
+                    deleteSheetEasing(sheet.id)
                 }
             }
         }
@@ -453,7 +474,13 @@ struct SpreadsheetView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            ButtonBarItems(bar: "spreadsheet.file", entries: Self.fileBarEntries, spacing: 10, wraps: true) { id in
+            ButtonBarItems(
+                bar: "spreadsheet.file",
+                entries: Self.fileBarEntries,
+                spacing: 0,
+                wraps: true,
+                overlap: FolderTabShape.defaultFlare * 2
+            ) { id in
                 spreadsheetFileButton(id)
             }
             if let status = session.status {
@@ -463,7 +490,7 @@ struct SpreadsheetView: View {
                     .lineLimit(1)
             }
         }
-        .buttonStyle(EmulatorBarButtonStyle())
+        .buttonStyle(OfficeFolderTabButtonStyle())
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
@@ -493,7 +520,7 @@ struct SpreadsheetView: View {
                 Button("Export to DagoDocs") { session.exportToWord() }
             }
             .menuStyle(.button)
-            .buttonStyle(EmulatorBarButtonStyle())
+            .buttonStyle(OfficeFolderTabButtonStyle())
         default:
             EmptyView()
         }
@@ -2743,7 +2770,7 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
             fileURL = url
             fileName = url.lastPathComponent
         }
-        OfficeSaveFolder.shared.noteSaved(url)
+        OfficeSaveFolder.shared.noteSaved(url, documentsPage: .dagodigits)
     }
 
     /// Saves the sheet as a PDF and opens that PDF in the PDF viewer.

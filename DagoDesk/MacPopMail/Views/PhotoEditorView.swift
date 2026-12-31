@@ -528,6 +528,8 @@ private struct PhotoDocumentArea: View {
     @ObservedObject var document: PhotoDocument
     var visible: Bool
     @ObservedObject private var session = PhotoSession.shared
+    @State private var photoTabWidthEaseReady = false
+    @State private var collapsingPhotoIDs: Set<UUID> = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -542,7 +544,15 @@ private struct PhotoDocumentArea: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 1) {
                     ForEach(session.documents) { item in
-                        PhotoDocumentTab(document: item, active: item.id == document.id)
+                        PhotoDocumentTab(
+                            document: item,
+                            active: item.id == document.id,
+                            onClose: { closePhotoEasing(item) }
+                        )
+                            .tabWidthEase(
+                                collapsed: collapsingPhotoIDs.contains(item.id),
+                                animateFromZero: photoTabWidthEaseReady
+                            )
                     }
                 }
             }
@@ -562,6 +572,20 @@ private struct PhotoDocumentArea: View {
         }
         .frame(height: 28)
         .background(PhotoTheme.chrome)
+        .onAppear {
+            DispatchQueue.main.async {
+                photoTabWidthEaseReady = true
+            }
+        }
+    }
+
+    private func closePhotoEasing(_ document: PhotoDocument) {
+        guard !collapsingPhotoIDs.contains(document.id) else { return }
+        collapsingPhotoIDs.insert(document.id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            session.close(document)
+            collapsingPhotoIDs.remove(document.id)
+        }
     }
 
     private var canvas: some View {
@@ -625,6 +649,7 @@ private struct PhotoDocumentArea: View {
 private struct PhotoDocumentTab: View {
     @ObservedObject var document: PhotoDocument
     var active: Bool
+    var onClose: () -> Void
 
     var body: some View {
         HStack(spacing: 6) {
@@ -634,7 +659,7 @@ private struct PhotoDocumentTab: View {
                     .frame(maxWidth: 160)
             }
             .buttonStyle(.plain)
-            Button { PhotoSession.shared.close(document) } label: {
+            Button(action: onClose) {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
             }
             .buttonStyle(.plain)

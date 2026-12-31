@@ -345,6 +345,7 @@ struct RightSideRail: View {
             ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                 let stack = Double(tabs.count - index)
                 reorderableTab(tab, stack: stack)
+                    .tabWidthEase(animateFromZero: false)
                     .zIndex(stack)
             }
         }

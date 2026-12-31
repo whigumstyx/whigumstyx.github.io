@@ -5,6 +5,8 @@ struct StocksView: View {
     var isWorkspaceVisible: Bool = true
 
     @ObservedObject private var board = StockBoard.shared
+    @State private var stockTabWidthEaseReady = false
+    @State private var collapsingTickers: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -123,6 +125,10 @@ struct StocksView: View {
                 OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
                     ForEach(Array(board.tickers.enumerated()), id: \.element) { index, symbol in
                         stockTab(symbol)
+                            .tabWidthEase(
+                                collapsed: collapsingTickers.contains(symbol),
+                                animateFromZero: stockTabWidthEaseReady
+                            )
                             .zIndex(Double(board.tickers.count - index))
                     }
                 }
@@ -130,6 +136,20 @@ struct StocksView: View {
                 .padding(.trailing, 8)
             }
             .scrollClipDisabled()
+            .onAppear {
+                DispatchQueue.main.async {
+                    stockTabWidthEaseReady = true
+                }
+            }
+        }
+    }
+
+    private func removeTickerEasing(_ symbol: String) {
+        guard !collapsingTickers.contains(symbol) else { return }
+        collapsingTickers.insert(symbol)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            board.removeTicker(symbol)
+            collapsingTickers.remove(symbol)
         }
     }
 
@@ -147,7 +167,7 @@ struct StocksView: View {
             }
             .buttonStyle(.plain)
             Button {
-                board.removeTicker(symbol)
+                removeTickerEasing(symbol)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))

@@ -8,6 +8,7 @@ struct EmulatorWorkspaceView: View {
     /// Selected emulator tab. Kept out of `@AppStorage` so a click does not update every defaults observer first.
     @State private var selectedRaw = UserDefaults.standard.string(forKey: "dagomail.emulator.selectedSystem") ?? EmulatorSystem.atari.rawValue
     @State private var systemPersistScheduled = false
+    @State private var emulatorTabWidthEaseReady = false
 
     private var selected: EmulatorSystem {
         EmulatorSystem(rawValue: selectedRaw) ?? .atari
@@ -59,6 +60,7 @@ struct EmulatorWorkspaceView: View {
             OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
                 ForEach(Array(EmulatorSystem.allCases.enumerated()), id: \.element.id) { index, system in
                     emulatorTab(system)
+                        .tabWidthEase(animateFromZero: emulatorTabWidthEaseReady)
                         .zIndex(Double(EmulatorSystem.allCases.count - index))
                 }
             }
@@ -68,6 +70,11 @@ struct EmulatorWorkspaceView: View {
         .padding(.trailing, 10)
         .padding(.top, 8)
         .background(appearance.themeTemplate.chromeBackground)
+        .onAppear {
+            DispatchQueue.main.async {
+                emulatorTabWidthEaseReady = true
+            }
+        }
     }
 
     private func emulatorTab(_ system: EmulatorSystem) -> some View {

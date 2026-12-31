@@ -158,6 +158,11 @@ private enum OfficeTreeScanner {
         return result
     }
 
+    /// One file the app can already read, used when the folder itself cannot be listed.
+    static func listedFile(_ url: URL, kind: OfficeFilesKind) -> OfficeLibraryFile {
+        file(url, kind, Formatters())
+    }
+
     static func read(_ folder: URL, kind: OfficeFilesKind) -> OfficeFolderContents {
         guard let urls = entries(in: folder) else { return OfficeFolderContents(unreadable: true) }
         let formatters = Formatters()
@@ -242,6 +247,8 @@ final class OfficeFileLibrary: ObservableObject {
     @Published private(set) var status: String?
     @Published private(set) var selection: String?
     @Published private(set) var calendarEvent: MessageCalendarEvent?
+    /// True when Back can return this Documents Files page to the folder shown before a save.
+    @Published private(set) var canGoBack = false
 
     let kind: OfficeFilesKind
     private var access: OfficeFolderAccess?
@@ -255,6 +262,12 @@ final class OfficeFileLibrary: ObservableObject {
     private var searchResults: OfficeTreeSearch?
     private var searchCollapsed: Set<String> = []
     private var searching = false
+    /// Folder each Documents Files page was showing before a save jumped to the saved directory.
+    private var previousFolderByPage: [OfficeFilesPage: URL] = [:]
+    /// Save-panel grants for the file and the folder it was written into, kept so the tree can list that folder.
+    private var savedAccess: [OfficeFolderAccess] = []
+    /// The file just saved, shown when macOS lets the app read the file but not list its folder.
+    private var revealedSavedFile: URL?
 
     private static let folderBookmarkKey = "dagomail.office.searchFolderBookmark"
     private var restoringSettings = false
@@ -326,6 +339,93 @@ final class OfficeFileLibrary: ObservableObject {
         if folderURL == nil {
             status = noFolderStatus
         }
+        refreshBackState()
+    }
+
+    /// Loads the folder a DagoDocs or DagoDigits file was saved in, and remembers the folder that was showing.
+    func revealSavedFile(_ fileURL: URL, folder savedFolder: URL? = nil, on savedPage: OfficeFilesPage) {
+        guard savedPage == .dagodocs || savedPage == .dagodigits else { return }
+        // Keep the Save or Save As URL. A path-only URL does not carry the sandbox grant.
+        let scopedFile = Self.securityScopedURL(fileURL)
+        let folder = Self.securityScopedURL(savedFolder ?? scopedFile.deletingLastPathComponent())
+        revealedSavedFile = scopedFile
+        holdSavedAccess(scopedFile)
+        holdSavedAccess(folder)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else { return }
+
+        let current = page == savedPage ? folderURL : savedFolderURL(for: savedPage)
+        if current?.standardizedFileURL == folder.standardizedFileURL {
+            if page == savedPage { refresh() }
+            return
+        }
+        if let current {
+            previousFolderByPage[savedPage] = current
+        } else {
+            previousFolderByPage[savedPage] = nil
+        }
+        if let data = try? folder.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: savedPage.folderBookmarkKey)
+        }
+        if page == savedPage {
+            openFolder(folder, restoringExpanded: false)
+        }
+        refreshBackState()
+    }
+
+    /// Resolves a security-scoped bookmark when the URL itself does not already carry one.
+    private static func securityScopedURL(_ url: URL) -> URL {
+        if url.startAccessingSecurityScopedResource() {
+            url.stopAccessingSecurityScopedResource()
+            return url
+        }
+        guard let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) else {
+            return url
+        }
+        var stale = false
+        return (try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale)) ?? url
+    }
+
+    /// Starts the security-scoped grant from Save or Save As so the Files column can read that folder.
+    private func holdSavedAccess(_ url: URL) {
+        savedAccess.append(OfficeFolderAccess(url))
+        if savedAccess.count > 12 {
+            savedAccess.removeFirst(savedAccess.count - 12)
+        }
+    }
+
+    /// Returns this Documents Files page to the folder that was showing before the last save jump.
+    func goBackToPreviousFolder() {
+        guard page == .dagodocs || page == .dagodigits else { return }
+        guard let previous = previousFolderByPage[page] else { return }
+        previousFolderByPage[page] = nil
+        if let data = try? previous.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: bookmarkKey)
+        }
+        openFolder(previous, restoringExpanded: true)
+        refreshBackState()
+    }
+
+    /// When the saved folder cannot be listed, still show the file Save or Save As just wrote.
+    private func contentsShowingSavedFile(_ contents: OfficeFolderContents, folderPath: String) -> OfficeFolderContents {
+        guard contents.unreadable,
+              let saved = revealedSavedFile,
+              saved.deletingLastPathComponent().standardizedFileURL.path == folderPath,
+              kind.lists(saved) else { return contents }
+        return OfficeFolderContents(files: [OfficeTreeScanner.listedFile(saved, kind: kind)])
+    }
+
+    private func savedFolderURL(for page: OfficeFilesPage) -> URL? {
+        page.seedLegacySettings()
+        let data = UserDefaults.standard.data(forKey: page.folderBookmarkKey)
+            ?? page.legacyFolderBookmarkKey.flatMap { UserDefaults.standard.data(forKey: $0) }
+        guard let data else { return nil }
+        var stale = false
+        return try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale)
+    }
+
+    private func refreshBackState() {
+        canGoBack = (page == .dagodocs || page == .dagodigits) && previousFolderByPage[page] != nil
     }
 
     private var trimmedQuery: String {
@@ -400,7 +500,12 @@ final class OfficeFileLibrary: ObservableObject {
         if let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(data, forKey: bookmarkKey)
         }
+        if page == .dagodocs || page == .dagodigits {
+            previousFolderByPage[page] = nil
+            revealedSavedFile = nil
+        }
         openFolder(url, restoringExpanded: false)
+        refreshBackState()
     }
 
     private func openFolder(_ url: URL, restoringExpanded: Bool) {
@@ -461,7 +566,7 @@ final class OfficeFileLibrary: ObservableObject {
                 withExtendedLifetime(access) {}
                 guard self.generation == token else { return }
                 for (path, value) in result {
-                    self.contents[path] = value
+                    self.contents[path] = self.contentsShowingSavedFile(value, folderPath: path)
                     self.loading.remove(path)
                 }
                 self.rebuild()

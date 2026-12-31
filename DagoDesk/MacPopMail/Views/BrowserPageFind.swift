@@ -108,10 +108,11 @@ struct BrowserFindBar: View {
 
     var body: some View {
         let corner: CGFloat = appearance.themeTemplate == .tron ? 2 : 8
+        let findBlue = Color.blue
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.secondary)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(findBlue)
             TextField("Find on page", text: $query)
                 .textFieldStyle(.plain)
                 .font(appearance.browserFont)
@@ -133,8 +134,9 @@ struct BrowserFindBar: View {
 
             Button(action: onPrevious) {
                 Image(systemName: "chevron.up")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 22, height: 22)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(findBlue)
+                    .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -144,8 +146,9 @@ struct BrowserFindBar: View {
 
             Button(action: onNext) {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 22, height: 22)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(findBlue)
+                    .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -155,9 +158,9 @@ struct BrowserFindBar: View {
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.secondary)
-                    .frame(width: 22, height: 22)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(findBlue)
+                    .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -179,5 +182,48 @@ struct BrowserFindBar: View {
         .background(appearance.themeTemplate.chromeBackground)
         .opacity(canSearch ? 1 : 0.55)
         .help(canSearch ? "Find words on this page" : "Open a page to find words on it")
+    }
+}
+
+/// Browser toolbar Find button. Matches the other bar buttons until find is open, then fills blue.
+struct BrowserFindToolbarButtonStyle: ButtonStyle {
+    var highlighted: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        BrowserFindToolbarButtonBody(configuration: configuration, highlighted: highlighted)
+    }
+}
+
+private struct BrowserFindToolbarButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    var highlighted: Bool
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    private let blue = Color(red: 52 / 255, green: 120 / 255, blue: 246 / 255)
+    private let labelBlue = Color(red: 118 / 255, green: 174 / 255, blue: 255 / 255)
+
+    var body: some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(highlighted ? Color.blue : labelBlue)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(blue.opacity(fillOpacity))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(blue, lineWidth: 2.5)
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .onHover { hovering = $0 }
+    }
+
+    private var fillOpacity: Double {
+        if highlighted { return hovering || configuration.isPressed ? 0.42 : 0.32 }
+        return hovering || configuration.isPressed ? 0.22 : 0
     }
 }
