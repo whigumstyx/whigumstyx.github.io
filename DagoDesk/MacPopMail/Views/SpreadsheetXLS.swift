@@ -545,7 +545,10 @@ enum SheetXLS {
                 case 0x0205: put(row, column, b.u8(7) == 0 ? (b.u8(6) != 0 ? "TRUE" : "FALSE") : "#ERR")
                 case 0x0006:
                     pending = nil
-                    if b.u16(12) == 0xFFFF {
+                    let tokenCount = b.u16(20)
+                    if let formula = XLSFormula.decode(b.slice(22, tokenCount)) {
+                        put(row, column, formula)
+                    } else if b.u16(12) == 0xFFFF {
                         switch b.u8(6) {
                         case 0: pending = (row, column)
                         case 1: put(row, column, b.u8(8) != 0 ? "TRUE" : "FALSE")
@@ -590,6 +593,13 @@ private struct XLSFormula {
         var parser = XLSFormula(chars: Array(formula.filter { !$0.isWhitespace }))
         guard parser.expression(), parser.i == parser.chars.count, parser.out.bytes.count < 1800 else { return nil }
         return parser.out.bytes
+    }
+
+    /// Rebuilds a formula DagoDigits can evaluate from BIFF8 tokens.
+    static func decode(_ tokens: [UInt8]) -> String? {
+        var reader = XLSFormulaDecoder(tokens: tokens)
+        guard let text = reader.expression(), reader.index == tokens.count, !text.isEmpty else { return nil }
+        return text.hasPrefix("=") ? text : "=" + text
     }
 
     private var peek: Character? { i < chars.count ? chars[i] : nil }
@@ -690,5 +700,135 @@ private struct XLSFormula {
         guard let ref = cell(token) else { return false }
         out.u8(0x44); out.u16(ref.row); out.u16(ref.column | 0xC000)
         return true
+    }
+}
+
+/// Reads the BIFF8 formula tokens DagoDigits writes, plus the same operators Excel stores.
+private struct XLSFormulaDecoder {
+    private static let functions: [Int: String] = [
+        0: "COUNT", 4: "SUM", 5: "AVERAGE", 6: "MIN", 7: "MAX", 12: "STDEV", 46: "VAR",
+        169: "COUNTA", 183: "PRODUCT", 193: "STDEVP", 194: "VARP",
+    ]
+    let tokens: [UInt8]
+    var index = 0
+    var stack: [String] = []
+
+    mutating func expression() -> String? {
+        while index < tokens.count {
+            let token = Int(tokens[index])
+            index += 1
+            switch token {
+            case 0x03: guard applyBinary("+") else { return nil }
+            case 0x04: guard applyBinary("-") else { return nil }
+            case 0x05: guard applyBinary("*") else { return nil }
+            case 0x06: guard applyBinary("/") else { return nil }
+            case 0x07: guard applyBinary("^") else { return nil }
+            case 0x13:
+                guard let value = stack.popLast() else { return nil }
+                stack.append("-" + value)
+            case 0x12:
+                break
+            case 0x15:
+                guard let value = stack.popLast() else { return nil }
+                stack.append("(" + value + ")")
+            case 0x1E:
+                guard index + 1 < tokens.count else { return nil }
+                let value = Int(tokens[index]) | Int(tokens[index + 1]) << 8
+                index += 2
+                stack.append(String(value))
+            case 0x1F:
+                guard index + 7 < tokens.count else { return nil }
+                var bits: UInt64 = 0
+                for k in 0..<8 { bits |= UInt64(tokens[index + k]) << (8 * UInt64(k)) }
+                index += 8
+                stack.append(Self.number(Double(bitPattern: bits)))
+            case 0x24, 0x44, 0x64:
+                guard let ref = readRef() else { return nil }
+                stack.append(ref)
+            case 0x25, 0x45, 0x65:
+                guard let area = readArea() else { return nil }
+                stack.append(area)
+            case 0x21, 0x41, 0x61:
+                guard index + 1 < tokens.count else { return nil }
+                let id = Int(tokens[index]) | Int(tokens[index + 1]) << 8
+                index += 2
+                guard applyFunction(id, count: nil) else { return nil }
+            case 0x22, 0x42, 0x62:
+                guard index + 2 < tokens.count else { return nil }
+                let count = Int(tokens[index])
+                let id = Int(tokens[index + 1]) | Int(tokens[index + 2]) << 8
+                index += 3
+                guard applyFunction(id, count: count) else { return nil }
+            case 0x19:
+                // Skip attribute tokens Excel inserts around some formulas.
+                guard index < tokens.count else { return nil }
+                let attr = Int(tokens[index])
+                index += 1
+                if attr & 0x04 != 0 { index += 2 }
+                else if attr & 0x10 != 0 { index += 2 }
+                else { index += 2 }
+            default:
+                return nil
+            }
+        }
+        return stack.count == 1 ? stack[0] : nil
+    }
+
+    private mutating func applyBinary(_ op: String) -> Bool {
+        guard let rhs = stack.popLast(), let lhs = stack.popLast() else { return false }
+        stack.append(lhs + op + rhs)
+        return true
+    }
+
+    private mutating func applyFunction(_ id: Int, count: Int?) -> Bool {
+        guard let name = Self.functions[id] else { return false }
+        let argc: Int
+        if let count {
+            argc = count
+        } else {
+            argc = Self.fixedArity(id)
+        }
+        guard argc > 0, stack.count >= argc else { return false }
+        let args = stack.suffix(argc)
+        stack.removeLast(argc)
+        stack.append(name + "(" + args.joined(separator: ",") + ")")
+        return true
+    }
+
+    private mutating func readRef() -> String? {
+        guard index + 3 < tokens.count else { return nil }
+        let row = Int(tokens[index]) | Int(tokens[index + 1]) << 8
+        let column = Int(tokens[index + 2]) | Int(tokens[index + 3]) << 8
+        index += 4
+        return Self.address(row: row, column: column & 0x3FFF)
+    }
+
+    private mutating func readArea() -> String? {
+        guard index + 7 < tokens.count else { return nil }
+        let row1 = Int(tokens[index]) | Int(tokens[index + 1]) << 8
+        let row2 = Int(tokens[index + 2]) | Int(tokens[index + 3]) << 8
+        let col1 = Int(tokens[index + 4]) | Int(tokens[index + 5]) << 8
+        let col2 = Int(tokens[index + 6]) | Int(tokens[index + 7]) << 8
+        index += 8
+        guard let start = Self.address(row: row1, column: col1 & 0x3FFF),
+              let end = Self.address(row: row2, column: col2 & 0x3FFF) else { return nil }
+        return start + ":" + end
+    }
+
+    private static func fixedArity(_ id: Int) -> Int {
+        switch id {
+        case 0, 4, 5, 6, 7, 12, 46, 169, 183, 193, 194: return 1
+        default: return 1
+        }
+    }
+
+    private static func address(row: Int, column: Int) -> String? {
+        guard row >= 0, column >= 0 else { return nil }
+        return SpreadsheetSession.address(row: row, column: column)
+    }
+
+    private static func number(_ value: Double) -> String {
+        if value.rounded() == value, abs(value) < 1e15 { return String(Int64(value)) }
+        return String(value)
     }
 }
