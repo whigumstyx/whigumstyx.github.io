@@ -274,6 +274,7 @@ struct PDFViewerPane: View {
         ButtonBarEntry(id: "save", title: "Save"),
         ButtonBarEntry(id: "saveAs", title: "Save As…"),
         ButtonBarEntry(id: "export", title: "Export"),
+        ButtonBarEntry(id: "print", title: "Print"),
         ButtonBarEntry(id: "pages", title: "Page buttons"),
         ButtonBarEntry(id: "magnification", title: "Magnification"),
         ButtonBarEntry(id: "fit", title: "Fit")
@@ -301,6 +302,11 @@ struct PDFViewerPane: View {
             .menuStyle(.button)
             .buttonStyle(EmulatorBarButtonStyle())
             .disabled(session.document == nil)
+        case "print":
+            Button("Print") { session.printDocument() }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .disabled(session.document == nil)
+                .help("Print this PDF")
         case "pages":
             HStack(spacing: 10) {
                 Button {
@@ -1506,6 +1512,32 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
             rememberBookmark(for: url)
         }
         OfficeSaveFolder.shared.noteSaved(url)
+    }
+
+    /// Prints the open PDF, including edits that are not saved yet.
+    func printDocument() {
+        guard let document else { return }
+        finishBoxEditing()
+        let printable = PDFBoxMarks.revealingNotes(in: document) { () -> PDFDocument? in
+            guard let data = document.dataRepresentation(), let copy = PDFDocument(data: data) else { return nil }
+            if !placedImages.isEmpty {
+                stampPlacedImages(onto: copy)
+            }
+            return copy
+        }
+        guard let printable else {
+            setStatus("Could not print this PDF.", error: true)
+            return
+        }
+        let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+        guard let operation = printable.printOperation(for: info, scalingMode: .pageScaleDownToFit, autoRotate: true) else {
+            setStatus("Could not print this PDF.", error: true)
+            return
+        }
+        operation.jobTitle = fileName.isEmpty ? "PDF" : fileName
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        operation.run()
     }
 
     func find(_ query: String) {
