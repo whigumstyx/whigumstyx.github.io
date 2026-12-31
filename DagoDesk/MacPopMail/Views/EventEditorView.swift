@@ -42,8 +42,8 @@ struct EventEditorView: View {
     /// Outer inset so labels / fields never sit on the dialog edge.
     private let chromeInset: CGFloat = 28
 
-    /// Window fill alpha: 90% opaque (calendar still shows through slightly).
-    private let windowOpacity: Double = 0.9
+    /// Window fill alpha: 5% transparent (calendar shows through only slightly).
+    private let windowOpacity: Double = 0.95
 
     private var liveOffset: CGSize {
         CGSize(
@@ -55,9 +55,6 @@ struct EventEditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(eventID == nil ? "New Event:" : "Edit Event:")
-                    .font(appearance.calendarEventFont.weight(.semibold))
-                    .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 12, weight: .semibold))
@@ -78,9 +75,13 @@ struct EventEditorView: View {
                 }
             }
 
-            // Title uses Month font (header), one step larger / semibold.
+            // Title uses the Month header face and weight, two points larger.
             TextField("New Event", text: $titleText)
-                .font(appearance.calendarMonthTitleFont)
+                .font(appearance.font(
+                    named: appearance.headerFontName,
+                    size: appearance.headerFontSize + 2,
+                    weight: .semibold
+                ))
                 .textFieldStyle(.roundedBorder)
                 .padding(.horizontal, chromeInset)
                 .padding(.bottom, 12)
@@ -117,7 +118,7 @@ struct EventEditorView: View {
                     .allowsHitTesting(false)
             }
         }
-        // Flatten so the whole dialog is 90% opaque (calendar shows through).
+        // Flatten so the whole dialog is 5% transparent (calendar shows through slightly).
         .compositingGroup()
         .opacity(windowOpacity)
         .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
@@ -494,7 +495,7 @@ struct EventEditorView: View {
     }
 
     private var formattingToolbar: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             formatMenu(systemImage: "doc.richtext") {
                 Button("Paragraph") {}
                 Button("Heading") {}
@@ -502,7 +503,7 @@ struct EventEditorView: View {
             textFormatButton("B", weight: .bold) { wrapSelection(prefix: "**", suffix: "**") }
             textFormatButton("I", weight: .regular, italic: true) { wrapSelection(prefix: "*", suffix: "*") }
             textFormatButton("U", weight: .regular, underline: true) { wrapSelection(prefix: "_", suffix: "_") }
-            Divider().frame(height: 16).padding(.horizontal, 4)
+            Divider().frame(height: 32).padding(.horizontal, 8)
             formatIconButton("list.bullet") { prependLine("- ") }
             formatIconButton("list.number") { prependLine("1. ") }
             formatIconButton("decrease.indent") {}
@@ -533,17 +534,18 @@ struct EventEditorView: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: weight))
+                .font(.system(size: 24, weight: weight))
                 .italic(italic)
                 .underline(underline)
-                .frame(width: 22, height: 22)
+                .frame(width: 44, height: 44)
         }
     }
 
     private func formatIconButton(_ systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .frame(width: 22, height: 22)
+                .font(.system(size: 26))
+                .frame(width: 44, height: 44)
         }
         .help(systemImage)
     }
@@ -552,16 +554,17 @@ struct EventEditorView: View {
         Menu {
             content()
         } label: {
-            HStack(spacing: 2) {
+            HStack(spacing: 4) {
                 Image(systemName: systemImage)
+                    .font(.system(size: 26))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
             }
-            .frame(height: 22)
-            .padding(.horizontal, 4)
+            .frame(height: 44)
+            .padding(.horizontal, 8)
         }
         .menuStyle(.borderlessButton)
-        .frame(width: 36)
+        .frame(width: 72)
     }
 
     private var attachmentsPane: some View {
