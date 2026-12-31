@@ -1018,12 +1018,23 @@ struct BrowserView: View {
         max(16, appearance.browserTabLineHeight)
     }
 
-    /// Pinned tabs stand about two text lines tall, so they stay taller than
-    /// the blue and green tabs at every font size.
+    /// Pinned tabs stand tall enough for a pin outline and a larger favicon,
+    /// so they stay taller than the blue and green tabs at every font size.
     private var pinnedPageTabHeight: CGFloat {
         let line = max(14, appearance.browserTabLineHeight)
         let greenHeight = pageTabContentHeight + greenPageTabPadding * 2
-        return max(line * 2 + 22, greenHeight + 8)
+        return max(60, line * 2 + 28, greenHeight + 20)
+    }
+
+    /// Width of a pin-shaped pinned tab, including the side room used for overlap.
+    private var pinnedPageTabWidth: CGFloat { 50 }
+
+    /// Favicon size on a pinned tab. Ordinary tabs keep the 12-point icon.
+    private var pinnedFaviconSize: CGFloat { 22 }
+
+    /// Top inset that places the larger favicon in the pin head.
+    private var pinnedFaviconTopInset: CGFloat {
+        PinTabShape.headTopInset(in: CGSize(width: pinnedPageTabWidth, height: pinnedPageTabHeight), faviconSize: pinnedFaviconSize)
     }
 
     private var regularPageTabTopInset: CGFloat { 8 }
@@ -1338,7 +1349,7 @@ struct BrowserView: View {
         let selected = tab.id == session.selectedTabID
         let tabURL = Self.favoriteURL(from: tab.urlString)
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
-        let shape = FolderTabShape()
+        let shape: AnyShape = tab.isPinned ? AnyShape(PinTabShape()) : AnyShape(FolderTabShape())
         let titleMaxWidth: CGFloat = 140
         let reorderTargeted = tabReorderDropID == tab.id || pageTabDrag.draggedID == tab.id
         let iconColor: Color = {
@@ -1385,16 +1396,10 @@ struct BrowserView: View {
                 selectPageTab(tab.id)
             } label: {
                 HStack(spacing: 6) {
-                    if tab.isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(iconColor)
-                            .frame(width: 12, height: 12)
-                            .accessibilityHidden(true)
-                    }
                     BrowserTabFaviconView(
                         bridge: session.bridge(for: tab.id),
-                        fallbackColor: iconColor
+                        fallbackColor: iconColor,
+                        size: tab.isPinned ? pinnedFaviconSize : 12
                     )
                     if !tab.isPinned {
                         Text(tab.displayTitle)
@@ -1404,7 +1409,7 @@ struct BrowserView: View {
                             .frame(maxWidth: titleMaxWidth, alignment: .leading)
                     }
                 }
-                .contentShape(Rectangle())
+                .contentShape(tab.isPinned ? AnyShape(PinTabShape()) : AnyShape(Rectangle()))
                 .accessibilityLabel(tab.isPinned ? "Pinned, \(tab.displayTitle)" : tab.displayTitle)
             }
             .buttonStyle(.plain)
@@ -1425,10 +1430,15 @@ struct BrowserView: View {
                 .help("Close tab")
             }
         }
-        .padding(.leading, FolderTabShape.defaultFlare + 6)
-        .padding(.trailing, FolderTabShape.defaultFlare + (tab.isPinned ? 8 : 12))
+        .padding(.leading, tab.isPinned ? 0 : FolderTabShape.defaultFlare + 6)
+        .padding(.trailing, tab.isPinned ? 0 : FolderTabShape.defaultFlare + 12)
+        .padding(.top, tab.isPinned ? pinnedFaviconTopInset : 0)
         .padding(.vertical, verticalPadding)
-        .frame(height: fixedHeight)
+        .frame(
+            width: tab.isPinned ? pinnedPageTabWidth : nil,
+            height: fixedHeight,
+            alignment: tab.isPinned ? .top : .center
+        )
         .background {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
@@ -1436,17 +1446,33 @@ struct BrowserView: View {
                 if selected && !reorderTargeted {
                     shape.fill(outlineColor.opacity(darkChrome ? 0.14 / 3 : 0.1 / 3))
                 }
-                // Keep the blue or green outline on the sides and top. The closed
-                // bottom edge is left off so the tabs do not draw a colored line underneath.
-                FolderTabOutline()
-                    .stroke(
-                        borderColor,
-                        style: StrokeStyle(lineWidth: borderWidth, lineCap: .round, lineJoin: .round)
-                    )
+                // Folder tabs keep the blue or green outline on the sides and top.
+                // The closed bottom edge is left off so those tabs do not draw a
+                // colored line underneath. A pinned tab strokes the full pin,
+                // including the point.
+                if tab.isPinned {
+                    PinTabShape()
+                        .stroke(
+                            borderColor,
+                            style: StrokeStyle(lineWidth: borderWidth, lineCap: .round, lineJoin: .round)
+                        )
+                } else {
+                    FolderTabOutline()
+                        .stroke(
+                            borderColor,
+                            style: StrokeStyle(lineWidth: borderWidth, lineCap: .round, lineJoin: .round)
+                        )
+                }
             }
         }
         .contentShape(shape)
-        .folderTabRightShadow()
+        .background(alignment: .trailing) {
+            if tab.isPinned {
+                PinTabRightShadow()
+            } else {
+                FolderTabRightShadow()
+            }
+        }
         .help(
             tab.isLocal
                 ? "Local saved page — \(tab.displayTitle). Drag to rearrange."
@@ -1458,7 +1484,8 @@ struct BrowserView: View {
             ImmediateTabClick(
                 stackOrder: tabStackZIndex(for: tab, index: index),
                 isEnabled: isWorkspaceVisible,
-                browserTabID: tab.id
+                browserTabID: tab.id,
+                usesPinShape: tab.isPinned
             ) {
                 selectPageTab(tab.id)
             }
@@ -3376,6 +3403,94 @@ struct FolderTabOutline: Shape {
     }
 }
 
+/// Pushpin outline for a pinned Browser page tab: a wide rounded head that holds
+/// the favicon, and a narrower stem below it that ends in a point.
+struct PinTabShape: Shape {
+    /// Side room so neighboring tabs can overlap without covering the pin.
+    var sideInset: CGFloat = FolderTabShape.defaultFlare
+
+    func path(in rect: CGRect) -> Path {
+        let inset = min(max(sideInset, 4), rect.width * 0.2)
+        let pin = rect.insetBy(dx: inset, dy: 1)
+        guard pin.width > 10, pin.height > 18 else { return Path(rect) }
+
+        let headHeight = min(pin.width * 0.94, pin.height * 0.54)
+        let head = CGRect(x: pin.minX, y: pin.minY, width: pin.width, height: headHeight)
+        let radius = min(head.width, head.height) * 0.42
+        let stemWidth = pin.width * 0.34
+        let stemLeft = pin.midX - stemWidth / 2
+        let stemRight = pin.midX + stemWidth / 2
+        let shoulderY = head.maxY - radius * 0.2
+        let neckY = shoulderY + max(4, radius * 0.45)
+        let taperY = pin.maxY - max(10, pin.height * 0.22)
+        let tip = CGPoint(x: pin.midX, y: pin.maxY)
+
+        var path = Path()
+        path.move(to: CGPoint(x: head.minX + radius, y: head.minY))
+        path.addLine(to: CGPoint(x: head.maxX - radius, y: head.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: head.maxX, y: head.minY + radius),
+            control: CGPoint(x: head.maxX, y: head.minY)
+        )
+        path.addLine(to: CGPoint(x: head.maxX, y: head.maxY - radius))
+        path.addQuadCurve(
+            to: CGPoint(x: head.maxX - radius * 0.55, y: shoulderY),
+            control: CGPoint(x: head.maxX, y: head.maxY)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: stemRight, y: neckY),
+            control: CGPoint(x: stemRight + (head.maxX - stemRight) * 0.2, y: shoulderY)
+        )
+        path.addLine(to: CGPoint(x: stemRight, y: taperY))
+        path.addLine(to: tip)
+        path.addLine(to: CGPoint(x: stemLeft, y: taperY))
+        path.addLine(to: CGPoint(x: stemLeft, y: neckY))
+        path.addQuadCurve(
+            to: CGPoint(x: head.minX + radius * 0.55, y: shoulderY),
+            control: CGPoint(x: stemLeft - (stemLeft - head.minX) * 0.2, y: shoulderY)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: head.minX, y: head.maxY - radius),
+            control: CGPoint(x: head.minX, y: head.maxY)
+        )
+        path.addLine(to: CGPoint(x: head.minX, y: head.minY + radius))
+        path.addQuadCurve(
+            to: CGPoint(x: head.minX + radius, y: head.minY),
+            control: CGPoint(x: head.minX, y: head.minY)
+        )
+        path.closeSubpath()
+        return path
+    }
+
+    /// Top padding that centers a favicon in the pin head.
+    static func headTopInset(in size: CGSize, faviconSize: CGFloat) -> CGFloat {
+        let inset = min(max(FolderTabShape.defaultFlare, 4), size.width * 0.2)
+        let pinHeight = max(0, size.height - 2)
+        let pinWidth = max(0, size.width - inset * 2)
+        let headHeight = min(pinWidth * 0.94, pinHeight * 0.54)
+        return 1 + max(0, (headHeight - faviconSize) / 2)
+    }
+}
+
+/// Shadow under the right side of a pin so it still reads as sitting over the tab on its right.
+private struct PinTabRightShadow: View {
+    var body: some View {
+        PinTabShape()
+            .fill(Color.black.opacity(0.78))
+            .blur(radius: 3.6)
+            .offset(x: 3.5, y: 1.5)
+            .mask {
+                HStack(spacing: 0) {
+                    Color.clear
+                    Rectangle()
+                        .frame(width: 20)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Shadow under the right flare so a tab reads as sitting over the tab on its right.
 private struct FolderTabRightShadow: View {
     var body: some View {
@@ -4081,6 +4196,7 @@ private struct OptionalURLDragModifier: ViewModifier {
 private struct BrowserTabFaviconView: View {
     @ObservedObject var bridge: BrowserBridge
     let fallbackColor: Color
+    var size: CGFloat = 12
 
     var body: some View {
         Group {
@@ -4089,16 +4205,16 @@ private struct BrowserTabFaviconView: View {
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: 12, height: 12)
-                    .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size > 12 ? 3 : 2, style: .continuous))
             } else {
                 Image(systemName: "globe")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: size * 10 / 12, weight: .semibold))
                     .foregroundStyle(fallbackColor)
-                    .frame(width: 12, height: 12)
+                    .frame(width: size, height: size)
             }
         }
-        .frame(width: 12, height: 12)
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 }

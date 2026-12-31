@@ -9,6 +9,8 @@ struct ImmediateTabClick: NSViewRepresentable {
     var isEnabled: Bool = true
     /// Browser page tab that can be dragged to a new place on its tab bar.
     var browserTabID: UUID? = nil
+    /// Pinned Browser tabs select only when the press lands inside the pin outline.
+    var usesPinShape: Bool = false
     /// Waits for mouse-up and skips drags, so `action` runs once per click.
     var onceGuard: SingleTabClickGuard? = nil
     var action: () -> Void
@@ -18,6 +20,7 @@ struct ImmediateTabClick: NSViewRepresentable {
         view.stackOrder = stackOrder
         view.isClickEnabled = isEnabled
         view.browserTabID = browserTabID
+        view.usesPinShape = usesPinShape
         view.onceGuard = onceGuard
         view.action = action
         return view
@@ -27,6 +30,7 @@ struct ImmediateTabClick: NSViewRepresentable {
         nsView.stackOrder = stackOrder
         nsView.isClickEnabled = isEnabled
         nsView.browserTabID = browserTabID
+        nsView.usesPinShape = usesPinShape
         nsView.onceGuard = onceGuard
         nsView.action = action
     }
@@ -40,6 +44,7 @@ final class ImmediateTabClickView: NSView, NSDraggingSource {
     var stackOrder: Double = 0
     var isClickEnabled = true
     var browserTabID: UUID?
+    var usesPinShape = false
     var onceGuard: SingleTabClickGuard?
     var action: (() -> Void)?
 
@@ -99,7 +104,13 @@ final class ImmediateTabClickView: NSView, NSDraggingSource {
         guard isVisuallyVisible else { return false }
         let local = convert(windowPoint, from: nil)
         guard visibleRect.contains(local) else { return false }
-        return bounds.contains(local)
+        guard bounds.contains(local) else { return false }
+        if usesPinShape {
+            // AppKit y grows upward; the pin path is drawn with y growing downward.
+            let flipped = CGPoint(x: local.x, y: bounds.height - local.y)
+            return PinTabShape().path(in: bounds).contains(flipped)
+        }
+        return true
     }
 
     private var isVisuallyVisible: Bool {
