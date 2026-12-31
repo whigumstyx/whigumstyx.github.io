@@ -1013,9 +1013,9 @@ struct BrowserView: View {
     /// Vertical padding of green saved-page tabs and their group chips.
     private var greenPageTabPadding: CGFloat { 14 }
 
-    /// Height of a page tab's title row, including the close button.
+    /// Height of a page tab's title row, including the close button and favicon.
     private var pageTabContentHeight: CGFloat {
-        max(16, appearance.browserTabLineHeight)
+        max(ordinaryFaviconSize, appearance.browserTabLineHeight)
     }
 
     /// Pinned tabs stand tall enough for a pin outline and a larger favicon,
@@ -1029,8 +1029,13 @@ struct BrowserView: View {
     /// Width of a pin-shaped pinned tab, including the side room used for overlap.
     private var pinnedPageTabWidth: CGFloat { 50 }
 
-    /// Favicon size on a pinned tab. Ordinary tabs keep the 12-point icon.
-    private var pinnedFaviconSize: CGFloat { 22 }
+    /// Favicon size next to the website name on an ordinary page tab.
+    /// Twice the earlier 12-point icon.
+    private var ordinaryFaviconSize: CGFloat { 24 }
+
+    /// Favicon size on a pinned tab. At least as large as an ordinary tab favicon,
+    /// and small enough to stay inside the pin head.
+    private var pinnedFaviconSize: CGFloat { max(24, ordinaryFaviconSize) }
 
     /// Top inset that places the larger favicon in the pin head.
     private var pinnedFaviconTopInset: CGFloat {
@@ -1147,7 +1152,7 @@ struct BrowserView: View {
             }
             .padding(.leading, FolderTabShape.defaultFlare + 6)
             .padding(.trailing, FolderTabShape.defaultFlare + 10)
-            .frame(minHeight: 16)
+            .frame(minHeight: pageTabContentHeight)
             .padding(.vertical, regularPageTabPadding)
             .contentShape(shape)
         }
@@ -1259,7 +1264,7 @@ struct BrowserView: View {
             }
             .padding(.leading, FolderTabShape.defaultFlare + 6)
             .padding(.trailing, FolderTabShape.defaultFlare + 10)
-            .frame(minHeight: 16)
+            .frame(minHeight: pageTabContentHeight)
             .padding(.vertical, verticalPadding)
             .contentShape(shape)
         }
@@ -1399,7 +1404,7 @@ struct BrowserView: View {
                     BrowserTabFaviconView(
                         bridge: session.bridge(for: tab.id),
                         fallbackColor: iconColor,
-                        size: tab.isPinned ? pinnedFaviconSize : 12
+                        size: tab.isPinned ? pinnedFaviconSize : ordinaryFaviconSize
                     )
                     if !tab.isPinned {
                         Text(tab.displayTitle)
@@ -1634,6 +1639,12 @@ struct BrowserView: View {
             }
             .buttonStyle(.plain)
             .help(secure ? "Connection secure — site info" : "Connection not secure — site info")
+
+            BrowserTabFaviconView(
+                bridge: bridge,
+                fallbackColor: Color.secondary,
+                size: 16
+            )
 
             TextField("Search or enter address", text: $addressText)
                 .textFieldStyle(.plain)
@@ -4192,29 +4203,37 @@ private struct OptionalURLDragModifier: ViewModifier {
     }
 }
 
-/// Site favicon (or globe fallback) for a browser page tab.
+/// Site favicon (or globe fallback) drawn as a rounded square, like a macOS app icon.
 private struct BrowserTabFaviconView: View {
     @ObservedObject var bridge: BrowserBridge
     let fallbackColor: Color
-    var size: CGFloat = 12
+    var size: CGFloat = 24
+
+    /// Continuous corner radius used by macOS app icons, about 22% of the side.
+    private var cornerRadius: CGFloat { size * 0.22 }
+
+    private var iconShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
 
     var body: some View {
-        Group {
+        ZStack {
+            // Opaque tile so a circular or transparent-corner favicon still reads as a rounded square.
+            iconShape.fill(Color.white)
             if let image = bridge.favicon {
                 Image(nsImage: image)
                     .resizable()
                     .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
+                    .aspectRatio(contentMode: .fill)
                     .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: size > 12 ? 3 : 2, style: .continuous))
             } else {
                 Image(systemName: "globe")
-                    .font(.system(size: size * 10 / 12, weight: .semibold))
+                    .font(.system(size: size * 0.58, weight: .semibold))
                     .foregroundStyle(fallbackColor)
-                    .frame(width: size, height: size)
             }
         }
         .frame(width: size, height: size)
+        .clipShape(iconShape)
         .accessibilityHidden(true)
     }
 }
