@@ -15,6 +15,7 @@ struct OfficeWorkspaceView: View {
     @AppStorage("dagomail.office.editorTabTitles") private var editorTabTitlesRaw = "{}"
     @State private var renameEditor: OfficeEditor?
     @State private var renameEditorText = ""
+    @State private var editorTabWidthEaseReady = false
 
     private var selected: OfficeEditor {
         OfficeEditor(rawValue: selectedRaw) ?? .word
@@ -34,7 +35,6 @@ struct OfficeWorkspaceView: View {
             VStack(spacing: 0) {
                 editorTabBar
                 OfficeDocumentTabBar(store: documents, editor: selected)
-                    .id(documents.selectedWordID.uuidString + documents.selectedSheetID.uuidString + documents.activeWord.fileName + documents.activeSheet.fileName)
                 ZStack {
                     WordProcessorView(
                         isWorkspaceVisible: isWorkspaceVisible && selected == .word,
@@ -72,6 +72,15 @@ struct OfficeWorkspaceView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOfficeFilesChanged)) { _ in
             library.refresh()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoMailDocumentsFileSaved)) { note in
+            guard let raw = note.userInfo?["page"] as? String,
+                  let page = OfficeFilesPage(rawValue: raw) else { return }
+            let url = (note.userInfo?["url"] as? URL)
+                ?? (note.userInfo?["path"] as? String).map { URL(fileURLWithPath: $0) }
+            guard let url else { return }
+            let folder = note.userInfo?["folder"] as? URL
+            library.revealSavedFile(url, folder: folder, on: page)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenDocuments)) { _ in
             openPendingFile()
         }
@@ -93,6 +102,7 @@ struct OfficeWorkspaceView: View {
             OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
                 ForEach(Array(OfficeEditor.allCases.enumerated()), id: \.element.id) { index, editor in
                     editorTab(editor)
+                        .tabWidthEase(animateFromZero: editorTabWidthEaseReady)
                         .zIndex(Double(OfficeEditor.allCases.count - index))
                 }
             }
@@ -102,6 +112,11 @@ struct OfficeWorkspaceView: View {
         .padding(.trailing, 10)
         .padding(.top, 8)
         .background(appearance.themeTemplate.chromeBackground)
+        .onAppear {
+            DispatchQueue.main.async {
+                editorTabWidthEaseReady = true
+            }
+        }
     }
 
     /// A little larger than the document tabs, and still smaller than the top workspace tabs.
@@ -501,6 +516,7 @@ extension Notification.Name {
     static let dagoMailMoveSheetSelection = Notification.Name("com.whigumstyx.MacPopMail.moveSheetSelection")
     static let dagoMailBeginSheetEdit = Notification.Name("com.whigumstyx.MacPopMail.beginSheetEdit")
     static let dagoMailOfficeFilesChanged = Notification.Name("com.whigumstyx.MacPopMail.officeFilesChanged")
+    static let dagoMailDocumentsFileSaved = Notification.Name("com.whigumstyx.MacPopMail.documentsFileSaved")
 }
 
 /// Folder Save writes into for PDF, Word, and Spreadsheet.
@@ -626,8 +642,25 @@ final class OfficeSaveFolder: ObservableObject {
         }
     }
 
-    func noteSaved(_ url: URL) {
+    func noteSaved(_ url: URL, documentsPage: OfficeFilesPage? = nil) {
         NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
+        guard let documentsPage, documentsPage == .dagodocs || documentsPage == .dagodigits else { return }
+        let folder = Self.savedFolder(for: url)
+        NotificationCenter.default.post(
+            name: .dagoMailDocumentsFileSaved,
+            object: nil,
+            userInfo: ["url": url, "folder": folder, "path": url.path, "page": documentsPage.rawValue]
+        )
+    }
+
+    /// Prefers the Save As panel folder, which can list the directory the file was written into.
+    private static func savedFolder(for url: URL) -> URL {
+        let parent = url.deletingLastPathComponent()
+        if let directory = OfficeSaveAsPanel.lastDirectoryURL,
+           directory.standardizedFileURL.path == parent.standardizedFileURL.path {
+            return directory
+        }
+        return parent
     }
 
     private func contains(_ file: URL, in folder: URL) -> Bool {
@@ -682,15 +715,20 @@ struct OfficeSaveArea: View {
                     .buttonStyle(EmulatorBarButtonStyle())
             }
             Spacer(minLength: 8)
-            ButtonBarItems(bar: "saveArea", entries: Self.saveBarEntries.filter { $0.id != "folder" }, spacing: 10) { id in
+            ButtonBarItems(
+                bar: "saveArea",
+                entries: Self.saveBarEntries.filter { $0.id != "folder" },
+                spacing: 0,
+                overlap: FolderTabShape.defaultFlare * 2
+            ) { id in
                 switch id {
                 case "save":
                     Button("Save", action: save)
-                        .buttonStyle(EmulatorBarButtonStyle())
+                        .buttonStyle(OfficeFolderTabButtonStyle())
                         .disabled(!canSave)
                 case "saveAs":
                     Button("Save As…", action: saveAs)
-                        .buttonStyle(EmulatorBarButtonStyle())
+                        .buttonStyle(OfficeFolderTabButtonStyle())
                         .disabled(!canSave)
                 default:
                     EmptyView()
@@ -1499,6 +1537,8 @@ struct PDFDocumentTabBar: View {
     }
 
     var body: some View {
+        // Read the active name so a rename refreshes the tab titles.
+        let _ = active.fileName
         DocumentTabBar(
             items: tabs.tabs.map { tab in
                 DocumentTabItem(
@@ -1512,7 +1552,6 @@ struct PDFDocumentTabBar: View {
             onClose: { tabs.close($0) },
             onAdd: { tabs.addBlank() }
         )
-        .id(active.fileName + (active.isDirty ? "-edited" : ""))
     }
 }
 
@@ -1574,15 +1613,22 @@ struct DocumentTabBar: View {
     var onAdd: () -> Void
 
     @EnvironmentObject private var appearance: AppearanceSettings
+    @State private var tabWidthEaseReady = false
+    @State private var collapsingIDs: Set<UUID> = []
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     documentTab(item, index: index)
+                        .tabWidthEase(
+                            collapsed: collapsingIDs.contains(item.id),
+                            animateFromZero: tabWidthEaseReady
+                        )
                         .zIndex(Double(items.count - index))
                 }
                 addTab
+                    .tabWidthEase(animateFromZero: tabWidthEaseReady)
                     .zIndex(0.5)
             }
             .padding(.leading, 8)
@@ -1591,6 +1637,20 @@ struct DocumentTabBar: View {
         }
         .frame(height: max(44, CGFloat(appearance.browserTabFontSize) + 31))
         .background(appearance.themeTemplate.chromeBackground)
+        .onAppear {
+            DispatchQueue.main.async {
+                tabWidthEaseReady = true
+            }
+        }
+    }
+
+    private func closeEasing(_ id: UUID) {
+        guard !collapsingIDs.contains(id) else { return }
+        collapsingIDs.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            onClose(id)
+            collapsingIDs.remove(id)
+        }
     }
 
     private func documentTab(_ item: DocumentTabItem, index: Int) -> some View {
@@ -1618,7 +1678,7 @@ struct DocumentTabBar: View {
             }
             .buttonStyle(.plain)
             Button {
-                onClose(item.id)
+                closeEasing(item.id)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .bold))
@@ -1647,6 +1707,7 @@ struct DocumentTabBar: View {
             }
         }
         .folderTabRightShadow()
+        .folderTabHoverHighlight()
         .help(item.title)
         .overlay {
             ImmediateTabClick(stackOrder: Double(items.count - index)) {
@@ -1682,7 +1743,83 @@ struct DocumentTabBar: View {
             }
         }
         .folderTabRightShadow()
+        .folderTabHoverHighlight()
         .help("Add New Document")
+    }
+}
+
+/// Light fill while the pointer is over a folder tab.
+private struct FolderTabHoverHighlight: ViewModifier {
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                FolderTabShape()
+                    .fill(Color.primary.opacity(hovering ? 0.16 : 0))
+                    .allowsHitTesting(false)
+            }
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func folderTabHoverHighlight() -> some View {
+        modifier(FolderTabHoverHighlight())
+    }
+}
+
+/// File-menu control drawn as a document folder tab, with the same hover fill as those tabs.
+struct OfficeFolderTabButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        OfficeFolderTabButtonBody(configuration: configuration)
+    }
+}
+
+private struct OfficeFolderTabButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    @EnvironmentObject private var appearance: AppearanceSettings
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    private let outline = Color(red: 0, green: 122 / 255, blue: 1)
+
+    var body: some View {
+        let shape = FolderTabShape()
+        let darkChrome = appearance.preferredColorScheme == .dark
+            || appearance.themeTemplate == .italian
+            || appearance.themeTemplate == .tron
+        configuration.label
+            .font(appearance.browserTabFont)
+            .foregroundStyle(Color.primary.opacity(0.85))
+            .padding(.leading, FolderTabShape.defaultFlare + 8)
+            .padding(.trailing, FolderTabShape.defaultFlare + 10)
+            .padding(.vertical, 8)
+            .background {
+                ZStack {
+                    shape.fill(appearance.themeTemplate.chromeBackground)
+                    shape.fill(Color.primary.opacity(0.1 / 3))
+                    if hovering || configuration.isPressed {
+                        shape.fill(Color.primary.opacity(0.16))
+                    }
+                    if hovering || configuration.isPressed {
+                        shape.fill(outline.opacity(darkChrome ? 0.14 / 3 : 0.1 / 3))
+                    }
+                    FolderTabOutline()
+                        .stroke(
+                            outline.opacity(hovering || configuration.isPressed ? 1 : 0.82),
+                            style: StrokeStyle(
+                                lineWidth: hovering || configuration.isPressed ? 2.25 : 1.5,
+                                lineCap: .round,
+                                lineJoin: .round
+                            )
+                        )
+                }
+            }
+            .folderTabRightShadow()
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(shape)
+            .onHover { hovering = $0 }
     }
 }
 

@@ -285,6 +285,22 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
 
     private var folderName: some View {
         HStack(spacing: 6) {
+            if library.page == .dagodocs || library.page == .dagodigits {
+                Button {
+                    guard library.canGoBack else { return }
+                    library.goBackToPreviousFolder()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: max(11, appearance.filesParentFolderIconPointSize(library.page) - 6), weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(library.canGoBack ? 1 : 0.38))
+                        .frame(width: 18, height: appearance.filesParentFolderIconPointSize(library.page) + 2)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .allowsHitTesting(library.canGoBack)
+                .help(library.canGoBack ? "Back to the previous folder" : "No previous folder")
+                .accessibilityLabel("Back")
+            }
             Image(systemName: "folder.fill")
                 .font(.system(size: appearance.filesParentFolderIconPointSize(library.page), weight: .regular))
                 .foregroundStyle(appearance.themeTemplate == .macMail ? Color(red: 0.36, green: 0.68, blue: 0.98) : appearance.mailboxIconColor)
@@ -297,7 +313,7 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
         }
         .padding(.horizontal, 10)
         .help(library.folderURL?.path ?? "")
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(library.folderName)
     }
 

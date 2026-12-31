@@ -152,6 +152,7 @@ struct ContentView: View {
     /// Drop target while rearranging / pinning onto top workspace tabs.
     @State private var workspaceTabReorderDropID: String?
     @State private var workspaceTabDropAtEnd = false
+    @State private var workspaceTabWidthEaseReady = false
     @State private var renameChromeTab: ChromeTabItem?
     @State private var renameChromeTabText = ""
     @State private var chromeTabColorEdit: ChromeTabColorEdit?
@@ -881,6 +882,7 @@ struct ContentView: View {
         OverlappingTabLayout(overlap: workspaceTabOverlap) {
             ForEach(Array(orderedChromeTabs.enumerated()), id: \.element.id) { index, tab in
                 chromeTabChip(tab, isLeftmost: index == 0)
+                    .tabWidthEase(animateFromZero: workspaceTabWidthEaseReady)
                     .topTabBounds()
                     .zIndex(chromeTabStackZIndex(for: tab, index: index))
             }
@@ -902,6 +904,11 @@ struct ContentView: View {
             .padding(.trailing, 10)
             .padding(.top, 4)
             .padding(.bottom, 0)
+            .onAppear {
+                DispatchQueue.main.async {
+                    workspaceTabWidthEaseReady = true
+                }
+            }
             .topTabLights()
             .background {
                 // Whole strip accepts Browser favorite / page-tab drops.

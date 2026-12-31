@@ -156,7 +156,13 @@ struct WordProcessorView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            ButtonBarItems(bar: "word.file", entries: Self.fileBarEntries, spacing: 10, wraps: true) { id in
+            ButtonBarItems(
+                bar: "word.file",
+                entries: Self.fileBarEntries,
+                spacing: 0,
+                wraps: true,
+                overlap: FolderTabShape.defaultFlare * 2
+            ) { id in
                 wordFileButton(id)
             }
             if let status = session.status {
@@ -166,7 +172,7 @@ struct WordProcessorView: View {
                     .lineLimit(1)
             }
         }
-        .buttonStyle(EmulatorBarButtonStyle())
+        .buttonStyle(OfficeFolderTabButtonStyle())
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
@@ -201,7 +207,7 @@ struct WordProcessorView: View {
                 Button("Export to EPUB") { session.saveAs(format: "epub") }
             }
             .menuStyle(.button)
-            .buttonStyle(EmulatorBarButtonStyle())
+            .buttonStyle(OfficeFolderTabButtonStyle())
         default: EmptyView()
         }
     }
@@ -866,7 +872,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             fileURL = url
             fileName = url.lastPathComponent
         }
-        OfficeSaveFolder.shared.noteSaved(url)
+        OfficeSaveFolder.shared.noteSaved(url, documentsPage: .dagodocs)
     }
 
     /// Saves the document as a PDF and opens that PDF in the PDF viewer.

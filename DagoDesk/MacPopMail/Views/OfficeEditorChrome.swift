@@ -111,15 +111,28 @@ struct OfficeSaveFormat: Equatable {
 
 /// Save As panel with a format picker under the file name.
 @MainActor
-final class OfficeSaveAsPanel: NSObject {
+final class OfficeSaveAsPanel: NSObject, NSOpenSavePanelDelegate {
+    /// Folder shown in the last successful Save As panel. That URL can carry the sandbox grant for the directory.
+    static var lastDirectoryURL: URL?
     private let panel = NSSavePanel()
     private let formats: [OfficeSaveFormat]
     private let popup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let note = NSTextField(wrappingLabelWithString: "")
+    private var capturedDirectoryURL: URL?
+    private var capturedDirectoryBookmark: Data?
 
     private init(formats: [OfficeSaveFormat]) {
         self.formats = formats
         super.init()
+    }
+
+    /// Remembers the folder while the Save As panel still has it, including a security-scoped bookmark when macOS allows one.
+    func panel(_ sender: Any, didChangeToDirectoryURL url: URL?) {
+        guard let url else { return }
+        capturedDirectoryURL = url
+        let started = url.startAccessingSecurityScopedResource()
+        capturedDirectoryBookmark = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+        if started { url.stopAccessingSecurityScopedResource() }
     }
 
     static func run(suggestedName: String, formats: [OfficeSaveFormat], fallback: String) -> (url: URL, format: OfficeSaveFormat)? {
@@ -163,6 +176,7 @@ final class OfficeSaveAsPanel: NSObject {
         panel.isExtensionHidden = false
         panel.accessoryView = stack
         panel.message = "Choose a file format and a place to save"
+        panel.delegate = self
         OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
         apply(initial, stem: stem.isEmpty ? "Untitled" : stem)
 
@@ -171,6 +185,15 @@ final class OfficeSaveAsPanel: NSObject {
         if url.pathExtension.lowercased() != format.ext {
             url = url.appendingPathExtension(format.ext)
         }
+        let directory = capturedDirectoryURL ?? panel.directoryURL ?? url.deletingLastPathComponent()
+        var resolvedDirectory = directory
+        if let bookmark = capturedDirectoryBookmark {
+            var stale = false
+            if let scoped = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale) {
+                resolvedDirectory = scoped
+            }
+        }
+        OfficeSaveAsPanel.lastDirectoryURL = resolvedDirectory
         return (url, format)
     }
 

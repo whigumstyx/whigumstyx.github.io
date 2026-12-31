@@ -111,15 +111,24 @@ struct ButtonBarItems<Content: View>: View {
     var spacing: CGFloat = 4
     var showsDividers = false
     var wraps = false
+    /// When set, items overlap like folder tabs.
+    var overlap: CGFloat = 0
     @ViewBuilder var content: (String) -> Content
 
     @ObservedObject private var layout = ButtonBarLayout.shared
 
     var body: some View {
         let ids = layout.visibleIDs(bar: bar, entries: entries)
-        let row = wraps
-            ? AnyLayout(WrappingBarLayout(spacing: spacing, fillsWidth: false))
-            : AnyLayout(HStackLayout(spacing: spacing))
+        let row: AnyLayout = {
+            if overlap > 0 {
+                return wraps
+                    ? AnyLayout(WrappingOverlappingTabLayout(overlap: overlap))
+                    : AnyLayout(OverlappingTabLayout(overlap: overlap))
+            }
+            return wraps
+                ? AnyLayout(WrappingBarLayout(spacing: spacing, fillsWidth: false))
+                : AnyLayout(HStackLayout(spacing: spacing))
+        }()
         row {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 if showsDividers, index > 0, group(of: id) != group(of: ids[index - 1]) {
@@ -127,6 +136,7 @@ struct ButtonBarItems<Content: View>: View {
                 }
                 content(id)
                     .buttonBarDragReorder(bar: bar, id: id, entries: entries)
+                    .zIndex(overlap > 0 ? Double(ids.count - index) : 0)
             }
         }
     }
@@ -224,6 +234,66 @@ struct WrappingBarLayout: Layout {
                 end += 1
             }
             for i in start..<end { frames[i].origin.y += (height - frames[i].height) / 2 }
+            start = end
+        }
+        return (frames, CGSize(width: widest, height: y + line))
+    }
+}
+
+/// Folder-tab row that wraps onto more lines when the row is too narrow.
+struct WrappingOverlappingTabLayout: Layout {
+    var overlap: CGFloat
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let limit = (proposal.width ?? 0) > 0 ? proposal.width! : .infinity
+        return arrange(subviews, width: limit).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(subviews, width: bounds.width)
+        for (index, subview) in subviews.enumerated() {
+            let frame = result.frames[index]
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        var frames: [CGRect] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var line: CGFloat = 0
+        var widest: CGFloat = 0
+        for size in sizes {
+            if x > 0, x + size.width > width + 0.5 {
+                widest = max(widest, x + overlap)
+                x = 0
+                y += line + lineSpacing
+                line = 0
+            }
+            frames.append(CGRect(x: x, y: y, width: size.width, height: size.height))
+            x += max(0, size.width - overlap)
+            line = max(line, size.height)
+        }
+        if !sizes.isEmpty {
+            widest = max(widest, max(0, x + overlap))
+        }
+        var start = 0
+        while start < frames.count {
+            var end = start
+            var height: CGFloat = 0
+            while end < frames.count, frames[end].minY == frames[start].minY {
+                height = max(height, frames[end].height)
+                end += 1
+            }
+            for i in start..<end {
+                frames[i].origin.y += (height - frames[i].height) / 2
+            }
             start = end
         }
         return (frames, CGSize(width: widest, height: y + line))
