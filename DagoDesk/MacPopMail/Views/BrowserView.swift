@@ -1097,6 +1097,15 @@ struct BrowserView: View {
     /// Pushpin image is about the same size as the favicon.
     private var pinnedPushpinSize: CGFloat { pinnedFaviconSize }
 
+    /// Pinned pushpin sits a little left of the earlier `x: 6` placement.
+    private var pinnedPushpinOffsetX: CGFloat { 2 }
+
+    /// Pinned pushpin sits a little higher than the earlier `0.38` lift.
+    private var pinnedPushpinLift: CGFloat { 0.52 }
+
+    /// Pinned favicon sits a little lower so the pushpin does not cover it.
+    private var pinnedFaviconDownshift: CGFloat { 5 }
+
     private var regularPageTabTopInset: CGFloat {
         // Room above the tab so a pushpin can overlap the top edge.
         regularPageTabs.contains(where: \.isPinned) ? 22 : 8
@@ -1334,7 +1343,7 @@ struct BrowserView: View {
                         ) {
                             session.finishPinFly(tab.id)
                         }
-                        .offset(x: 6, y: -pinnedPushpinSize * 0.38)
+                        .offset(x: pinnedPushpinOffsetX, y: -pinnedPushpinSize * pinnedPushpinLift)
                         .allowsHitTesting(false)
                     }
                 }
@@ -1509,6 +1518,7 @@ struct BrowserView: View {
                         fallbackColor: iconColor,
                         size: tab.isPinned ? pinnedFaviconSize : ordinaryFaviconSize
                     )
+                    .offset(y: tab.isPinned ? pinnedFaviconDownshift : 0)
                     if !tab.isPinned {
                         Text(tab.displayTitle)
                             .font(appearance.browserTabFont(weight: selected ? .semibold : .regular))
@@ -4542,8 +4552,11 @@ private struct BrowserTabFaviconView: View {
 
     var body: some View {
         ZStack {
-            // Opaque tile so a circular or transparent-corner favicon still reads as a rounded square.
-            iconShape.fill(Color.white)
+            // Keep the white tile only when the favicon itself has no transparent pixels.
+            // A transparent favicon shows the tab through those pixels.
+            if showsWhiteTile {
+                iconShape.fill(Color.white)
+            }
             if let image = bridge.favicon {
                 Image(nsImage: image)
                     .resizable()
@@ -4559,6 +4572,72 @@ private struct BrowserTabFaviconView: View {
         .frame(width: size, height: size)
         .clipShape(iconShape)
         .accessibilityHidden(true)
+    }
+
+    /// Globe fallback keeps the tile. A loaded favicon keeps it only when every pixel is opaque.
+    private var showsWhiteTile: Bool {
+        guard bridge.favicon != nil else { return true }
+        return !bridge.faviconHasTransparentPixels
+    }
+}
+
+/// True when an image has any pixel that is not fully opaque.
+enum BrowserFaviconTransparency {
+    static func hasTransparentPixels(_ image: NSImage) -> Bool {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return bitmapHasTransparentPixels(image)
+        }
+        switch cgImage.alphaInfo {
+        case .none, .noneSkipLast, .noneSkipFirst:
+            return false
+        default:
+            break
+        }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return false }
+
+        let bytesPerPixel = 4
+        let bytesPerRow = width * bytesPerPixel
+        var pixels = [UInt8](repeating: 0, count: height * bytesPerRow)
+        let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(
+                data: raw.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else {
+                return false
+            }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return bitmapHasTransparentPixels(image) }
+        for index in stride(from: 3, to: pixels.count, by: 4) {
+            if pixels[index] < 255 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func bitmapHasTransparentPixels(_ image: NSImage) -> Bool {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              rep.hasAlpha else {
+            return false
+        }
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                if let color = rep.colorAt(x: x, y: y), color.alphaComponent < 0.999 {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }
 
@@ -4576,7 +4655,13 @@ final class BrowserBridge: ObservableObject {
     @Published var canGoForward = false
     @Published var isLoading = false
     @Published var isSecure = false
-    @Published var favicon: NSImage?
+    @Published var favicon: NSImage? {
+        didSet {
+            faviconHasTransparentPixels = favicon.map(BrowserFaviconTransparency.hasTransparentPixels) ?? false
+        }
+    }
+    /// True when the current favicon image has transparent pixels.
+    @Published private(set) var faviconHasTransparentPixels = false
 
     private var faviconHostKey: String?
     private var faviconGeneration = 0
@@ -4761,9 +4846,15 @@ final class BrowserBridge: ObservableObject {
           );
           if (!nodes.length) return '';
           nodes.sort(function(a, b) {
-            var as = parseInt(a.getAttribute('sizes') || '0', 10) || 0;
-            var bs = parseInt(b.getAttribute('sizes') || '0', 10) || 0;
-            return bs - as;
+            function rank(el) {
+              var rel = (el.getAttribute('rel') || '').toLowerCase();
+              // Home-screen icons are usually opaque tiles. Prefer the site favicon.
+              var apple = rel.indexOf('apple-touch-icon') >= 0 ? 1 : 0;
+              var sizes = parseInt(el.getAttribute('sizes') || '0', 10) || 0;
+              var sizeScore = sizes === 0 ? 32 : Math.abs(sizes - 64);
+              return apple * 10000 + sizeScore;
+            }
+            return rank(a) - rank(b);
           });
           return nodes[0].href || '';
         })()
