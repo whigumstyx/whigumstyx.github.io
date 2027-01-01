@@ -36,6 +36,8 @@ struct OfficeLibraryFolder: Identifiable, Hashable {
     var id: String { url.path }
     let url: URL
     var name: String { url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent }
+    /// True when the folder holds a subfolder or a file this tree lists.
+    var hasChildren = true
 }
 
 struct OfficeFolderContents {
@@ -49,7 +51,7 @@ struct OfficeFolderContents {
 /// One visible line of the Files tree.
 struct OfficeTreeRow: Identifiable {
     enum Kind {
-        case folder(OfficeLibraryFolder, expanded: Bool)
+        case folder(OfficeLibraryFolder, expanded: Bool, hasChildren: Bool)
         case file(OfficeLibraryFile)
         case note(String)
     }
@@ -169,12 +171,22 @@ private enum OfficeTreeScanner {
         var contents = OfficeFolderContents()
         for url in urls {
             switch classify(url, kind) {
-            case .folder(let child): contents.folders.append(OfficeLibraryFolder(url: child))
+            case .folder(let child):
+                contents.folders.append(OfficeLibraryFolder(url: child, hasChildren: hasListedChildren(child, kind: kind)))
             case .file(let child): contents.files.append(file(child, kind, formatters))
             case nil: continue
             }
         }
         return sorted(contents)
+    }
+
+    /// Unreadable folders keep the disclosure arrow so they can still be opened.
+    private static func hasListedChildren(_ folder: URL, kind: OfficeFilesKind) -> Bool {
+        guard let urls = entries(in: folder) else { return true }
+        for url in urls {
+            if classify(url, kind) != nil { return true }
+        }
+        return false
     }
 
     /// Walks the chosen folder breadth first and keeps the folders that lead to matching files.
@@ -224,7 +236,7 @@ private enum OfficeTreeScanner {
         guard contents[folder.path] == nil, let parent = parents[folder.path] else { return }
         contents[folder.path] = OfficeFolderContents()
         link(parent, parents: parents, into: &contents)
-        contents[parent.path, default: OfficeFolderContents()].folders.append(OfficeLibraryFolder(url: folder))
+        contents[parent.path, default: OfficeFolderContents()].folders.append(OfficeLibraryFolder(url: folder, hasChildren: true))
     }
 }
 
@@ -713,7 +725,14 @@ final class OfficeFileLibrary: ObservableObject {
             }
             for child in children.folders {
                 let open = inSearch ? !searchCollapsed.contains(child.id) : expanded[child.id] != nil
-                built.append(OfficeTreeRow(id: child.id, depth: depth, kind: .folder(child, expanded: open)))
+                let known = source[child.id]
+                let hasChildren: Bool
+                if let known {
+                    hasChildren = known.unreadable || !known.isEmpty
+                } else {
+                    hasChildren = child.hasChildren
+                }
+                built.append(OfficeTreeRow(id: child.id, depth: depth, kind: .folder(child, expanded: open, hasChildren: hasChildren)))
                 if open { addChildren(of: child, depth: depth + 1) }
             }
             for file in children.files {
@@ -769,7 +788,9 @@ struct OfficeFolderTreeView: View {
 }
 
 private enum OfficeTreeMetrics {
-    static let arrowWidth: CGFloat = 12
+    static let folderGlyphHeight: CGFloat = 16
+    /// Matches `MailFolderGlyph`, which keeps the email artwork's arrow space.
+    static var folderGlyphWidth: CGFloat { folderGlyphHeight * 2.25 }
     static let iconWidth: CGFloat = 18
 
     static func indent(_ depth: Int) -> CGFloat {
@@ -786,8 +807,8 @@ private struct OfficeTreeRowView: View {
 
     var body: some View {
         switch row.kind {
-        case .folder(let folder, let expanded):
-            OfficeTreeFolderRow(folder: folder, depth: row.depth, expanded: expanded, selected: selected, page: page) {
+        case .folder(let folder, let expanded, let hasChildren):
+            OfficeTreeFolderRow(folder: folder, depth: row.depth, expanded: expanded, hasChildren: hasChildren, selected: selected, page: page) {
                 library.toggle(folder)
             }
         case .file(let file):
@@ -845,26 +866,18 @@ private struct OfficeTreeFolderRow: View {
     let folder: OfficeLibraryFolder
     let depth: Int
     let expanded: Bool
+    let hasChildren: Bool
     let selected: Bool
     let page: OfficeFilesPage
     var onToggle: () -> Void
 
-    @EnvironmentObject private var appearance: AppearanceSettings
-
-    private var iconColor: Color {
-        appearance.themeTemplate == .macMail ? Color(red: 0.36, green: 0.68, blue: 0.98) : appearance.mailboxIconColor
-    }
-
     var body: some View {
         OfficeTreeRowChrome(depth: depth, selected: selected, page: page) {
-            Image(systemName: "chevron.right")
-                .font(.system(size: 9, weight: .semibold))
-                .opacity(0.7)
-                .rotationEffect(.degrees(expanded ? 90 : 0))
-                .frame(width: OfficeTreeMetrics.arrowWidth)
-            Image(systemName: "folder.fill")
-                .foregroundStyle(iconColor)
-                .frame(width: OfficeTreeMetrics.iconWidth)
+            MailFolderGlyph(
+                isOpen: expanded,
+                showsDisclosure: hasChildren,
+                height: OfficeTreeMetrics.folderGlyphHeight
+            )
             Text(folder.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -910,10 +923,13 @@ private struct OfficeTreeFileRow: View {
 
     var body: some View {
         OfficeTreeRowChrome(depth: depth, selected: selected, page: page) {
-            Color.clear.frame(width: OfficeTreeMetrics.arrowWidth, height: 1)
-            Image(systemName: file.icon)
-                .foregroundStyle(iconColor)
-                .frame(width: OfficeTreeMetrics.iconWidth)
+            HStack(spacing: 0) {
+                Color.clear.frame(width: OfficeTreeMetrics.folderGlyphWidth * 0.28, height: 1)
+                Image(systemName: file.icon)
+                    .foregroundStyle(iconColor)
+                    .frame(width: OfficeTreeMetrics.iconWidth)
+            }
+            .frame(width: OfficeTreeMetrics.folderGlyphWidth, alignment: .leading)
             Text(file.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -955,7 +971,7 @@ private struct OfficeTreeNoteRow: View {
             .font(appearance.filesListFont(page, delta: -2))
             .foregroundStyle(.secondary)
             .lineLimit(1)
-            .padding(.leading, 9 + OfficeTreeMetrics.indent(depth) + OfficeTreeMetrics.arrowWidth)
+            .padding(.leading, 9 + OfficeTreeMetrics.indent(depth) + OfficeTreeMetrics.folderGlyphWidth)
             .padding(.vertical, 2)
     }
 }
