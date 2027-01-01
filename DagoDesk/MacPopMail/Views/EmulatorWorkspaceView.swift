@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Atari and Nintendo emulators on the Altirra page, separated by Browser-style tabs.
+/// Atari, Nintendo, and the other console emulators on the Altirra page, separated by Browser-style tabs.
 struct EmulatorWorkspaceView: View {
     var isWorkspaceVisible: Bool = true
 
@@ -9,12 +9,16 @@ struct EmulatorWorkspaceView: View {
     @State private var selectedRaw = UserDefaults.standard.string(forKey: "dagomail.emulator.selectedSystem") ?? EmulatorSystem.atari.rawValue
     @State private var systemPersistScheduled = false
     @State private var emulatorTabWidthEaseReady = false
+    @State private var openedSystems: Set<String> = [
+        UserDefaults.standard.string(forKey: "dagomail.emulator.selectedSystem") ?? EmulatorSystem.atari.rawValue
+    ]
 
     private var selected: EmulatorSystem {
         EmulatorSystem(rawValue: selectedRaw) ?? .atari
     }
 
     private func selectSystem(_ system: EmulatorSystem) {
+        openedSystems.insert(system.rawValue)
         guard selectedRaw != system.rawValue else { return }
         selectedRaw = system.rawValue
         guard !systemPersistScheduled else { return }
@@ -33,17 +37,32 @@ struct EmulatorWorkspaceView: View {
         VStack(spacing: 0) {
             emulatorTabBar
             ZStack {
-                AltirraView(isWorkspaceVisible: isWorkspaceVisible && selected == .atari)
-                    .opacity(selected == .atari ? 1 : 0)
-                    .allowsHitTesting(selected == .atari)
-                    .accessibilityHidden(selected != .atari)
-                NESView(isWorkspaceVisible: isWorkspaceVisible && selected == .nintendo)
-                    .opacity(selected == .nintendo ? 1 : 0)
-                    .allowsHitTesting(selected == .nintendo)
-                    .accessibilityHidden(selected != .nintendo)
+                if openedSystems.contains(EmulatorSystem.atari.rawValue) {
+                    AltirraView(isWorkspaceVisible: isWorkspaceVisible && selected == .atari)
+                        .opacity(selected == .atari ? 1 : 0)
+                        .allowsHitTesting(selected == .atari)
+                        .accessibilityHidden(selected != .atari)
+                }
+                if openedSystems.contains(EmulatorSystem.nintendo.rawValue) {
+                    NESView(isWorkspaceVisible: isWorkspaceVisible && selected == .nintendo)
+                        .opacity(selected == .nintendo ? 1 : 0)
+                        .allowsHitTesting(selected == .nintendo)
+                        .accessibilityHidden(selected != .nintendo)
+                }
+                ForEach(EmulatorSystem.allCases.filter(\.usesSharedConsolePage)) { system in
+                    if openedSystems.contains(system.rawValue) {
+                        ConsoleEmulatorView(system: system, isWorkspaceVisible: isWorkspaceVisible && selected == system)
+                            .opacity(selected == system ? 1 : 0)
+                            .allowsHitTesting(selected == system)
+                            .accessibilityHidden(selected != system)
+                    }
+                }
             }
         }
         .background(appearance.windowBackground)
+        .onAppear {
+            openedSystems.insert(selected.rawValue)
+        }
         .onDisappear {
             persistSystem()
         }
@@ -56,19 +75,18 @@ struct EmulatorWorkspaceView: View {
     }
 
     private var emulatorTabBar: some View {
-        HStack(spacing: 0) {
-            OverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2) {
-                ForEach(Array(EmulatorSystem.allCases.enumerated()), id: \.element.id) { index, system in
-                    emulatorTab(system)
-                        .tabWidthEase(animateFromZero: emulatorTabWidthEaseReady)
-                        .zIndex(Double(EmulatorSystem.allCases.count - index))
-                }
+        WrappingOverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2, lineSpacing: 6) {
+            ForEach(Array(EmulatorSystem.allCases.enumerated()), id: \.element.id) { index, system in
+                emulatorTab(system)
+                    .tabWidthEase(animateFromZero: emulatorTabWidthEaseReady)
+                    .zIndex(Double(EmulatorSystem.allCases.count - index))
             }
-            Spacer(minLength: 0)
         }
         .padding(.leading, 8)
         .padding(.trailing, 10)
         .padding(.top, 8)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(appearance.themeTemplate.chromeBackground)
         .onAppear {
             DispatchQueue.main.async {
@@ -126,31 +144,10 @@ struct EmulatorWorkspaceView: View {
             TabBorderLights(paused: !isWorkspaceVisible)
         }
         .overlay {
-            ImmediateTabClick(stackOrder: system == .atari ? 2 : 1) {
+            ImmediateTabClick(stackOrder: Double(EmulatorSystem.allCases.count - (EmulatorSystem.allCases.firstIndex(of: system) ?? 0))) {
                 selectSystem(system)
             }
         }
         .help(system.title)
-    }
-}
-
-private enum EmulatorSystem: String, CaseIterable, Identifiable {
-    case atari
-    case nintendo
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .atari: return "Atari"
-        case .nintendo: return "Nintendo"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .atari: return "desktopcomputer"
-        case .nintendo: return "gamecontroller"
-        }
     }
 }

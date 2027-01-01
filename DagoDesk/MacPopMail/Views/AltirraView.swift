@@ -875,6 +875,8 @@ final class AltirraSession: ObservableObject {
 final class AltirraLocalServer {
     private var listener: NWListener?
     private var root: URL?
+    /// Extra paths, such as a user-chosen game or BIOS, served beside the bundled emulator files.
+    var extraFiles: [String: URL] = [:]
     private let queue = DispatchQueue(label: "com.whigumstyx.dagomail.altirra")
 
     func start(root: URL, completion: @escaping (Result<UInt16, Error>) -> Void) {
@@ -943,6 +945,11 @@ final class AltirraLocalServer {
             send(connection, status: "405 Method Not Allowed", type: "text/plain", body: Data("Method not allowed".utf8), headOnly: false)
             return
         }
+        let path = rawPath.split(separator: "?", maxSplits: 1).first.map(String.init) ?? rawPath
+        if let extra = extraFiles[path], let body = try? Data(contentsOf: extra) {
+            send(connection, status: "200 OK", type: mimeType(for: extra), body: body, headOnly: method == "HEAD", filename: extra.lastPathComponent)
+            return
+        }
         guard let fileURL = fileURL(for: rawPath), let body = try? Data(contentsOf: fileURL) else {
             send(connection, status: "404 Not Found", type: "text/plain", body: Data("Not found".utf8), headOnly: method == "HEAD")
             return
@@ -972,6 +979,7 @@ final class AltirraLocalServer {
         switch url.pathExtension.lowercased() {
         case "html": return "text/html; charset=utf-8"
         case "js": return "text/javascript; charset=utf-8"
+        case "css": return "text/css; charset=utf-8"
         case "wasm": return "application/wasm"
         case "json": return "application/json"
         case "txt": return "text/plain; charset=utf-8"
@@ -979,10 +987,14 @@ final class AltirraLocalServer {
         }
     }
 
-    private func send(_ connection: NWConnection, status: String, type: String, body: Data, headOnly: Bool) {
+    private func send(_ connection: NWConnection, status: String, type: String, body: Data, headOnly: Bool, filename: String? = nil) {
         var header = "HTTP/1.1 \(status)\r\n"
         header += "Content-Type: \(type)\r\n"
         header += "Content-Length: \(body.count)\r\n"
+        if let filename, !filename.isEmpty {
+            let safe = filename.replacingOccurrences(of: "\"", with: "")
+            header += "Content-Disposition: inline; filename=\"\(safe)\"\r\n"
+        }
         header += "Cache-Control: no-store\r\n"
         header += "Connection: close\r\n\r\n"
         var payload = Data(header.utf8)

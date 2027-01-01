@@ -101,6 +101,8 @@
 		2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC36 /* MapView.swift */; };
 		2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */; };
 		2C2A683A04E04111AF31E6DB /* NESView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5B /* NESView.swift */; };
+		C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000002 /* ConsoleCatalog.swift */; };
+		C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */; };
 		2C2A683A04E04111AF31E6DC /* EmulatorWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */; };
 		2C2A683A04E04111AF31E6DD /* GameLibrarySidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */; };
 		2C2A683A04E04111AF31E6D6 /* ImmediateTabClick.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */; };
@@ -171,6 +173,7 @@
 		2C2A683A04E04111AF31E6C0 /* ti85.png in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC38 /* ti85.png */; };
 		2C2A683A04E04111AF31E6D5 /* Altirra in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC55 /* Altirra */; };
 		2C2A683A04E04111AF31E6DA /* NES in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5A /* NES */; };
+		C0A5E1E00000000000000005 /* Consoles in Resources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000006 /* Consoles */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -260,6 +263,8 @@
 		A2B3C4D5E6F74899AABBCC36 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AltirraView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5B /* NESView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NESView.swift; sourceTree = "<group>"; };
+		C0A5E1E00000000000000002 /* ConsoleCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleCatalog.swift; sourceTree = "<group>"; };
+		C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleEmulatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorWorkspaceView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLibrarySidebar.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmediateTabClick.swift; sourceTree = "<group>"; };
@@ -306,6 +311,7 @@
 		A2B3C4D5E6F74899AABBCC65 /* NoteComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteComposer.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC55 /* Altirra */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Altirra; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5A /* NES */ = {isa = PBXFileReference; lastKnownFileType = folder; path = NES; sourceTree = "<group>"; };
+		C0A5E1E00000000000000006 /* Consoles */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Consoles; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1F /* SavedAddressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedAddressStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC20 /* MailBlacklistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailBlacklistStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC21 /* RecipientAddressField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipientAddressField.swift; sourceTree = "<group>"; };
@@ -504,6 +510,8 @@
 				A2B3C4D5E6F74899AABBCC36 /* MapView.swift */,
 				A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */,
 				A2B3C4D5E6F74899AABBCC5B /* NESView.swift */,
+				C0A5E1E00000000000000002 /* ConsoleCatalog.swift */,
+				C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */,
 				A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */,
 				A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */,
 				A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */,
@@ -579,6 +587,7 @@
 				A11111111111111111111108 /* Calculator */,
 				A2B3C4D5E6F74899AABBCC55 /* Altirra */,
 				A2B3C4D5E6F74899AABBCC5A /* NES */,
+				C0A5E1E00000000000000006 /* Consoles */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -648,6 +657,7 @@
 				2C2A683A04E04111AF31E6C0 /* ti85.png in Resources */,
 				2C2A683A04E04111AF31E6D5 /* Altirra in Resources */,
 				2C2A683A04E04111AF31E6DA /* NES in Resources */,
+				C0A5E1E00000000000000005 /* Consoles in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -767,6 +777,8 @@
 				2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */,
 				2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */,
 				2C2A683A04E04111AF31E6DB /* NESView.swift in Sources */,
+				C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */,
+				C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6DC /* EmulatorWorkspaceView.swift in Sources */,
 				2C2A683A04E04111AF31E6DD /* GameLibrarySidebar.swift in Sources */,
 				2C2A683A04E04111AF31E6D6 /* ImmediateTabClick.swift in Sources */,

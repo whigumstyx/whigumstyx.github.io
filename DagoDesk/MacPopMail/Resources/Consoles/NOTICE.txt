@@ -1,0 +1,24 @@
+Console emulators bundled for the DagoDesk Altirra page.
+
+DagoDesk does not include commercial games or copyrighted BIOS files. A game, and any BIOS a console needs, is a file the user already has.
+
+The existing Atari tab still runs AltirraSDL. The existing Nintendo tab still runs JSNES.
+
+New console tabs use:
+- EmulatorJS, GPL-3.0. Source: https://github.com/EmulatorJS/EmulatorJS
+- Stella 2014 (Atari 2600), GPL-2.0. Source: https://github.com/EmulatorJS/stella2014-libretro
+- a5200 (Atari 5200), GPL-2.0-or-later. Source: https://github.com/EmulatorJS/a5200
+- ProSystem (Atari 7800), GPL-2.0. Source: https://github.com/EmulatorJS/prosystem-libretro
+- Handy (Atari Lynx), zlib. Source: https://github.com/EmulatorJS/libretro-handy
+- Gearcoleco (ColecoVision), GPL-3.0. Source: https://github.com/EmulatorJS/Gearcoleco
+- Gambatte (Game Boy), GPL-2.0. Source: https://github.com/EmulatorJS/gambatte-libretro
+- mGBA (Game Boy Advance), MPL-2.0. Source: https://github.com/EmulatorJS/mgba
+- FreeIntv (Intellivision), GPL-2.0-or-later. Source: https://github.com/EmulatorJS/FreeIntv
+- Mupen64Plus-Next (Nintendo 64), GPL-2.0. Source: https://github.com/EmulatorJS/mupen64plus-libretro-nx
+- melonDS (Nintendo DS), GPL-3.0. Source: https://github.com/EmulatorJS/melonDS
+- BlastEm (Sega Genesis), GPL-3.0. Source: https://github.com/libretro/BlastEm and https://github.com/wasm-gaming/blastem-wasm
+- PCSX-ReARMed (Sony PlayStation), GPL-2.0. Source: https://github.com/EmulatorJS/pcsx_rearmed
+- bsnes (Super Nintendo), GPL-3.0. Source: https://github.com/EmulatorJS/bsnes-libretro
+
+License texts are in the licenses folder and beside BlastEm.
+Snes9x, Genesis Plus GX, and PicoDrive are not included.
