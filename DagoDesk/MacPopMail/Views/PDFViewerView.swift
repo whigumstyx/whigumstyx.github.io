@@ -1418,6 +1418,33 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         OfficeSaveFolder.shared.noteSaved(url)
     }
 
+    /// Saves this tab into `folder`. Overwrites a file of the same name; otherwise asks for the name.
+    func saveIntoFolder(_ folder: URL) {
+        guard let document else { return }
+        finishBoxEditing()
+        let suggested = fileName.isEmpty ? "Document.pdf" : (fileName.lowercased().hasSuffix(".pdf") ? fileName : fileName + ".pdf")
+        let untitled = fileURL == nil || fileName.isEmpty || fileName == "Untitled PDF"
+        let destination = folder.appendingPathComponent(suggested)
+        if !untitled, FileManager.default.fileExists(atPath: destination.path) {
+            let accessed = folder.startAccessingSecurityScopedResource()
+            defer { if accessed { folder.stopAccessingSecurityScopedResource() } }
+            guard write(document, to: destination) else { return }
+            if fileURL != destination {
+                stopAccessing()
+                if destination.startAccessingSecurityScopedResource() {
+                    accessedURL = destination
+                }
+                fileURL = destination
+                fileName = destination.lastPathComponent
+                rememberBookmark(for: destination)
+            }
+            OfficeSaveFolder.shared.noteSaved(destination)
+            return
+        }
+        DocumentTabSaveDrag.shared.end()
+        saveAs(folder: folder)
+    }
+
     /// Saves the PDF text as a Word document and opens it in Word.
     @MainActor
     func exportToWord() {
@@ -1481,14 +1508,14 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         }.joined(separator: "\n\n")
     }
 
-    func saveAs() {
+    func saveAs(folder: URL? = nil) {
         guard let document else { return }
         finishBoxEditing(saveChange: false)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = fileName.isEmpty ? "Document.pdf" : fileName
         panel.canCreateDirectories = true
-        OfficeSaveFolder.shared.prepareSavePanel(panel)
+        OfficeSaveFolder.shared.prepareSavePanel(panel, folder: folder)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         TransferStatus.beginExport(title: "Saving PDF…", detail: url.lastPathComponent, fraction: nil)
         guard write(document, to: url) else {
