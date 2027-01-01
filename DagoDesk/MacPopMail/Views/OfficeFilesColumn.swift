@@ -237,6 +237,7 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @Environment(\.workspacePaneWidth) private var paneWidth
+    @ObservedObject private var saveDrag = DocumentTabSaveDrag.shared
     @AppStorage private var expanded: Bool
     @AppStorage private var storedWidth: Double
 
@@ -379,6 +380,13 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
         }
         .padding(.horizontal, 10)
         .help(library.folderURL?.path ?? "")
+        .background {
+            if let folderURL = library.folderURL, saveDrag.isHovering(folderURL) {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(appearance.themeTemplate.listRowSelection)
+                    .padding(.horizontal, 6)
+            }
+        }
         .background(FilesFolderSaveTarget(folderURL: library.folderURL).frame(maxWidth: .infinity, maxHeight: .infinity))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(library.folderName)
