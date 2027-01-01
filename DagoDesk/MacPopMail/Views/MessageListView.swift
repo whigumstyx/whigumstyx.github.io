@@ -926,7 +926,19 @@ private struct MessageRowContent: View {
                         .font(appearance.uiFont.weight(usesUnreadWeight ? .semibold : .regular))
                         .foregroundStyle(senderForeground)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    // Sender-headline rows (Inbox and the other sender lists) show the
+                    // message's own flag between the name and the date. Collapsed
+                    // conversation rows use the latest message; expanded children use theirs.
+                    if showsSenderAsHeadline, let flag = message.flagColor {
+                        FlagGlyph(
+                            color: flag,
+                            pointSize: max(10, appearance.uiFontSize - (isThreadChild ? 3 : 2))
+                        )
+                        .fixedSize()
+                        .layoutPriority(2)
+                    }
                     Text(message.date.formatted(date: .abbreviated, time: .shortened))
                         .font(appearance.uiFontCaption)
                         .foregroundStyle(.secondary)

@@ -50,7 +50,7 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 **Conversations:** Threads with more than one message show a blue count and arrow inside a rounded rectangle whose outer border is half transparent; click it to expand or collapse the sub-messages in the list.
 
-Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). Unread Inbox messages show a blue dot.
+Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). A flagged message shows its flag on the inbox row between the sender and the date. Unread Inbox messages show a blue dot.
 
 **Sidebar Fonts:** Each sidebar has a collapsible **Fonts** section at its base, with family and size pickers like the Files column. A sidebar with a parent folder name and a file or folder list offers those two controls. A sidebar with a title and a list offers controls for the title and the list. Each sidebar remembers its own choices, starting from the font that sidebar already used. Right-click **Font** menus stay in place.
 
