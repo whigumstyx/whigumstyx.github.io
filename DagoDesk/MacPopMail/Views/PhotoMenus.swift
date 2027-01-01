@@ -17,11 +17,20 @@ struct PhotoMenuItem: Identifiable {
 
 struct PhotoMenuBar: View {
     @ObservedObject private var session = PhotoSession.shared
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     private static let names = ["File", "Edit", "Select", "View", "Image", "Layer", "Colors", "Tools", "Filters"]
 
     var body: some View {
         HStack(spacing: 0) {
+            Image(systemName: "photo")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(appearance.mailboxIconColor)
+                .padding(.leading, 10)
+                .padding(.trailing, 6)
+            Text("Photo")
+                .font(appearance.uiFontHeadline)
+                .padding(.trailing, 8)
             ForEach(Self.names, id: \.self) { name in
                 PhotoMenuButton(title: name) { PhotoCommands.items(name) }
             }
@@ -30,14 +39,20 @@ struct PhotoMenuBar: View {
             sideToggle("sidebar.right", "Panels", session.showsPanels) { session.showsPanels.toggle() }
         }
         .padding(.horizontal, 4)
-        .frame(height: 26)
-        .background(PhotoTheme.chrome)
+        .padding(.vertical, 6)
+        .background(appearance.themeTemplate.chromeBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+        .lineShadow()
     }
 
     private func sideToggle(_ symbol: String, _ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .foregroundStyle(on ? PhotoTheme.text : PhotoTheme.dim)
+                .foregroundStyle(on ? Color.primary : Color.secondary)
                 .frame(width: 24, height: 22)
                 .contentShape(Rectangle())
         }
@@ -79,7 +94,6 @@ enum PhotoMenuPopUp {
         var point = content.convert(window.mouseLocationOutsideOfEventStream, from: nil)
         point.y += content.isFlipped ? 12 : -12
         point.x -= 10
-        menu.appearance = NSAppearance(named: .darkAqua)
         menu.popUp(positioning: nil, at: point, in: content)
     }
 

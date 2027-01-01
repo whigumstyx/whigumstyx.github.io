@@ -1602,6 +1602,7 @@ struct DocumentTabItem: Identifiable {
     var id: UUID
     var title: String
     var systemImage: String
+    var dirty = false
 }
 
 /// Folder tabs in the same blue outline as the Browser page tabs.
@@ -1610,7 +1611,7 @@ struct DocumentTabBar: View {
     var selectedID: UUID?
     var onSelect: (UUID) -> Void
     var onClose: (UUID) -> Void
-    var onAdd: () -> Void
+    var onAdd: (() -> Void)? = nil
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @State private var tabWidthEaseReady = false
@@ -1627,9 +1628,11 @@ struct DocumentTabBar: View {
                         )
                         .zIndex(Double(items.count - index))
                 }
-                addTab
-                    .tabWidthEase(animateFromZero: tabWidthEaseReady)
-                    .zIndex(0.5)
+                if onAdd != nil {
+                    addTab
+                        .tabWidthEase(animateFromZero: tabWidthEaseReady)
+                        .zIndex(0.5)
+                }
             }
             .padding(.leading, 8)
             .padding(.trailing, 10)
@@ -1668,7 +1671,7 @@ struct DocumentTabBar: View {
                     Image(systemName: item.systemImage)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(selected ? appearance.mailboxIconColor : Color.secondary)
-                    Text(item.title)
+                    Text((item.dirty ? "• " : "") + item.title)
                         .font(appearance.browserTabFont(weight: selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
                         .lineLimit(1)
@@ -1719,7 +1722,7 @@ struct DocumentTabBar: View {
 
     private var addTab: some View {
         let shape = FolderTabShape()
-        return Button(action: onAdd) {
+        return Button(action: { onAdd?() }) {
             HStack(spacing: 6) {
                 Image(systemName: "plus")
                     .font(.system(size: 10, weight: .semibold))
