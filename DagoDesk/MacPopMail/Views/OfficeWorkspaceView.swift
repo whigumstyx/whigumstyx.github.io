@@ -60,6 +60,7 @@ struct OfficeWorkspaceView: View {
         }
         .background(appearance.windowBackground)
         .onAppear {
+            FilesSpacePreview.shared.noteDocumentsEditor(selected.rawValue)
             library.show(page: OfficeFilesPage(kind: .documents, editor: selected))
             if !searchText.isEmpty { library.query = searchText }
             library.restoreFolder()
@@ -88,6 +89,7 @@ struct OfficeWorkspaceView: View {
             library.query = newValue
         }
         .onChange(of: selectedRaw) { _, _ in
+            FilesSpacePreview.shared.noteDocumentsEditor(selected.rawValue)
             library.show(page: OfficeFilesPage(kind: .documents, editor: selected))
             if !searchText.isEmpty { library.query = searchText }
         }

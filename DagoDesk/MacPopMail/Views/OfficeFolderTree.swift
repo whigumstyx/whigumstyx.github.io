@@ -614,6 +614,9 @@ final class OfficeFileLibrary: ObservableObject {
     }
 
     func select(_ file: OfficeLibraryFile) {
+        FilesSpacePreview.shared.noteSelection(self)
+        // Clicking a Files row should take the spacebar, even if a formula bar or document still holds the keyboard.
+        FilesSpacePreview.resignTypingFocus()
         guard selection != file.id else { return }
         selection = file.id
         calendarEvent = nil
@@ -806,6 +809,8 @@ struct OfficeFolderTreeView: View {
             OfficeTreeFooter(file: library.selectedFile, event: library.calendarEvent, status: library.status, page: library.page)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { FilesSpacePreview.shared.register(library) }
+        .onDisappear { FilesSpacePreview.shared.unregister(library) }
     }
 }
 

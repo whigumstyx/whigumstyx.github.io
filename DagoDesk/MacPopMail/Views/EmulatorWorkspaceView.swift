@@ -21,6 +21,7 @@ struct EmulatorWorkspaceView: View {
         openedSystems.insert(system.rawValue)
         guard selectedRaw != system.rawValue else { return }
         selectedRaw = system.rawValue
+        FilesSpacePreview.shared.noteEmulatorSystem(system.rawValue)
         guard !systemPersistScheduled else { return }
         systemPersistScheduled = true
         DispatchQueue.main.async {
@@ -62,6 +63,7 @@ struct EmulatorWorkspaceView: View {
         .background(appearance.windowBackground)
         .onAppear {
             openedSystems.insert(selected.rawValue)
+            FilesSpacePreview.shared.noteEmulatorSystem(selected.rawValue)
         }
         .onDisappear {
             persistSystem()
