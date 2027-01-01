@@ -912,6 +912,7 @@ private struct OfficeTreeFolderRow: View {
         // gestures, and `.accessibilityElement(children: .ignore)` replace the
         // tooltip. An AppKit toolTip overlay shows the full folder name.
         .fileSystemNameTooltip(folder.name)
+        .background(FilesFolderSaveTarget(folderURL: folder.url).frame(maxWidth: .infinity, maxHeight: .infinity))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(folder.name)
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")

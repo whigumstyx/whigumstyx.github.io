@@ -135,16 +135,16 @@ final class OfficeSaveAsPanel: NSObject, NSOpenSavePanelDelegate {
         if started { url.stopAccessingSecurityScopedResource() }
     }
 
-    static func run(suggestedName: String, formats: [OfficeSaveFormat], fallback: String) -> (url: URL, format: OfficeSaveFormat)? {
+    static func run(suggestedName: String, formats: [OfficeSaveFormat], fallback: String, folder: URL? = nil) -> (url: URL, format: OfficeSaveFormat)? {
         let picker = OfficeSaveAsPanel(formats: formats)
-        return picker.present(suggestedName: suggestedName, fallback: fallback)
+        return picker.present(suggestedName: suggestedName, fallback: fallback, folder: folder)
     }
 
     private var chosen: OfficeSaveFormat {
         formats[max(0, min(popup.indexOfSelectedItem, formats.count - 1))]
     }
 
-    private func present(suggestedName: String, fallback: String) -> (url: URL, format: OfficeSaveFormat)? {
+    private func present(suggestedName: String, fallback: String, folder: URL? = nil) -> (url: URL, format: OfficeSaveFormat)? {
         let name = suggestedName as NSString
         let initial = OfficeSaveFormat.match(name.pathExtension, in: formats)
             ?? OfficeSaveFormat.match(fallback, in: formats) ?? formats[0]
@@ -177,7 +177,7 @@ final class OfficeSaveAsPanel: NSObject, NSOpenSavePanelDelegate {
         panel.accessoryView = stack
         panel.message = "Choose a file format and a place to save"
         panel.delegate = self
-        OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true)
+        OfficeSaveFolder.shared.prepareSavePanel(panel, documents: true, folder: folder)
         apply(initial, stem: stem.isEmpty ? "Untitled" : stem)
 
         guard panel.runModal() == .OK, var url = panel.url else { return nil }

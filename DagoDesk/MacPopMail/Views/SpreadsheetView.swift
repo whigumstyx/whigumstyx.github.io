@@ -2717,10 +2717,30 @@ final class SpreadsheetSession: ObservableObject, OfficeClosableDocument {
 
     private static let writableExtensions: Set<String> = ["csv", "tsv", "tab", "dagosheet", "xlsx", "xls", "ods"]
 
-    func saveAs() {
+    /// Saves this tab into `folder`. Overwrites a file of the same name; otherwise asks for the name.
+    func saveIntoFolder(_ folder: URL) {
+        commitFormula()
+        let name = sheetSaveName()
+        let untitled = fileURL == nil || fileName.isEmpty || fileName == "Untitled"
+        let destination = folder.appendingPathComponent(name)
+        if !untitled, FileManager.default.fileExists(atPath: destination.path) {
+            let accessed = folder.startAccessingSecurityScopedResource()
+            defer { if accessed { folder.stopAccessingSecurityScopedResource() } }
+            let writable = Self.writableExtensions.contains(destination.pathExtension.lowercased())
+                ? destination
+                : destination.deletingPathExtension().appendingPathExtension("dagosheet")
+            guard write(to: writable) else { return }
+            adopt(writable)
+            return
+        }
+        DocumentTabSaveDrag.shared.end()
+        saveAs(folder: folder)
+    }
+
+    func saveAs(folder: URL? = nil) {
         commitFormula()
         finishBandEdit()
-        guard let (url, format) = OfficeSaveAsPanel.run(suggestedName: sheetSaveName(), formats: OfficeSaveFormat.sheet, fallback: "dagosheet") else { return }
+        guard let (url, format) = OfficeSaveAsPanel.run(suggestedName: sheetSaveName(), formats: OfficeSaveFormat.sheet, fallback: "dagosheet", folder: folder) else { return }
         if format.isExport {
             TransferStatus.beginExport(title: "Exporting spreadsheet…", detail: url.lastPathComponent, fraction: nil)
             let data = format.ext == "pdf" ? sheetPDFData() : SheetExport.html(exportPages(), title: (fileName as NSString).deletingPathExtension)
