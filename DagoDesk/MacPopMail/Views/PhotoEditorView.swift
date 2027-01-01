@@ -105,6 +105,7 @@ final class PhotoSession: ObservableObject {
     }
     @Published var showsToolbox = true
     @Published var showsPanels = true
+    @Published var layersDropTargeted = false
     @Published var exportFormat = PhotoExportFormat.png
     @Published var exportQuality = 0.9
 
@@ -406,34 +407,30 @@ extension PhotoDocument {
 
 // MARK: - Workspace
 
+@MainActor
 enum PhotoTheme {
-    static let chrome = Color(white: 0.2)
-    static let panel = Color(white: 0.24)
-    static let well = Color(white: 0.16)
-    static let raised = Color(white: 0.31)
-    static let line = Color(white: 0.12)
-    static let accent = Color(red: 0.29, green: 0.53, blue: 0.85)
-    static let text = Color(white: 0.86)
-    static let dim = Color(white: 0.62)
+    static var chrome: Color { AppearanceSettings.shared.themeTemplate.chromeBackground }
+    static var panel: Color { AppearanceSettings.shared.themeTemplate.listBackground }
+    static var well: Color { AppearanceSettings.shared.themeTemplate.readerBackground }
+    static var raised: Color { AppearanceSettings.shared.themeTemplate.sidebarBackground }
+    static var line: Color { AppearanceSettings.shared.themeTemplate.hairline }
+    static var accent: Color { AppearanceSettings.shared.mailboxIconColor }
+    static var text: Color { Color.primary }
+    static var dim: Color { Color.secondary }
 }
 
 struct PhotoWorkspaceView: View {
     var isWorkspaceVisible: Bool
     @ObservedObject private var session = PhotoSession.shared
+    @EnvironmentObject private var appearance: AppearanceSettings
     @State private var dropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
             PhotoMenuBar()
-            PhotoTheme.line.frame(height: 1)
             content
         }
-        .font(.system(size: 11))
-        .foregroundStyle(PhotoTheme.text)
-        .background(PhotoTheme.chrome)
-        .environment(\.colorScheme, .dark)
-        .controlSize(.small)
-        .tint(PhotoTheme.accent)
+        .background(appearance.windowBackground)
         .overlay { dropLayer }
         .onAppear { PhotoKeyMonitor.setVisible(isWorkspaceVisible) }
         .onChange(of: isWorkspaceVisible) { _, visible in PhotoKeyMonitor.setVisible(visible) }
@@ -442,20 +439,31 @@ struct PhotoWorkspaceView: View {
     @ViewBuilder
     private var dropLayer: some View {
         if isWorkspaceVisible {
-            PhotoDropCatcher(onTargeted: { dropTargeted = $0 }, onDrop: handleDrop)
-                .overlay { if dropTargeted { dropHighlight } }
+            PhotoDropCatcher(onTargeted: noteDropTarget, onDrop: handleDrop)
+                .overlay { if dropTargeted && !session.layersDropTargeted { dropHighlight } }
         }
     }
 
     private var dropHighlight: some View {
-        RoundedRectangle(cornerRadius: 8)
-            .strokeBorder(PhotoTheme.accent, style: StrokeStyle(lineWidth: 3, dash: [8, 5]))
-            .background(PhotoTheme.accent.opacity(0.12))
-            .padding(8)
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(appearance.mailboxIconColor.opacity(0.12))
+            )
+            .padding(10)
             .allowsHitTesting(false)
     }
 
-    private func handleDrop(_ pasteboard: NSPasteboard, _ asLayer: Bool) -> Bool {
+    private func noteDropTarget(_ targeted: Bool, _ location: NSPoint?) {
+        dropTargeted = targeted
+        let onLayers = targeted && location.map { PhotoLayerDropRegion.contains($0) } == true && session.current != nil
+        if session.layersDropTargeted != onLayers { session.layersDropTargeted = onLayers }
+    }
+
+    private func handleDrop(_ pasteboard: NSPasteboard, _ optionLayer: Bool, _ location: NSPoint) -> Bool {
+        let ontoLayers = session.current != nil && PhotoLayerDropRegion.contains(location)
+        let asLayer = ontoLayers || optionLayer
         let files = PhotoPasteboard.files(in: pasteboard)
         if !files.isEmpty {
             session.openMany(files, asLayer: asLayer)
@@ -469,16 +477,28 @@ struct PhotoWorkspaceView: View {
     private var content: some View {
         GeometryReader { geo in
             let narrow = geo.size.width < 900
-            HStack(spacing: 1) {
+            HStack(spacing: 0) {
                 if session.showsToolbox {
-                    PhotoToolbox().frame(width: narrow ? 168 : 210)
+                    PhotoToolbox()
+                        .frame(width: narrow ? 168 : 210)
+                        .overlay(alignment: .trailing) {
+                            Rectangle()
+                                .fill(appearance.themeTemplate.hairline)
+                                .frame(width: 1)
+                        }
                 }
                 center.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if session.showsPanels {
-                    PhotoDocks().frame(width: narrow ? 200 : 250)
+                    PhotoDocks()
+                        .frame(width: narrow ? 200 : 250)
+                        .overlay(alignment: .leading) {
+                            Rectangle()
+                                .fill(appearance.themeTemplate.hairline)
+                                .frame(width: 1)
+                        }
                 }
             }
-            .background(PhotoTheme.line)
+            .background(appearance.windowBackground)
         }
         .overlay { newImageDialog }
     }
@@ -520,7 +540,7 @@ struct PhotoWorkspaceView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PhotoTheme.well)
+        .background(appearance.themeTemplate.readerBackground)
     }
 }
 
@@ -528,8 +548,7 @@ private struct PhotoDocumentArea: View {
     @ObservedObject var document: PhotoDocument
     var visible: Bool
     @ObservedObject private var session = PhotoSession.shared
-    @State private var photoTabWidthEaseReady = false
-    @State private var collapsingPhotoIDs: Set<UUID> = []
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -541,21 +560,27 @@ private struct PhotoDocumentArea: View {
 
     private var documentTabs: some View {
         HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 1) {
-                    ForEach(session.documents) { item in
-                        PhotoDocumentTab(
-                            document: item,
-                            active: item.id == document.id,
-                            onClose: { closePhotoEasing(item) }
-                        )
-                            .tabWidthEase(
-                                collapsed: collapsingPhotoIDs.contains(item.id),
-                                animateFromZero: photoTabWidthEaseReady
-                            )
+            DocumentTabBar(
+                items: session.documents.map { item in
+                    DocumentTabItem(
+                        id: item.id,
+                        title: item.name,
+                        systemImage: "photo",
+                        dirty: item.isDirty
+                    )
+                },
+                selectedID: document.id,
+                onSelect: { id in
+                    if let item = session.documents.first(where: { $0.id == id }) {
+                        session.select(item)
+                    }
+                },
+                onClose: { id in
+                    if let item = session.documents.first(where: { $0.id == id }) {
+                        session.close(item)
                     }
                 }
-            }
+            )
             Button { session.exportToPDF(document) } label: {
                 Label("Export to PDF", systemImage: "doc.richtext")
             }
@@ -570,22 +595,13 @@ private struct PhotoDocumentArea: View {
                     .padding(.trailing, 6)
             }
         }
-        .frame(height: 28)
-        .background(PhotoTheme.chrome)
-        .onAppear {
-            DispatchQueue.main.async {
-                photoTabWidthEaseReady = true
-            }
+        .background(appearance.themeTemplate.chromeBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
         }
-    }
-
-    private func closePhotoEasing(_ document: PhotoDocument) {
-        guard !collapsingPhotoIDs.contains(document.id) else { return }
-        collapsingPhotoIDs.insert(document.id)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-            session.close(document)
-            collapsingPhotoIDs.remove(document.id)
-        }
+        .lineShadow()
     }
 
     private var canvas: some View {
@@ -628,7 +644,7 @@ private struct PhotoDocumentArea: View {
                 .buttonStyle(.borderedProminent)
             }
             .padding(8)
-            .background(PhotoTheme.panel, in: RoundedRectangle(cornerRadius: 6))
+            .background(appearance.themeTemplate.chromeBackground, in: RoundedRectangle(cornerRadius: 6))
             .padding(.bottom, 12)
         }
     }
@@ -646,35 +662,10 @@ private struct PhotoDocumentArea: View {
     }
 }
 
-private struct PhotoDocumentTab: View {
-    @ObservedObject var document: PhotoDocument
-    var active: Bool
-    var onClose: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Button { PhotoSession.shared.select(document) } label: {
-                Text((document.isDirty ? "• " : "") + document.name)
-                    .lineLimit(1)
-                    .frame(maxWidth: 160)
-            }
-            .buttonStyle(.plain)
-            Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-            }
-            .buttonStyle(.plain)
-            .help("Close image")
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 26)
-        .background(active ? PhotoTheme.raised : PhotoTheme.well)
-        .overlay(alignment: .top) { if active { PhotoTheme.accent.frame(height: 2) } }
-    }
-}
-
 private struct PhotoStatusBar: View {
     @ObservedObject var document: PhotoDocument
     @ObservedObject private var session = PhotoSession.shared
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         HStack(spacing: 8) {
@@ -685,12 +676,17 @@ private struct PhotoStatusBar: View {
             Button { document.setZoom(document.zoom * 1.25) } label: { Image(systemName: "plus.magnifyingglass") }
                 .buttonStyle(.plain).help("Zoom in")
             Button("Fit") { document.fit() }.buttonStyle(.plain)
-            Text(message).lineLimit(1).truncationMode(.tail).foregroundStyle(PhotoTheme.dim)
+            Text(message).lineLimit(1).truncationMode(.tail).foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
         .frame(height: 22)
-        .background(PhotoTheme.chrome)
+        .background(appearance.themeTemplate.chromeBackground)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
     }
 
     private var message: String { session.status.isEmpty ? session.tool.hint : session.status }

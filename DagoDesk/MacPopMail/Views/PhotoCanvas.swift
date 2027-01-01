@@ -994,9 +994,71 @@ enum PhotoPasteboard {
     }
 }
 
+/// Window frame of the Photo Layers panel, used so a drop there becomes a layer.
+@MainActor
+enum PhotoLayerDropRegion {
+    static var frameInWindow = NSRect.zero
+    static var isActive = false
+
+    static func contains(_ windowPoint: NSPoint) -> Bool {
+        isActive && frameInWindow.width > 1 && frameInWindow.height > 1 && frameInWindow.contains(windowPoint)
+    }
+}
+
+struct PhotoLayerDropRegionProbe: NSViewRepresentable {
+    var active: Bool
+
+    func makeNSView(context: Context) -> PhotoLayerDropRegionView {
+        let view = PhotoLayerDropRegionView()
+        view.active = active
+        return view
+    }
+
+    func updateNSView(_ view: PhotoLayerDropRegionView, context: Context) {
+        view.active = active
+        view.publish()
+    }
+
+    static func dismantleNSView(_ view: PhotoLayerDropRegionView, coordinator: ()) {
+        view.active = false
+        view.publish()
+    }
+}
+
+final class PhotoLayerDropRegionView: NSView {
+    var active = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        publish()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        publish()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        publish()
+    }
+
+    func publish() {
+        let showing = active && window != nil && !isHidden && bounds.width > 1 && bounds.height > 1
+        PhotoLayerDropRegion.isActive = showing
+        if showing {
+            PhotoLayerDropRegion.frameInWindow = convert(bounds, to: nil)
+        } else if !active {
+            PhotoLayerDropRegion.frameInWindow = .zero
+        }
+    }
+}
+
 struct PhotoDropCatcher: NSViewRepresentable {
-    var onTargeted: (Bool) -> Void
-    var onDrop: (NSPasteboard, Bool) -> Bool
+    var onTargeted: (Bool, NSPoint?) -> Void
+    var onDrop: (NSPasteboard, Bool, NSPoint) -> Bool
 
     func makeNSView(context: Context) -> PhotoDropView {
         let view = PhotoDropView()
@@ -1013,8 +1075,8 @@ struct PhotoDropCatcher: NSViewRepresentable {
 final class PhotoDropView: NSView {
     static weak var window: NSWindow?
 
-    var onTargeted: ((Bool) -> Void)?
-    var onDrop: ((NSPasteboard, Bool) -> Bool)?
+    var onTargeted: ((Bool, NSPoint?) -> Void)?
+    var onDrop: ((NSPasteboard, Bool, NSPoint) -> Bool)?
     private var checked = -1
     private var result = false
 
@@ -1052,25 +1114,27 @@ final class PhotoDropView: NSView {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let accepted = accepts(sender.draggingPasteboard)
-        onTargeted?(accepted)
+        onTargeted?(accepted, accepted ? sender.draggingLocation : nil)
         return accepted ? .copy : []
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        accepts(sender.draggingPasteboard) ? .copy : []
+        let accepted = accepts(sender.draggingPasteboard)
+        onTargeted?(accepted, accepted ? sender.draggingLocation : nil)
+        return accepted ? .copy : []
     }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) { onTargeted?(false) }
+    override func draggingExited(_ sender: NSDraggingInfo?) { onTargeted?(false, nil) }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
-        onTargeted?(false)
+        onTargeted?(false, nil)
         EmulatorROMDrop.noteDragFinished()
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { accepts(sender.draggingPasteboard) }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        onTargeted?(false)
-        return onDrop?(sender.draggingPasteboard, NSEvent.modifierFlags.contains(.option)) ?? false
+        onTargeted?(false, nil)
+        return onDrop?(sender.draggingPasteboard, NSEvent.modifierFlags.contains(.option), sender.draggingLocation) ?? false
     }
 }

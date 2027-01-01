@@ -5,13 +5,19 @@ import SwiftUI
 
 struct PhotoPanelHeader: View {
     let title: String
+    @EnvironmentObject private var appearance: AppearanceSettings
     var body: some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(appearance.uiFontHeadline)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
-            .frame(height: 22)
+            .frame(height: 26)
             .background(PhotoTheme.chrome)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(PhotoTheme.line)
+                    .frame(height: 1)
+            }
     }
 }
 
@@ -85,10 +91,12 @@ private struct PhotoDockTabs: View {
 
 struct PhotoToolbox: View {
     @ObservedObject private var session = PhotoSession.shared
+    @ObservedObject private var appearance = AppearanceSettings.shared
     private let columns = [GridItem(.adaptive(minimum: 30, maximum: 36), spacing: 2)]
 
     var body: some View {
         VStack(spacing: 0) {
+            PhotoPanelHeader(title: "Tools")
             LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(PhotoTool.allCases) { tool in toolButton(tool) }
             }
@@ -103,7 +111,7 @@ struct PhotoToolbox: View {
             }
             .background(PhotoTheme.panel)
         }
-        .background(PhotoTheme.chrome)
+        .background(PhotoTheme.panel)
     }
 
     private func toolButton(_ tool: PhotoTool) -> some View {
@@ -277,11 +285,12 @@ private struct PhotoToolOptionsView: View {
 
 struct PhotoDocks: View {
     @ObservedObject private var session = PhotoSession.shared
+    @ObservedObject private var appearance = AppearanceSettings.shared
     @AppStorage("dagodesk.photo.upperDock") private var upper = 0
     @AppStorage("dagodesk.photo.lowerDock") private var lower = 0
 
     var body: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: 0) {
             VStack(spacing: 0) {
                 PhotoDockTabs(titles: ["Brushes", "Colors"], selection: $upper)
                 Group {
@@ -291,6 +300,7 @@ struct PhotoDocks: View {
                 .background(PhotoTheme.panel)
             }
             .frame(height: 250)
+            PhotoTheme.line.frame(height: 1)
             VStack(spacing: 0) {
                 PhotoDockTabs(titles: ["Layers", "History"], selection: $lower)
                 lowerDock
@@ -298,6 +308,7 @@ struct PhotoDocks: View {
                     .background(PhotoTheme.panel)
             }
         }
+        .background(PhotoTheme.panel)
     }
 
     @ViewBuilder
@@ -421,6 +432,8 @@ private struct PhotoColorsPanel: View {
 
 private struct PhotoLayersPanel: View {
     @ObservedObject var document: PhotoDocument
+    @ObservedObject private var session = PhotoSession.shared
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -431,9 +444,27 @@ private struct PhotoLayersPanel: View {
                         PhotoLayerRow(document: document, layer: layer, active: layer.id == document.state.activeID)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .top)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(PhotoTheme.well)
+            .overlay {
+                if session.layersDropTargeted {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .background(appearance.mailboxIconColor.opacity(0.12))
+                        .padding(4)
+                        .allowsHitTesting(false)
+                }
+            }
             buttons
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            PhotoLayerDropRegionProbe(active: true)
+        }
+        .onDisappear {
+            session.layersDropTargeted = false
         }
     }
 
