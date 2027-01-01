@@ -110,6 +110,7 @@ struct PhotoToolbox: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(PhotoTheme.panel)
+            PhotoMenuFontControls(appearance: appearance)
         }
         .background(PhotoTheme.panel)
     }
