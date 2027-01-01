@@ -36,6 +36,7 @@ struct EventEditorView: View {
     /// Accumulated drag from the chrome title bar.
     @State private var panelOffset: CGSize = .zero
     @GestureState private var dragTranslation: CGSize = .zero
+    @StateObject private var descriptionBridge = EventDescriptionEditorBridge()
 
     private let labelWidth: CGFloat = 88
 
@@ -477,10 +478,12 @@ struct EventEditorView: View {
     private var descriptionPane: some View {
         VStack(alignment: .leading, spacing: 8) {
             formattingToolbar
-            TextEditor(text: $notes)
-                .font(appearance.calendarEventFont)
+            EventDescriptionEditor(
+                text: $notes,
+                font: descriptionNSFont,
+                bridge: descriptionBridge
+            )
                 .frame(maxWidth: .infinity, minHeight: 280, maxHeight: .infinity)
-                .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -504,8 +507,8 @@ struct EventEditorView: View {
             textFormatButton("I", weight: .regular, italic: true) { wrapSelection(prefix: "*", suffix: "*") }
             textFormatButton("U", weight: .regular, underline: true) { wrapSelection(prefix: "_", suffix: "_") }
             Divider().frame(height: 32).padding(.horizontal, 8)
-            formatIconButton("list.bullet") { prependLine("- ") }
-            formatIconButton("list.number") { prependLine("1. ") }
+            formatIconButton("list.bullet", help: "Bulleted list") { descriptionBridge.toggleList(ordered: false) }
+            formatIconButton("list.number", help: "Numbered list") { descriptionBridge.toggleList(ordered: true) }
             formatIconButton("decrease.indent") {}
             formatIconButton("increase.indent") { prependLine("    ") }
             formatMenu(systemImage: "text.alignleft") {
@@ -541,13 +544,29 @@ struct EventEditorView: View {
         }
     }
 
-    private func formatIconButton(_ systemImage: String, action: @escaping () -> Void) -> some View {
+    private func formatIconButton(_ systemImage: String, help: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 26))
                 .frame(width: 44, height: 44)
         }
-        .help(systemImage)
+        .help(help ?? systemImage)
+    }
+
+    private var descriptionNSFont: NSFont {
+        let size = CGFloat(appearance.headerFontSize)
+        let name = appearance.headerFontName
+        if name.isEmpty || name == "System" {
+            return .systemFont(ofSize: size)
+        }
+        if name == "System Rounded" {
+            let base = NSFont.systemFont(ofSize: size)
+            if let descriptor = base.fontDescriptor.withDesign(.rounded) {
+                return NSFont(descriptor: descriptor, size: size) ?? base
+            }
+            return base
+        }
+        return NSFont(name: name, size: size) ?? .systemFont(ofSize: size)
     }
 
     private func formatMenu(systemImage: String, @ViewBuilder content: () -> some View) -> some View {
@@ -844,6 +863,416 @@ struct EventEditorView: View {
             notes += prefix
         } else {
             notes += "\n\(prefix)"
+        }
+    }
+}
+
+/// Shared bridge so Description list buttons can reach the notes text view and caret.
+@MainActor
+final class EventDescriptionEditorBridge: ObservableObject {
+    weak var textView: NSTextView?
+    var lastSelection = NSRange(location: 0, length: 0)
+
+    func toggleList(ordered: Bool) {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+        let length = (textView.string as NSString).length
+        let location = min(lastSelection.location, length)
+        let rangeLength = min(lastSelection.length, length - location)
+        textView.setSelectedRange(NSRange(location: location, length: rangeLength))
+        EventDescriptionLists.toggleList(in: textView, ordered: ordered)
+        lastSelection = textView.selectedRange()
+    }
+}
+
+/// Plain-text list markers for the calendar event Description editor.
+enum EventDescriptionLists {
+    enum Kind {
+        case none
+        case bullet
+        case number
+    }
+
+    struct ParsedLine {
+        var indent: String
+        var kind: Kind
+        var bulletMark: String
+        var number: Int
+        var numberSeparator: String
+        var body: String
+
+        var isEmptyItem: Bool {
+            kind != .none && body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
+        var markerPrefix: String {
+            switch kind {
+            case .none:
+                return indent
+            case .bullet:
+                return indent + bulletMark + " "
+            case .number:
+                return indent + "\(number)\(numberSeparator) "
+            }
+        }
+    }
+
+    static func parse(_ line: String) -> ParsedLine {
+        let indent = String(line.prefix(while: { $0 == " " || $0 == "\t" }))
+        let rest = String(line.dropFirst(indent.count))
+        if rest.isEmpty {
+            return ParsedLine(indent: indent, kind: .none, bulletMark: "•", number: 0, numberSeparator: ".", body: "")
+        }
+
+        let bulletMarks = ["•", "‣", "–", "-", "*"]
+        for mark in bulletMarks where rest == mark || rest.hasPrefix(mark + " ") || rest.hasPrefix(mark + "\t") {
+            let body: String
+            if rest == mark {
+                body = ""
+            } else {
+                body = String(rest.dropFirst(mark.count).drop(while: { $0 == " " || $0 == "\t" }))
+            }
+            return ParsedLine(indent: indent, kind: .bullet, bulletMark: mark == "-" || mark == "*" || mark == "–" ? mark : "•", number: 0, numberSeparator: ".", body: body)
+        }
+
+        var digits = ""
+        var index = rest.startIndex
+        while index < rest.endIndex, rest[index].isNumber {
+            digits.append(rest[index])
+            index = rest.index(after: index)
+        }
+        if !digits.isEmpty, index < rest.endIndex {
+            let separator = rest[index]
+            if separator == "." || separator == ")" {
+                let afterSeparator = rest.index(after: index)
+                if afterSeparator == rest.endIndex {
+                    return ParsedLine(
+                        indent: indent,
+                        kind: .number,
+                        bulletMark: "•",
+                        number: Int(digits) ?? 1,
+                        numberSeparator: String(separator),
+                        body: ""
+                    )
+                }
+                let spacer = rest[afterSeparator]
+                if spacer == " " || spacer == "\t" {
+                    let bodyStart = rest[afterSeparator...].drop(while: { $0 == " " || $0 == "\t" })
+                    return ParsedLine(
+                        indent: indent,
+                        kind: .number,
+                        bulletMark: "•",
+                        number: Int(digits) ?? 1,
+                        numberSeparator: String(separator),
+                        body: String(bodyStart)
+                    )
+                }
+            }
+        }
+
+        return ParsedLine(indent: indent, kind: .none, bulletMark: "•", number: 0, numberSeparator: ".", body: rest)
+    }
+
+    static func toggleList(in textView: NSTextView, ordered: Bool) {
+        let ns = textView.string as NSString
+        let selection = clamped(textView.selectedRange(), length: ns.length)
+        if ns.length == 0 {
+            let marker = ordered ? "1. " : "• "
+            replace(in: textView, range: NSRange(location: 0, length: 0), with: marker)
+            textView.setSelectedRange(NSRange(location: (marker as NSString).length, length: 0))
+            return
+        }
+
+        let lineRange = ns.lineRange(for: selection)
+        var chunk = ns.substring(with: lineRange)
+        let keepNewline = chunk.hasSuffix("\n")
+        if keepNewline {
+            chunk.removeLast()
+        }
+        var lines = chunk.components(separatedBy: "\n")
+        let parsed = lines.map(parse)
+        let contentLines = parsed.filter { !$0.body.trimmingCharacters(in: .whitespaces).isEmpty || $0.kind != .none || lines.count == 1 }
+        let alreadyThisList = !contentLines.isEmpty && contentLines.allSatisfy { ordered ? $0.kind == .number : $0.kind == .bullet }
+
+        if alreadyThisList {
+            lines = parsed.map { parsedLine in
+                guard parsedLine.kind != .none else { return parsedLine.indent + parsedLine.body }
+                return parsedLine.indent + parsedLine.body
+            }
+        } else if ordered {
+            var next = startingNumber(before: lineRange.location, in: ns)
+            lines = parsed.map { parsedLine in
+                let body = parsedLine.kind == .none ? parsedLine.body : parsedLine.body
+                let item = parsedLine.indent + "\(next). " + body
+                next += 1
+                return item
+            }
+        } else {
+            lines = parsed.map { parsedLine in
+                parsedLine.indent + "• " + parsedLine.body
+            }
+        }
+
+        var replacement = lines.joined(separator: "\n")
+        if keepNewline {
+            replacement += "\n"
+        }
+        replace(in: textView, range: lineRange, with: replacement)
+        renumberDocument(in: textView)
+
+        let updated = textView.string as NSString
+        let caret = min(lineRange.location + (replacement as NSString).length - (keepNewline ? 1 : 0), updated.length)
+        textView.setSelectedRange(NSRange(location: caret, length: 0))
+        textView.scrollRangeToVisible(textView.selectedRange())
+    }
+
+    @discardableResult
+    static func handleReturn(in textView: NSTextView) -> Bool {
+        let selection = textView.selectedRange()
+        guard selection.length == 0, !textView.hasMarkedText() else { return false }
+        let ns = textView.string as NSString
+        guard selection.location <= ns.length else { return false }
+        let lineRange = ns.lineRange(for: selection)
+        var line = ns.substring(with: lineRange)
+        let hadNewline = line.hasSuffix("\n")
+        if hadNewline {
+            line.removeLast()
+        }
+        let parsed = parse(line)
+        guard parsed.kind != .none else { return false }
+        guard selection.location >= lineRange.location else { return false }
+
+        if parsed.isEmptyItem {
+            let contentRange = NSRange(location: lineRange.location, length: (line as NSString).length)
+            replace(in: textView, range: contentRange, with: parsed.indent)
+            renumberDocument(in: textView)
+            let caret = min(lineRange.location + (parsed.indent as NSString).length, (textView.string as NSString).length)
+            textView.setSelectedRange(NSRange(location: caret, length: 0))
+            return true
+        }
+
+        let nextMarker: String
+        if parsed.kind == .bullet {
+            nextMarker = parsed.indent + parsed.bulletMark + " "
+        } else {
+            nextMarker = parsed.indent + "\(parsed.number + 1)\(parsed.numberSeparator) "
+        }
+        let insertion = "\n" + nextMarker
+        replace(in: textView, range: selection, with: insertion)
+        let insertedCaret = selection.location + (insertion as NSString).length
+        renumberDocument(in: textView)
+        let lineAfter = lineIndex(of: selection.location, in: ns) + 1
+        let caret = caretAtBodyStart(ofLine: lineAfter, in: textView.string) ?? min(insertedCaret, (textView.string as NSString).length)
+        textView.setSelectedRange(NSRange(location: caret, length: 0))
+        textView.scrollRangeToVisible(textView.selectedRange())
+        return true
+    }
+
+    static func renumberDocument(in textView: NSTextView) {
+        let original = textView.string
+        let updated = renumber(original)
+        guard updated != original else { return }
+        let full = NSRange(location: 0, length: (original as NSString).length)
+        replace(in: textView, range: full, with: updated)
+    }
+
+    static func renumber(_ text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        var expected = 1
+        var runIndent: String?
+        for index in lines.indices {
+            let parsed = parse(lines[index])
+            if parsed.kind == .number {
+                if runIndent != parsed.indent {
+                    expected = 1
+                    runIndent = parsed.indent
+                }
+                lines[index] = parsed.indent + "\(expected)\(parsed.numberSeparator) " + parsed.body
+                expected += 1
+            } else {
+                runIndent = nil
+                expected = 1
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func startingNumber(before location: Int, in ns: NSString) -> Int {
+        guard location > 0 else { return 1 }
+        let previous = ns.lineRange(for: NSRange(location: location - 1, length: 0))
+        var line = ns.substring(with: previous)
+        if line.hasSuffix("\n") {
+            line.removeLast()
+        }
+        let parsed = parse(line)
+        if parsed.kind == .number {
+            return parsed.number + 1
+        }
+        return 1
+    }
+
+    private static func lineIndex(of location: Int, in ns: NSString) -> Int {
+        let limit = min(max(location, 0), ns.length)
+        var index = 0
+        var cursor = 0
+        while cursor < limit {
+            let range = ns.lineRange(for: NSRange(location: cursor, length: 0))
+            let next = NSMaxRange(range)
+            if next <= cursor { break }
+            if limit < next { return index }
+            cursor = next
+            index += 1
+        }
+        return index
+    }
+
+    private static func caretAtBodyStart(ofLine lineIndex: Int, in text: String) -> Int? {
+        let ns = text as NSString
+        var cursor = 0
+        var index = 0
+        while cursor <= ns.length {
+            let range = ns.lineRange(for: NSRange(location: min(cursor, ns.length), length: 0))
+            if index == lineIndex {
+                var line = ns.substring(with: range)
+                if line.hasSuffix("\n") { line.removeLast() }
+                let parsed = parse(line)
+                return range.location + (parsed.markerPrefix as NSString).length
+            }
+            let next = NSMaxRange(range)
+            if next <= cursor { break }
+            cursor = next
+            index += 1
+            if cursor == ns.length, range.length == 0 { break }
+        }
+        return nil
+    }
+
+    private static func clamped(_ range: NSRange, length: Int) -> NSRange {
+        let location = min(max(range.location, 0), length)
+        let rangeLength = min(max(range.length, 0), length - location)
+        return NSRange(location: location, length: rangeLength)
+    }
+
+    private static func replace(in textView: NSTextView, range: NSRange, with string: String) {
+        if textView.shouldChangeText(in: range, replacementString: string) {
+            textView.replaceCharacters(in: range, with: string)
+            textView.didChangeText()
+        }
+    }
+}
+
+/// Description notes editor that keeps the caret available for list commands.
+struct EventDescriptionEditor: NSViewRepresentable {
+    @Binding var text: String
+    var font: NSFont
+    @ObservedObject var bridge: EventDescriptionEditorBridge
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = EventDescriptionScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = false
+
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: 1, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layout.addTextContainer(container)
+
+        let view = NSTextView(frame: .zero, textContainer: container)
+        view.isRichText = false
+        view.importsGraphics = false
+        view.allowsUndo = true
+        view.isEditable = true
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.textColor = .textColor
+        view.insertionPointColor = .textColor
+        view.font = font
+        view.minSize = .zero
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.textContainerInset = NSSize(width: 4, height: 6)
+        view.string = text
+        view.delegate = context.coordinator
+        scroll.documentView = view
+        context.coordinator.bridge = bridge
+        bridge.textView = view
+        bridge.lastSelection = view.selectedRange()
+        return scroll
+    }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        guard let view = scroll.documentView as? NSTextView else { return }
+        view.delegate = nil
+        coordinator.bridge?.textView = nil
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? NSTextView else { return }
+        context.coordinator.parent = self
+        context.coordinator.bridge = bridge
+        bridge.textView = view
+        if view.font != font {
+            view.font = font
+        }
+        if view.string != text {
+            let selected = view.selectedRange()
+            view.string = text
+            view.font = font
+            view.textColor = .textColor
+            let length = (text as NSString).length
+            let location = min(selected.location, length)
+            view.setSelectedRange(NSRange(location: location, length: 0))
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: EventDescriptionEditor
+        weak var bridge: EventDescriptionEditorBridge?
+
+        init(_ parent: EventDescriptionEditor) {
+            self.parent = parent
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            parent.text = view.string
+            bridge?.lastSelection = view.selectedRange()
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            bridge?.lastSelection = view.selectedRange()
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                return EventDescriptionLists.handleReturn(in: textView)
+            }
+            return false
+        }
+    }
+}
+
+/// Keeps the notes view tall enough that a click in the empty area places the caret.
+private final class EventDescriptionScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        guard let view = documentView as? NSTextView else { return }
+        let size = contentSize
+        if view.minSize != NSSize(width: 0, height: size.height) || view.frame.width != size.width {
+            view.minSize = NSSize(width: 0, height: size.height)
+            view.setFrameSize(NSSize(width: size.width, height: max(view.frame.height, size.height)))
         }
     }
 }
