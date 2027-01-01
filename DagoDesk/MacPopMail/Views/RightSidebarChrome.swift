@@ -385,7 +385,7 @@ private struct TabBorderLightsHost: NSViewRepresentable {
 
 private final class TabBorderLightsView: AmbientEffectView {
     private let headRadius: CGFloat = 1.45
-    private let tailCount = 12
+    private let tailCount = 3
     private let pointsPerSecond: CGFloat = 78
     private var comets: [AmbientComet] = []
     private var path: FolderTabPerimeter?
