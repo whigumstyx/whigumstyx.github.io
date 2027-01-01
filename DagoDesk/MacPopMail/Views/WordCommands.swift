@@ -1262,7 +1262,7 @@ extension WordProcessorSession {
     func fitCanvas() {
         guard let textView else { return }
         let bottom = extras.drawings.map(\.frame.maxY).max() ?? 0
-        let visible = textView.enclosingScrollView?.contentSize.height ?? 0
+        let visible = textView.enclosingScrollView?.contentView.frame.height ?? 0
         let page = WordPageGeometry.minimumHeight(width: textView.bounds.width)
         let wanted = max(visible, page, bottom > 0 ? bottom + WordPageGeometry.bandHeight + 24 : 0)
         let chrome = extras.pageChrome

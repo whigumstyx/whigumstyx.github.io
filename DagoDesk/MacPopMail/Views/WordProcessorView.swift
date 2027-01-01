@@ -31,6 +31,7 @@ struct WordProcessorView: View {
                     ZStack {
                         Color(white: 0.88)
                         WordTextView(session: session, isActive: isWorkspaceVisible)
+                            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                         PlacedImageBoard(
                             images: $session.placedImages,
                             selectedID: $session.selectedImageID,
@@ -40,8 +41,12 @@ struct WordProcessorView: View {
                                 session.applyImageWrap()
                             }
                         )
+                        .scaleEffect(session.magnification, anchor: .topLeading)
                         .onChange(of: session.selectedImageID) { _, id in
                             if id != nil { session.deselectDrawing() }
+                        }
+                        .onChange(of: session.magnification) { _, _ in
+                            session.applyImageWrap()
                         }
                         if dropTargeted {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -154,6 +159,11 @@ struct WordProcessorView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
+            WordMagnificationControl(session: session)
+            Button("Fit") { session.fitPage() }
+                .buttonStyle(EmulatorBarButtonStyle())
+                .help("Fit the page in the document view")
+                .accessibilityLabel("Fit")
             ButtonBarItems(
                 bar: "word.file",
                 entries: Self.fileBarEntries,
@@ -549,8 +559,66 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     @Published var revision = 0
     @Published var notes: [WordDocumentNote] = []
     @Published var formatState = WordFormatState()
+    /// Document-view scale. 1 is 100%. Each open document keeps its own value.
+    @Published var magnification: CGFloat = 1
 
     static let styleChoices = ["Body", "Title", "Heading 1", "Heading 2", "Heading 3"]
+    static let minMagnification: CGFloat = 0.1
+    static let maxMagnification: CGFloat = 10
+    private static let magnificationSteps: [CGFloat] = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10]
+
+    var magnificationPercent: Int { Int((magnification * 100).rounded()) }
+
+    func zoomIn() {
+        let next = Self.magnificationSteps.first { $0 > magnification + 0.005 } ?? Self.maxMagnification
+        setMagnification(next)
+    }
+
+    func zoomOut() {
+        let next = Self.magnificationSteps.last { $0 < magnification - 0.005 } ?? Self.minMagnification
+        setMagnification(next)
+    }
+
+    func setMagnification(_ value: CGFloat) {
+        guard value.isFinite else { return }
+        magnification = min(max(value, Self.minMagnification), Self.maxMagnification)
+        applyMagnification()
+    }
+
+    /// Scales the page so it fits the document view.
+    func fitPage() {
+        guard let textView, let scroll = textView.enclosingScrollView else { return }
+        // Clip frame stays the visible document area. contentSize can jump after magnification changes.
+        let visible = scroll.contentView.frame.size
+        let layoutWidth = max(visible.width, 1)
+        let layoutHeight = max(textView.bounds.height, WordPageGeometry.minimumHeight(width: layoutWidth))
+        let page = WordPageGeometry(bounds: CGRect(x: 0, y: 0, width: layoutWidth, height: layoutHeight)).page
+        guard page.width > 1, page.height > 1, visible.width > 1, visible.height > 1 else { return }
+        let scaleX = visible.width / (page.width + WordPageGeometry.gap * 2)
+        let scaleY = visible.height / (page.height + WordPageGeometry.gap * 2)
+        setMagnification(min(scaleX, scaleY))
+        textView.scroll(.zero)
+    }
+
+    /// Gives the document scroll view this document's magnification.
+    func applyMagnification() {
+        guard let scroll = textView?.enclosingScrollView else { return }
+        scroll.allowsMagnification = true
+        scroll.minMagnification = Self.minMagnification
+        scroll.maxMagnification = Self.maxMagnification
+        if abs(scroll.magnification - magnification) > 0.0005 {
+            scroll.magnification = magnification
+            applyImageWrap()
+        }
+    }
+
+    /// Follows trackpad magnification so the percentage stays current.
+    func syncMagnification(from scroll: NSScrollView) {
+        guard scroll === textView?.enclosingScrollView else { return }
+        let scale = scroll.magnification
+        guard scale.isFinite, scale > 0, abs(scale - magnification) > 0.0005 else { return }
+        magnification = min(max(scale, Self.minMagnification), Self.maxMagnification)
+    }
 
     weak var textView: NSTextView?
     private var accessedURL: URL?
@@ -1812,6 +1880,106 @@ private enum WordImageDeleteMonitor {
     }
 }
 
+/// Minus, an editable percentage, and plus for the DagoDocs document view.
+private struct WordMagnificationControl: View {
+    @ObservedObject var session: WordProcessorSession
+    @State private var draft = "100"
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            zoomOutButton
+            percentField
+            zoomInButton
+        }
+        .onAppear { showCurrent() }
+        .onChange(of: session.magnificationPercent) { _, _ in
+            if !editing { showCurrent() }
+        }
+        .onChange(of: editing) { _, isEditing in
+            if !isEditing { commit() }
+        }
+    }
+
+    private var zoomOutButton: some View {
+        Button {
+            finishTyping()
+            session.zoomOut()
+        } label: {
+            Image(systemName: "minus").frame(width: 12)
+        }
+        .buttonStyle(EmulatorBarButtonStyle())
+        .disabled(session.magnification <= WordProcessorSession.minMagnification + 0.001)
+        .help("Zoom out")
+        .accessibilityLabel("Zoom out")
+    }
+
+    private var zoomInButton: some View {
+        Button {
+            finishTyping()
+            session.zoomIn()
+        } label: {
+            Image(systemName: "plus").frame(width: 12)
+        }
+        .buttonStyle(EmulatorBarButtonStyle())
+        .disabled(session.magnification >= WordProcessorSession.maxMagnification - 0.001)
+        .help("Zoom in")
+        .accessibilityLabel("Zoom in")
+    }
+
+    private var percentField: some View {
+        HStack(spacing: 1) {
+            TextField("100", text: $draft)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 12).monospacedDigit())
+                .frame(width: 36)
+                .focused($editing)
+                .onSubmit { finishTyping() }
+                .onExitCommand {
+                    showCurrent()
+                    editing = false
+                }
+                .accessibilityLabel("DagoDocs magnification percent")
+            Text("%")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .help("Type a magnification from 10% to 1000% and press Return")
+    }
+
+    private func finishTyping() {
+        guard editing else { return }
+        commit()
+        editing = false
+    }
+
+    private func showCurrent() {
+        draft = String(session.magnificationPercent)
+    }
+
+    private func commit() {
+        let cleaned = draft
+            .replacingOccurrences(of: "%", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let value = Double(cleaned), value.isFinite, value > 0,
+           value != Double(session.magnificationPercent) {
+            session.setMagnification(CGFloat(value / 100))
+        }
+        showCurrent()
+    }
+}
+
+/// Keeps zoom from changing the scroll view's fitting size and stretching the editor.
+private final class WordDocumentScrollView: NSScrollView {
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+    }
+}
+
 private struct WordTextView: NSViewRepresentable {
     @ObservedObject var session: WordProcessorSession
     var isActive: Bool
@@ -1821,9 +1989,17 @@ private struct WordTextView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = WordDocumentScrollView()
+        scroll.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+        scroll.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        scroll.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = false
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.allowsMagnification = true
+        scroll.minMagnification = WordProcessorSession.minMagnification
+        scroll.maxMagnification = WordProcessorSession.maxMagnification
         scroll.borderType = .noBorder
         scroll.drawsBackground = true
         scroll.backgroundColor = NSColor(white: 0.88, alpha: 1)
@@ -1868,6 +2044,7 @@ private struct WordTextView: NSViewRepresentable {
         context.coordinator.isActive = isActive
         if isActive { session.editorWasShown = true }
         session.attach(textView)
+        session.applyMagnification()
         textView.delegate = context.coordinator
         return scroll
     }
@@ -1922,6 +2099,8 @@ private struct WordTextView: NSViewRepresentable {
             if !isActive, textView.window?.firstResponder === textView {
                 textView.window?.makeFirstResponder(nil)
             }
+            session.syncMagnification(from: scroll)
+            session.applyMagnification()
         }
     }
 
@@ -1937,11 +2116,17 @@ private struct WordTextView: NSViewRepresentable {
             clip.postsFrameChangedNotifications = true
             frameObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: clip, queue: .main) { [weak self, weak clip] _ in
                 guard let self, let clip, let textView = clip.documentView as? NSTextView else { return }
-                if textView.frame.width != clip.bounds.width {
-                    textView.setFrameSize(NSSize(width: clip.bounds.width, height: textView.frame.height))
+                let scroll = clip.enclosingScrollView
+                // Keep the page at its 100% layout width. Clip bounds and contentSize change with magnification.
+                let width = scroll?.contentView.frame.width ?? clip.frame.width
+                if width > 1, abs(textView.frame.width - width) > 0.5 {
+                    textView.setFrameSize(NSSize(width: width, height: textView.frame.height))
                 }
                 let session = self.session
-                MainActor.assumeIsolated { session.fitCanvas() }
+                MainActor.assumeIsolated {
+                    if let scroll { session.syncMagnification(from: scroll) }
+                    session.fitCanvas()
+                }
             }
         }
 
