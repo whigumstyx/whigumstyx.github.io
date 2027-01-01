@@ -722,6 +722,7 @@ private struct PhotoLayerRow: View {
     let active: Bool
     @State private var renaming = false
     @State private var draft = ""
+    @State private var dropTargeted = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -742,9 +743,24 @@ private struct PhotoLayerRow: View {
         .contextMenu { menu }
         .draggable(layer.id.uuidString)
         .dropDestination(for: String.self) { items, _ in
-            guard let raw = items.first, let id = UUID(uuidString: raw) else { return false }
-            document.moveLayer(id, to: layer.id)
-            return true
+            if let raw = items.first, let id = UUID(uuidString: raw) {
+                document.moveLayer(id, to: layer.id)
+                return true
+            }
+            // A file drop can land on the row because reorder made the row a drop target.
+            return insertDroppedImages()
+        } isTargeted: { targeted in
+            dropTargeted = targeted
+        }
+        .onDrop(of: [.fileURL, .png, .tiff, .jpeg], isTargeted: $dropTargeted) { _ in
+            insertDroppedImages()
+        }
+        .overlay {
+            if dropTargeted {
+                Rectangle()
+                    .strokeBorder(PhotoTheme.accent, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -792,6 +808,22 @@ private struct PhotoLayerRow: View {
     private func startRename() {
         draft = layer.name
         renaming = true
+    }
+
+    /// Reads the drag pasteboard so a picture dropped on the row becomes a layer.
+    private func insertDroppedImages() -> Bool {
+        let board = NSPasteboard(name: .drag)
+        let files = PhotoPasteboard.files(in: board)
+        if !files.isEmpty {
+            PhotoSession.shared.openMany(files, asLayer: true)
+            return true
+        }
+        let images = PhotoPasteboard.images(in: board)
+        guard !images.isEmpty else { return false }
+        for image in images {
+            PhotoSession.shared.open(data: image.data, name: image.name, asLayer: true)
+        }
+        return true
     }
 }
 
