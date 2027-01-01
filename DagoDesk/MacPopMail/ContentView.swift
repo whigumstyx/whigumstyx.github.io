@@ -152,6 +152,10 @@ struct ContentView: View {
     /// Drop target while rearranging / pinning onto top workspace tabs.
     @State private var workspaceTabReorderDropID: String?
     @State private var workspaceTabDropAtEnd = false
+    /// Top tab under the pointer, for the light hover fill.
+    @State private var hoveredWorkspaceTabID: String?
+    /// Top tab being dragged, so the insertion line can skip the tab’s own slot.
+    @State private var draggingWorkspaceTabID: String?
     @State private var workspaceTabWidthEaseReady = false
     @State private var renameChromeTab: ChromeTabItem?
     @State private var renameChromeTabText = ""
@@ -884,11 +888,19 @@ struct ContentView: View {
                 chromeTabChip(tab, isLeftmost: index == 0)
                     .tabWidthEase(animateFromZero: workspaceTabWidthEaseReady)
                     .topTabBounds()
-                    .zIndex(chromeTabStackZIndex(for: tab, index: index))
+                    .zIndex(
+                        chromeTabStackZIndex(for: tab, index: index)
+                            + (workspaceTabShowsInsertionLine(tab) ? 100 : 0)
+                    )
             }
 
             Color.clear
-                .frame(width: 28, height: 1)
+                .frame(width: 28, height: 36)
+                .overlay(alignment: .leading) {
+                    if workspaceTabDropAtEnd {
+                        TabReorderWhiteLine(edge: .leading)
+                    }
+                }
                 .onDrop(
                     of: [.plainText, .text, .utf8PlainText, .url],
                     isTargeted: $workspaceTabDropAtEnd
@@ -931,10 +943,9 @@ struct ContentView: View {
         let active = selectedChromeTab == tab
         let shape = FolderTabShape()
         let title = chromeTabTitle(tab)
+        let darkChrome = TabReorderChrome.darkChrome(appearance)
+        let hovering = hoveredWorkspaceTabID == tab.id
         let fillColor: Color = {
-            if workspaceTabReorderDropID == tab.id {
-                return appearance.mailboxIconColor.opacity(0.22)
-            }
             if active {
                 if let custom = appearance.workspaceTabActiveFill(for: tab.storageToken) {
                     return custom
@@ -947,15 +958,15 @@ struct ContentView: View {
                         : 0.78
                 )
             }
+            if hovering {
+                return TabReorderChrome.hoverFill(darkChrome: darkChrome)
+            }
             if let custom = appearance.workspaceTabInactiveFill(for: tab.storageToken) {
                 return custom
             }
             return Color.primary.opacity(0.1)
         }()
         let borderColor: Color = {
-            if workspaceTabReorderDropID == tab.id {
-                return appearance.mailboxIconColor
-            }
             return appearance.themeTemplate.hairline.opacity(0.8)
         }()
 
@@ -967,7 +978,7 @@ struct ContentView: View {
                 Text(title)
                     .font(appearance.workspaceTabFont)
                     .foregroundStyle(
-                        active || workspaceTabReorderDropID == tab.id
+                        active
                             ? Color.primary
                             : Color.primary.opacity(0.85)
                     )
@@ -984,7 +995,7 @@ struct ContentView: View {
                     if !(isLeftmost && tab == .builtin(.email)) {
                         shape.stroke(
                             borderColor,
-                            lineWidth: workspaceTabReorderDropID == tab.id ? 1.75 : 1
+                            lineWidth: 1
                         )
                     }
                 }
@@ -993,9 +1004,25 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .folderTabRightShadow()
+        .overlay {
+            if workspaceTabShowsInsertionLine(tab) {
+                TabReorderWhiteLine(edge: .leading)
+            }
+        }
+        .onHover { hovering in
+            if hovering {
+                hoveredWorkspaceTabID = tab.id
+            } else if hoveredWorkspaceTabID == tab.id {
+                hoveredWorkspaceTabID = nil
+            }
+        }
         .help(chromeTabHelp(for: tab))
         .contextMenu { chromeTabMenu(tab) }
         return chromeTabInteractions(chip, tab: tab)
+    }
+
+    private func workspaceTabShowsInsertionLine(_ tab: ChromeTabItem) -> Bool {
+        workspaceTabReorderDropID == tab.id && draggingWorkspaceTabID != tab.id
     }
 
     private func chromeTabInteractions<Content: View>(_ chip: Content, tab: ChromeTabItem) -> some View {
@@ -1008,7 +1035,8 @@ struct ContentView: View {
                 .allowsHitTesting(false)
             }
             .onDrag {
-                makeChromeTabDragProvider(for: tab)
+                draggingWorkspaceTabID = tab.id
+                return makeChromeTabDragProvider(for: tab)
             }
             .onDrop(
                 of: [.plainText, .text, .utf8PlainText, .url],
@@ -1344,6 +1372,7 @@ struct ContentView: View {
         if MessagesImageExport.isDragging, MessagesCalendarDrop.isCalendarDrag(dragging) {
             workspaceTabReorderDropID = nil
             workspaceTabDropAtEnd = false
+            draggingWorkspaceTabID = nil
             guard let target, target == .builtin(.calendar) || target == .builtin(.documents) else { return false }
             return dropMessagesCalendarEvent(dragging, on: target)
         }
@@ -1357,6 +1386,7 @@ struct ContentView: View {
                     defer {
                         workspaceTabReorderDropID = nil
                         workspaceTabDropAtEnd = false
+                        draggingWorkspaceTabID = nil
                     }
                     guard let raw else { return }
                     if let dragged = Self.chromeTab(fromDragPayload: raw) {
@@ -1387,6 +1417,7 @@ struct ContentView: View {
                 DispatchQueue.main.async {
                     workspaceTabReorderDropID = nil
                     workspaceTabDropAtEnd = false
+                    draggingWorkspaceTabID = nil
                     pinWebsiteTab(
                         title: url.host ?? "Website",
                         urlString: url.absoluteString,

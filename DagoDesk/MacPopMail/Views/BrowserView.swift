@@ -20,9 +20,15 @@ struct BrowserView: View {
     /// Dropping onto the trailing “Create New Tab” chip → move to end.
     @State private var tabReorderDropAtEnd = false
     @ObservedObject private var pageTabDrag = BrowserPageTabDrag.shared
+    /// Page tab under the pointer, for the light hover fill.
+    @State private var hoveredPageTabID: UUID?
     /// Favorite under a reorder drop (insert before this favorite).
     @State private var favoriteReorderDropID: UUID?
     @State private var favoriteReorderDropAtEnd = false
+    /// Favorite under the pointer, for the light hover fill.
+    @State private var hoveredFavoriteID: UUID?
+    /// Favorite being dragged, so the insertion line can skip that favorite’s own slot.
+    @State private var draggingFavoriteID: UUID?
     /// Makes sure one click on a favorite opens only one tab.
     @State private var favoriteClickGuard = SingleTabClickGuard()
     @State private var confirmClearHistory = false
@@ -469,17 +475,20 @@ struct BrowserView: View {
                                         collapsed: collapsingFavoriteIDs.contains(favorite.id),
                                         animateFromZero: favoriteTabWidthEaseReady
                                     )
-                                    .zIndex(Double(favorites.favorites.count - index))
+                                    .zIndex(
+                                        Double(favorites.favorites.count - index)
+                                            + (favoriteShowsInsertionLine(favorite) ? 100 : 0)
+                                    )
                             }
                             // Drop zone at end → move favorite to the end / add new URL.
                             Color.clear
                                 .frame(width: 28, height: 24)
                                 .contentShape(Rectangle())
-                                .background(
-                                    favoriteReorderDropAtEnd
-                                        ? Color.accentColor.opacity(0.2)
-                                        : Color.clear
-                                )
+                                .overlay(alignment: .leading) {
+                                    if favoriteReorderDropAtEnd {
+                                        TabReorderWhiteLine(edge: .leading)
+                                    }
+                                }
                                 .onDrop(
                                     of: [.plainText, .text, .utf8PlainText, .url],
                                     isTargeted: Binding(
@@ -639,18 +648,16 @@ struct BrowserView: View {
 
     private func favoriteChip(_ favorite: BrowserFavorite, index: Int) -> some View {
         let active = favorites.favorite(matchingURL: activePageURL)?.id == favorite.id
-        let reorderTargeted = favoriteReorderDropID == favorite.id
         let shape = FolderTabShape()
-        let darkChrome = appearance.preferredColorScheme == .dark
-            || appearance.themeTemplate == .italian
-            || appearance.themeTemplate == .tron
+        let darkChrome = TabReorderChrome.darkChrome(appearance)
         let outline = Color.white
+        let hovering = hoveredFavoriteID == favorite.id
         let fill: Color = {
-            if reorderTargeted {
-                return Color.accentColor.opacity(0.22)
-            }
             if active {
                 return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
+            }
+            if hovering {
+                return TabReorderChrome.hoverFill(darkChrome: darkChrome)
             }
             return Color.primary.opacity(0.1 / 3)
         }()
@@ -685,11 +692,9 @@ struct BrowserView: View {
                 shape.fill(fill)
                 FolderTabOutline()
                     .stroke(
-                        reorderTargeted
-                            ? Color.accentColor
-                            : (active ? outline : outline.opacity(0.82)),
+                        active ? outline : outline.opacity(0.82),
                         style: StrokeStyle(
-                            lineWidth: (active || reorderTargeted) ? 2.25 : 1.5,
+                            lineWidth: active ? 2.25 : 1.5,
                             lineCap: .round,
                             lineJoin: .round
                         )
@@ -707,9 +712,22 @@ struct BrowserView: View {
             }
             .allowsHitTesting(false)
         }
+        .overlay {
+            if favoriteShowsInsertionLine(favorite) {
+                TabReorderWhiteLine(edge: .leading)
+            }
+        }
+        .onHover { hovering in
+            if hovering {
+                hoveredFavoriteID = favorite.id
+            } else if hoveredFavoriteID == favorite.id {
+                hoveredFavoriteID = nil
+            }
+        }
         .help("\(favorite.urlString) — drag to rearrange")
         .onDrag {
-            makeFavoriteDragProvider(for: favorite)
+            draggingFavoriteID = favorite.id
+            return makeFavoriteDragProvider(for: favorite)
         }
         .onDrop(
             of: [.plainText, .text, .utf8PlainText, .url],
@@ -756,6 +774,10 @@ struct BrowserView: View {
                 showFavoritesManager = true
             }
         }
+    }
+
+    private func favoriteShowsInsertionLine(_ favorite: BrowserFavorite) -> Bool {
+        favoriteReorderDropID == favorite.id && draggingFavoriteID != favorite.id
     }
 
     private func openFavoriteInNewTab(_ favorite: BrowserFavorite) {
@@ -973,6 +995,7 @@ struct BrowserView: View {
                     defer {
                         favoriteReorderDropID = nil
                         favoriteReorderDropAtEnd = false
+                        draggingFavoriteID = nil
                     }
                     guard let raw else { return }
                     if let id = Self.favoriteID(fromDragPayload: raw) {
@@ -1002,6 +1025,7 @@ struct BrowserView: View {
                 DispatchQueue.main.async {
                     favoriteReorderDropID = nil
                     favoriteReorderDropAtEnd = false
+                    draggingFavoriteID = nil
                     _ = addFavorite(urlString: url.absoluteString, title: url.host ?? "")
                 }
             }
@@ -1033,6 +1057,7 @@ struct BrowserView: View {
                 session.moveTab(id, before: targetID)
                 tabReorderDropID = nil
                 tabReorderDropAtEnd = false
+                pageTabDrag.cancel()
             }
         }
         return true
@@ -1252,21 +1277,20 @@ struct BrowserView: View {
         .background {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
-                shape.fill(
-                    tabReorderDropAtEnd
-                        ? appearance.mailboxIconColor.opacity(0.2)
-                        : Color.primary.opacity(0.08 / 3)
-                )
+                shape.fill(Color.primary.opacity(0.08 / 3))
                 shape
                     .stroke(
-                        tabReorderDropAtEnd
-                            ? appearance.mailboxIconColor
-                            : appearance.themeTemplate.hairline.opacity(0.75),
-                        lineWidth: tabReorderDropAtEnd ? 1.5 : 1
+                        appearance.themeTemplate.hairline.opacity(0.75),
+                        lineWidth: 1
                     )
             }
         }
         .folderTabRightShadow()
+        .overlay {
+            if tabReorderDropAtEnd || pageTabDrag.insertAtEnd {
+                TabReorderWhiteLine(edge: .leading)
+            }
+        }
         .background(BrowserPageTabDragMarker(slot: .end))
         .onDrop(
             of: [.plainText, .text, .utf8PlainText],
@@ -1347,7 +1371,10 @@ struct BrowserView: View {
                         .allowsHitTesting(false)
                     }
                 }
-                .zIndex(tabStackZIndex(for: tab, index: index))
+                .zIndex(
+                    tabStackZIndex(for: tab, index: index)
+                        + (pageTabInsertionEdge(for: tab) != nil ? 100 : 0)
+                )
         }
     }
 
@@ -1469,16 +1496,14 @@ struct BrowserView: View {
         let alreadyFavorite = favorites.contains(urlString: tab.urlString)
         let shape = FolderTabShape()
         let titleMaxWidth: CGFloat = 140
-        let reorderTargeted = tabReorderDropID == tab.id || pageTabDrag.draggedID == tab.id
         let iconColor: Color = {
             if tab.isLocal {
-                return (selected || reorderTargeted) ? localTabGreen : localTabGreen.opacity(0.85)
+                return selected ? localTabGreen : localTabGreen.opacity(0.85)
             }
-            return selected || reorderTargeted ? appearance.mailboxIconColor : Color.secondary
+            return selected ? appearance.mailboxIconColor : Color.secondary
         }()
-        let darkChrome = appearance.preferredColorScheme == .dark
-            || appearance.themeTemplate == .italian
-            || appearance.themeTemplate == .tron
+        let darkChrome = TabReorderChrome.darkChrome(appearance)
+        let hovering = hoveredPageTabID == tab.id
         // Regular tabs outline in blue; saved-page tabs outline in green.
         // A tab in a group uses that group's color.
         let outlineColor: Color = {
@@ -1490,22 +1515,22 @@ struct BrowserView: View {
                 : Color(red: 0, green: 122 / 255, blue: 1)
         }()
         let fillColor: Color = {
-            if reorderTargeted {
-                return outlineColor.opacity(0.28)
-            }
             if selected {
                 // Two-thirds more transparent than the earlier frosted fill.
                 return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
             }
+            if hovering {
+                return TabReorderChrome.hoverFill(darkChrome: darkChrome)
+            }
             return Color.primary.opacity(0.1 / 3)
         }()
         let borderColor: Color = {
-            if reorderTargeted || selected {
+            if selected {
                 return outlineColor
             }
             return outlineColor.opacity(0.82)
         }()
-        let borderWidth: CGFloat = (selected || reorderTargeted) ? 2.25 : 1.5
+        let borderWidth: CGFloat = selected ? 2.25 : 1.5
         let verticalPadding = pageTabVerticalPadding(for: tab)
 
         return HStack(spacing: 6) {
@@ -1554,7 +1579,7 @@ struct BrowserView: View {
             ZStack {
                 shape.fill(appearance.themeTemplate.chromeBackground)
                 shape.fill(fillColor)
-                if selected && !reorderTargeted {
+                if selected {
                     shape.fill(outlineColor.opacity(darkChrome ? 0.14 / 3 : 0.1 / 3))
                 }
                 // Folder tabs keep the blue or green outline on the sides and top.
@@ -1589,6 +1614,18 @@ struct BrowserView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
         }
+        .overlay {
+            if let edge = pageTabInsertionEdge(for: tab) {
+                TabReorderWhiteLine(edge: edge)
+            }
+        }
+        .onHover { hovering in
+            if hovering {
+                hoveredPageTabID = tab.id
+            } else if hoveredPageTabID == tab.id {
+                hoveredPageTabID = nil
+            }
+        }
         .onDrop(
             of: [.plainText, .text, .utf8PlainText],
             isTargeted: Binding(
@@ -1608,6 +1645,19 @@ struct BrowserView: View {
         .contextMenu {
             pageTabContextMenu(tab, tabURL: tabURL, alreadyFavorite: alreadyFavorite)
         }
+    }
+
+    /// White line on the edge where the dragged page tab will land.
+    private func pageTabInsertionEdge(for tab: BrowserTabItem) -> TabReorderWhiteLine.Edge? {
+        if pageTabDrag.insertAfterID == tab.id { return .trailing }
+        if pageTabDrag.insertBeforeID == tab.id { return .leading }
+        guard tabReorderDropID == tab.id, let draggedID = pageTabDrag.draggedID, draggedID != tab.id else {
+            return nil
+        }
+        guard let from = session.tabs.firstIndex(where: { $0.id == draggedID }),
+              let to = session.tabs.firstIndex(where: { $0.id == tab.id })
+        else { return .leading }
+        return TabReorderChrome.insertionEdge(from: from, to: to, insertsBeforeTarget: false)
     }
 
     @ViewBuilder
@@ -3359,21 +3409,67 @@ final class BrowserPageTabDrag: ObservableObject {
 
     @Published private(set) var draggedID: UUID?
     @Published private(set) var hoveredGroupID: UUID?
+    /// Tab whose leading edge is the landing place.
+    @Published private(set) var insertBeforeID: UUID?
+    /// Tab whose trailing edge is the landing place.
+    @Published private(set) var insertAfterID: UUID?
+    /// Landing place is the end of the regular tab strip.
+    @Published private(set) var insertAtEnd = false
 
     fileprivate let markers = NSHashTable<BrowserPageTabDragMarkerView>.weakObjects()
-    private var frameBeforeMove: CGRect?
-    private var movedAt = Date.distantPast
+    /// Tab the dragged page tab will move to on release. Nil with `pendingAtEnd` means the end of the strip.
+    private var pendingBefore: UUID?
+    private var pendingAtEnd = false
+    private var hasPendingMove = false
 
     func begin(_ id: UUID) {
         draggedID = id
         hoveredGroupID = nil
-        frameBeforeMove = nil
+        clearPendingMove()
+        clearInsertion()
     }
 
     func cancel() {
         draggedID = nil
         hoveredGroupID = nil
-        frameBeforeMove = nil
+        clearPendingMove()
+        clearInsertion()
+    }
+
+    /// Keeps the dragged tab id after the pointer leaves the strip, so a drop back onto a tab can still mark the landing place.
+    func detachFromStrip() {
+        hoveredGroupID = nil
+        clearPendingMove()
+        clearInsertion()
+    }
+
+    private func clearPendingMove() {
+        pendingBefore = nil
+        pendingAtEnd = false
+        hasPendingMove = false
+    }
+
+    private func clearInsertion() {
+        insertBeforeID = nil
+        insertAfterID = nil
+        insertAtEnd = false
+    }
+
+    private func markInsertion(before target: UUID?, atEnd: Bool, from: Int, tabs: [BrowserTabItem]) {
+        insertAtEnd = atEnd
+        insertBeforeID = nil
+        insertAfterID = nil
+        pendingBefore = target
+        pendingAtEnd = atEnd
+        hasPendingMove = atEnd || target != nil
+        guard let target, let to = tabs.firstIndex(where: { $0.id == target }) else { return }
+        if let edge = TabReorderChrome.insertionEdge(from: from, to: to, insertsBeforeTarget: false) {
+            if edge == .trailing {
+                insertAfterID = target
+            } else {
+                insertBeforeID = target
+            }
+        }
     }
 
     /// Returns false when the pointer has left the tab bar and a regular drag should take over.
@@ -3381,22 +3477,27 @@ final class BrowserPageTabDrag: ObservableObject {
         guard let draggedID else { return true }
         if let strip = markerFrame(.strip, in: window),
            point.y < strip.minY - 28 || point.y > strip.maxY + 28 {
+            clearPendingMove()
+            clearInsertion()
             return false
         }
 
         let group = groupID(at: point, in: window)
         if hoveredGroupID != group { hoveredGroupID = group }
-        guard group == nil, let draggedFrame = tabFrames[draggedID] else { return true }
-
-        if let frameBeforeMove {
-            guard frameBeforeMove != draggedFrame || Date().timeIntervalSince(movedAt) > 0.2 else { return true }
-            self.frameBeforeMove = nil
+        guard group == nil, let draggedFrame = tabFrames[draggedID] else {
+            clearPendingMove()
+            clearInsertion()
+            return true
         }
 
         let session = BrowserSessionController.shared
         guard let from = session.tabs.firstIndex(where: { $0.id == draggedID }) else { return true }
         let dragged = session.tabs[from]
-        guard point.y >= draggedFrame.minY - 28, point.y <= draggedFrame.maxY + 28 else { return true }
+        guard point.y >= draggedFrame.minY - 28, point.y <= draggedFrame.maxY + 28 else {
+            clearPendingMove()
+            clearInsertion()
+            return true
+        }
 
         var target: UUID?
         for (index, tab) in session.tabs.enumerated() where tab.id != draggedID {
@@ -3409,9 +3510,14 @@ final class BrowserPageTabDrag: ObservableObject {
             }
         }
         if let target {
-            frameBeforeMove = draggedFrame
-            movedAt = Date()
-            session.moveTab(draggedID, before: target)
+            markInsertion(before: target, atEnd: false, from: from, tabs: session.tabs)
+        } else if let end = markerFrame(.end, in: window),
+                  point.x >= end.minX - 8,
+                  !dragged.isPinned, !dragged.isLocal {
+            markInsertion(before: nil, atEnd: true, from: from, tabs: session.tabs)
+        } else {
+            clearPendingMove()
+            clearInsertion()
         }
         return true
     }
@@ -3441,6 +3547,10 @@ final class BrowserPageTabDrag: ObservableObject {
         }
         if let otherSection, !(tabFrames[draggedID]?.contains(point) ?? false) {
             session.moveTab(draggedID, before: otherSection.id)
+            return
+        }
+        if hasPendingMove {
+            session.moveTab(draggedID, before: pendingAtEnd ? nil : pendingBefore)
         }
     }
 
@@ -3739,6 +3849,51 @@ struct FolderTabShape: Shape {
 struct FolderTabOutline: Shape {
     func path(in rect: CGRect) -> Path {
         FolderTabShape().openOutline(in: rect)
+    }
+}
+
+/// Shared hover fill and insertion line for tabs that can be dragged to a new order.
+@MainActor
+enum TabReorderChrome {
+    static func darkChrome(_ appearance: AppearanceSettings) -> Bool {
+        appearance.preferredColorScheme == .dark
+            || appearance.themeTemplate == .italian
+            || appearance.themeTemplate == .tron
+    }
+
+    /// Same light fill as an active DagoDocs / DagoDigits tab.
+    static func hoverFill(darkChrome: Bool) -> Color {
+        Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
+    }
+
+    /// Where a dragged tab lands on `target`. Workspace tabs and favorites insert
+    /// before the target. Browser page tabs and the right-rail tabs land after the
+    /// target when moving right, and before it when moving left.
+    static func insertionEdge(from: Int, to: Int, insertsBeforeTarget: Bool) -> TabReorderWhiteLine.Edge? {
+        guard from != to else { return nil }
+        if insertsBeforeTarget { return .leading }
+        return from < to ? .trailing : .leading
+    }
+}
+
+/// White vertical line at the slot where a dragged tab will land.
+struct TabReorderWhiteLine: View {
+    enum Edge { case leading, trailing }
+    var edge: Edge
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.white)
+            .frame(width: 3)
+            .padding(.vertical, 3)
+            .shadow(color: Color.black.opacity(0.55), radius: 1)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: edge == .leading ? .leading : .trailing
+            )
+            .offset(x: edge == .leading ? 1 : -1)
+            .allowsHitTesting(false)
     }
 }
 
