@@ -5,10 +5,7 @@ import UniformTypeIdentifiers
 /// Local games folder for one emulator. The chosen folder is remembered with a security-scoped bookmark.
 @MainActor
 final class GameLibraryStore: ObservableObject {
-    enum System: Equatable {
-        case atari
-        case nintendo
-    }
+    typealias System = EmulatorSystem
 
     struct Game: Identifiable, Hashable {
         var id: String { url.path }
@@ -27,12 +24,7 @@ final class GameLibraryStore: ObservableObject {
 
     init(system: System) {
         self.system = system
-        switch system {
-        case .atari:
-            bookmarkKey = "dagomail.atari.gamesFolderBookmark"
-        case .nintendo:
-            bookmarkKey = "dagomail.nintendo.gamesFolderBookmark"
-        }
+        bookmarkKey = system.filesPage.folderBookmarkKey
         restoreFolder()
     }
 
@@ -47,9 +39,7 @@ final class GameLibraryStore: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
         panel.prompt = "Choose"
-        panel.message = system == .atari
-            ? "Choose the folder that holds your Atari games"
-            : "Choose the folder that holds your Nintendo games"
+        panel.message = "Choose the folder that holds your \(system.title) games"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         remember(url)
         openFolder(url, announce: true)
@@ -66,7 +56,7 @@ final class GameLibraryStore: ObservableObject {
         status = "Reading \(root.lastPathComponent)…"
         if announce {
             TransferStatus.beginImport(
-                title: system == .atari ? "Importing Atari games…" : "Importing Nintendo games…",
+                title: "Importing \(system.title) games…",
                 detail: root.lastPathComponent,
                 fraction: nil
             )
@@ -194,6 +184,9 @@ final class GameLibraryStore: ObservableObject {
                 131_072, 262_144, 524_288, 1_048_576
             ]
             return cartridgeSizes.contains(size)
+        default:
+            let ext = url.pathExtension.lowercased()
+            return system.gameExtensions.contains(ext)
         }
     }
 
@@ -282,11 +275,11 @@ struct GameLibrarySidebar: View {
     }
 
     private var fontColumn: SidebarFontColumn {
-        library.kind == .atari ? .atariGames : .nintendoGames
+        library.page.gameFontColumn ?? .nintendoGames
     }
 
     private var system: GameLibraryStore.System {
-        library.kind == .atari ? .atari : .nintendo
+        library.kind.gameSystem ?? .nintendo
     }
 
     var body: some View {
@@ -385,7 +378,7 @@ struct GameLibrarySidebar: View {
         guard let root = library.folderURL else { return }
         let system = self.system
         TransferStatus.beginImport(
-            title: system == .atari ? "Importing Atari games…" : "Importing Nintendo games…",
+            title: "Importing \(system.title) games…",
             detail: root.lastPathComponent,
             fraction: nil
         )

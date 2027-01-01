@@ -513,7 +513,7 @@ final class OfficeFileLibrary: ObservableObject {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
-        if kind == .atari || kind == .nintendo {
+        if kind.isGameLibrary {
             panel.canCreateDirectories = false
         }
         panel.message = "Choose the folder that holds your \(kind.noun)"
@@ -729,7 +729,7 @@ final class OfficeFileLibrary: ObservableObject {
             }
             if children.isEmpty {
                 if !inSearch {
-                    note(kind == .atari || kind == .nintendo ? "No games" : "No compatible files")
+                    note(kind.isGameLibrary ? "No games" : "No compatible files")
                 }
                 return
             }
@@ -819,7 +819,7 @@ private struct OfficeTreeRowView: View {
                 selected: selected,
                 page: page,
                 dragsFileURL: library.kind != .documents,
-                dragsROM: library.kind == .atari || library.kind == .nintendo
+                dragsROM: library.kind.isGameLibrary
             ) {
                 library.select(file)
             } onOpen: {

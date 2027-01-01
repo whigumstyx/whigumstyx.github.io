@@ -45,12 +45,19 @@ enum SidebarFontColumn: String, CaseIterable {
     case rightRailMessages
     case atariGames
     case nintendoGames
+    case atari2600Games, atari5200Games, atari7800Games, atariLynxGames, colecoVisionGames
+    case gameBoyGames, gameBoyAdvanceGames, intellivisionGames
+    case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
     case pdfPages
     case videoProjectBin
 
     var usesFolderLabels: Bool {
         switch self {
-        case .atariGames, .nintendoGames: return true
+        case .atariGames, .nintendoGames,
+             .atari2600Games, .atari5200Games, .atari7800Games, .atariLynxGames, .colecoVisionGames,
+             .gameBoyGames, .gameBoyAdvanceGames, .intellivisionGames,
+             .nintendo64Games, .nintendoDSGames, .segaGenesisGames, .playStationGames, .superNintendoGames:
+            return true
         default: return false
         }
     }
@@ -588,7 +595,11 @@ final class AppearanceSettings: ObservableObject {
                 listSize: uiFontSize
             )
         case .addressBookLists, .addressBookContacts, .calendar, .calendarTasks,
-             .atariGames, .nintendoGames, .pdfPages, .videoProjectBin:
+             .atariGames, .nintendoGames,
+             .atari2600Games, .atari5200Games, .atari7800Games, .atariLynxGames, .colecoVisionGames,
+             .gameBoyGames, .gameBoyAdvanceGames, .intellivisionGames,
+             .nintendo64Games, .nintendoDSGames, .segaGenesisGames, .playStationGames, .superNintendoGames,
+             .pdfPages, .videoProjectBin:
             return SidebarContentFonts(
                 titleName: uiFontName,
                 titleSize: uiFontSize,

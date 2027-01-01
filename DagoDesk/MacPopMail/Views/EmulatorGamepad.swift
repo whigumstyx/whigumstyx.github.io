@@ -3,15 +3,25 @@ import GameController
 import SwiftUI
 import WebKit
 
-enum EmulatorGamepadSystem: String {
+enum EmulatorGamepadSystem: String, CaseIterable {
     case atari
     case nintendo
+    case atari2600
+    case atari5200
+    case atari7800
+    case atariLynx
+    case colecoVision
+    case gameBoy
+    case gameBoyAdvance
+    case intellivision
+    case nintendo64
+    case nintendoDS
+    case segaGenesis
+    case playStation
+    case superNintendo
 
     var title: String {
-        switch self {
-        case .atari: return "Atari"
-        case .nintendo: return "Nintendo"
-        }
+        EmulatorSystem(rawValue: rawValue)?.title ?? rawValue
     }
 
     var actions: [EmulatorGamepadAction] {
@@ -30,7 +40,9 @@ enum EmulatorGamepadSystem: String {
                 EmulatorGamepadAction(id: "option", title: "Option", defaultInput: .y),
                 EmulatorGamepadAction(id: "pause", title: "Pause", defaultInput: .rightShoulder)
             ]
-        case .nintendo:
+        case .nintendo, .gameBoy, .gameBoyAdvance, .nintendo64, .nintendoDS, .superNintendo,
+             .segaGenesis, .playStation, .atari2600, .atari5200, .atari7800, .atariLynx,
+             .colecoVision, .intellivision:
             return directions + [
                 EmulatorGamepadAction(id: "a", title: "A", defaultInput: .a),
                 EmulatorGamepadAction(id: "b", title: "B", defaultInput: .x),
@@ -117,7 +129,7 @@ final class EmulatorGamepad: ObservableObject {
     private var observers: [NSObjectProtocol] = []
 
     private init() {
-        for system in [EmulatorGamepadSystem.atari, .nintendo] {
+        for system in EmulatorGamepadSystem.allCases {
             load(system)
         }
         let center = NotificationCenter.default
@@ -391,7 +403,7 @@ final class EmulatorGamepad: ObservableObject {
         let source = """
         (function () {
           try {
-            Object.defineProperty(navigator, 'getGamepads', { value: function () { return []; }, configurable: true });
+            Object.defineProperty(navigator, 'getGamepads', { value: function () { return []; }, configurable: true, writable: true });
           } catch (e) {}
           window.addEventListener('gamepadconnected', function (e) { e.stopImmediatePropagation(); }, true);
           window.addEventListener('gamepaddisconnected', function (e) { e.stopImmediatePropagation(); }, true);

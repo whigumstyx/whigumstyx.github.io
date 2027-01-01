@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 /// The workspace a Files column belongs to, and the files it lists.
 enum OfficeFilesKind: String {
     case documents, photo, video, audio, pdf, atari, nintendo
+    case atari2600, atari5200, atari7800, atariLynx, colecoVision
+    case gameBoy, gameBoyAdvance, intellivision
+    case nintendo64, nintendoDS, segaGenesis, playStation, superNintendo
 
     var noun: String {
         switch self {
@@ -17,6 +20,8 @@ enum OfficeFilesKind: String {
         case .pdf: return "PDFs"
         case .atari: return "Atari games"
         case .nintendo: return "Nintendo games"
+        default:
+            return "\(gameSystem?.title ?? "console") games"
         }
     }
 
@@ -30,6 +35,9 @@ enum OfficeFilesPage: String, CaseIterable {
     case dagodocs, dagodigits, photo, video, audio, pdf
     case audioDownloads, videoDownloads
     case atariGames, nintendoGames
+    case atari2600Games, atari5200Games, atari7800Games, atariLynxGames, colecoVisionGames
+    case gameBoyGames, gameBoyAdvanceGames, intellivisionGames
+    case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -40,6 +48,19 @@ enum OfficeFilesPage: String, CaseIterable {
         case .pdf: self = .pdf
         case .atari: self = .atariGames
         case .nintendo: self = .nintendoGames
+        case .atari2600: self = .atari2600Games
+        case .atari5200: self = .atari5200Games
+        case .atari7800: self = .atari7800Games
+        case .atariLynx: self = .atariLynxGames
+        case .colecoVision: self = .colecoVisionGames
+        case .gameBoy: self = .gameBoyGames
+        case .gameBoyAdvance: self = .gameBoyAdvanceGames
+        case .intellivision: self = .intellivisionGames
+        case .nintendo64: self = .nintendo64Games
+        case .nintendoDS: self = .nintendoDSGames
+        case .segaGenesis: self = .segaGenesisGames
+        case .playStation: self = .playStationGames
+        case .superNintendo: self = .superNintendoGames
         }
     }
 
@@ -52,6 +73,19 @@ enum OfficeFilesPage: String, CaseIterable {
         case .pdf: return .pdf
         case .atariGames: return .atari
         case .nintendoGames: return .nintendo
+        case .atari2600Games: return .atari2600
+        case .atari5200Games: return .atari5200
+        case .atari7800Games: return .atari7800
+        case .atariLynxGames: return .atariLynx
+        case .colecoVisionGames: return .colecoVision
+        case .gameBoyGames: return .gameBoy
+        case .gameBoyAdvanceGames: return .gameBoyAdvance
+        case .intellivisionGames: return .intellivision
+        case .nintendo64Games: return .nintendo64
+        case .nintendoDSGames: return .nintendoDS
+        case .segaGenesisGames: return .segaGenesis
+        case .playStationGames: return .playStation
+        case .superNintendoGames: return .superNintendo
         }
     }
 
@@ -60,6 +94,19 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .atariGames: return .atariGames
         case .nintendoGames: return .nintendoGames
+        case .atari2600Games: return .atari2600Games
+        case .atari5200Games: return .atari5200Games
+        case .atari7800Games: return .atari7800Games
+        case .atariLynxGames: return .atariLynxGames
+        case .colecoVisionGames: return .colecoVisionGames
+        case .gameBoyGames: return .gameBoyGames
+        case .gameBoyAdvanceGames: return .gameBoyAdvanceGames
+        case .intellivisionGames: return .intellivisionGames
+        case .nintendo64Games: return .nintendo64Games
+        case .nintendoDSGames: return .nintendoDSGames
+        case .segaGenesisGames: return .segaGenesisGames
+        case .playStationGames: return .playStationGames
+        case .superNintendoGames: return .superNintendoGames
         default: return nil
         }
     }
@@ -78,14 +125,16 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads, .atariGames, .nintendoGames: return nil
+        case .audioDownloads, .videoDownloads: return nil
+        default:
+            return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }
     }
 
     var legacyColumnExpandedKey: String? {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.filesColumnExpanded"
-        case .photo, .video, .audio, .pdf, .audioDownloads, .videoDownloads, .atariGames, .nintendoGames: return nil
+        default: return nil
         }
     }
 
@@ -120,22 +169,23 @@ enum OfficeFilesPage: String, CaseIterable {
 extension OfficeFilesKind {
     func lists(_ url: URL) -> Bool {
         if self == .documents { return OfficeTreeFormats.lists(url) }
-        if self == .atari || self == .nintendo {
+        if isGameLibrary {
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values?.isRegularFile == true else { return false }
             return GameLibraryStore.isGame(
                 url,
                 size: values?.fileSize ?? 0,
-                system: self == .atari ? .atari : .nintendo
+                system: gameSystem ?? .nintendo
             )
         }
         let ext = url.pathExtension.lowercased()
         guard !ext.isEmpty else { return false }
         switch self {
-        case .documents, .atari, .nintendo: return false
+        case .documents: return false
         case .photo: return Self.photoExtensions.contains(ext)
         case .video, .audio: return Self.mediaExtensions.contains(ext)
         case .pdf: return ext == "pdf"
+        default: return false
         }
     }
 
@@ -149,6 +199,7 @@ extension OfficeFilesKind {
             return type?.conforms(to: .audio) == true ? "waveform" : "film"
         case .pdf: return "doc.richtext"
         case .atari, .nintendo: return "gamecontroller"
+        default: return isGameLibrary ? "gamecontroller" : "doc"
         }
     }
 
@@ -452,7 +503,7 @@ struct WorkspaceFilesLayout<Content: View>: View {
         case .audio: AudioEditorSession.shared.importDroppedURLs([url])
         case .pdf: PDFTabStore.shared.open(url: url)
         case .documents: OfficeOpening.open(url)
-        case .atari, .nintendo: break
+        default: break
         }
     }
 
