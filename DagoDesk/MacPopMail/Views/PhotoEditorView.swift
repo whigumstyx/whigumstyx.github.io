@@ -614,6 +614,7 @@ private struct PhotoDocumentArea: View {
     private var canvas: some View {
         PhotoCanvas(document: document, visible: visible, tool: session.tool, revision: canvasRevision)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(red: 40.0 / 255.0, green: 40.0 / 255.0, blue: 40.0 / 255.0))
             .overlay(alignment: .topTrailing) { dialog }
             .overlay(alignment: .bottom) { transientBar }
     }

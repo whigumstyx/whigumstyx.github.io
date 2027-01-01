@@ -52,6 +52,9 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
         var layerID: UUID
     }
 
+    /// Surround around the open image. #282828, rgb(40, 40, 40).
+    private static let editorBackground = NSColor(srgbRed: 40.0 / 255.0, green: 40.0 / 255.0, blue: 40.0 / 255.0, alpha: 1)
+
     private static let checker: NSColor = {
         let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
             NSColor(white: 0.78, alpha: 1).setFill()
@@ -226,7 +229,7 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         fitIfNeeded()
-        NSColor(white: 0.33, alpha: 1).setFill()
+        Self.editorBackground.setFill()
         bounds.fill()
 
         context.saveGState()
