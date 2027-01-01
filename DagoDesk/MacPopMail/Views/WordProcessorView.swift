@@ -810,13 +810,29 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         adopt(url)
     }
 
-    func saveAs(format: String? = nil) {
+    /// Saves this tab into `folder`. Overwrites a file of the same name; otherwise asks for the name.
+    func saveIntoFolder(_ folder: URL) {
+        let name = saveName()
+        let untitled = fileURL == nil || fileName.isEmpty || fileName == "Untitled"
+        let destination = folder.appendingPathComponent(name)
+        if !untitled, FileManager.default.fileExists(atPath: destination.path) {
+            let accessed = folder.startAccessingSecurityScopedResource()
+            defer { if accessed { folder.stopAccessingSecurityScopedResource() } }
+            guard write(to: destination) else { return }
+            adopt(destination)
+            return
+        }
+        DocumentTabSaveDrag.shared.end()
+        saveAs(folder: folder)
+    }
+
+    func saveAs(format: String? = nil, folder: URL? = nil) {
         finishBandEdit()
         var suggested = saveName()
         if let format {
             suggested = (suggested as NSString).deletingPathExtension + "." + format
         }
-        guard let (url, chosen) = OfficeSaveAsPanel.run(suggestedName: suggested, formats: OfficeSaveFormat.word, fallback: "rtf") else { return }
+        guard let (url, chosen) = OfficeSaveAsPanel.run(suggestedName: suggested, formats: OfficeSaveFormat.word, fallback: "rtf", folder: folder) else { return }
         if chosen.isExport {
             TransferStatus.beginExport(title: "Exporting document…", detail: url.lastPathComponent, fraction: nil)
             exportCopy(to: url, format: chosen.ext)

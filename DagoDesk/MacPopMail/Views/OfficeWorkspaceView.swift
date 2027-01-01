@@ -59,6 +59,10 @@ struct OfficeWorkspaceView: View {
             filesColumn
         }
         .background(appearance.windowBackground)
+        .overlay {
+            DocumentTabSaveDragOverlay()
+                .allowsHitTesting(false)
+        }
         .onAppear {
             library.show(page: OfficeFilesPage(kind: .documents, editor: selected))
             if !searchText.isEmpty { library.query = searchText }
@@ -635,10 +639,10 @@ final class OfficeSaveFolder: ObservableObject {
         return uniqueURL(folder: folder, name: suggestedName)
     }
 
-    func prepareSavePanel(_ panel: NSSavePanel, documents: Bool = false) {
-        let folder = documents ? (documentsFolderURL ?? folderURL) : folderURL
-        if let folder, !Self.isTemporary(folder) {
-            panel.directoryURL = folder
+    func prepareSavePanel(_ panel: NSSavePanel, documents: Bool = false, folder: URL? = nil) {
+        let chosen = folder ?? (documents ? (documentsFolderURL ?? folderURL) : folderURL)
+        if let chosen, !Self.isTemporary(chosen) {
+            panel.directoryURL = chosen
         }
     }
 
@@ -1202,9 +1206,8 @@ final class PDFTabStore: ObservableObject {
 
     func select(_ id: UUID) {
         guard tabs.contains(where: { $0.id == id }) else { return }
-        if id != selectedID {
-            active.prepareForClose()
-        }
+        guard id != selectedID else { return }
+        active.prepareForClose()
         selectedID = id
     }
 
@@ -1370,6 +1373,7 @@ final class OfficeDocumentStore: ObservableObject {
     }
 
     func selectSheet(_ id: UUID) {
+        guard id != selectedSheetID else { return }
         selectedSheetID = id
     }
 
@@ -1492,7 +1496,8 @@ struct PDFDocumentTabBar: View {
             selectedID: tabs.selectedID,
             onSelect: { tabs.select($0) },
             onClose: { tabs.close($0) },
-            onAdd: { tabs.addBlank() }
+            onAdd: { tabs.addBlank() },
+            saveDrag: .pdf
         )
     }
 }
@@ -1535,7 +1540,8 @@ struct OfficeDocumentTabBar: View {
                 } else {
                     store.addSheet()
                 }
-            }
+            },
+            saveDrag: editor == .word ? .word : .sheet
         )
     }
 }
@@ -1554,6 +1560,7 @@ struct DocumentTabBar: View {
     var onSelect: (UUID) -> Void
     var onClose: (UUID) -> Void
     var onAdd: (() -> Void)? = nil
+    var saveDrag: DocumentTabSaveKind? = nil
 
     @EnvironmentObject private var appearance: AppearanceSettings
     @State private var tabWidthEaseReady = false
@@ -1659,6 +1666,14 @@ struct DocumentTabBar: View {
                 onSelect(item.id)
             }
             .allowsHitTesting(false)
+        }
+        .overlay(alignment: .topTrailing) {
+            if let saveDrag {
+                DocumentTabSaveDot(tabID: item.id, kind: saveDrag)
+                    .frame(width: 14, height: 14)
+                    .padding(.top, 1)
+                    .padding(.trailing, max(2, FolderTabShape.defaultFlare - 4))
+            }
         }
     }
 

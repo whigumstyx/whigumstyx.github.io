@@ -168,6 +168,10 @@ private final class ImmediateTabClickHub {
             releaseClickView = nil
             guard let window = event.window else { return event }
             let point = event.locationInWindow
+            // A press on a document tab’s green save dot starts a folder drag.
+            if DocumentTabSaveDotRegistry.contains(point, in: window) {
+                return event
+            }
             let candidates = views.allObjects.filter { view in
                 view.window === window && view.containsVisiblePress(point)
             }

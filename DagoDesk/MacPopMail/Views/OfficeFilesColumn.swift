@@ -379,6 +379,7 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
         }
         .padding(.horizontal, 10)
         .help(library.folderURL?.path ?? "")
+        .background(FilesFolderSaveTarget(folderURL: library.folderURL).frame(maxWidth: .infinity, maxHeight: .infinity))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(library.folderName)
     }
@@ -477,6 +478,12 @@ struct WorkspaceFilesLayout<Content: View>: View {
                     drop: OfficeFilesDrop(isEnabled: isVisible, onDrop: openDropped),
                     onOpen: open
                 )
+            }
+        }
+        .overlay {
+            if kind == .pdf {
+                DocumentTabSaveDragOverlay()
+                    .allowsHitTesting(false)
             }
         }
         .onAppear { library.restoreFolder() }
