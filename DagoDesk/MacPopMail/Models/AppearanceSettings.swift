@@ -238,6 +238,14 @@ final class AppearanceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(brandFontSize, forKey: Keys.brandFontSize) }
     }
 
+    /// Photo menu bar titles and the items in the menus that open from them.
+    @Published var photoMenuFontName: String {
+        didSet { UserDefaults.standard.set(photoMenuFontName, forKey: Keys.photoMenuFontName) }
+    }
+    @Published var photoMenuFontSize: Double {
+        didSet { UserDefaults.standard.set(photoMenuFontSize, forKey: Keys.photoMenuFontSize) }
+    }
+
     /// RGB packed as 0xRRGGBB for the selected-day title color.
     @Published var calendarSelectedDateColorRGB: UInt32 {
         didSet { UserDefaults.standard.set(Int(calendarSelectedDateColorRGB), forKey: Keys.calendarSelectedDateColorRGB) }
@@ -278,6 +286,9 @@ final class AppearanceSettings: ObservableObject {
     static let rightSidebarSizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 18]
     /// Large flag-colored DagoDesk wordmark above the mailbox folders.
     static let brandSizes: [Double] = [24, 28, 32, 36, 40, 44, 48, 52]
+    /// Photo menu bar. Default 12 keeps the previous fixed system size.
+    static let photoMenuSizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22]
+    static let photoMenuDefaultSize: Double = 12
 
     private enum Keys {
         static let bodyFontName = "dagomail.bodyFontName"
@@ -314,6 +325,8 @@ final class AppearanceSettings: ObservableObject {
         static let sidebarBarFonts = "dagomail.sidebarBarFonts"
         static let brandFontName = "dagomail.brandFontName"
         static let brandFontSize = "dagomail.brandFontSize"
+        static let photoMenuFontName = "dagodesk.photo.menuFontName"
+        static let photoMenuFontSize = "dagodesk.photo.menuFontSize"
         static let themeTemplate = "dagomail.themeTemplate"
     }
 
@@ -403,6 +416,9 @@ final class AppearanceSettings: ObservableObject {
         brandFontName = defaults.string(forKey: Keys.brandFontName) ?? "System"
         let brandSize = defaults.double(forKey: Keys.brandFontSize)
         brandFontSize = brandSize > 0 ? brandSize : 36
+        photoMenuFontName = defaults.string(forKey: Keys.photoMenuFontName) ?? "System"
+        let photoMenuSize = defaults.double(forKey: Keys.photoMenuFontSize)
+        photoMenuFontSize = photoMenuSize > 0 ? photoMenuSize : Self.photoMenuDefaultSize
         if defaults.object(forKey: Keys.calendarSelectedDateColorRGB) != nil {
             calendarSelectedDateColorRGB = UInt32(truncatingIfNeeded: defaults.integer(forKey: Keys.calendarSelectedDateColorRGB))
         } else {
@@ -451,6 +467,28 @@ final class AppearanceSettings: ObservableObject {
     /// Large DagoDesk wordmark. Heavy weight so the flag-colored letters stay bold.
     var brandFont: Font {
         brandFont(named: brandFontName, size: brandFontSize)
+    }
+
+    /// System 12 keeps the Photo menu bar and menus on their previous look.
+    var photoMenuFontUsesDefault: Bool {
+        (photoMenuFontName.isEmpty || photoMenuFontName == "System")
+            && photoMenuFontSize == Self.photoMenuDefaultSize
+    }
+
+    var photoMenuFont: Font {
+        font(named: photoMenuFontName, size: photoMenuFontSize)
+    }
+
+    var photoMenuNSFont: NSFont {
+        let size = CGFloat(photoMenuFontSize)
+        let name = photoMenuFontName
+        let system = NSFont.systemFont(ofSize: size)
+        if name.isEmpty || name == "System" { return system }
+        if name == "System Rounded" {
+            guard let rounded = system.fontDescriptor.withDesign(.rounded) else { return system }
+            return NSFont(descriptor: rounded, size: size) ?? system
+        }
+        return NSFont(name: Self.postScriptName(for: name), size: size) ?? NSFont(name: name, size: size) ?? system
     }
 
     /// Heavy face for the wordmark. Custom families use a bold cut when macOS has one.

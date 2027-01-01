@@ -29,7 +29,7 @@ struct PhotoMenuBar: View {
                 .padding(.leading, 10)
                 .padding(.trailing, 6)
             Text("Photo")
-                .font(appearance.uiFontHeadline)
+                .font(photoTitleFont)
                 .padding(.trailing, 8)
             ForEach(Self.names, id: \.self) { name in
                 PhotoMenuButton(title: name) { PhotoCommands.items(name) }
@@ -47,6 +47,14 @@ struct PhotoMenuBar: View {
                 .frame(height: 1)
         }
         .lineShadow()
+        .contextMenu { PhotoMenuFontMenu(appearance: appearance) }
+    }
+
+    /// Keeps the previous headline until the Photo menu font is changed.
+    private var photoTitleFont: Font {
+        appearance.photoMenuFontUsesDefault
+            ? appearance.uiFontHeadline
+            : appearance.font(named: appearance.photoMenuFontName, size: appearance.photoMenuFontSize, weight: .semibold)
     }
 
     private func sideToggle(_ symbol: String, _ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
@@ -65,18 +73,127 @@ struct PhotoMenuBar: View {
 private struct PhotoMenuButton: View {
     let title: String
     let items: () -> [PhotoMenuItem]
+    @EnvironmentObject private var appearance: AppearanceSettings
 
     var body: some View {
         Button {
             PhotoMenuPopUp.show(items())
         } label: {
             Text(title)
-                .font(.system(size: 12))
+                .font(menuTitleFont)
                 .padding(.horizontal, 7)
-                .frame(height: 24)
+                .frame(height: menuTitleHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private var menuTitleFont: Font {
+        appearance.photoMenuFontUsesDefault ? .system(size: 12) : appearance.photoMenuFont
+    }
+
+    private var menuTitleHeight: CGFloat {
+        max(24, CGFloat(appearance.photoMenuFontSize) + 12)
+    }
+}
+
+/// Family and size for the Photo menu bar and the menus that open from it.
+struct PhotoMenuFontMenu: View {
+    @ObservedObject var appearance: AppearanceSettings
+
+    var body: some View {
+        Menu("Font") {
+            Menu("Family") {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Toggle(name, isOn: familyBinding(name))
+                }
+            }
+            Menu("Size") {
+                ForEach(AppearanceSettings.photoMenuSizes, id: \.self) { value in
+                    Toggle("\(Int(value)) pt", isOn: sizeBinding(value))
+                }
+            }
+        }
+    }
+
+    private func familyBinding(_ name: String) -> Binding<Bool> {
+        Binding(
+            get: { appearance.photoMenuFontName == name },
+            set: { on in
+                if on { appearance.photoMenuFontName = name }
+            }
+        )
+    }
+
+    private func sizeBinding(_ value: Double) -> Binding<Bool> {
+        Binding(
+            get: { appearance.photoMenuFontSize == value },
+            set: { on in
+                if on { appearance.photoMenuFontSize = value }
+            }
+        )
+    }
+}
+
+/// Collapsible Fonts strip for the Photo menu bar and its menus.
+struct PhotoMenuFontControls: View {
+    @ObservedObject var appearance: AppearanceSettings
+    @AppStorage("dagodesk.photo.menuFontControlsExpanded") private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    expanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                    Text("Fonts")
+                        .font(appearance.uiFontHeadline)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "Collapse Photo menu fonts" : "Expand Photo menu fonts")
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Menu")
+                        .font(appearance.fontControlHeaderFont)
+                        .foregroundStyle(.secondary)
+                    Picker("Photo menu family", selection: $appearance.photoMenuFontName) {
+                        ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    Picker("Photo menu size", selection: $appearance.photoMenuFontSize) {
+                        ForEach(AppearanceSettings.photoMenuSizes, id: \.self) { value in
+                            Text("\(Int(value)) pt").tag(value)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+        .innerLineShadow()
     }
 }
 
@@ -106,13 +223,7 @@ enum PhotoMenuPopUp {
                 continue
             }
             let entry = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
-            if !item.shortcut.isEmpty {
-                let style = NSMutableParagraphStyle()
-                style.tabStops = [NSTextTab(textAlignment: .right, location: 260)]
-                entry.attributedTitle = NSAttributedString(string: item.title + "\t" + item.shortcut, attributes: [
-                    .paragraphStyle: style, .font: NSFont.menuFont(ofSize: 0)
-                ])
-            }
+            applyTitle(item, to: entry)
             entry.isEnabled = item.enabled
             entry.state = item.checked ? .on : .off
             if !item.children.isEmpty {
@@ -126,6 +237,24 @@ enum PhotoMenuPopUp {
             menu.addItem(entry)
         }
         return menu
+    }
+
+    /// Default keeps the native menu font. A chosen family or size is drawn on every item.
+    private static func applyTitle(_ item: PhotoMenuItem, to entry: NSMenuItem) {
+        let appearance = AppearanceSettings.shared
+        let custom = !appearance.photoMenuFontUsesDefault
+        guard custom || !item.shortcut.isEmpty else { return }
+        let font = custom ? appearance.photoMenuNSFont : NSFont.menuFont(ofSize: 0)
+        if item.shortcut.isEmpty {
+            entry.attributedTitle = NSAttributedString(string: item.title, attributes: [.font: font])
+            return
+        }
+        let style = NSMutableParagraphStyle()
+        let tab = max(260, CGFloat(appearance.photoMenuFontSize) * 22)
+        style.tabStops = [NSTextTab(textAlignment: .right, location: tab)]
+        entry.attributedTitle = NSAttributedString(string: item.title + "\t" + item.shortcut, attributes: [
+            .paragraphStyle: style, .font: font
+        ])
     }
 }
 
