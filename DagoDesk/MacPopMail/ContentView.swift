@@ -359,6 +359,11 @@ struct ContentView: View {
             // Title omitted — workspace name already appears in the leading tab switcher.
             .navigationTitle("")
             .searchable(text: $searchText, placement: .toolbar, prompt: chromeSearchPrompt)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    ToolbarScreenshotControls()
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 transferStatusBar
             }
