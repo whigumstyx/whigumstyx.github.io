@@ -300,6 +300,20 @@ struct OfficeFilesColumn<Drop: ViewModifier>: View {
                 .allowsHitTesting(library.canGoBack)
                 .help(library.canGoBack ? "Back to the previous folder" : "No previous folder")
                 .accessibilityLabel("Back")
+                Button {
+                    guard library.canGoForward else { return }
+                    library.goForwardToNextFolder()
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: max(11, appearance.filesParentFolderIconPointSize(library.page) - 6), weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(library.canGoForward ? 1 : 0.38))
+                        .frame(width: 18, height: appearance.filesParentFolderIconPointSize(library.page) + 2)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .allowsHitTesting(library.canGoForward)
+                .help(library.canGoForward ? "Forward to the folder left by Back" : "No forward folder")
+                .accessibilityLabel("Forward")
             }
             Image(systemName: "folder.fill")
                 .font(.system(size: appearance.filesParentFolderIconPointSize(library.page), weight: .regular))
