@@ -1252,6 +1252,9 @@ struct FilesColumnFontControls: View {
                         family: listFontName,
                         size: listFontSize
                     )
+                    if page == .photo {
+                        photoMenuFontGroup
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 10)
@@ -1313,6 +1316,28 @@ struct FilesColumnFontControls: View {
             .pickerStyle(.menu)
             Picker(sizeLabel, selection: size) {
                 ForEach(AppearanceSettings.rightSidebarSizes, id: \.self) { value in
+                    Text("\(Int(value)) pt").tag(value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+        }
+    }
+
+    private var photoMenuFontGroup: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Menu")
+                .font(appearance.fontControlHeaderFont)
+                .foregroundStyle(.secondary)
+            Picker("Photo menu family", selection: $appearance.photoMenuFontName) {
+                ForEach(AppearanceSettings.fontChoices, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            Picker("Photo menu size", selection: $appearance.photoMenuFontSize) {
+                ForEach(AppearanceSettings.photoMenuSizes, id: \.self) { value in
                     Text("\(Int(value)) pt").tag(value)
                 }
             }
