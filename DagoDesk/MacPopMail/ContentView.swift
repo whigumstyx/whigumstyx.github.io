@@ -443,6 +443,9 @@ struct ContentView: View {
                 searchTextByWorkspace[workspaceRaw] = newValue
             }
             .onChange(of: workspaceRaw, handleWorkspaceChange)
+            .onChange(of: shownWorkspaceRaw) { _, newValue in
+                FilesSpacePreview.shared.noteWorkspace(newValue)
+            }
     }
 
     private func startMailImport() {
@@ -511,6 +514,7 @@ struct ContentView: View {
             store.selectMessages([first], focusing: first)
         }
         shownWorkspaceRaw = workspaceRaw
+        FilesSpacePreview.shared.noteWorkspace(shownWorkspaceRaw)
         if let builtin = activeBuiltinWorkspace {
             mountedWorkspaces.insert(builtin)
         }
@@ -1990,6 +1994,7 @@ struct ContentView: View {
 }
 
 /// Space starts or pauses the visible Video or Audio player. Typing and web pages keep the key.
+/// A file selected in the visible Files sidebar takes the spacebar for preview first.
 private enum EditorSpacebarMonitor {
     private static var monitor: Any?
 
@@ -2001,9 +2006,20 @@ private enum EditorSpacebarMonitor {
                 .subtracting([.capsLock, .numericPad, .function])
             guard flags.isEmpty else { return event }
             guard NSApp.modalWindow == nil else { return event }
+            let previewHandled = MainActor.assumeIsolated { () -> Bool in
+                if FilesSpacePreview.shared.isPreviewOpen {
+                    return FilesSpacePreview.shared.handleSpacebar()
+                }
+                // A file just clicked in the Files sidebar keeps the spacebar, even if the editor puts a text field back in focus.
+                if textInputHasFocus() && !FilesSpacePreview.shared.sidebarReservedSpace {
+                    return false
+                }
+                return FilesSpacePreview.shared.handleSpacebar()
+            }
+            if previewHandled { return nil }
             if textInputHasFocus() { return event }
 
-            let workspace = UserDefaults.standard.string(forKey: "dagomail.workspace")
+            let workspace = MainActor.assumeIsolated { FilesSpacePreview.shared.currentWorkspace }
             if workspace == AppWorkspace.video.rawValue {
                 MainActor.assumeIsolated {
                     VideoEditorSession.shared.togglePlay()
