@@ -97,6 +97,8 @@ struct RightSideRail: View {
         RightRailTab.storedOrder(RightRailTab.allCases)
     @State private var draggedTab: RightRailTab?
     @State private var dropTargetTab: RightRailTab?
+    /// Tab under the pointer, for the light hover fill.
+    @State private var hoveredTab: RightRailTab?
 
     @State private var renameTab: RightRailTab?
     @State private var renameText = ""
@@ -346,7 +348,7 @@ struct RightSideRail: View {
                 let stack = Double(tabs.count - index)
                 reorderableTab(tab, stack: stack)
                     .tabWidthEase(animateFromZero: false)
-                    .zIndex(stack)
+                    .zIndex(stack + (railTabInsertionEdge(for: tab) != nil ? 100 : 0))
             }
         }
         .padding(.top, 6)
@@ -376,17 +378,15 @@ struct RightSideRail: View {
     private func tabButton(_ tab: RightRailTab) -> some View {
         let active = selectedTab == tab
         let shape = FolderTabShape()
-        let darkChrome = appearance.preferredColorScheme == .dark
-            || appearance.themeTemplate == .italian
-            || appearance.themeTemplate == .tron
-        let isDropTarget = dropTargetTab == tab && draggedTab != tab
+        let darkChrome = TabReorderChrome.darkChrome(appearance)
+        let hovering = hoveredTab == tab
         let fillColor: Color = {
-            if isDropTarget {
-                return appearance.mailboxIconColor.opacity(0.22)
-            }
             if active {
                 // Two-thirds more transparent than the earlier frosted fill.
                 return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
+            }
+            if hovering {
+                return TabReorderChrome.hoverFill(darkChrome: darkChrome)
             }
             return Color.primary.opacity(0.1)
         }()
@@ -412,21 +412,41 @@ struct RightSideRail: View {
             ZStack {
                 shape.fill(railBackground)
                 shape.fill(fillColor)
-                if active, !isDropTarget {
+                if active {
                     shape.fill(Color.white.opacity(darkChrome ? 0.14 / 3 : 0.1 / 3))
                 }
                 FolderTabOutline()
                     .stroke(
-                        isDropTarget ? appearance.mailboxIconColor : (active ? Color.white : Color.white.opacity(0.82)),
+                        active ? Color.white : Color.white.opacity(0.82),
                         style: StrokeStyle(lineWidth: active ? 2.25 : 1.5, lineCap: .round, lineJoin: .round)
                     )
             }
         }
         .folderTabRightShadow()
+        .overlay {
+            if let edge = railTabInsertionEdge(for: tab) {
+                TabReorderWhiteLine(edge: edge)
+            }
+        }
+        .onHover { hovering in
+            if hovering {
+                hoveredTab = tab
+            } else if hoveredTab == tab {
+                hoveredTab = nil
+            }
+        }
         .help("\(displayName(for: tab)). Drag to rearrange.")
         .contextMenu {
             barMenu(for: tab)
         }
+    }
+
+    /// White line on the edge where the dragged Weather, Games, or Messages tab will land.
+    private func railTabInsertionEdge(for tab: RightRailTab) -> TabReorderWhiteLine.Edge? {
+        guard dropTargetTab == tab, let dragged = draggedTab, dragged != tab else { return nil }
+        let order = orderedTabs
+        guard let from = order.firstIndex(of: dragged), let to = order.firstIndex(of: tab) else { return nil }
+        return TabReorderChrome.insertionEdge(from: from, to: to, insertsBeforeTarget: false)
     }
 
     /// Selects on press and lets the tab be dragged onto another tab, like the top workspace tabs.
@@ -469,7 +489,10 @@ struct RightSideRail: View {
     private func dropTab(_ providers: [NSItemProvider], onto target: RightRailTab) -> Bool {
         dropTargetTab = nil
         let type = RightRailTab.dragType.identifier
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else { return false }
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else {
+            draggedTab = nil
+            return false
+        }
         if let dragged = draggedTab {
             draggedTab = nil
             moveTab(dragged, onto: target)

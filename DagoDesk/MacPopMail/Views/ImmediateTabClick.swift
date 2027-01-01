@@ -66,6 +66,14 @@ final class ImmediateTabClickView: NSView, NSDraggingSource {
         [.copy, .move]
     }
 
+    func draggingSession(
+        _ session: NSDraggingSession,
+        endedAt screenPoint: NSPoint,
+        operation: NSDragOperation
+    ) {
+        BrowserPageTabDrag.shared.cancel()
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = false
@@ -212,7 +220,7 @@ private final class ImmediateTabClickHub {
                 tabFrames: tabViews.mapValues(\.windowFrame)
             )
             if !keepInStrip, let view = tabViews[tabID] {
-                BrowserPageTabDrag.shared.cancel()
+                BrowserPageTabDrag.shared.detachFromStrip()
                 pressedBrowserTabID = nil
                 mouseDownEvent = nil
                 didDrag = false
