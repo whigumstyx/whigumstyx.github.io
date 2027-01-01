@@ -873,7 +873,10 @@ private struct OfficeTreeFolderRow: View {
             if let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount > 1 { return }
             onToggle()
         }
-        .help(folder.url.path)
+        // SwiftUI `.help` never appears on these rows: hover tracking, tap
+        // gestures, and `.accessibilityElement(children: .ignore)` replace the
+        // tooltip. An AppKit toolTip overlay shows the full folder name.
+        .fileSystemNameTooltip(folder.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(folder.name)
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
@@ -895,14 +898,6 @@ private struct OfficeTreeFileRow: View {
     var onOpen: () -> Void
 
     @EnvironmentObject private var appearance: AppearanceSettings
-
-    private var actionHint: String {
-        file.isCalendar
-            ? "Double-click to add to DagoDesk Calendar, or drag the file"
-            : dragsROM
-                ? "Drag \(file.name) onto the emulator, or double-click to open it"
-                : "Double-click to open, or drag the file"
-    }
 
     private var iconColor: Color {
         selected && appearance.themeTemplate == .macMail ? .white : appearance.mailboxIconColor
@@ -933,13 +928,93 @@ private struct OfficeTreeFileRow: View {
                 Button("Open") { onOpen() }
             }
         }
-        .help("\(file.name)\n\(file.detail)\n\(actionHint)")
+        // Same tooltip gap as folder rows, and `.onDrag` also swallows `.help`.
+        .fileSystemNameTooltip(file.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(file.name)
         .accessibilityValue(file.detail)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { onSelect() }
         .accessibilityAction(named: "Open") { onOpen() }
+    }
+}
+
+/// Shows the full file or folder name on hover. The overlay ignores clicks so
+/// selection, double-click, and drag keep working.
+private struct FileSystemNameTooltip: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> TooltipView {
+        let view = TooltipView()
+        view.text = text
+        return view
+    }
+
+    func updateNSView(_ view: TooltipView, context: Context) {
+        view.text = text
+    }
+
+    final class TooltipView: NSView {
+        var text = "" {
+            didSet {
+                if text != oldValue { refreshToolTip() }
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func layout() {
+            super.layout()
+            refreshToolTip()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            refreshToolTip()
+        }
+
+        private func refreshToolTip() {
+            removeAllToolTips()
+            guard !text.isEmpty, bounds.width > 1, bounds.height > 1 else { return }
+            addToolTip(bounds, owner: self, userData: nil)
+        }
+
+        /// Atari and Nintendo stay mounted together. The hidden sidebar is
+        /// transparent and ignores clicks, but an AppKit tooltip would still
+        /// show unless this check requires the row under the pointer.
+        @objc func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData: UnsafeMutableRawPointer?) -> String {
+            isShowingOnScreen ? text : ""
+        }
+
+        private var isShowingOnScreen: Bool {
+            guard window != nil, !isHiddenOrHasHiddenAncestor, bounds.width > 1, bounds.height > 1 else { return false }
+            var node: NSView? = self
+            while let current = node {
+                if current.isHidden || current.alphaValue < 0.05 { return false }
+                node = current.superview
+            }
+            guard let window, let content = window.contentView else { return false }
+            let probe = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
+            guard let hit = content.hitTest(probe) else { return false }
+            guard let host = enclosingHostingView else { return true }
+            return hit === host || hit.isDescendant(of: host)
+        }
+
+        private var enclosingHostingView: NSView? {
+            var node: NSView? = superview
+            while let current = node {
+                if String(describing: type(of: current)).contains("HostingView") { return current }
+                node = current.superview
+            }
+            return nil
+        }
+    }
+}
+
+private extension View {
+    func fileSystemNameTooltip(_ name: String) -> some View {
+        overlay(FileSystemNameTooltip(text: name))
+            .help(name)
     }
 }
 
