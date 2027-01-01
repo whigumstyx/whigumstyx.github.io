@@ -341,13 +341,11 @@ struct GameLibrarySidebar: View {
 
     private var folderName: some View {
         HStack(spacing: 6) {
-            Image(systemName: "folder.fill")
-                .font(.system(size: appearance.filesParentFolderIconPointSize(library.page), weight: .regular))
-                .foregroundStyle(appearance.themeTemplate == .macMail ? Color(red: 0.36, green: 0.68, blue: 0.98) : appearance.mailboxIconColor)
-                .frame(
-                    width: appearance.filesParentFolderIconPointSize(library.page) + 2,
-                    height: appearance.filesParentFolderIconPointSize(library.page) + 2
-                )
+            MailFolderGlyph(
+                isOpen: true,
+                showsDisclosure: false,
+                height: appearance.filesParentFolderIconPointSize(library.page)
+            )
             Text(library.folderName)
                 .font(appearance.filesParentFolderFont(library.page))
                 .foregroundStyle(.white)
