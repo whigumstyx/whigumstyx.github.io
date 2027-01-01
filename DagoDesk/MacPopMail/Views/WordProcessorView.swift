@@ -153,16 +153,19 @@ struct WordProcessorView: View {
                     .font(appearance.uiFontCaption)
                     .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 8)
-            ButtonBarItems(
-                bar: "word.file",
-                entries: Self.fileBarEntries,
-                spacing: 0,
-                wraps: true,
-                overlap: FolderTabShape.defaultFlare * 2
-            ) { id in
-                wordFileButton(id)
+            ScrollView(.horizontal, showsIndicators: false) {
+                ButtonBarItems(
+                    bar: "word.file",
+                    entries: Self.fileBarEntries,
+                    spacing: 0,
+                    overlap: FolderTabShape.defaultFlare * 2
+                ) { id in
+                    wordFileButton(id)
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+            .defaultScrollAnchor(.trailing)
             if let status = session.status {
                 Text(status)
                     .font(appearance.uiFontCaption)
