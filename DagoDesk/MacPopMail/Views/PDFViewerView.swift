@@ -160,12 +160,6 @@ struct PDFViewerPane: View {
         VStack(spacing: 0) {
             chromeBar
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-            OfficeSaveArea(
-                canSave: session.document != nil,
-                save: { session.save() },
-                saveAs: { session.saveAs() }
-            )
-            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             toolBar
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
         }

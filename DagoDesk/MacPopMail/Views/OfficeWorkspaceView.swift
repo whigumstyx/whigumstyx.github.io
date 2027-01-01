@@ -684,64 +684,6 @@ final class OfficeSaveFolder: ObservableObject {
     }
 }
 
-/// Save and Save As controls. Save writes into the folder named here.
-struct OfficeSaveArea: View {
-    var canSave: Bool = true
-    var usesDocumentsFolder: Bool = false
-    var save: () -> Void
-    var saveAs: () -> Void
-
-    @EnvironmentObject private var appearance: AppearanceSettings
-    @ObservedObject private var folder = OfficeSaveFolder.shared
-    @ObservedObject private var buttonBars = ButtonBarLayout.shared
-
-    private static let saveBarEntries = [
-        ButtonBarEntry(id: "folder", title: "Folder…"),
-        ButtonBarEntry(id: "save", title: "Save"),
-        ButtonBarEntry(id: "saveAs", title: "Save As…")
-    ]
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text("Save")
-                .font(appearance.uiFontCaption.weight(.semibold))
-            Text(usesDocumentsFolder ? folder.documentsFolderName : folder.folderName)
-                .font(appearance.uiFontCaption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .help((usesDocumentsFolder ? folder.documentsFolderURL : folder.folderURL)?.path ?? "Choose the folder Save should use")
-            if buttonBars.visibleIDs(bar: "saveArea", entries: Self.saveBarEntries).contains("folder") {
-                Button("Folder…") { folder.chooseFolder() }
-                    .buttonStyle(EmulatorBarButtonStyle())
-            }
-            Spacer(minLength: 8)
-            ButtonBarItems(
-                bar: "saveArea",
-                entries: Self.saveBarEntries.filter { $0.id != "folder" },
-                spacing: 0,
-                overlap: FolderTabShape.defaultFlare * 2
-            ) { id in
-                switch id {
-                case "save":
-                    Button("Save", action: save)
-                        .buttonStyle(OfficeFolderTabButtonStyle())
-                        .disabled(!canSave)
-                case "saveAs":
-                    Button("Save As…", action: saveAs)
-                        .buttonStyle(OfficeFolderTabButtonStyle())
-                        .disabled(!canSave)
-                default:
-                    EmptyView()
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(appearance.themeTemplate.chromeBackground)
-        .customizableButtonBar("saveArea", title: "Save Buttons", entries: Self.saveBarEntries)
-    }
-}
-
 /// Writes a PDF and opens it in the DagoDesk PDF viewer.
 enum OfficePDFExport {
     @MainActor
