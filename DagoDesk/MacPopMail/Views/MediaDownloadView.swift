@@ -63,7 +63,7 @@ struct MediaDownloadView: View {
 
     private var kindPicker: some View {
         Picker("Save as", selection: $session.kind) {
-            ForEach(MediaDownloadKind.allCases) { kind in
+            ForEach(MediaDownloadKind.downloadTabCases) { kind in
                 Text(kind.title).tag(kind)
             }
         }

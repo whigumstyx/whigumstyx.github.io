@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Left column of downloaded audio or video files, laid out like the Files column.
+/// Left column of downloaded audio, video, or image files, laid out like the Files column.
 struct MediaDownloadSidebar: View {
     let kind: MediaDownloadKind
     var isVisible: Bool
@@ -22,7 +22,7 @@ struct MediaDownloadSidebar: View {
         self.kind = kind
         self.isVisible = isVisible
         self.onOpen = onOpen
-        let page: OfficeFilesPage = kind == .audio ? .audioDownloads : .videoDownloads
+        let page = kind.downloadPage
         _library = StateObject(wrappedValue: OfficeFileLibrary(kind: page.kind, page: page))
         _expanded = AppStorage(wrappedValue: kind.sidebarStartsOpen, kind.sidebarOpenKey)
         _storedWidth = AppStorage(wrappedValue: 280, kind.sidebarWidthKey)
@@ -31,11 +31,11 @@ struct MediaDownloadSidebar: View {
     }
 
     private var barColumn: SidebarBarColumn {
-        kind == .audio ? .audioDownloads : .videoDownloads
+        kind.downloadBarColumn
     }
 
     private var defaultTitle: String {
-        kind == .audio ? "Audio Downloads" : "Video Downloads"
+        kind.downloadSidebarTitle
     }
 
     private var displayTitle: String {
@@ -236,7 +236,7 @@ struct MediaDownloadSidebar: View {
     private func restoreSelection() {
         guard !selectedPath.isEmpty else { return }
         let url = URL(fileURLWithPath: selectedPath)
-        guard kind == .audio ? OfficeFilesKind.audio.lists(url) : OfficeFilesKind.video.lists(url) else { return }
+        guard kind.downloadPage.kind.lists(url) else { return }
         library.select(
             OfficeLibraryFile(
                 url: url,
@@ -253,7 +253,7 @@ struct MediaDownloadSidebar: View {
     }
 }
 
-/// Places the download sidebar on the left of the Audio or Video editor.
+/// Places the download sidebar on the left of the Audio, Video, or Photo editor.
 struct MediaDownloadSidebarLayout<Content: View>: View {
     let kind: MediaDownloadKind
     var isVisible: Bool
@@ -281,6 +281,39 @@ struct MediaDownloadSidebarLayout<Content: View>: View {
             AudioEditorSession.shared.importDroppedURLs([url])
         case .video:
             VideoEditorSession.shared.importDroppedURLs([url])
+        case .image:
+            let session = PhotoSession.shared
+            if let open = session.documents.first(where: { $0.projectURL?.standardizedFileURL == url.standardizedFileURL }) {
+                session.select(open)
+            } else {
+                session.open(url)
+            }
+        }
+    }
+}
+
+private extension MediaDownloadKind {
+    var downloadPage: OfficeFilesPage {
+        switch self {
+        case .audio: return .audioDownloads
+        case .video: return .videoDownloads
+        case .image: return .imageDownloads
+        }
+    }
+
+    var downloadBarColumn: SidebarBarColumn {
+        switch self {
+        case .audio: return .audioDownloads
+        case .video: return .videoDownloads
+        case .image: return .imageDownloads
+        }
+    }
+
+    var downloadSidebarTitle: String {
+        switch self {
+        case .audio: return "Audio Downloads"
+        case .video: return "Video Downloads"
+        case .image: return "Image Downloads"
         }
     }
 }

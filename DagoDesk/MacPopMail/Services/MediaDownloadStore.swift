@@ -2,17 +2,22 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
-/// Whether a download is saved as audio or as video.
+/// Whether a download is saved as audio, video, or an image.
 enum MediaDownloadKind: String, CaseIterable, Identifiable {
     case audio
     case video
+    case image
 
     var id: String { rawValue }
+
+    /// Audio and video appear on the Download tab. Images use the Photo Image Downloads column.
+    static var downloadTabCases: [MediaDownloadKind] { [.audio, .video] }
 
     var title: String {
         switch self {
         case .audio: return "Audio"
         case .video: return "Video"
+        case .image: return "Image"
         }
     }
 
@@ -27,26 +32,37 @@ enum MediaDownloadKind: String, CaseIterable, Identifiable {
         switch self {
         case .audio: return "DagoDesk Audio"
         case .video: return "DagoDesk Video"
+        case .image: return "DagoDesk Images"
         }
     }
 
-    /// Audio and video each start with their own left sidebar. Both start open so a new download is visible.
+    /// Audio, video, and image each start with their own left sidebar. All start open so a new download is visible.
     var sidebarStartsOpen: Bool { true }
 
     var fileExtensions: Set<String> {
-        [
-            "mp3", "m4a", "aac", "wav", "aiff", "aif", "caf", "flac", "ogg", "opus", "wma",
-            "mp4", "m4v", "mov", "avi", "mkv", "webm", "mpeg", "mpg"
-        ]
+        switch self {
+        case .audio, .video:
+            return [
+                "mp3", "m4a", "aac", "wav", "aiff", "aif", "caf", "flac", "ogg", "opus", "wma",
+                "mp4", "m4v", "mov", "avi", "mkv", "webm", "mpeg", "mpg"
+            ]
+        case .image:
+            return ["png", "jpg", "jpeg", "gif", "tif", "tiff", "bmp", "heic", "heif", "webp", "ico", "ddphoto"]
+        }
     }
 
     func lists(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
         if fileExtensions.contains(ext) { return true }
         guard let type = UTType(filenameExtension: ext) else { return false }
-        return type.conforms(to: .audio)
-            || type.conforms(to: .movie)
-            || type.conforms(to: .audiovisualContent)
+        switch self {
+        case .audio, .video:
+            return type.conforms(to: .audio)
+                || type.conforms(to: .movie)
+                || type.conforms(to: .audiovisualContent)
+        case .image:
+            return type.conforms(to: .image)
+        }
     }
 }
 
@@ -64,15 +80,17 @@ struct MediaDownloadRecord: Codable, Identifiable, Hashable {
     var succeeded: Bool { error == nil }
 }
 
-/// Remembered audio and video download folders, recent downloads, and the files in each folder.
+/// Remembered audio, video, and image download folders, recent downloads, and the files in each folder.
 @MainActor
 final class MediaDownloadStore: ObservableObject {
     static let shared = MediaDownloadStore()
 
     @Published private(set) var audioFolder: URL
     @Published private(set) var videoFolder: URL
+    @Published private(set) var imageFolder: URL
     @Published private(set) var audioFiles: [URL] = []
     @Published private(set) var videoFiles: [URL] = []
+    @Published private(set) var imageFiles: [URL] = []
     @Published private(set) var recents: [MediaDownloadRecord] = []
     @Published private(set) var folderError: String?
 
@@ -83,22 +101,32 @@ final class MediaDownloadStore: ObservableObject {
     private init() {
         audioFolder = URL(fileURLWithPath: NSTemporaryDirectory())
         videoFolder = URL(fileURLWithPath: NSTemporaryDirectory())
+        imageFolder = URL(fileURLWithPath: NSTemporaryDirectory())
         restoreFolders()
         recents = loadRecents()
         refreshListings()
     }
 
     func folder(for kind: MediaDownloadKind) -> URL {
-        kind == .audio ? audioFolder : videoFolder
+        switch kind {
+        case .audio: return audioFolder
+        case .video: return videoFolder
+        case .image: return imageFolder
+        }
     }
 
     func files(for kind: MediaDownloadKind) -> [URL] {
-        kind == .audio ? audioFiles : videoFiles
+        switch kind {
+        case .audio: return audioFiles
+        case .video: return videoFiles
+        case .image: return imageFiles
+        }
     }
 
     func restoreFolders() {
         audioFolder = restoreFolder(for: .audio)
         videoFolder = restoreFolder(for: .video)
+        imageFolder = restoreFolder(for: .image)
         refreshListings()
     }
 
@@ -170,6 +198,7 @@ final class MediaDownloadStore: ObservableObject {
     func refreshListings() {
         audioFiles = listing(in: audioFolder, kind: .audio)
         videoFiles = listing(in: videoFolder, kind: .video)
+        imageFiles = listing(in: imageFolder, kind: .image)
     }
 
     private func prepend(_ record: MediaDownloadRecord) {
@@ -215,6 +244,8 @@ final class MediaDownloadStore: ObservableObject {
             preferredParent = files.urls(for: .musicDirectory, in: .userDomainMask).first
         case .video:
             preferredParent = files.urls(for: .moviesDirectory, in: .userDomainMask).first
+        case .image:
+            preferredParent = files.urls(for: .picturesDirectory, in: .userDomainMask).first
         }
         if let preferredParent {
             let folder = preferredParent.appendingPathComponent(kind.defaultFolderName, isDirectory: true)
@@ -246,6 +277,7 @@ final class MediaDownloadStore: ObservableObject {
         switch kind {
         case .audio: audioFolder = url
         case .video: videoFolder = url
+        case .image: imageFolder = url
         }
         folderError = nil
     }

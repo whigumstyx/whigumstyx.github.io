@@ -33,7 +33,7 @@ enum OfficeFilesKind: String {
 /// One Files sidebar and the settings it remembers.
 enum OfficeFilesPage: String, CaseIterable {
     case dagodocs, dagodigits, photo, video, audio, pdf
-    case audioDownloads, videoDownloads
+    case audioDownloads, videoDownloads, imageDownloads
     case atariGames, nintendoGames
     case atari2600Games, atari5200Games, atari7800Games, atariLynxGames, colecoVisionGames
     case gameBoyGames, gameBoyAdvanceGames, intellivisionGames
@@ -67,7 +67,7 @@ enum OfficeFilesPage: String, CaseIterable {
     var kind: OfficeFilesKind {
         switch self {
         case .dagodocs, .dagodigits: return .documents
-        case .photo: return .photo
+        case .photo, .imageDownloads: return .photo
         case .video, .videoDownloads: return .video
         case .audio, .audioDownloads: return .audio
         case .pdf: return .pdf
@@ -111,11 +111,12 @@ enum OfficeFilesPage: String, CaseIterable {
         }
     }
 
-    /// Download sidebars show the remembered audio or video download folder.
+    /// Download sidebars show the remembered audio, video, or image download folder.
     var downloadKind: MediaDownloadKind? {
         switch self {
         case .audioDownloads: return .audio
         case .videoDownloads: return .video
+        case .imageDownloads: return .image
         default: return nil
         }
     }
@@ -125,7 +126,7 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads: return nil
+        case .audioDownloads, .videoDownloads, .imageDownloads: return nil
         default:
             return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }

@@ -814,7 +814,9 @@ struct ContentView: View {
     private var photoWorkspace: some View {
         workspaceLayer(.photo) {
             WorkspaceFilesLayout(kind: .photo, isVisible: isShowingBuiltin(.photo)) {
-                PhotoWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.photo))
+                MediaDownloadSidebarLayout(kind: .image, isVisible: isShowingBuiltin(.photo)) {
+                    PhotoWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.photo))
+                }
             }
         }
     }

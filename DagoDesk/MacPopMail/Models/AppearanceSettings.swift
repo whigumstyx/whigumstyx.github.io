@@ -9,6 +9,7 @@ enum SidebarBarColumn: String, CaseIterable {
     case files
     case audioDownloads
     case videoDownloads
+    case imageDownloads
 }
 
 struct SidebarBarFont: Codable, Equatable {
