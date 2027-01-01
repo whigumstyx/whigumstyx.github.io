@@ -50,6 +50,9 @@ struct MacPopMailApp: App {
     @ObservedObject private var browserFocus = BrowserWorkspaceFocus.shared
 
     init() {
+        // AppKit waits about 2 seconds before showing a tooltip. Set a short hover
+        // so toolbar buttons show their help text quickly.
+        UserDefaults.standard.set(200, forKey: "NSInitialToolTipDelay")
         let store = MailStore()
         MailMessagesDrag.mailStore = store
         _store = StateObject(wrappedValue: store)

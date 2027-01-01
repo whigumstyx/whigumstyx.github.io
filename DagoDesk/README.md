@@ -4,6 +4,8 @@ Selected text is highlighted in blue, the highlighted letters are white, and the
 
 Search fields have a little x on the right. Click the x to clear that field.
 
+Pointing at a button shows its tooltip after a short hover.
+
 A native **macOS** desktop app (Swift / SwiftUI) for mail and the rest of the desk, with:
 
 - **Password** accounts: POP3 or IMAP receive + SMTP send (TLS or STARTTLS)
