@@ -83,13 +83,28 @@ struct MessageListView: View {
                     description: Text(messages.isEmpty ? emptyCopy : "Try a different search.")
                 )
             } else {
-                ForEach(listRows) { row in
+                ForEach(Array(listRows.enumerated()), id: \.element.id) { index, row in
                     conversationRow(
                         message: row.message,
                         conversation: row.conversation,
                         isThreadChild: row.isThreadChild,
                         isThreadExpanded: row.isThreadExpanded
                     )
+                    // Same soft shadow as the line under the mailbox name and the
+                    // divider under the open message header. Kept inside the row
+                    // so the list does not clip the shadow.
+                    .overlay(alignment: .bottom) {
+                        if index < listRows.count - 1 {
+                            VStack(spacing: 0) {
+                                Rectangle()
+                                    .fill(appearance.themeTemplate.hairline.opacity(0.65))
+                                    .frame(height: 1)
+                                LineShadow()
+                            }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
+                    }
                 }
             }
         }
@@ -206,7 +221,7 @@ struct MessageListView: View {
                     .accessibilityHidden(true)
             }
         )
-        .listRowSeparatorTint(appearance.themeTemplate.hairline.opacity(0.65))
+        .listRowSeparator(.hidden)
         .contextMenu {
             DeferredMessageMenu { messageContextMenu(for: message) }
         }
