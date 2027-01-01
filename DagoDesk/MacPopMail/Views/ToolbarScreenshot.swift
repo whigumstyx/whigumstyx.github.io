@@ -92,6 +92,7 @@ final class ToolbarScreenshotController: ObservableObject {
     private var overlay: ScreenshotSelectionOverlay?
     private var escapeMonitor: Any?
     private var accessedFolder: URL?
+    private weak var captureWindow: NSWindow?
 
     private init() {
         saveFolderURL = ScreenshotSaveFolder.resolvedFolder()
@@ -120,8 +121,8 @@ final class ToolbarScreenshotController: ObservableObject {
     }
 
     func beginSelection() async {
-        let permitted = await ensureScreenCaptureAccess()
-        guard permitted else { return }
+        captureWindow = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })
+        await reportScreenCaptureAccess()
         showOverlay()
     }
 
@@ -193,43 +194,43 @@ final class ToolbarScreenshotController: ObservableObject {
     }
 
     /// Requests Screen Recording when needed and tells the user the result.
-    private func ensureScreenCaptureAccess() async -> Bool {
+    /// Screenshot mode still starts if permission stays off, using the DagoDesk window pixels.
+    private func reportScreenCaptureAccess() async {
         if CGPreflightScreenCaptureAccess() {
-            return true
+            return
         }
         _ = CGRequestScreenCaptureAccess()
-        for _ in 0..<16 {
+        for _ in 0..<8 {
             if CGPreflightScreenCaptureAccess() {
                 presentNotice(
                     title: "Screen Recording allowed",
                     text: "DagoDesk can capture the area you drag. If a capture is blank, quit and reopen DagoDesk, then try Screenshot again."
                 )
-                return true
+                return
             }
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
         presentNotice(
             title: "Screen Recording is off",
-            text: "DagoDesk needs Screen Recording permission to capture a screenshot. Turn it on in System Settings → Privacy & Security → Screen Recording, then reopen DagoDesk."
+            text: "Screen Recording is off, so Screenshot will capture the dragged area of the DagoDesk window. Turn on Screen Recording in System Settings → Privacy & Security → Screen Recording to capture the rest of the screen."
         )
-        return false
     }
 
     private func captureAndKeep(appKitRect: CGRect) async {
         // Let the selection overlay leave the screen before the pixels are read.
         try? await Task.sleep(nanoseconds: 80_000_000)
-        guard let image = ScreenRegionCapture.image(appKitRect: appKitRect) else {
-            if !CGPreflightScreenCaptureAccess() {
-                presentNotice(
-                    title: "Screen Recording is off",
-                    text: "DagoDesk could not capture the screen. Allow Screen Recording for DagoDesk, then try Screenshot again."
-                )
-            } else {
-                presentNotice(
-                    title: "Screenshot failed",
-                    text: "DagoDesk could not capture the selected area."
-                )
-            }
+        let image: NSImage?
+        if CGPreflightScreenCaptureAccess() {
+            image = ScreenRegionCapture.image(appKitRect: appKitRect)
+                ?? ScreenRegionCapture.windowImage(appKitRect: appKitRect, window: captureWindow)
+        } else {
+            image = ScreenRegionCapture.windowImage(appKitRect: appKitRect, window: captureWindow)
+        }
+        guard let image else {
+            presentNotice(
+                title: "Screenshot failed",
+                text: "DagoDesk could not capture the selected area."
+            )
             return
         }
         guard let png = ScreenRegionCapture.pngData(from: image) else {
@@ -339,8 +340,8 @@ private final class ScreenshotSelectionOverlay {
             )
             window.setFrame(screen.frame, display: true)
             window.isOpaque = false
-            window.backgroundColor = .clear
-            window.level = .screenSaver
+            window.backgroundColor = NSColor.black.withAlphaComponent(0.28)
+            window.level = .statusBar
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
             window.ignoresMouseEvents = false
             window.hasShadow = false
@@ -349,6 +350,7 @@ private final class ScreenshotSelectionOverlay {
             view.overlay = self
             window.contentView = view
             window.makeKeyAndOrderFront(nil)
+            window.displayIfNeeded()
             windows.append(window)
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -408,6 +410,7 @@ private final class ScreenshotSelectionOverlay {
     private func refreshViews() {
         for window in windows {
             window.contentView?.needsDisplay = true
+            window.displayIfNeeded()
         }
     }
 }
@@ -422,25 +425,33 @@ private final class ScreenshotSelectionView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { false }
+    override var isOpaque: Bool { false }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .crosshair)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.28).setFill()
+        NSColor.clear.setFill()
+        bounds.fill()
+        NSColor.black.withAlphaComponent(0.38).setFill()
         bounds.fill()
         guard let overlay, let screenRect = overlay.selectionRectInScreen(), let window else { return }
         let local = convert(window.convertFromScreen(screenRect), from: nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current?.compositingOperation = .copy
         NSColor.clear.setFill()
-        local.fill(using: .copy)
-        NSColor.white.withAlphaComponent(0.95).setStroke()
-        let path = NSBezierPath(rect: local.insetBy(dx: 0.5, dy: 0.5))
-        path.lineWidth = 1.5
+        local.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor.black.withAlphaComponent(0.08).setFill()
+        local.fill()
+        NSColor.white.setStroke()
+        let path = NSBezierPath(rect: local.insetBy(dx: 1, dy: 1))
+        path.lineWidth = 2
         path.stroke()
-        NSColor(calibratedRed: 52 / 255, green: 120 / 255, blue: 246 / 255, alpha: 0.95).setStroke()
-        let inner = NSBezierPath(rect: local.insetBy(dx: 2, dy: 2))
-        inner.lineWidth = 1
+        NSColor(calibratedRed: 52 / 255, green: 120 / 255, blue: 246 / 255, alpha: 1).setStroke()
+        let inner = NSBezierPath(rect: local.insetBy(dx: 3.5, dy: 3.5))
+        inner.lineWidth = 2
         inner.stroke()
     }
 
@@ -466,6 +477,35 @@ private final class ScreenshotSelectionView: NSView {
 }
 
 enum ScreenRegionCapture {
+    /// Captures the dragged area from the DagoDesk window's own pixels.
+    static func windowImage(appKitRect: CGRect, window: NSWindow?) -> NSImage? {
+        guard let window else { return nil }
+        let clip = appKitRect.standardized.intersection(window.frame)
+        guard clip.width >= 1, clip.height >= 1 else { return nil }
+        guard let view = window.contentView?.superview ?? window.contentView else { return nil }
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let full = rep.cgImage else { return nil }
+        let scaleX = CGFloat(full.width) / max(view.bounds.width, 1)
+        let scaleY = CGFloat(full.height) / max(view.bounds.height, 1)
+        let viewRect = CGRect(
+            x: clip.minX - window.frame.minX,
+            y: clip.minY - window.frame.minY,
+            width: clip.width,
+            height: clip.height
+        )
+        let pixelRect = CGRect(
+            x: viewRect.minX * scaleX,
+            y: (view.bounds.height - viewRect.maxY) * scaleY,
+            width: max(viewRect.width * scaleX, 1),
+            height: max(viewRect.height * scaleY, 1)
+        ).integral
+        guard pixelRect.width >= 1, pixelRect.height >= 1,
+              let cropped = full.cropping(to: pixelRect) else { return nil }
+        return NSImage(cgImage: cropped, size: clip.size)
+    }
+
     /// Captures the on-screen pixels inside an AppKit screen rectangle.
     static func image(appKitRect: CGRect) -> NSImage? {
         let quartz = quartzRect(fromAppKit: appKitRect)
