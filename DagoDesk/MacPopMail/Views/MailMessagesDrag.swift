@@ -618,11 +618,11 @@ struct MessagesFileChip: View {
             MessagesFileDragSource(
                 url: file.url,
                 name: file.name,
-                toolTip: "Drag \(file.name) into an email or a folder. Double-click to open.",
+                toolTip: "Drag \(file.name) into an email, a folder, or its program tab. Double-click to open.",
                 onDoubleClick: open
             )
         }
-        .help("Drag \(file.name) into an email or a folder. Double-click to open.")
+        .help("Drag \(file.name) into an email, a folder, or its program tab. Double-click to open.")
         .contextMenu {
             Button("Open", action: open)
             Button("Copy") {
@@ -638,6 +638,7 @@ struct MessagesFileChip: View {
             MessagesStore.shared.noteStatus("\(file.name) could not be opened.")
             return
         }
+        if DagoDeskFileOpening.open(copy) { return }
         NSWorkspace.shared.open(copy)
     }
 }

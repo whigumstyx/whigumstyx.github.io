@@ -391,6 +391,7 @@ enum MessagesImageExport {
 
     /// Copies a Messages file into a temporary folder under its own name.
     static func temporaryCopy(of source: URL, name: String) -> URL? {
+        MessagesStore.beginMessagesFileAccess()
         let accessed = source.startAccessingSecurityScopedResource()
         defer { if accessed { source.stopAccessingSecurityScopedResource() } }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("DagoDesk Messages Exports", isDirectory: true)

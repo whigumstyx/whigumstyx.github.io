@@ -844,7 +844,7 @@ private struct OfficeTreeRowView: View {
                 depth: row.depth,
                 selected: selected,
                 page: page,
-                dragsFileURL: library.kind != .documents,
+                dragsFileURL: true,
                 dragsROM: library.kind.isGameLibrary
             ) {
                 library.select(file)
@@ -931,7 +931,7 @@ private struct OfficeTreeFileRow: View {
     let depth: Int
     let selected: Bool
     let page: OfficeFilesPage
-    /// The media editors' drop targets need the file's own URL, which a contents-only provider doesn't give them.
+    /// Drop targets, including the top tabs, open the file from its URL.
     var dragsFileURL = false
     /// Emulator drops read the ROM through the games drag provider.
     var dragsROM = false

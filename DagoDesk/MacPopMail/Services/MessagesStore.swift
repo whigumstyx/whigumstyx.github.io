@@ -372,7 +372,13 @@ final class MessagesStore: ObservableObject {
         panel.prompt = "Allow"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         MessagesLibrary.saveAccessBookmark(for: url)
+        MessagesLibrary.releaseHeldAccess()
         refresh()
+    }
+
+    /// Keeps the saved Messages folder readable so attachment files can be opened or dragged.
+    nonisolated static func beginMessagesFileAccess() {
+        MessagesLibrary.holdAccess()
     }
 }
 
@@ -521,6 +527,43 @@ private enum MessagesLibrary {
     }
 
     private static let bookmarkKey = "dagomail.messages.historyBookmark"
+    private static let accessLock = NSLock()
+    /// Folder grant kept open so Messages attachments stay readable after the history load finishes.
+    private static var heldAccess: URL?
+
+    /// Starts the saved Messages folder grant and leaves it open for later file reads.
+    static func holdAccess() {
+        accessLock.lock()
+        defer { accessLock.unlock() }
+        guard let resolved = resolvedBookmark() else { return }
+        if let heldAccess, heldAccess.path == resolved.path { return }
+        heldAccess?.stopAccessingSecurityScopedResource()
+        heldAccess = nil
+        guard resolved.startAccessingSecurityScopedResource() else { return }
+        heldAccess = resolved
+    }
+
+    static func releaseHeldAccess() {
+        accessLock.lock()
+        defer { accessLock.unlock() }
+        heldAccess?.stopAccessingSecurityScopedResource()
+        heldAccess = nil
+    }
+
+    private static func resolvedBookmark() -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
+        var stale = false
+        guard let resolved = try? URL(
+            resolvingBookmarkData: data,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        ) else { return nil }
+        if stale {
+            saveAccessBookmark(for: resolved)
+        }
+        return resolved
+    }
 
     /// Sandboxed apps see their container as home. Messages lives in the real user home.
     static func realHomeDirectory() -> URL {
@@ -549,12 +592,12 @@ private enum MessagesLibrary {
     }
 
     private static func openDatabase() -> OpenedDatabase {
-        if let bookmarked = databaseURLFromBookmark() {
-            let opened = openSQLite(bookmarked.url)
+        holdAccess()
+        if let database = databaseURLFromBookmark() {
+            let opened = openSQLite(database)
             if opened != nil {
-                return OpenedDatabase(db: opened, status: "", scopedURL: bookmarked.scopedRoot)
+                return OpenedDatabase(db: opened, status: "", scopedURL: nil)
             }
-            bookmarked.scopedRoot?.stopAccessingSecurityScopedResource()
         }
 
         let direct = messagesDirectoryURL().appendingPathComponent("chat.db")
@@ -571,28 +614,15 @@ private enum MessagesLibrary {
         )
     }
 
-    private static func databaseURLFromBookmark() -> (url: URL, scopedRoot: URL?)? {
-        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
-        var stale = false
-        guard let resolved = try? URL(
-            resolvingBookmarkData: data,
-            options: [.withSecurityScope],
-            relativeTo: nil,
-            bookmarkDataIsStale: &stale
-        ) else { return nil }
-        let accessed = resolved.startAccessingSecurityScopedResource()
-        let database: URL
+    private static func databaseURLFromBookmark() -> URL? {
+        guard let resolved = resolvedBookmark() else { return nil }
         if resolved.lastPathComponent == "chat.db" {
-            database = resolved
-        } else if resolved.lastPathComponent == "Messages" || resolved.hasDirectoryPath {
-            database = resolved.appendingPathComponent("chat.db")
-        } else {
-            database = resolved.deletingLastPathComponent().appendingPathComponent("chat.db")
+            return resolved
         }
-        if stale {
-            saveAccessBookmark(for: resolved)
+        if resolved.lastPathComponent == "Messages" || resolved.hasDirectoryPath {
+            return resolved.appendingPathComponent("chat.db")
         }
-        return (database, accessed ? resolved : nil)
+        return resolved.deletingLastPathComponent().appendingPathComponent("chat.db")
     }
 
     private static func openSQLite(_ url: URL) -> OpaquePointer? {
