@@ -1122,18 +1122,30 @@ struct BrowserView: View {
     /// Pushpin image is about the same size as the favicon.
     private var pinnedPushpinSize: CGFloat { pinnedFaviconSize }
 
-    /// Pinned pushpin sits a little left of the earlier `x: 6` placement.
-    private var pinnedPushpinOffsetX: CGFloat { 2 }
+    /// Needle tip of the pushpin image, as a fraction of the square pin frame.
+    /// Measured on the 96-pixel @2x asset: the sharp point sits near (70.5, 94.5).
+    private var pinnedPushpinTipXFraction: CGFloat { 70.5 / 96.0 }
+    private var pinnedPushpinTipYFraction: CGFloat { 94.5 / 96.0 }
 
-    /// Pinned pushpin sits a little higher than the earlier `0.38` lift.
-    private var pinnedPushpinLift: CGFloat { 0.52 }
+    /// Pin point sits on the top edge, toward the left of the pinned tab.
+    private var pinnedPushpinPointX: CGFloat { 14 }
+
+    /// Overlay is top-leading, so this offset puts the needle tip on `pinnedPushpinPointX`.
+    private var pinnedPushpinOffsetX: CGFloat {
+        pinnedPushpinPointX - pinnedPushpinSize * pinnedPushpinTipXFraction
+    }
+
+    /// Overlay is top-leading, so this offset puts the needle tip on the tab's top edge.
+    private var pinnedPushpinOffsetY: CGFloat {
+        -pinnedPushpinSize * pinnedPushpinTipYFraction
+    }
 
     /// Pinned favicon sits a little lower so the pushpin does not cover it.
     private var pinnedFaviconDownshift: CGFloat { 5 }
 
     private var regularPageTabTopInset: CGFloat {
-        // Room above the tab so a pushpin can overlap the top edge.
-        regularPageTabs.contains(where: \.isPinned) ? 22 : 8
+        // Room above the tab so the whole pushpin stays visible above the top edge.
+        regularPageTabs.contains(where: \.isPinned) ? 28 : 8
     }
     private var greenPageTabTopInset: CGFloat { 6 }
 
@@ -1358,22 +1370,24 @@ struct BrowserView: View {
                     collapsed: collapsingPageTabIDs.contains(tab.id),
                     animateFromZero: pageTabWidthEaseReady
                 )
-                .overlay(alignment: .top) {
+                .overlay(alignment: .topLeading) {
                     if tab.isPinned {
                         BrowserPinnedPushpin(
                             colorIndex: tab.pinColorIndex ?? 0,
                             size: pinnedPushpinSize,
+                            placementOffsetX: pinnedPushpinOffsetX,
                             flyIn: session.pendingPinFlyIDs.contains(tab.id)
                         ) {
                             session.finishPinFly(tab.id)
                         }
-                        .offset(x: pinnedPushpinOffsetX, y: -pinnedPushpinSize * pinnedPushpinLift)
+                        .offset(x: pinnedPushpinOffsetX, y: pinnedPushpinOffsetY)
                         .allowsHitTesting(false)
                     }
                 }
                 .zIndex(
                     tabStackZIndex(for: tab, index: index)
                         + (pageTabInsertionEdge(for: tab) != nil ? 100 : 0)
+                        + (session.pendingPinFlyIDs.contains(tab.id) ? 1000 : 0)
                 )
         }
     }
@@ -3901,9 +3915,16 @@ struct TabReorderWhiteLine: View {
 private struct BrowserPinnedPushpin: View {
     var colorIndex: Int
     var size: CGFloat
+    /// Parent offset that places the needle. The reader sees the pin before that offset.
+    var placementOffsetX: CGFloat
     var flyIn: Bool
     var onLanded: () -> Void
-    @State private var landed = false
+    /// Latest resting leading edge reported by the pin, in screen coordinates.
+    @State private var latestScreenX: CGFloat?
+    /// Screen X captured when the flight starts. Later reports are ignored so the pin can move.
+    @State private var restingScreenX: CGFloat?
+    @State private var flightStart: Date?
+    @State private var flightFinished = false
 
     private static let imageNames = [
         "BrowserPushpinBlue",
@@ -3913,29 +3934,142 @@ private struct BrowserPinnedPushpin: View {
         "BrowserPushpinYellow"
     ]
 
+    private static let flightDuration: TimeInterval = 0.9
+
     var body: some View {
         let name = Self.imageNames[abs(colorIndex) % Self.imageNames.count]
-        Image(name)
-            .resizable()
-            .interpolation(.high)
-            .aspectRatio(contentMode: .fit)
-            .frame(width: size, height: size)
-            .offset(x: flyIn && !landed ? 18 : 0, y: flyIn && !landed ? -22 : 0)
-            .opacity(flyIn && !landed ? 0.15 : 1)
-            .onAppear {
-                guard flyIn else {
-                    landed = true
-                    return
+        // Drive the ease from the clock so the tab-strip animation cannot cancel the flight.
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: flightStart == nil || flightFinished)) { timeline in
+            Image(name)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+                .background(
+                    PinRestingEdgeReader { screenX in
+                        noteRestingEdge(screenX)
+                    }
+                )
+                .offset(x: displayedOffset(at: timeline.date))
+                .opacity(pinOpacity)
+                .transaction { transaction in
+                    // The offset is already eased. A parent animation would lag or cancel it.
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
                 }
-                landed = false
-                withAnimation(.easeInOut(duration: 0.38)) {
-                    landed = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    onLanded()
-                }
+        }
+        .onAppear {
+            guard !flyIn else { return }
+            flightFinished = true
+        }
+        .onChange(of: flyIn) { _, isFlying in
+            guard !isFlying else { return }
+            flightFinished = true
+            flightStart = nil
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Hide the pin until its left-edge start is known, so it does not flash on the tab first.
+    private var pinOpacity: Double {
+        if flyIn && !flightFinished && flightStart == nil { return 0 }
+        return 1
+    }
+
+    /// Offset drawn this frame. Uses the clock, not the timeline date, so a paused
+    /// timeline cannot treat the flight as already finished.
+    private func displayedOffset(at date: Date) -> CGFloat {
+        _ = date
+        guard flyIn, !flightFinished, let flightStart, let restingScreenX else { return 0 }
+        let startOffset = Self.offsetFromScreenLeft(restingScreenX: restingScreenX)
+        let elapsed = Date().timeIntervalSince(flightStart)
+        if elapsed >= Self.flightDuration { return 0 }
+        let progress = max(0, elapsed / Self.flightDuration)
+        // Ease-out: leaves the left edge quickly, then settles onto the tab.
+        let eased = 1 - pow(1 - progress, 3)
+        return startOffset * (1 - eased)
+    }
+
+    /// First appearance after pinning: start at the left side of the screen and ease into place.
+    /// Pins that are already placed stay put and do not replay this flight.
+    private func noteRestingEdge(_ screenX: CGFloat) {
+        guard flyIn, !flightFinished, flightStart == nil else { return }
+        // The first layout pass can report the window origin before the pin is placed.
+        // Wait until two readings agree so the flight uses the tab, not that early origin.
+        if let latestScreenX, abs(latestScreenX - screenX) < 0.5 {
+            beginFlight(restingScreenX: screenX)
+            return
+        }
+        latestScreenX = screenX
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            guard flyIn, !flightFinished, flightStart == nil, let latestScreenX else { return }
+            beginFlight(restingScreenX: latestScreenX)
+        }
+    }
+
+    private func beginFlight(restingScreenX: CGFloat) {
+        guard flyIn, !flightFinished, flightStart == nil else { return }
+        // The reader measures the pin before the parent placement offset is applied.
+        let placedScreenX = restingScreenX + placementOffsetX
+        self.restingScreenX = placedScreenX
+        flightStart = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.flightDuration + 0.05) {
+            guard !flightFinished else { return }
+            flightFinished = true
+            flightStart = nil
+            onLanded()
+        }
+    }
+
+    /// Distance from the pin's resting leading edge back to the left side of the screen.
+    private static func offsetFromScreenLeft(restingScreenX: CGFloat) -> CGFloat {
+        let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible)
+        let screen = window?.screen ?? NSScreen.main
+        let screenLeft = screen?.frame.minX ?? 0
+        let windowLeft = window?.frame.minX ?? 0
+        // Start on the left edge of the screen, or the window if the window is inset.
+        let startScreenX = max(screenLeft, windowLeft) + 2
+        return startScreenX - restingScreenX
+    }
+}
+
+/// Reports the pin image's resting leading edge in screen coordinates.
+private struct PinRestingEdgeReader: NSViewRepresentable {
+    var onScreenX: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> ReaderView {
+        let view = ReaderView()
+        view.onScreenX = onScreenX
+        return view
+    }
+
+    func updateNSView(_ view: ReaderView, context: Context) {
+        view.onScreenX = onScreenX
+        view.reportIfReady()
+    }
+
+    final class ReaderView: NSView {
+        var onScreenX: ((CGFloat) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            reportIfReady()
+        }
+
+        override func layout() {
+            super.layout()
+            reportIfReady()
+        }
+
+        func reportIfReady() {
+            guard let window, bounds.width > 1 else { return }
+            let inWindow = convert(bounds, to: nil)
+            let onScreen = window.convertToScreen(inWindow)
+            let screenX = onScreen.minX
+            DispatchQueue.main.async { [weak self] in
+                self?.onScreenX?(screenX)
             }
-            .accessibilityHidden(true)
+        }
     }
 }
 
