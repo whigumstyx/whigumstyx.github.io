@@ -22,8 +22,6 @@ struct WordProcessorView: View {
         VStack(spacing: 0) {
             fileBar
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-            OfficeSaveArea(usesDocumentsFolder: true, save: { session.save() }, saveAs: { session.saveAs() })
-            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             formatBar
             WordDrawBarSlot(session: session, extras: session.extras)
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
