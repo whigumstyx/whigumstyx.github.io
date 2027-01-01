@@ -484,19 +484,43 @@ private struct PhotoLayersPanel: View {
     @ObservedObject var document: PhotoDocument
     @ObservedObject private var session = PhotoSession.shared
     @EnvironmentObject private var appearance: AppearanceSettings
+    @AppStorage("dagodesk.photo.layerAdjustOpen") private var adjustOpen = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    properties
-                    PhotoTheme.line.frame(height: 1)
-                    transform
-                    PhotoTheme.line.frame(height: 1)
-                    quickActions
-                    PhotoTheme.line.frame(height: 1)
-                    effects
-                    PhotoTheme.line.frame(height: 1)
+        GeometryReader { geo in
+            let buttonsHeight: CGFloat = 26
+            let divider: CGFloat = 1
+            let collapsedHeight: CGFloat = 164
+            let listFloor: CGFloat = 100
+            let listReserve = max(listFloor, (geo.size.height * 0.45).rounded(.down))
+            let roomForUpper = max(96, geo.size.height - buttonsHeight - divider - listFloor)
+            let expandedHeight = min(max(collapsedHeight, geo.size.height - listReserve - buttonsHeight - divider), roomForUpper)
+            let upperHeight = adjustOpen ? expandedHeight : min(collapsedHeight, roomForUpper)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        properties
+                            .padding(6)
+                        PhotoTheme.line.frame(height: 1)
+                        adjustHeader
+                        if adjustOpen {
+                            VStack(alignment: .leading, spacing: 8) {
+                                transform
+                                PhotoTheme.line.frame(height: 1)
+                                quickActions
+                                PhotoTheme.line.frame(height: 1)
+                                effects
+                            }
+                            .padding(8)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(height: upperHeight)
+                .clipped()
+                .background(PhotoTheme.panel)
+                PhotoTheme.line.frame(height: 1)
+                ScrollView {
                     LazyVStack(spacing: 1) {
                         ForEach(Array(document.state.layers.reversed())) { layer in
                             PhotoLayerRow(document: document, layer: layer, active: layer.id == document.state.activeID)
@@ -507,20 +531,20 @@ private struct PhotoLayersPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
-                .padding(8)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(PhotoTheme.well)
-            .overlay {
-                if session.layersDropTargeted {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                        .background(appearance.mailboxIconColor.opacity(0.12))
-                        .padding(4)
-                        .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .layoutPriority(1)
+                .background(PhotoTheme.well)
+                .overlay {
+                    if session.layersDropTargeted {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                            .background(appearance.mailboxIconColor.opacity(0.12))
+                            .padding(4)
+                            .allowsHitTesting(false)
+                    }
                 }
+                buttons
             }
-            buttons
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
@@ -531,9 +555,28 @@ private struct PhotoLayersPanel: View {
         }
     }
 
+    private var adjustHeader: some View {
+        Button { adjustOpen.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: adjustOpen ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .frame(width: 10)
+                Text("Transform")
+                    .font(.system(size: 11, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(PhotoTheme.chrome)
+        .help(adjustOpen ? "Hide transform, quick actions, and layer effect" : "Show transform, quick actions, and layer effect")
+    }
+
     private var properties: some View {
         let layer = document.activeLayer
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Properties").font(.system(size: 11, weight: .semibold))
                 Spacer()
