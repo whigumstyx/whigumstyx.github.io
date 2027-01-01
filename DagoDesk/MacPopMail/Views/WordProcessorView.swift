@@ -31,6 +31,7 @@ struct WordProcessorView: View {
                     ZStack {
                         Color(white: 0.88)
                         WordTextView(session: session, isActive: isWorkspaceVisible)
+                            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                         PlacedImageBoard(
                             images: $session.placedImages,
                             selectedID: $session.selectedImageID,
@@ -587,7 +588,8 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
     /// Scales the page so it fits the document view.
     func fitPage() {
         guard let textView, let scroll = textView.enclosingScrollView else { return }
-        let visible = scroll.contentSize
+        // Clip frame stays the visible document area. contentSize can jump after magnification changes.
+        let visible = scroll.contentView.frame.size
         let layoutWidth = max(visible.width, 1)
         let layoutHeight = max(textView.bounds.height, WordPageGeometry.minimumHeight(width: layoutWidth))
         let page = WordPageGeometry(bounds: CGRect(x: 0, y: 0, width: layoutWidth, height: layoutHeight)).page
@@ -1971,6 +1973,13 @@ private struct WordMagnificationControl: View {
     }
 }
 
+/// Keeps zoom from changing the scroll view's fitting size and stretching the editor.
+private final class WordDocumentScrollView: NSScrollView {
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+    }
+}
+
 private struct WordTextView: NSViewRepresentable {
     @ObservedObject var session: WordProcessorSession
     var isActive: Bool
@@ -1980,7 +1989,11 @@ private struct WordTextView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = WordDocumentScrollView()
+        scroll.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+        scroll.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        scroll.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
@@ -2104,9 +2117,9 @@ private struct WordTextView: NSViewRepresentable {
             frameObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: clip, queue: .main) { [weak self, weak clip] _ in
                 guard let self, let clip, let textView = clip.documentView as? NSTextView else { return }
                 let scroll = clip.enclosingScrollView
-                // Keep the page at its 100% layout width. Clip bounds shrink or grow with magnification.
-                let width = scroll?.contentSize.width ?? clip.bounds.width
-                if abs(textView.frame.width - width) > 0.5 {
+                // Keep the page at its 100% layout width. Clip bounds and contentSize change with magnification.
+                let width = scroll?.contentView.frame.width ?? clip.frame.width
+                if width > 1, abs(textView.frame.width - width) > 0.5 {
                     textView.setFrameSize(NSSize(width: width, height: textView.frame.height))
                 }
                 let session = self.session
