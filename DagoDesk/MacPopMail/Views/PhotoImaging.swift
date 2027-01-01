@@ -655,6 +655,26 @@ struct PhotoRaster {
         return out
     }
 
+    /// Multiplies pixel alpha by a same-size coverage mask. Used to drop a background.
+    mutating func applyCoverage(_ mask: PhotoMask) {
+        guard mask.width == width, mask.height == height else { return }
+        pixels.withUnsafeMutableBufferPointer { dst in
+            mask.values.withUnsafeBufferPointer { cover in
+                let p = dst.baseAddress!, m = cover.baseAddress!
+                for i in 0..<(width * height) {
+                    let a = Int(p[i * 4 + 3])
+                    let next = PhotoMath.mul(a, Int(m[i]))
+                    if a > 0, next != a {
+                        p[i * 4] = UInt8(Int(p[i * 4]) * next / a)
+                        p[i * 4 + 1] = UInt8(Int(p[i * 4 + 1]) * next / a)
+                        p[i * 4 + 2] = UInt8(Int(p[i * 4 + 2]) * next / a)
+                    }
+                    p[i * 4 + 3] = UInt8(next)
+                }
+            }
+        }
+    }
+
     mutating func copyPixels(from source: PhotoRaster, area: PhotoRect) {
         guard source.width == width, source.height == height else { return }
         let rect = area.intersection(bounds)

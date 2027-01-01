@@ -10,10 +10,51 @@ struct PhotoText: Codable, Equatable {
     var color: PhotoColor
     var width: Int
     var height: Int
+    var bold = false
+    var italic = false
+    var underline = false
+    var strikethrough = false
+
+    enum CodingKeys: String, CodingKey {
+        case string, fontName, fontSize, color, width, height, bold, italic, underline, strikethrough
+    }
+
+    init(string: String, fontName: String, fontSize: Double, color: PhotoColor, width: Int, height: Int,
+         bold: Bool = false, italic: Bool = false, underline: Bool = false, strikethrough: Bool = false) {
+        self.string = string
+        self.fontName = fontName
+        self.fontSize = fontSize
+        self.color = color
+        self.width = width
+        self.height = height
+        self.bold = bold
+        self.italic = italic
+        self.underline = underline
+        self.strikethrough = strikethrough
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        string = try c.decode(String.self, forKey: .string)
+        fontName = try c.decode(String.self, forKey: .fontName)
+        fontSize = try c.decode(Double.self, forKey: .fontSize)
+        color = try c.decode(PhotoColor.self, forKey: .color)
+        width = try c.decode(Int.self, forKey: .width)
+        height = try c.decode(Int.self, forKey: .height)
+        bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+        italic = try c.decodeIfPresent(Bool.self, forKey: .italic) ?? false
+        underline = try c.decodeIfPresent(Bool.self, forKey: .underline) ?? false
+        strikethrough = try c.decodeIfPresent(Bool.self, forKey: .strikethrough) ?? false
+    }
 
     var font: NSFont {
         let size = CGFloat(max(1, fontSize))
-        return NSFont(name: fontName, size: size) ?? NSFont.systemFont(ofSize: size)
+        var base = NSFont(name: fontName, size: size) ?? NSFont.systemFont(ofSize: size)
+        var traits: NSFontTraitMask = []
+        if bold { traits.insert(.boldFontMask) }
+        if italic { traits.insert(.italicFontMask) }
+        if !traits.isEmpty { base = NSFontManager.shared.convert(base, toHaveTrait: traits) }
+        return base
     }
 
     var isEmpty: Bool { string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -29,7 +70,13 @@ enum PhotoTextLayout {
     static let padding: CGFloat = 2
 
     static func attributes(_ text: PhotoText) -> [NSAttributedString.Key: Any] {
-        [.font: text.font, .foregroundColor: PhotoImageIO.nsColor(text.color)]
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: text.font,
+            .foregroundColor: PhotoImageIO.nsColor(text.color)
+        ]
+        if text.underline { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        if text.strikethrough { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        return attrs
     }
 
     private static func withLayout<T>(_ text: PhotoText, _ body: (NSLayoutManager, NSTextContainer) -> T) -> T {
@@ -498,7 +545,7 @@ final class PhotoTextEditor: NSView, NSTextViewDelegate {
         super.init(frame: .zero)
 
         textView.editor = self
-        textView.isRichText = false
+        textView.isRichText = true
         textView.importsGraphics = false
         textView.allowsUndo = true
         textView.isEditable = true
@@ -509,7 +556,7 @@ final class PhotoTextEditor: NSView, NSTextViewDelegate {
         textView.autoresizingMask = []
         textView.textContainerInset = PhotoTextLayout.inset
         textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.string = draft.text.string
+        textView.textStorage?.setAttributedString(NSAttributedString(string: draft.text.string, attributes: PhotoTextLayout.attributes(draft.text)))
         textView.delegate = self
 
         holder.clipsToBounds = true
@@ -560,13 +607,18 @@ final class PhotoTextEditor: NSView, NSTextViewDelegate {
         if holder.bounds.size != pixels { holder.setBoundsSize(pixels) }
         textView.frame = NSRect(origin: .zero, size: pixels)
 
-        if style?.fontName != text.fontName || style?.fontSize != text.fontSize || style?.color != text.color {
+        if style?.fontName != text.fontName || style?.fontSize != text.fontSize || style?.color != text.color
+            || style?.bold != text.bold || style?.italic != text.italic
+            || style?.underline != text.underline || style?.strikethrough != text.strikethrough {
             let attributes = PhotoTextLayout.attributes(text)
             textView.font = text.font
             let color = PhotoImageIO.nsColor(text.color)
             textView.textColor = color
             textView.insertionPointColor = color
             textView.typingAttributes = attributes
+            let selected = textView.selectedRange()
+            textView.textStorage?.setAttributedString(NSAttributedString(string: textView.string, attributes: attributes))
+            textView.setSelectedRange(selected)
             placeholder.textColor = color.withAlphaComponent(0.45)
         }
         style = text
