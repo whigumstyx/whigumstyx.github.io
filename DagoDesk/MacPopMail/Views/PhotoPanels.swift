@@ -177,7 +177,35 @@ struct PhotoFontOptions: View {
                 ForEach(Self.fonts, id: \.self) { Text($0).tag($0) }
             }
             PhotoSlider(title: "Size", value: $session.options.fontSize, range: min(6, session.options.fontSize)...max(400, session.options.fontSize), suffix: " px")
+            PhotoTextStyleButtons()
         }
+    }
+}
+
+struct PhotoTextStyleButtons: View {
+    @ObservedObject private var session = PhotoSession.shared
+
+    var body: some View {
+        HStack(spacing: 4) {
+            style("B", "Bold", session.options.bold) { session.options.bold.toggle() }
+            style("I", "Italic", session.options.italic) { session.options.italic.toggle() }
+            style("U", "Underline", session.options.underline) { session.options.underline.toggle() }
+            style("S", "Strikethrough", session.options.strikethrough) { session.options.strikethrough.toggle() }
+        }
+    }
+
+    private func style(_ title: String, _ help: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: title == "B" ? .bold : .regular))
+                .italic(title == "I")
+                .underline(title == "U")
+                .strikethrough(title == "S")
+                .frame(width: 26, height: 22)
+                .background(on ? PhotoTheme.accent.opacity(0.7) : PhotoTheme.well, in: RoundedRectangle(cornerRadius: 4))
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 
@@ -292,9 +320,11 @@ struct PhotoDocks: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                PhotoDockTabs(titles: ["Brushes", "Colors"], selection: $upper)
+                PhotoDockTabs(titles: ["Brushes", "Colors", "Character"], selection: $upper)
                 Group {
-                    if upper == 1 { PhotoColorsPanel() } else { PhotoBrushesPanel() }
+                    if upper == 2 { PhotoCharacterPanel() }
+                    else if upper == 1 { PhotoColorsPanel() }
+                    else { PhotoBrushesPanel() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(PhotoTheme.panel)
@@ -388,6 +418,7 @@ private struct PhotoColorsPanel: View {
                 channel("Green", \.g)
                 channel("Blue", \.b)
                 hexRow
+                Text("Swatches").foregroundStyle(PhotoTheme.dim)
                 swatches
             }
             .padding(8)
@@ -420,7 +451,7 @@ private struct PhotoColorsPanel: View {
     private var swatches: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 20, maximum: 24), spacing: 3)], spacing: 3) {
             ForEach(Self.swatches, id: \.self) { color in
-                Button { target.wrappedValue = color } label: {
+                Button { session.foreground = color } label: {
                     Rectangle().fill(PhotoImageIO.swiftUI(color)).frame(height: 20)
                         .overlay(Rectangle().strokeBorder(Color.black.opacity(0.4)))
                 }
@@ -430,34 +461,90 @@ private struct PhotoColorsPanel: View {
     }
 }
 
+private struct PhotoCharacterPanel: View {
+    @ObservedObject private var session = PhotoSession.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                PhotoFontOptions()
+                HStack {
+                    Text("Color")
+                    ColorPicker("", selection: photoColorBinding($session.foreground), supportsOpacity: false)
+                        .labelsHidden()
+                    Spacer()
+                }
+            }
+            .padding(8)
+        }
+    }
+}
+
 private struct PhotoLayersPanel: View {
     @ObservedObject var document: PhotoDocument
     @ObservedObject private var session = PhotoSession.shared
     @EnvironmentObject private var appearance: AppearanceSettings
+    @AppStorage("dagodesk.photo.layerAdjustOpen") private var adjustOpen = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            properties.padding(8)
-            ScrollView {
-                LazyVStack(spacing: 1) {
-                    ForEach(Array(document.state.layers.reversed())) { layer in
-                        PhotoLayerRow(document: document, layer: layer, active: layer.id == document.state.activeID)
+        GeometryReader { geo in
+            let buttonsHeight: CGFloat = 26
+            let divider: CGFloat = 1
+            let collapsedHeight: CGFloat = 164
+            let listFloor: CGFloat = 100
+            let listReserve = max(listFloor, (geo.size.height * 0.45).rounded(.down))
+            let roomForUpper = max(96, geo.size.height - buttonsHeight - divider - listFloor)
+            let expandedHeight = min(max(collapsedHeight, geo.size.height - listReserve - buttonsHeight - divider), roomForUpper)
+            let upperHeight = adjustOpen ? expandedHeight : min(collapsedHeight, roomForUpper)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        properties
+                            .padding(6)
+                        PhotoTheme.line.frame(height: 1)
+                        adjustHeader
+                        if adjustOpen {
+                            VStack(alignment: .leading, spacing: 8) {
+                                transform
+                                PhotoTheme.line.frame(height: 1)
+                                quickActions
+                                PhotoTheme.line.frame(height: 1)
+                                effects
+                            }
+                            .padding(8)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(height: upperHeight)
+                .clipped()
+                .background(PhotoTheme.panel)
+                PhotoTheme.line.frame(height: 1)
+                ScrollView {
+                    LazyVStack(spacing: 1) {
+                        ForEach(Array(document.state.layers.reversed())) { layer in
+                            PhotoLayerRow(document: document, layer: layer, active: layer.id == document.state.activeID)
+                            if layer.effect.enabled {
+                                effectRow(layer)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .top)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .layoutPriority(1)
+                .background(PhotoTheme.well)
+                .overlay {
+                    if session.layersDropTargeted {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                            .background(appearance.mailboxIconColor.opacity(0.12))
+                            .padding(4)
+                            .allowsHitTesting(false)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .top)
+                buttons
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(PhotoTheme.well)
-            .overlay {
-                if session.layersDropTargeted {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(appearance.mailboxIconColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                        .background(appearance.mailboxIconColor.opacity(0.12))
-                        .padding(4)
-                        .allowsHitTesting(false)
-                }
-            }
-            buttons
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
@@ -468,15 +555,147 @@ private struct PhotoLayersPanel: View {
         }
     }
 
+    private var adjustHeader: some View {
+        Button { adjustOpen.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: adjustOpen ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .frame(width: 10)
+                Text("Transform")
+                    .font(.system(size: 11, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(PhotoTheme.chrome)
+        .help(adjustOpen ? "Hide transform, quick actions, and layer effect" : "Show transform, quick actions, and layer effect")
+    }
+
     private var properties: some View {
         let layer = document.activeLayer
-        return VStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Properties").font(.system(size: 11, weight: .semibold))
+                Spacer()
+                PhotoIconButton(symbol: layer.locked ? "lock.fill" : "lock.open",
+                                help: layer.locked ? "Unlock layer" : "Lock layer") {
+                    document.toggleLock()
+                }
+            }
             Picker("Mode", selection: Binding(get: { layer.blend }, set: { document.setBlend($0) })) {
                 ForEach(PhotoBlendMode.allCases) { Text($0.rawValue).tag($0) }
             }
             PhotoSlider(title: "Opacity", value: Binding(get: { document.activeLayer.opacity }, set: { document.setOpacity($0) }),
                         range: 0...1, scale: 100, suffix: "%", onEnd: { document.endOpacity() })
+            PhotoSlider(title: "Fill", value: Binding(get: { document.activeLayer.fill }, set: { document.setFill($0) }),
+                        range: 0...1, scale: 100, suffix: "%", onEnd: { document.endFill() })
         }
+    }
+
+    private var transform: some View {
+        let layer = document.activeLayer
+        let box = layer.box
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Transform").font(.system(size: 11, weight: .semibold))
+            HStack(spacing: 6) {
+                PhotoIntField(title: "W", value: Int(box.width.rounded()), enabled: !layer.locked) {
+                    document.setActiveTransform(width: $0, keepAspect: session.options.keepAspect)
+                }
+                PhotoIntField(title: "H", value: Int(box.height.rounded()), enabled: !layer.locked) {
+                    document.setActiveTransform(height: $0, keepAspect: session.options.keepAspect)
+                }
+            }
+            HStack(spacing: 6) {
+                PhotoIntField(title: "X", value: layer.x, enabled: !layer.locked) {
+                    document.setActiveTransform(x: $0, keepAspect: session.options.keepAspect)
+                }
+                PhotoIntField(title: "Y", value: layer.y, enabled: !layer.locked) {
+                    document.setActiveTransform(y: $0, keepAspect: session.options.keepAspect)
+                }
+            }
+            PhotoIntField(title: "Rotate", value: Int(box.rotation.rounded()), enabled: !layer.locked, suffix: "°") {
+                document.setActiveTransform(rotation: Double($0), keepAspect: session.options.keepAspect)
+            }
+            Toggle("Keep proportions", isOn: $session.options.keepAspect)
+            HStack(spacing: 4) {
+                Button("Flip H") { document.flipLayer(horizontal: true) }
+                    .disabled(layer.locked)
+                Button("Flip V") { document.flipLayer(horizontal: false) }
+                    .disabled(layer.locked)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+
+    private var quickActions: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Quick Actions").font(.system(size: 11, weight: .semibold))
+            HStack(spacing: 4) {
+                Button("Remove Background") { document.removeBackground() }
+                    .disabled(document.activeLayer.locked)
+                Button("Select Subject") { document.selectSubject() }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+
+    private var effects: some View {
+        let effect = document.activeLayer.effect
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Layer Effect").font(.system(size: 11, weight: .semibold))
+                Spacer()
+                Toggle("On", isOn: Binding(
+                    get: { document.activeLayer.effect.enabled },
+                    set: { value in document.setEffect({ $0.enabled = value }, commitNow: true) }
+                ))
+                .toggleStyle(.checkbox)
+            }
+            Picker("Effect", selection: Binding(
+                get: { document.activeLayer.effect.kind },
+                set: { kind in document.setEffect({ $0.kind = kind }, commitNow: true) }
+            )) {
+                ForEach(PhotoLayerEffectKind.allCases) { Text($0.rawValue).tag($0) }
+            }
+            PhotoSlider(title: "Effect Opacity", value: Binding(
+                get: { document.activeLayer.effect.opacity },
+                set: { value in document.setEffect { $0.opacity = value } }
+            ), range: 0...1, scale: 100, suffix: "%", onEnd: { document.endEffect() })
+            PhotoSlider(title: "Radius", value: Binding(
+                get: { document.activeLayer.effect.radius },
+                set: { value in document.setEffect { $0.radius = value } }
+            ), range: 0...40, suffix: " px", onEnd: { document.endEffect() })
+            if effect.kind == .dropShadow {
+                PhotoSlider(title: "Offset X", value: Binding(
+                    get: { document.activeLayer.effect.offsetX },
+                    set: { value in document.setEffect { $0.offsetX = value } }
+                ), range: -40...40, suffix: " px", onEnd: { document.endEffect() })
+                PhotoSlider(title: "Offset Y", value: Binding(
+                    get: { document.activeLayer.effect.offsetY },
+                    set: { value in document.setEffect { $0.offsetY = value } }
+                ), range: -40...40, suffix: " px", onEnd: { document.endEffect() })
+            }
+        }
+    }
+
+    private func effectRow(_ layer: PhotoLayer) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "circle.lefthalf.filled")
+                .frame(width: 24)
+            Text(layer.effect.kind.rawValue)
+                .font(.system(size: 11))
+                .foregroundStyle(PhotoTheme.dim)
+            Spacer()
+        }
+        .padding(.leading, 28)
+        .frame(height: 20)
+        .background(PhotoTheme.panel)
+        .onTapGesture { document.chooseLayer(layer.id) }
     }
 
     private var buttons: some View {
@@ -503,10 +722,14 @@ private struct PhotoLayerRow: View {
     let active: Bool
     @State private var renaming = false
     @State private var draft = ""
+    @State private var dropTargeted = false
 
     var body: some View {
         HStack(spacing: 6) {
             PhotoIconButton(symbol: layer.visible ? "eye" : "eye.slash", help: "Show or hide layer") { document.toggleVisibility(layer.id) }
+            PhotoIconButton(symbol: layer.locked ? "lock.fill" : "lock.open", help: layer.locked ? "Unlock layer" : "Lock layer") {
+                document.toggleLock(layer.id)
+            }
             thumbnail
             name
             Spacer(minLength: 0)
@@ -520,9 +743,24 @@ private struct PhotoLayerRow: View {
         .contextMenu { menu }
         .draggable(layer.id.uuidString)
         .dropDestination(for: String.self) { items, _ in
-            guard let raw = items.first, let id = UUID(uuidString: raw) else { return false }
-            document.moveLayer(id, to: layer.id)
-            return true
+            if let raw = items.first, let id = UUID(uuidString: raw) {
+                document.moveLayer(id, to: layer.id)
+                return true
+            }
+            // A file drop can land on the row because reorder made the row a drop target.
+            return insertDroppedImages()
+        } isTargeted: { targeted in
+            dropTargeted = targeted
+        }
+        .onDrop(of: [.fileURL, .png, .tiff, .jpeg], isTargeted: $dropTargeted) { _ in
+            insertDroppedImages()
+        }
+        .overlay {
+            if dropTargeted {
+                Rectangle()
+                    .strokeBorder(PhotoTheme.accent, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -563,12 +801,61 @@ private struct PhotoLayerRow: View {
         Button("Duplicate") { document.selectLayer(layer.id); document.duplicateLayer() }
         Button("Merge Down") { document.selectLayer(layer.id); document.mergeDown() }
         Button("Alpha to Selection") { document.selectLayer(layer.id); document.selectAlpha() }
+        Button(layer.locked ? "Unlock" : "Lock") { document.toggleLock(layer.id) }
         Button("Delete") { document.selectLayer(layer.id); document.deleteLayer() }
     }
 
     private func startRename() {
         draft = layer.name
         renaming = true
+    }
+
+    /// Reads the drag pasteboard so a picture dropped on the row becomes a layer.
+    private func insertDroppedImages() -> Bool {
+        let board = NSPasteboard(name: .drag)
+        let files = PhotoPasteboard.files(in: board)
+        if !files.isEmpty {
+            PhotoSession.shared.openMany(files, asLayer: true)
+            return true
+        }
+        let images = PhotoPasteboard.images(in: board)
+        guard !images.isEmpty else { return false }
+        for image in images {
+            PhotoSession.shared.open(data: image.data, name: image.name, asLayer: true)
+        }
+        return true
+    }
+}
+
+private struct PhotoIntField: View {
+    let title: String
+    let value: Int
+    var enabled = true
+    var suffix = ""
+    let commit: (Int) -> Void
+    @State private var draft = ""
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title).foregroundStyle(PhotoTheme.dim)
+            TextField(title, text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11, design: .monospaced))
+                .disabled(!enabled)
+                .onSubmit { apply() }
+            if !suffix.isEmpty { Text(suffix).foregroundStyle(PhotoTheme.dim) }
+        }
+        .onAppear { draft = String(value) }
+        .onChange(of: value) { _, next in draft = String(next) }
+    }
+
+    private func apply() {
+        guard let parsed = Int(draft.trimmingCharacters(in: .whitespaces)) else {
+            draft = String(value)
+            return
+        }
+        if parsed != value { commit(parsed) }
+        else { draft = String(value) }
     }
 }
 

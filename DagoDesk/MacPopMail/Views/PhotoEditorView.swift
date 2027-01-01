@@ -92,7 +92,14 @@ final class PhotoSession: ObservableObject {
         didSet {
             let name = options.fontName != oldValue.fontName ? options.fontName : nil
             let size = options.fontSize != oldValue.fontSize ? options.fontSize : nil
-            if name != nil || size != nil { current?.restyleText(fontName: name, fontSize: size) }
+            let bold = options.bold != oldValue.bold ? options.bold : nil
+            let italic = options.italic != oldValue.italic ? options.italic : nil
+            let underline = options.underline != oldValue.underline ? options.underline : nil
+            let strike = options.strikethrough != oldValue.strikethrough ? options.strikethrough : nil
+            if name != nil || size != nil || bold != nil || italic != nil || underline != nil || strike != nil {
+                current?.restyleText(fontName: name, fontSize: size, bold: bold, italic: italic,
+                                     underline: underline, strikethrough: strike)
+            }
         }
     }
     @Published var foreground = PhotoColor.black {
@@ -607,6 +614,7 @@ private struct PhotoDocumentArea: View {
     private var canvas: some View {
         PhotoCanvas(document: document, visible: visible, tool: session.tool, revision: canvasRevision)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(red: 40.0 / 255.0, green: 40.0 / 255.0, blue: 40.0 / 255.0))
             .overlay(alignment: .topTrailing) { dialog }
             .overlay(alignment: .bottom) { transientBar }
     }

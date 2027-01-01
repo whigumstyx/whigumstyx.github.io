@@ -1,7 +1,9 @@
 import AppKit
+import CoreVideo
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
+import Vision
 
 // MARK: - Tools
 
@@ -139,6 +141,10 @@ struct PhotoToolOptions: Equatable {
     var movePickedLayer = false
     var fontName = "Helvetica"
     var fontSize = 48.0
+    var bold = false
+    var italic = false
+    var underline = false
+    var strikethrough = false
 }
 
 struct PhotoModifiers {
@@ -196,18 +202,53 @@ enum PhotoImageIO {
         }
     }
 
+    static func shows(_ layer: PhotoLayer) -> Bool {
+        layer.visible && layer.opacity > 0 && (layer.fill > 0 || layer.effect.enabled)
+    }
+
+    /// Drop shadow or outer glow, padded around the layer. Nil when the effect is off.
+    static func effectRaster(for layer: PhotoLayer) -> (raster: PhotoRaster, x: Int, y: Int)? {
+        guard layer.effect.enabled, let image = cgImage(layer.raster) else { return nil }
+        let effect = layer.effect
+        let radius = max(0.5, effect.radius)
+        let ox = effect.kind == .dropShadow ? effect.offsetX : 0
+        let oy = effect.kind == .dropShadow ? effect.offsetY : 0
+        let pad = Int(ceil(radius * 2.5 + max(abs(ox), abs(oy)))) + 2
+        let w = layer.raster.width + pad * 2
+        let h = layer.raster.height + pad * 2
+        guard PhotoRaster.isValidSize(w, h) else { return nil }
+        var out = PhotoRaster(width: w, height: h)
+        let color = nsColor(effect.color).withAlphaComponent(CGFloat(PhotoMath.clamp(effect.opacity, 0, 1))).cgColor
+        draw(into: &out) { context in
+            let rect = CGRect(x: pad, y: pad, width: layer.raster.width, height: layer.raster.height)
+            context.setShadow(offset: CGSize(width: ox, height: -oy), blur: CGFloat(radius), color: color)
+            context.draw(image, in: rect)
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+            context.setBlendMode(.destinationOut)
+            context.draw(image, in: rect)
+        }
+        return (out, layer.x - pad, layer.y - pad)
+    }
+
     /// Combines layers with the same blending the canvas shows.
     static func composite(_ layers: [PhotoLayer], width: Int, height: Int) -> PhotoRaster {
-        let visible = layers.filter { $0.visible && $0.opacity > 0 }
+        let visible = layers.filter(shows)
         if visible.count == 1, let only = visible.first, only.x == 0, only.y == 0,
-           only.raster.width == width, only.raster.height == height, only.opacity >= 1 {
+           only.raster.width == width, only.raster.height == height, only.opacity >= 1,
+           only.fill >= 1, !only.effect.enabled {
             return only.raster
         }
         var out = PhotoRaster(width: width, height: height)
         draw(into: &out) { context in
             for layer in visible {
-                guard let image = cgImage(layer.raster) else { continue }
-                context.setAlpha(CGFloat(layer.opacity))
+                if let effect = effectRaster(for: layer), let image = cgImage(effect.raster) {
+                    context.setAlpha(CGFloat(layer.opacity))
+                    context.setBlendMode(.normal)
+                    let y = height - effect.y - effect.raster.height
+                    context.draw(image, in: CGRect(x: effect.x, y: y, width: effect.raster.width, height: effect.raster.height))
+                }
+                guard layer.fill > 0, let image = cgImage(layer.raster) else { continue }
+                context.setAlpha(CGFloat(layer.opacity * layer.fill))
                 context.setBlendMode(blendMode(layer.blend))
                 let y = height - layer.y - layer.raster.height
                 context.draw(image, in: CGRect(x: layer.x, y: y, width: layer.raster.width, height: layer.raster.height))
@@ -266,6 +307,22 @@ enum PhotoImageIO {
 
 // MARK: - Layers and history
 
+enum PhotoLayerEffectKind: String, Codable, CaseIterable, Identifiable {
+    case dropShadow = "Drop Shadow"
+    case outerGlow = "Outer Glow"
+    var id: String { rawValue }
+}
+
+struct PhotoLayerEffect: Equatable, Codable {
+    var enabled = false
+    var kind = PhotoLayerEffectKind.dropShadow
+    var color = PhotoColor.black
+    var opacity = 0.75
+    var radius = 8.0
+    var offsetX = 6.0
+    var offsetY = 6.0
+}
+
 struct PhotoLayer: Identifiable {
     var id = UUID()
     var name: String
@@ -274,7 +331,10 @@ struct PhotoLayer: Identifiable {
     var y = 0
     var visible = true
     var opacity = 1.0
+    var fill = 1.0
+    var locked = false
     var blend = PhotoBlendMode.normal
+    var effect = PhotoLayerEffect()
     var shape: PhotoLayerShape?
 
     var frame: PhotoRect { PhotoRect(x: x, y: y, width: raster.width, height: raster.height) }
@@ -342,6 +402,9 @@ private struct PhotoProject: Codable {
         var png: Data
         var text: PhotoText?
         var rotation: Double?
+        var fill: Double?
+        var locked: Bool?
+        var effect: PhotoLayerEffect?
     }
     var version = 1
     var width: Int
@@ -419,10 +482,14 @@ final class PhotoDocument: ObservableObject, Identifiable {
     private var lastPaintPoint: PhotoPoint?
     private var cloneOffset: (Int, Int)?
     private var opacityBase: PhotoState?
+    private var fillBase: PhotoState?
+    private var effectBase: PhotoState?
     private var previewBase: PhotoState?
     private var previewGeneration = 0
     private var layerImages: [UUID: (raster: PhotoRaster, image: CGImage)] = [:]
     private var thumbnails: [UUID: (raster: PhotoRaster, image: NSImage)] = [:]
+    private var effectImages: [UUID: (source: PhotoRaster, effect: PhotoLayerEffect, image: CGImage, x: Int, y: Int, width: Int, height: Int)] = [:]
+    private var removingBackground = false
 
     private struct Gesture {
         var tool: PhotoTool
@@ -545,6 +612,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
         let live = Set(state.layers.map(\.id))
         layerImages = layerImages.filter { live.contains($0.key) }
         thumbnails = thumbnails.filter { live.contains($0.key) }
+        effectImages = effectImages.filter { live.contains($0.key) }
         revision += 1
         redraw?()
     }
@@ -556,6 +624,19 @@ final class PhotoDocument: ObservableObject, Identifiable {
         guard let image = PhotoImageIO.cgImage(layer.raster) else { return nil }
         layerImages[layer.id] = (layer.raster, image)
         return image
+    }
+
+    func effectImage(for layer: PhotoLayer) -> (image: CGImage, x: Int, y: Int, width: Int, height: Int)? {
+        guard layer.effect.enabled else { return nil }
+        if let cached = effectImages[layer.id], cached.effect == layer.effect,
+           cached.source.sharesStorage(with: layer.raster),
+           cached.x == layer.x - (cached.width - layer.raster.width) / 2,
+           cached.y == layer.y - (cached.height - layer.raster.height) / 2 {
+            return (cached.image, cached.x, cached.y, cached.width, cached.height)
+        }
+        guard let made = PhotoImageIO.effectRaster(for: layer), let image = PhotoImageIO.cgImage(made.raster) else { return nil }
+        effectImages[layer.id] = (layer.raster, layer.effect, image, made.x, made.y, made.raster.width, made.raster.height)
+        return (image, made.x, made.y, made.raster.width, made.raster.height)
     }
 
     func thumbnail(for layer: PhotoLayer) -> NSImage? {
@@ -626,7 +707,14 @@ final class PhotoDocument: ObservableObject, Identifiable {
         }
     }
 
+    func refuseIfLocked() -> Bool {
+        guard state.active.locked else { return false }
+        PhotoSession.shared.status = "The active layer is locked."
+        return true
+    }
+
     func deleteLayer() {
+        if refuseIfLocked() { return }
         guard state.layers.count > 1 else {
             PhotoSession.shared.status = "An image needs at least one layer."
             return
@@ -694,9 +782,57 @@ final class PhotoDocument: ObservableObject, Identifiable {
         }
     }
 
+    func setFill(_ value: Double) {
+        if fillBase == nil {
+            finishTransient()
+            fillBase = state
+        }
+        state.layers[state.activeIndex].fill = PhotoMath.clamp(value, 0, 1)
+        revision += 1
+        redraw?()
+    }
+
+    func endFill() {
+        guard let base = fillBase else { return }
+        fillBase = nil
+        if base.layers[min(base.activeIndex, base.layers.count - 1)].fill != state.active.fill {
+            commit("Layer Fill")
+        }
+    }
+
+    func toggleLock(_ id: UUID? = nil) {
+        let target = id ?? state.activeID
+        guard let index = state.layers.firstIndex(where: { $0.id == target }) else { return }
+        edit(state.layers[index].locked ? "Unlock Layer" : "Lock Layer") { $0.layers[index].locked.toggle() }
+    }
+
+    func setEffect(_ change: (inout PhotoLayerEffect) -> Void, commitNow: Bool = false) {
+        if effectBase == nil {
+            finishTransient()
+            effectBase = state
+        }
+        change(&state.layers[state.activeIndex].effect)
+        revision += 1
+        redraw?()
+        if commitNow { endEffect() }
+    }
+
+    func endEffect() {
+        guard let base = effectBase else { return }
+        effectBase = nil
+        if base.layers[min(base.activeIndex, base.layers.count - 1)].effect != state.active.effect {
+            commit("Layer Effect")
+        }
+    }
+
     func mergeDown() {
+        if refuseIfLocked() { return }
         let index = state.activeIndex
         guard index > 0 else { return }
+        if state.layers[index - 1].locked {
+            PhotoSession.shared.status = "The layer below is locked."
+            return
+        }
         edit("Merge Down") { state in
             var lower = state.layers[index - 1]
             let upper = state.layers[index]
@@ -710,6 +846,8 @@ final class PhotoDocument: ObservableObject, Identifiable {
             lower.x = frame.x
             lower.y = frame.y
             lower.opacity = 1
+            lower.fill = 1
+            lower.effect = PhotoLayerEffect()
             lower.blend = .normal
             state.layers[index - 1] = lower
             state.layers.remove(at: index)
@@ -730,6 +868,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func layerToImageSize() {
+        if refuseIfLocked() { return }
         edit("Layer to Image Size") { state in
             let index = state.activeIndex
             let layer = state.layers[index]
@@ -740,6 +879,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func trimLayer() {
+        if refuseIfLocked() { return }
         let box = state.active.raster.opaqueBounds()
         guard !box.isEmpty else { return }
         edit("Crop Layer to Content") { state in
@@ -816,6 +956,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     // MARK: Pixels
 
     func fill(_ color: PhotoColor) {
+        if refuseIfLocked() { return }
         edit("Fill") { state in
             state.coverCanvasWithActiveLayer()
             let index = state.activeIndex
@@ -825,6 +966,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func clearSelection() {
+        if refuseIfLocked() { return }
         edit("Clear") { state in
             let index = state.activeIndex
             let mask = state.layerMask(state.layers[index])
@@ -958,6 +1100,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func flipLayer(horizontal: Bool) {
+        if refuseIfLocked() { return }
         edit(horizontal ? "Flip Layer Horizontally" : "Flip Layer Vertically") { state in
             let index = state.activeIndex
             state.layers[index].raster = state.layers[index].raster.flipped(horizontal: horizontal)
@@ -965,6 +1108,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func turnLayer(_ quarters: Int) {
+        if refuseIfLocked() { return }
         edit("Rotate Layer") { state in
             let index = state.activeIndex
             let next = state.layers[index].raster.turned(quarters)
@@ -973,6 +1117,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func rotateLayer(_ degrees: Double) {
+        if refuseIfLocked() { return }
         guard abs(degrees.truncatingRemainder(dividingBy: 360)) > 0.01 else { return }
         let layer = state.active
         let r = degrees * .pi / 180
@@ -986,6 +1131,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func scaleLayer(width: Int, height: Int) {
+        if refuseIfLocked() { return }
         guard PhotoRaster.isValidSize(width, height) else { PhotoSession.shared.status = "That size is too large."; return }
         edit("Scale Layer") { state in
             let index = state.activeIndex
@@ -994,11 +1140,53 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     func nudge(_ dx: Int, _ dy: Int) {
+        if refuseIfLocked() { return }
         edit("Move Layer") { state in
             let index = state.activeIndex
             state.layers[index].x += dx
             state.layers[index].y += dy
         }
+    }
+
+    /// Sets the active layer’s box from the Transform panel. Width and height keep the center.
+    func setActiveTransform(width: Int? = nil, height: Int? = nil, x: Int? = nil, y: Int? = nil,
+                            rotation: Double? = nil, keepAspect: Bool) {
+        if refuseIfLocked() { return }
+        var layer = state.active
+        var box = layer.box
+        let oldW = max(1, box.width), oldH = max(1, box.height)
+        var geometry = false
+        if let width {
+            box.width = Double(max(1, width))
+            if keepAspect { box.height = max(1, (oldH * box.width / oldW).rounded()) }
+            geometry = true
+        }
+        if let height, width == nil {
+            box.height = Double(max(1, height))
+            if keepAspect { box.width = max(1, (oldW * box.height / oldH).rounded()) }
+            geometry = true
+        } else if let height {
+            box.height = Double(max(1, height))
+            geometry = true
+        }
+        if let rotation {
+            box.rotation = PhotoBox.normalized(rotation)
+            geometry = true
+        }
+        if geometry {
+            guard layer.reshape(to: box) else {
+                PhotoSession.shared.status = "That size is too large."
+                return
+            }
+        }
+        if let x { layer.x = x }
+        if let y { layer.y = y }
+        let next = layer
+        let title: String
+        if rotation != nil { title = "Rotate Layer" }
+        else if width != nil || height != nil { title = "Scale Layer" }
+        else { title = "Move Layer" }
+        edit(title) { $0.layers[$0.activeIndex] = next }
     }
 
     /// The topmost editable text layer under `point`.
@@ -1012,17 +1200,27 @@ final class PhotoDocument: ObservableObject, Identifiable {
         finishTransient()
         let session = PhotoSession.shared
         if let layer = existing ?? textLayer(at: point), let text = layer.text {
+            if layer.locked {
+                session.status = "The active layer is locked."
+                return
+            }
             selectLayer(layer.id)
             let box = layer.box
             let origin = PhotoPoint(box.center.x - box.width / 2, box.center.y - box.height / 2)
             session.options.fontName = text.fontName
             session.options.fontSize = text.fontSize
+            session.options.bold = text.bold
+            session.options.italic = text.italic
+            session.options.underline = text.underline
+            session.options.strikethrough = text.strikethrough
             session.foreground = text.color
             textDraft = PhotoTextDraft(layerID: layer.id, text: text, x: origin.x, y: origin.y, rotation: box.rotation,
                                        chosenHeight: text.height, original: text, originalOrigin: origin)
         } else {
             var text = PhotoText(string: "", fontName: session.options.fontName, fontSize: session.options.fontSize,
-                                 color: session.foreground, width: 1, height: 1)
+                                 color: session.foreground, width: 1, height: 1,
+                                 bold: session.options.bold, italic: session.options.italic,
+                                 underline: session.options.underline, strikethrough: session.options.strikethrough)
             let left = min(max(0, point.pixelX), max(0, state.width - PhotoTextLayout.minimumWidth(text)))
             let wanted = Int(text.fontSize * 10)
             text.width = max(PhotoTextLayout.minimumWidth(text), min(wanted, state.width - left, PhotoRaster.maxSide))
@@ -1043,12 +1241,17 @@ final class PhotoDocument: ObservableObject, Identifiable {
         syncTextEditor?()
     }
 
-    func restyleText(fontName: String? = nil, fontSize: Double? = nil, color: PhotoColor? = nil) {
+    func restyleText(fontName: String? = nil, fontSize: Double? = nil, color: PhotoColor? = nil,
+                     bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, strikethrough: Bool? = nil) {
         guard textDraft != nil else { return }
         updateText { draft in
             if let fontName { draft.text.fontName = fontName }
             if let fontSize { draft.text.fontSize = fontSize }
             if let color { draft.text.color = color }
+            if let bold { draft.text.bold = bold }
+            if let italic { draft.text.italic = italic }
+            if let underline { draft.text.underline = underline }
+            if let strikethrough { draft.text.strikethrough = strikethrough }
             draft.text.width = max(draft.text.width, PhotoTextLayout.minimumWidth(draft.text))
         }
     }
@@ -1094,6 +1297,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
 
     /// Resizes or turns the active layer from its corner handles.
     func reshapeActiveLayer(to box: PhotoBox, title: String) {
+        if refuseIfLocked() { return }
         var layer = state.active
         guard layer.reshape(to: box) else {
             PhotoSession.shared.status = "That size is too large."
@@ -1106,6 +1310,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     // MARK: Color and filters
 
     func apply(_ kind: PhotoAdjustment, _ values: [Double]) {
+        if refuseIfLocked() { return }
         cancelPreview()
         edit(kind.rawValue) { state in
             let index = state.activeIndex
@@ -1209,6 +1414,8 @@ final class PhotoDocument: ObservableObject, Identifiable {
     func finishTransient() {
         finishText()
         endOpacity()
+        endFill()
+        endEffect()
         if pending != nil { applyTransient() }
         if cropRect != nil { cropRect = nil }
     }
@@ -1220,6 +1427,8 @@ final class PhotoDocument: ObservableObject, Identifiable {
     func pointerDown(_ point: PhotoPoint, _ modifiers: PhotoModifiers, clickCount: Int) {
         if dialog != nil { return }
         endOpacity()
+        endFill()
+        endEffect()
         let tool = session.tool
         let options = session.options
         session.status = ""
@@ -1267,8 +1476,13 @@ final class PhotoDocument: ObservableObject, Identifiable {
             session.status = "Command-click to set the clone source first."
             return
         }
-        if (tool.isPaint || tool == .gradient || tool == .move) && !state.active.visible {
+        if (tool.isPaint || tool == .gradient || tool == .move || tool == .bucket) && !state.active.visible {
             session.status = "The active layer is hidden."
+            return
+        }
+        if (tool.isPaint || tool == .gradient || tool == .move || tool == .rotate || tool == .scale || tool == .flip || tool == .bucket)
+            && state.active.locked {
+            session.status = "The active layer is locked."
             return
         }
 
@@ -1507,6 +1721,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
     }
 
     private func bucketFill(_ point: PhotoPoint) {
+        if refuseIfLocked() { return }
         guard state.active.visible else { session.status = "The active layer is hidden."; return }
         guard state.bounds.contains(point.pixelX, point.pixelY) else { return }
         let options = session.options
@@ -1560,12 +1775,81 @@ final class PhotoDocument: ObservableObject, Identifiable {
         if background { session.background = color } else { session.foreground = color }
     }
 
+    // MARK: Subject
+
+    func removeBackground() {
+        if refuseIfLocked() { return }
+        finishText()
+        finishTransient()
+        guard !removingBackground else { return }
+        removingBackground = true
+        PhotoSession.shared.status = "Removing background…"
+        let source = state.active.raster
+        let layerID = state.active.id
+        Task.detached(priority: .userInitiated) {
+            let mask = PhotoVision.foregroundMask(from: source)
+            await MainActor.run {
+                self.removingBackground = false
+                guard let mask else {
+                    PhotoSession.shared.status = "No subject was found."
+                    return
+                }
+                var cut = source
+                cut.applyCoverage(mask)
+                guard self.state.layers.contains(where: { $0.id == layerID }) else { return }
+                self.edit("Remove Background") { state in
+                    guard let index = state.layers.firstIndex(where: { $0.id == layerID }) else { return }
+                    state.layers[index].raster = cut
+                    state.layers[index].shape = nil
+                }
+                PhotoSession.shared.status = ""
+            }
+        }
+    }
+
+    func selectSubject() {
+        finishText()
+        finishTransient()
+        PhotoSession.shared.status = "Finding subject…"
+        let layer = state.active
+        let source = layer.raster
+        let frame = layer.frame
+        let canvasW = state.width, canvasH = state.height
+        Task.detached(priority: .userInitiated) {
+            let mask = PhotoVision.foregroundMask(from: source)
+            await MainActor.run {
+                guard let mask else {
+                    PhotoSession.shared.status = "No subject was found."
+                    return
+                }
+                var canvas = PhotoMask(width: canvasW, height: canvasH)
+                let rect = frame.intersection(PhotoRect(x: 0, y: 0, width: canvasW, height: canvasH))
+                if !rect.isEmpty {
+                    for y in rect.y..<rect.maxY {
+                        for x in rect.x..<rect.maxX {
+                            canvas.values[y * canvasW + x] = mask.value(x - frame.x, y - frame.y)
+                        }
+                    }
+                    canvas.updateExtent()
+                }
+                if canvas.isEmpty {
+                    PhotoSession.shared.status = "No subject was found."
+                    return
+                }
+                self.edit("Select Subject") { $0.selection = canvas }
+                PhotoSession.shared.status = ""
+            }
+        }
+    }
+
     // MARK: Files
 
     func flattenedImage() -> PhotoRaster {
         finishText()
         if gesture == nil, pending != nil { applyTransient() }
         endOpacity()
+        endFill()
+        endEffect()
         return (previewBase ?? state).composited
     }
 
@@ -1576,7 +1860,8 @@ final class PhotoDocument: ObservableObject, Identifiable {
             guard let png = PhotoImageIO.encode(layer.raster, type: .png) else { return nil }
             layers.append(.init(name: layer.name, x: layer.x, y: layer.y, visible: layer.visible,
                                 opacity: layer.opacity, blend: layer.blend, png: png,
-                                text: layer.text, rotation: layer.text == nil ? nil : layer.box.rotation))
+                                text: layer.text, rotation: layer.text == nil ? nil : layer.box.rotation,
+                                fill: layer.fill, locked: layer.locked, effect: layer.effect))
         }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -1590,7 +1875,10 @@ final class PhotoDocument: ObservableObject, Identifiable {
         for saved in project.layers {
             guard let raster = PhotoImageIO.decode(saved.png, maxSide: PhotoRaster.maxSide) else { return nil }
             var layer = PhotoLayer(name: saved.name, raster: raster, x: saved.x, y: saved.y, visible: saved.visible,
-                                   opacity: PhotoMath.clamp(saved.opacity, 0, 1), blend: saved.blend)
+                                   opacity: PhotoMath.clamp(saved.opacity, 0, 1),
+                                   fill: PhotoMath.clamp(saved.fill ?? 1, 0, 1),
+                                   locked: saved.locked ?? false, blend: saved.blend,
+                                   effect: saved.effect ?? PhotoLayerEffect())
             if let text = saved.text, text.fontSize.isFinite, text.fontSize > 0, text.fontSize <= 8192,
                let source = PhotoTextLayout.raster(text) {
                 let rotation = saved.rotation.flatMap { $0.isFinite ? PhotoBox.normalized($0) : nil } ?? 0
@@ -1609,5 +1897,59 @@ extension PhotoHistoryEntry {
         id = entry.id
         title = entry.title
         self.state = state
+    }
+}
+
+/// System subject segmentation used by Remove Background and Select Subject.
+enum PhotoVision {
+    static func foregroundMask(from raster: PhotoRaster) -> PhotoMask? {
+        guard let image = PhotoImageIO.cgImage(raster) else { return nil }
+        if let mask = instanceMask(image, width: raster.width, height: raster.height), !mask.isEmpty { return mask }
+        return personMask(image, width: raster.width, height: raster.height)
+    }
+
+    private static func instanceMask(_ image: CGImage, width: Int, height: Int) -> PhotoMask? {
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        do { try handler.perform([request]) } catch { return nil }
+        guard let observation = request.results?.first else { return nil }
+        guard let buffer = try? observation.generateScaledMaskForImage(forInstances: observation.allInstances, from: handler) else { return nil }
+        return mask(from: buffer, width: width, height: height)
+    }
+
+    private static func personMask(_ image: CGImage, width: Int, height: Int) -> PhotoMask? {
+        let request = VNGeneratePersonSegmentationRequest()
+        request.qualityLevel = .accurate
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        do { try handler.perform([request]) } catch { return nil }
+        guard let buffer = request.results?.first?.pixelBuffer else { return nil }
+        return mask(from: buffer, width: width, height: height)
+    }
+
+    private static func mask(from buffer: CVPixelBuffer, width: Int, height: Int) -> PhotoMask? {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let bw = CVPixelBufferGetWidth(buffer), bh = CVPixelBufferGetHeight(buffer)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        let format = CVPixelBufferGetPixelFormatType(buffer)
+        var out = PhotoMask(width: width, height: height)
+        for y in 0..<height {
+            let sy = min(bh - 1, y * bh / max(1, height))
+            for x in 0..<width {
+                let sx = min(bw - 1, x * bw / max(1, width))
+                let value: UInt8
+                if format == kCVPixelFormatType_OneComponent32Float {
+                    let row = base.advanced(by: sy * stride).assumingMemoryBound(to: Float.self)
+                    value = PhotoMath.byte(Double(row[sx]) * 255)
+                } else {
+                    let row = base.advanced(by: sy * stride).assumingMemoryBound(to: UInt8.self)
+                    value = row[sx]
+                }
+                out.values[y * width + x] = value
+            }
+        }
+        out.updateExtent()
+        return out.isEmpty ? nil : out
     }
 }

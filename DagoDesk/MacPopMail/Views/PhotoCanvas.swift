@@ -52,6 +52,9 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
         var layerID: UUID
     }
 
+    /// Surround around the open image. #282828, rgb(40, 40, 40).
+    private static let editorBackground = NSColor(srgbRed: 40.0 / 255.0, green: 40.0 / 255.0, blue: 40.0 / 255.0, alpha: 1)
+
     private static let checker: NSColor = {
         let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
             NSColor(white: 0.78, alpha: 1).setFill()
@@ -226,7 +229,7 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         fitIfNeeded()
-        NSColor(white: 0.33, alpha: 1).setFill()
+        Self.editorBackground.setFill()
         bounds.fill()
 
         context.saveGState()
@@ -256,12 +259,12 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
         if isolate { context.beginTransparencyLayer(in: frame, auxiliaryInfo: nil) }
         let activeID = document.state.activeID
         let editing = document.textDraft?.layerID
-        for layer in document.state.layers where layer.visible && layer.opacity > 0 && layer.id != editing {
+        for layer in document.state.layers where PhotoImageIO.shows(layer) && layer.id != editing {
             if let drag = handleDrag, drag.layerID == layer.id, let image = previewImage(layer) {
                 let box = drag.box
                 let center = viewPoint(box.center)
                 context.saveGState()
-                context.setAlpha(CGFloat(layer.opacity))
+                context.setAlpha(CGFloat(layer.opacity * layer.fill))
                 context.setBlendMode(PhotoImageIO.blendMode(layer.blend))
                 context.translateBy(x: center.x, y: center.y)
                 context.rotate(by: CGFloat(box.radians))
@@ -271,9 +274,19 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
                 context.restoreGState()
                 continue
             }
-            guard let image = document.image(for: layer) else { continue }
+            if handleDrag == nil, document.pending == nil, let effect = document.effectImage(for: layer) {
+                let target = viewRect(PhotoRect(x: effect.x, y: effect.y, width: effect.width, height: effect.height))
+                context.saveGState()
+                context.setAlpha(CGFloat(layer.opacity))
+                context.setBlendMode(.normal)
+                context.translateBy(x: target.minX, y: target.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.draw(effect.image, in: CGRect(origin: .zero, size: target.size))
+                context.restoreGState()
+            }
+            guard layer.fill > 0, let image = document.image(for: layer) else { continue }
             context.saveGState()
-            context.setAlpha(CGFloat(layer.opacity))
+            context.setAlpha(CGFloat(layer.opacity * layer.fill))
             context.setBlendMode(PhotoImageIO.blendMode(layer.blend))
             let target = viewRect(layer.frame)
             if layer.id == activeID, let pending = document.pending {
@@ -566,6 +579,10 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
         let point = imagePoint(view)
         if let handle = handleLayout()?.hit(view) {
             let layer = document.activeLayer
+            if layer.locked {
+                PhotoSession.shared.status = "The active layer is locked."
+                return
+            }
             let box = layer.box
             handleDrag = HandleDrag(handle: handle, start: box, origin: point, box: box, layerID: layer.id)
             needsDisplay = true
@@ -710,7 +727,7 @@ final class PhotoCanvasView: NSView, PhotoTextEditorHost {
         guard tool == .move || document.handlesPinned, document.dialog == nil, document.pending == nil,
               document.cropRect == nil, document.textDraft == nil else { return nil }
         let layer = document.activeLayer
-        guard layer.visible else { return nil }
+        guard layer.visible, !layer.locked else { return nil }
         let box = handleDrag?.box ?? layer.box
         return PhotoHandleLayout(corners: (0..<4).map { viewPoint(box.corner($0)) },
                                  center: viewPoint(box.center), rotation: CGFloat(box.radians))
