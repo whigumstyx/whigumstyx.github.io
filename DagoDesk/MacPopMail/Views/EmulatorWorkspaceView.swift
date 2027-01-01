@@ -1,4 +1,26 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+/// Saved order of the console tabs on the Altirra page.
+private enum EmulatorTabOrder {
+    static let storageKey = "dagomail.emulator.tabOrder"
+    static let dragType = UTType(exportedAs: "com.whigumstyx.dagodesk.emulator-tab")
+
+    static func stored(_ systems: [EmulatorSystem]) -> String {
+        systems.map(\.rawValue).joined(separator: ",")
+    }
+
+    /// The saved order, then any tab that order does not name, in the default order.
+    static func systems(from stored: String) -> [EmulatorSystem] {
+        var systems: [EmulatorSystem] = []
+        for token in stored.split(separator: ",") {
+            if let system = EmulatorSystem(rawValue: String(token)), !systems.contains(system) {
+                systems.append(system)
+            }
+        }
+        return systems + EmulatorSystem.allCases.filter { !systems.contains($0) }
+    }
+}
 
 /// Atari, Nintendo, and the other console emulators on the Altirra page, separated by Browser-style tabs.
 struct EmulatorWorkspaceView: View {
@@ -16,9 +38,18 @@ struct EmulatorWorkspaceView: View {
     @State private var openedSystems: Set<String> = [
         UserDefaults.standard.string(forKey: "dagomail.emulator.selectedSystem") ?? EmulatorSystem.atari.rawValue
     ]
+    /// Empty until the user drags a tab. A missing or partial value falls back to the default order.
+    @AppStorage(EmulatorTabOrder.storageKey) private var tabOrderRaw = ""
+    @State private var draggedSystem: EmulatorSystem?
+    @State private var dropTargetSystem: EmulatorSystem?
+    @State private var hoveredSystem: EmulatorSystem?
 
     private var selected: EmulatorSystem {
         EmulatorSystem(rawValue: selectedRaw) ?? .atari
+    }
+
+    private var orderedSystems: [EmulatorSystem] {
+        EmulatorTabOrder.systems(from: tabOrderRaw)
     }
 
     private func selectSystem(_ system: EmulatorSystem) {
@@ -82,11 +113,15 @@ struct EmulatorWorkspaceView: View {
     }
 
     private var emulatorTabBar: some View {
-        WrappingOverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2, lineSpacing: 6) {
-            ForEach(Array(EmulatorSystem.allCases.enumerated()), id: \.element.id) { index, system in
-                emulatorTab(system)
+        let systems = orderedSystems
+        return WrappingOverlappingTabLayout(overlap: FolderTabShape.defaultFlare * 2, lineSpacing: 6) {
+            ForEach(Array(systems.enumerated()), id: \.element.id) { index, system in
+                reorderableTab(system, stack: tabStackZIndex(index: index, count: systems.count))
                     .tabWidthEase(animateFromZero: emulatorTabWidthEaseReady)
-                    .zIndex(Double(EmulatorSystem.allCases.count - index))
+                    .zIndex(
+                        tabStackZIndex(index: index, count: systems.count)
+                            + (showsInsertionLine(system) ? 100 : 0)
+                    )
             }
         }
         .padding(.leading, 8)
@@ -102,16 +137,23 @@ struct EmulatorWorkspaceView: View {
         }
     }
 
+    private func tabStackZIndex(index: Int, count: Int) -> Double {
+        // Each tab draws above the tab on its right, including the selected tab.
+        Double(count - index)
+    }
+
     private func emulatorTab(_ system: EmulatorSystem) -> some View {
         let active = selected == system
         let shape = FolderTabShape()
-        let darkChrome = appearance.preferredColorScheme == .dark
-            || appearance.themeTemplate == .italian
-            || appearance.themeTemplate == .tron
+        let darkChrome = TabReorderChrome.darkChrome(appearance)
+        let hovering = hoveredSystem == system || dropTargetSystem == system
         let outline = Color(red: 0, green: 122 / 255, blue: 1)
         let fill: Color = {
             if active {
                 return Color.white.opacity(darkChrome ? 0.2 / 3 : 0.62 / 3)
+            }
+            if hovering, draggedSystem != system {
+                return TabReorderChrome.hoverFill(darkChrome: darkChrome)
             }
             return Color.primary.opacity(0.1 / 3)
         }()
@@ -152,12 +194,18 @@ struct EmulatorWorkspaceView: View {
             TabBorderLights(paused: !isWorkspaceVisible)
         }
         .overlay {
-            ImmediateTabClick(stackOrder: Double(EmulatorSystem.allCases.count - (EmulatorSystem.allCases.firstIndex(of: system) ?? 0))) {
-                selectSystem(system)
+            if let edge = insertionEdge(for: system) {
+                TabReorderWhiteLine(edge: edge)
             }
-            .allowsHitTesting(false)
         }
-        .help(title)
+        .onHover { hovering in
+            if hovering {
+                hoveredSystem = system
+            } else if hoveredSystem == system {
+                hoveredSystem = nil
+            }
+        }
+        .help("\(title). Drag to rearrange.")
         .contextMenu {
             Button("Rename…") {
                 beginRenameEmulatorTab(system)
@@ -167,6 +215,85 @@ struct EmulatorWorkspaceView: View {
                     resetEmulatorTabTitle(system)
                 }
             }
+        }
+    }
+
+    /// Selects on press and lets the tab be dragged onto another tab, including a tab on the next row.
+    private func reorderableTab(_ system: EmulatorSystem, stack: Double) -> some View {
+        emulatorTab(system)
+            .overlay {
+                ImmediateTabClick(stackOrder: stack) {
+                    selectSystem(system)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+            }
+            .onDrag {
+                draggedSystem = system
+                let provider = NSItemProvider()
+                let data = Data(system.rawValue.utf8)
+                provider.registerDataRepresentation(forTypeIdentifier: EmulatorTabOrder.dragType.identifier, visibility: .ownProcess) { completion in
+                    completion(data, nil)
+                    return nil
+                }
+                return provider
+            }
+            .onDrop(
+                of: [EmulatorTabOrder.dragType],
+                isTargeted: Binding(
+                    get: { dropTargetSystem == system },
+                    set: { targeted in
+                        if targeted {
+                            dropTargetSystem = system
+                        } else if dropTargetSystem == system {
+                            dropTargetSystem = nil
+                        }
+                    }
+                )
+            ) { providers in
+                dropTab(providers, onto: system)
+            }
+    }
+
+    /// White line on the edge where the dragged game tab will land.
+    private func insertionEdge(for system: EmulatorSystem) -> TabReorderWhiteLine.Edge? {
+        guard dropTargetSystem == system, let dragged = draggedSystem, dragged != system else { return nil }
+        let order = orderedSystems
+        guard let from = order.firstIndex(of: dragged), let to = order.firstIndex(of: system) else { return nil }
+        return TabReorderChrome.insertionEdge(from: from, to: to, insertsBeforeTarget: false)
+    }
+
+    private func showsInsertionLine(_ system: EmulatorSystem) -> Bool {
+        insertionEdge(for: system) != nil
+    }
+
+    private func dropTab(_ providers: [NSItemProvider], onto target: EmulatorSystem) -> Bool {
+        dropTargetSystem = nil
+        let type = EmulatorTabOrder.dragType.identifier
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else {
+            draggedSystem = nil
+            return false
+        }
+        if let dragged = draggedSystem {
+            draggedSystem = nil
+            moveTab(dragged, onto: target)
+            return true
+        }
+        provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+            guard let data, let raw = String(data: data, encoding: .utf8), let dragged = EmulatorSystem(rawValue: raw) else { return }
+            DispatchQueue.main.async { moveTab(dragged, onto: target) }
+        }
+        return true
+    }
+
+    /// Puts the dragged tab where the target tab was, on whichever row that tab sits.
+    private func moveTab(_ system: EmulatorSystem, onto target: EmulatorSystem) {
+        var order = orderedSystems
+        guard system != target, let from = order.firstIndex(of: system), let to = order.firstIndex(of: target) else { return }
+        order.remove(at: from)
+        order.insert(system, at: to)
+        withAnimation(.easeInOut(duration: 0.15)) {
+            tabOrderRaw = EmulatorTabOrder.stored(order)
         }
     }
 

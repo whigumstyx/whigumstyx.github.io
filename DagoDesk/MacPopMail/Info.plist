@@ -37,6 +37,16 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.dagodesk.emulator-tab</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Game Tab Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>com.whigumstyx.MacPopMail.message-drag</string>
 			<key>UTTypeDescription</key>
 			<string>DagoDesk Message Drag</string>
