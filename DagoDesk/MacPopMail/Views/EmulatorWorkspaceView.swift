@@ -7,6 +7,10 @@ struct EmulatorWorkspaceView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     /// Selected emulator tab. Kept out of `@AppStorage` so a click does not update every defaults observer first.
     @State private var selectedRaw = UserDefaults.standard.string(forKey: "dagomail.emulator.selectedSystem") ?? EmulatorSystem.atari.rawValue
+    /// Custom game-tab names, keyed by emulator id rather than the default title.
+    @AppStorage("dagomail.emulator.tabTitles") private var emulatorTabTitlesRaw = "{}"
+    @State private var renameSystem: EmulatorSystem?
+    @State private var renameSystemText = ""
     @State private var systemPersistScheduled = false
     @State private var emulatorTabWidthEaseReady = false
     @State private var openedSystems: Set<String> = [
@@ -60,6 +64,9 @@ struct EmulatorWorkspaceView: View {
             }
         }
         .background(appearance.windowBackground)
+        .sheet(item: $renameSystem) { system in
+            emulatorTabRenameSheet(for: system)
+        }
         .onAppear {
             openedSystems.insert(selected.rawValue)
         }
@@ -110,6 +117,7 @@ struct EmulatorWorkspaceView: View {
         }()
 
         let tabFontSize = appearance.browserTabFontSize + 2
+        let title = emulatorTabTitle(system)
         return Button {
             selectSystem(system)
         } label: {
@@ -117,7 +125,7 @@ struct EmulatorWorkspaceView: View {
                 Image(systemName: system.systemImage)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(active ? appearance.mailboxIconColor : Color.secondary)
-                Text(system.title)
+                Text(title)
                     .font(appearance.font(named: appearance.browserTabFontName, size: tabFontSize, weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85))
                     .lineLimit(1)
@@ -147,7 +155,97 @@ struct EmulatorWorkspaceView: View {
             ImmediateTabClick(stackOrder: Double(EmulatorSystem.allCases.count - (EmulatorSystem.allCases.firstIndex(of: system) ?? 0))) {
                 selectSystem(system)
             }
+            .allowsHitTesting(false)
         }
-        .help(system.title)
+        .help(title)
+        .contextMenu {
+            Button("Rename…") {
+                beginRenameEmulatorTab(system)
+            }
+            if emulatorTabHasCustomTitle(system) {
+                Button("Reset Name") {
+                    resetEmulatorTabTitle(system)
+                }
+            }
+        }
+    }
+
+    private var storedEmulatorTabTitles: [String: String] {
+        get {
+            guard let data = emulatorTabTitlesRaw.data(using: .utf8),
+                  let decoded = try? JSONDecoder().decode([String: String].self, from: data)
+            else { return [:] }
+            return decoded
+        }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue),
+               let raw = String(data: data, encoding: .utf8) {
+                emulatorTabTitlesRaw = raw
+            }
+        }
+    }
+
+    private func emulatorTabTitle(_ system: EmulatorSystem) -> String {
+        let custom = storedEmulatorTabTitles[system.id]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return custom.isEmpty ? system.title : custom
+    }
+
+    private func emulatorTabHasCustomTitle(_ system: EmulatorSystem) -> Bool {
+        let custom = storedEmulatorTabTitles[system.id]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !custom.isEmpty && custom != system.title
+    }
+
+    private func beginRenameEmulatorTab(_ system: EmulatorSystem) {
+        renameSystemText = emulatorTabTitle(system)
+        renameSystem = system
+    }
+
+    private func applyEmulatorTabRename() {
+        guard let system = renameSystem else { return }
+        let trimmed = renameSystemText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var titles = storedEmulatorTabTitles
+        if trimmed == system.title {
+            titles.removeValue(forKey: system.id)
+        } else {
+            titles[system.id] = trimmed
+        }
+        storedEmulatorTabTitles = titles
+        renameSystem = nil
+    }
+
+    private func resetEmulatorTabTitle(_ system: EmulatorSystem) {
+        var titles = storedEmulatorTabTitles
+        titles.removeValue(forKey: system.id)
+        storedEmulatorTabTitles = titles
+    }
+
+    private func emulatorTabRenameSheet(for system: EmulatorSystem) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Rename Tab")
+                .font(.headline)
+            TextField("Tab name", text: $renameSystemText)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(applyEmulatorTabRename)
+            HStack {
+                Spacer()
+                Button("Cancel") { renameSystem = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save", action: applyEmulatorTabRename)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(appearance.accentColor)
+                    .disabled(renameSystemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
+        .onAppear {
+            if renameSystemText.isEmpty {
+                renameSystemText = emulatorTabTitle(system)
+            }
+        }
     }
 }
