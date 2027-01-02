@@ -42,8 +42,8 @@ enum DagoDeskFileOpening {
         if ext == PhotoImageIO.projectExtension || MessagesImageCodec.isImageExtension(ext) || PlacedImageItem.isImageFile(url) {
             return .photo
         }
-        if videoExtensions.contains(ext) { return .video }
-        if audioExtensions.contains(ext) { return .audio }
+        if ext == VideoProjectFile.projectExtension || videoExtensions.contains(ext) { return .video }
+        if ext == AudioProjectFile.projectExtension || audioExtensions.contains(ext) { return .audio }
         if let type = UTType(filenameExtension: ext) {
             if type.conforms(to: .movie) { return .video }
             if type.conforms(to: .audio) { return .audio }
@@ -72,11 +72,11 @@ enum DagoDeskFileOpening {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         switch program {
         case .video:
-            guard VideoEditorSession.shared.importDroppedURLs([url]) else { return false }
+            guard VideoProjectStore.shared.openOrImport(url) else { return false }
             NotificationCenter.default.post(name: .dagoMailOpenVideoEditor, object: nil)
             return true
         case .audio:
-            guard AudioEditorSession.shared.importDroppedURLs([url]) else { return false }
+            guard AudioProjectStore.shared.openOrImport(url) else { return false }
             NotificationCenter.default.post(name: .dagoMailOpenAudioEditor, object: nil)
             return true
         case .photo:

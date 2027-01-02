@@ -6,6 +6,8 @@ enum DocumentTabSaveKind {
     case word
     case sheet
     case pdf
+    case video
+    case audio
 }
 
 /// White crosshair: a circle crossed by a vertical line and a horizontal line.
@@ -115,6 +117,10 @@ final class DocumentTabSaveDrag: ObservableObject {
             OfficeDocumentStore.shared.selectSheet(tabID)
         case .pdf:
             PDFTabStore.shared.select(tabID)
+        case .video:
+            VideoProjectStore.shared.select(tabID)
+        case .audio:
+            AudioProjectStore.shared.select(tabID)
         }
     }
 
@@ -223,6 +229,14 @@ final class DocumentTabSaveDrag: ObservableObject {
             store.sheetTabs.first(where: { $0.id == tabID })?.sheet?.saveIntoFolder(folder)
         case .pdf:
             let store = PDFTabStore.shared
+            store.select(tabID)
+            store.tabs.first(where: { $0.id == tabID })?.session.saveIntoFolder(folder)
+        case .video:
+            let store = VideoProjectStore.shared
+            store.select(tabID)
+            store.tabs.first(where: { $0.id == tabID })?.session.saveIntoFolder(folder)
+        case .audio:
+            let store = AudioProjectStore.shared
             store.select(tabID)
             store.tabs.first(where: { $0.id == tabID })?.session.saveIntoFolder(folder)
         }
