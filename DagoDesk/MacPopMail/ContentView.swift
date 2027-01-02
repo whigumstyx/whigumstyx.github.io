@@ -14,6 +14,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
     case calculator = "Calculator"
     case map = "Map"
     case altirra = "Altirra"
+    case systems = "Systems"
     case pdf = "PDF"
     case documents = "Documents"
     case stocks = "Stocks"
@@ -33,6 +34,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .calculator: return "plus.forwardslash.minus"
         case .map: return "map.fill"
         case .altirra: return "desktopcomputer"
+        case .systems: return "server.rack"
         case .pdf: return "doc.richtext"
         case .documents: return "doc.on.doc"
         case .stocks: return "chart.line.uptrend.xyaxis"
@@ -52,6 +54,7 @@ private enum AppWorkspace: String, CaseIterable, Identifiable {
         case .calculator: return "Calculator"
         case .map: return "Search address"
         case .altirra: return "Altirra"
+        case .systems: return "Systems"
         case .pdf: return "Find in PDF"
         case .documents: return "Search files"
         case .stocks: return "Add ticker"
@@ -711,6 +714,7 @@ struct ContentView: View {
         case .calculator: calculatorWorkspace
         case .map: mapWorkspace
         case .altirra: altirraWorkspace
+        case .systems: systemsWorkspace
         case .pdf: pdfWorkspace
         case .documents: documentsWorkspace
         case .stocks: stocksWorkspace
@@ -796,6 +800,12 @@ struct ContentView: View {
     private var altirraWorkspace: some View {
         workspaceLayer(.altirra) {
             EmulatorWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.altirra))
+        }
+    }
+
+    private var systemsWorkspace: some View {
+        workspaceLayer(.systems) {
+            OSEmulatorWorkspaceView(isWorkspaceVisible: isShowingBuiltin(.systems))
         }
     }
 

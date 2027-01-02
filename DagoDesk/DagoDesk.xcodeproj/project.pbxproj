@@ -110,6 +110,8 @@
 		C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000002 /* ConsoleCatalog.swift */; };
 		C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */; };
 		2C2A683A04E04111AF31E6DC /* EmulatorWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */; };
+		D4G0SYS00000000000000003 /* OSEmulatorWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4G0SYS00000000000000001 /* OSEmulatorWorkspaceView.swift */; };
+		D4G0SYS00000000000000004 /* OSEmulatorStubs.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4G0SYS00000000000000002 /* OSEmulatorStubs.swift */; };
 		2C2A683A04E04111AF31E6DD /* GameLibrarySidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */; };
 		2C2A683A04E04111AF31E6D6 /* ImmediateTabClick.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */; };
 		E7A1C0D2B3F4456A9C8D7E62 /* EmulatorGamepad.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */; };
@@ -275,6 +277,8 @@
 		C0A5E1E00000000000000002 /* ConsoleCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleCatalog.swift; sourceTree = "<group>"; };
 		C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleEmulatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorWorkspaceView.swift; sourceTree = "<group>"; };
+		D4G0SYS00000000000000001 /* OSEmulatorWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSEmulatorWorkspaceView.swift; sourceTree = "<group>"; };
+		D4G0SYS00000000000000002 /* OSEmulatorStubs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSEmulatorStubs.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLibrarySidebar.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmediateTabClick.swift; sourceTree = "<group>"; };
 		E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorGamepad.swift; sourceTree = "<group>"; };
@@ -533,6 +537,8 @@
 				C0A5E1E00000000000000002 /* ConsoleCatalog.swift */,
 				C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */,
 				A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */,
+				D4G0SYS00000000000000001 /* OSEmulatorWorkspaceView.swift */,
+				D4G0SYS00000000000000002 /* OSEmulatorStubs.swift */,
 				A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */,
 				A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */,
 				E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */,
@@ -807,6 +813,8 @@
 				C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */,
 				C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6DC /* EmulatorWorkspaceView.swift in Sources */,
+				D4G0SYS00000000000000003 /* OSEmulatorWorkspaceView.swift in Sources */,
+				D4G0SYS00000000000000004 /* OSEmulatorStubs.swift in Sources */,
 				2C2A683A04E04111AF31E6DD /* GameLibrarySidebar.swift in Sources */,
 				2C2A683A04E04111AF31E6D6 /* ImmediateTabClick.swift in Sources */,
 				E7A1C0D2B3F4456A9C8D7E62 /* EmulatorGamepad.swift in Sources */,
