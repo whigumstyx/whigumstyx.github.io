@@ -97,7 +97,12 @@
 		F1C4E0020000000000000002 /* VideoTitleGeneratorRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0020000000000000001 /* VideoTitleGeneratorRender.swift */; };
 		F1C4E0030000000000000002 /* VideoTitleGeneratorBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0030000000000000001 /* VideoTitleGeneratorBrowser.swift */; };
 		F1C4F0010000000000000002 /* VideoMaskRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4F0010000000000000001 /* VideoMaskRender.swift */; };
-		2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */; };
+		F1C4U0010000000000000002 /* UbuntuEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0010000000000000001 /* UbuntuEmulatorView.swift */; };
+		F1C4U0020000000000000002 /* UbuntuVNCDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0020000000000000001 /* UbuntuVNCDisplay.swift */; };
+		F1C4U0030000000000000002 /* UbuntuQEMURuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0030000000000000001 /* UbuntuQEMURuntime.swift */; };
+		F1C4U0040000000000000002 /* UbuntuISOStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0040000000000000001 /* UbuntuISOStore.swift */; };
+		F1C4U0050000000000000002 /* UbuntuVNCClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0050000000000000001 /* UbuntuVNCClient.swift */; };
+		F1C4U0060000000000000002 /* UbuntuEmulatorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0060000000000000001 /* UbuntuEmulatorSession.swift */; };		2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */; };
 		F1C4A0E10000000000000002 /* AudioEditorEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4A0E10000000000000001 /* AudioEditorEffects.swift */; };
 		F1C4A0E20000000000000002 /* AudioEditorEffectsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4A0E20000000000000001 /* AudioEditorEffectsPanel.swift */; };
 		2C2A683A04E04111AF31E6C9 /* EditorDigitalTimeText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */; };
@@ -114,10 +119,20 @@
 		2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */; };
 		2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC36 /* MapView.swift */; };
 		2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */; };
+		W31A00000000000000000002 /* Windows31EmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = W31A00000000000000000001 /* Windows31EmulatorView.swift */; };
+		W31A00000000000000000004 /* Windows31Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = W31A00000000000000000003 /* Windows31Support.swift */; };
+		W31A00000000000000000006 /* Windows31VNCView.swift in Sources */ = {isa = PBXBuildFile; fileRef = W31A00000000000000000005 /* Windows31VNCView.swift */; };
 		2C2A683A04E04111AF31E6DB /* NESView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5B /* NESView.swift */; };
+		B98F1C400000000000000001 /* Windows98EmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C400000000000000002 /* Windows98EmulatorView.swift */; };
+		B98F1C400000000000000003 /* Windows98ScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C400000000000000004 /* Windows98ScreenView.swift */; };
+		B98F1C400000000000000005 /* Windows98QEMU.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C400000000000000006 /* Windows98QEMU.swift */; };
+		B98F1C400000000000000007 /* Windows98DiskStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C400000000000000008 /* Windows98DiskStore.swift */; };
+		B98F1C400000000000000009 /* Windows98VNCClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C40000000000000000A /* Windows98VNCClient.swift */; };
+		B98F1C40000000000000000B /* Windows98EmulatorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C40000000000000000C /* Windows98EmulatorSession.swift */; };
 		C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000002 /* ConsoleCatalog.swift */; };
 		C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */; };
 		2C2A683A04E04111AF31E6DC /* EmulatorWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */; };
+		D4G0SYS00000000000000003 /* OSEmulatorWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4G0SYS00000000000000001 /* OSEmulatorWorkspaceView.swift */; };
 		2C2A683A04E04111AF31E6DD /* GameLibrarySidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */; };
 		2C2A683A04E04111AF31E6D6 /* ImmediateTabClick.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */; };
 		E7A1C0D2B3F4456A9C8D7E62 /* EmulatorGamepad.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */; };
@@ -191,6 +206,12 @@
 		2C2A683A04E04111AF31E6D5 /* Altirra in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC55 /* Altirra */; };
 		2C2A683A04E04111AF31E6DA /* NES in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5A /* NES */; };
 		C0A5E1E00000000000000005 /* Consoles in Resources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000006 /* Consoles */; };
+		F1C4XP010000000000000002 /* WindowsXPEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4XP010000000000000001 /* WindowsXPEmulatorView.swift */; };
+		F1C4XP020000000000000002 /* WindowsXPEmulatorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4XP020000000000000001 /* WindowsXPEmulatorScreen.swift */; };
+		F1C4XP030000000000000002 /* WindowsXPEmulatorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4XP030000000000000001 /* WindowsXPEmulatorSession.swift */; };
+		F1C4XP040000000000000002 /* WindowsXPEmulatorStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4XP040000000000000001 /* WindowsXPEmulatorStore.swift */; };
+		F1C4XP050000000000000002 /* WindowsXPToolLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4XP050000000000000001 /* WindowsXPToolLocator.swift */; };
+		F1C4XP060000000000000002 /* WindowsXPVncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4XP060000000000000001 /* WindowsXPVncClient.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -281,10 +302,20 @@
 		A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC36 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AltirraView.swift; sourceTree = "<group>"; };
+		W31A00000000000000000001 /* Windows31EmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows31EmulatorView.swift; sourceTree = "<group>"; };
+		W31A00000000000000000003 /* Windows31Support.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows31Support.swift; sourceTree = "<group>"; };
+		W31A00000000000000000005 /* Windows31VNCView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows31VNCView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5B /* NESView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NESView.swift; sourceTree = "<group>"; };
+		B98F1C400000000000000002 /* Windows98EmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98EmulatorView.swift; sourceTree = "<group>"; };
+		B98F1C400000000000000004 /* Windows98ScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98ScreenView.swift; sourceTree = "<group>"; };
+		B98F1C400000000000000006 /* Windows98QEMU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98QEMU.swift; sourceTree = "<group>"; };
+		B98F1C400000000000000008 /* Windows98DiskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98DiskStore.swift; sourceTree = "<group>"; };
+		B98F1C40000000000000000A /* Windows98VNCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98VNCClient.swift; sourceTree = "<group>"; };
+		B98F1C40000000000000000C /* Windows98EmulatorSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98EmulatorSession.swift; sourceTree = "<group>"; };
 		C0A5E1E00000000000000002 /* ConsoleCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleCatalog.swift; sourceTree = "<group>"; };
 		C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleEmulatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorWorkspaceView.swift; sourceTree = "<group>"; };
+		D4G0SYS00000000000000001 /* OSEmulatorWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSEmulatorWorkspaceView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLibrarySidebar.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmediateTabClick.swift; sourceTree = "<group>"; };
 		E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorGamepad.swift; sourceTree = "<group>"; };
@@ -301,6 +332,12 @@
 		A11D0D10AD00000000000002 /* MediaDownloadEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadEngine.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000007 /* MediaDownloadHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadHelpers.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000003 /* MediaDownloadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadSession.swift; sourceTree = "<group>"; };
+		F1C4XP010000000000000001 /* WindowsXPEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPEmulatorView.swift; sourceTree = "<group>"; };
+		F1C4XP020000000000000001 /* WindowsXPEmulatorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPEmulatorScreen.swift; sourceTree = "<group>"; };
+		F1C4XP030000000000000001 /* WindowsXPEmulatorSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPEmulatorSession.swift; sourceTree = "<group>"; };
+		F1C4XP040000000000000001 /* WindowsXPEmulatorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPEmulatorStore.swift; sourceTree = "<group>"; };
+		F1C4XP050000000000000001 /* WindowsXPToolLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPToolLocator.swift; sourceTree = "<group>"; };
+		F1C4XP060000000000000001 /* WindowsXPVncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPVncClient.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000004 /* MediaDownloadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadView.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadSidebar.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000006 /* BrowserPageMediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserPageMediaView.swift; sourceTree = "<group>"; };
@@ -373,7 +410,12 @@
 		F1C4E0020000000000000001 /* VideoTitleGeneratorRender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTitleGeneratorRender.swift; sourceTree = "<group>"; };
 		F1C4E0030000000000000001 /* VideoTitleGeneratorBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTitleGeneratorBrowser.swift; sourceTree = "<group>"; };
 		F1C4F0010000000000000001 /* VideoMaskRender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMaskRender.swift; sourceTree = "<group>"; };
-		A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorView.swift; sourceTree = "<group>"; };
+		F1C4U0010000000000000001 /* UbuntuEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuEmulatorView.swift; sourceTree = "<group>"; };
+		F1C4U0020000000000000001 /* UbuntuVNCDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuVNCDisplay.swift; sourceTree = "<group>"; };
+		F1C4U0030000000000000001 /* UbuntuQEMURuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuQEMURuntime.swift; sourceTree = "<group>"; };
+		F1C4U0040000000000000001 /* UbuntuISOStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuISOStore.swift; sourceTree = "<group>"; };
+		F1C4U0050000000000000001 /* UbuntuVNCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuVNCClient.swift; sourceTree = "<group>"; };
+		F1C4U0060000000000000001 /* UbuntuEmulatorSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuEmulatorSession.swift; sourceTree = "<group>"; };		A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorView.swift; sourceTree = "<group>"; };
 		F1C4A0E10000000000000001 /* AudioEditorEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorEffects.swift; sourceTree = "<group>"; };
 		F1C4A0E20000000000000001 /* AudioEditorEffectsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorEffectsPanel.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorDigitalTimeText.swift; sourceTree = "<group>"; };
@@ -495,6 +537,18 @@
 				A11D0D10AD00000000000002 /* MediaDownloadEngine.swift */,
 				A11D0D10AD00000000000007 /* MediaDownloadHelpers.swift */,
 				A11D0D10AD00000000000003 /* MediaDownloadSession.swift */,
+				B98F1C400000000000000006 /* Windows98QEMU.swift */,
+				B98F1C400000000000000008 /* Windows98DiskStore.swift */,
+				B98F1C40000000000000000A /* Windows98VNCClient.swift */,
+				B98F1C40000000000000000C /* Windows98EmulatorSession.swift */,
+				F1C4XP030000000000000001 /* WindowsXPEmulatorSession.swift */,
+				F1C4XP040000000000000001 /* WindowsXPEmulatorStore.swift */,
+				F1C4XP050000000000000001 /* WindowsXPToolLocator.swift */,
+				F1C4XP060000000000000001 /* WindowsXPVncClient.swift */,
+				F1C4U0030000000000000001 /* UbuntuQEMURuntime.swift */,
+				F1C4U0040000000000000001 /* UbuntuISOStore.swift */,
+				F1C4U0050000000000000001 /* UbuntuVNCClient.swift */,
+				F1C4U0060000000000000001 /* UbuntuEmulatorSession.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -547,10 +601,18 @@
 				A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */,
 				A2B3C4D5E6F74899AABBCC36 /* MapView.swift */,
 				A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */,
+				W31A00000000000000000001 /* Windows31EmulatorView.swift */,
+				W31A00000000000000000003 /* Windows31Support.swift */,
+				W31A00000000000000000005 /* Windows31VNCView.swift */,
 				A2B3C4D5E6F74899AABBCC5B /* NESView.swift */,
+				B98F1C400000000000000002 /* Windows98EmulatorView.swift */,
+				B98F1C400000000000000004 /* Windows98ScreenView.swift */,
+				F1C4XP010000000000000001 /* WindowsXPEmulatorView.swift */,
+				F1C4XP020000000000000001 /* WindowsXPEmulatorScreen.swift */,
 				C0A5E1E00000000000000002 /* ConsoleCatalog.swift */,
 				C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */,
 				A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */,
+				D4G0SYS00000000000000001 /* OSEmulatorWorkspaceView.swift */,
 				A2B3C4D5E6F74899AABBCC5D /* GameLibrarySidebar.swift */,
 				A2B3C4D5E6F74899AABBCC56 /* ImmediateTabClick.swift */,
 				E7A1C0D2B3F4456A9C8D7E61 /* EmulatorGamepad.swift */,
@@ -599,7 +661,8 @@
 				F1C4E0020000000000000001 /* VideoTitleGeneratorRender.swift */,
 				F1C4E0030000000000000001 /* VideoTitleGeneratorBrowser.swift */,
 				F1C4F0010000000000000001 /* VideoMaskRender.swift */,
-				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
+				F1C4U0010000000000000001 /* UbuntuEmulatorView.swift */,
+				F1C4U0020000000000000001 /* UbuntuVNCDisplay.swift */,				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
 				F1C4A0E10000000000000001 /* AudioEditorEffects.swift */,
 				F1C4A0E20000000000000001 /* AudioEditorEffectsPanel.swift */,
 				A11D0D10AD00000000000004 /* MediaDownloadView.swift */,
@@ -829,10 +892,20 @@
 				2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */,
 				2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */,
+				W31A00000000000000000002 /* Windows31EmulatorView.swift in Sources */,
+				W31A00000000000000000004 /* Windows31Support.swift in Sources */,
+				W31A00000000000000000006 /* Windows31VNCView.swift in Sources */,
 				2C2A683A04E04111AF31E6DB /* NESView.swift in Sources */,
+				B98F1C400000000000000001 /* Windows98EmulatorView.swift in Sources */,
+				B98F1C400000000000000003 /* Windows98ScreenView.swift in Sources */,
+				B98F1C400000000000000005 /* Windows98QEMU.swift in Sources */,
+				B98F1C400000000000000007 /* Windows98DiskStore.swift in Sources */,
+				B98F1C400000000000000009 /* Windows98VNCClient.swift in Sources */,
+				B98F1C40000000000000000B /* Windows98EmulatorSession.swift in Sources */,
 				C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */,
 				C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6DC /* EmulatorWorkspaceView.swift in Sources */,
+				D4G0SYS00000000000000003 /* OSEmulatorWorkspaceView.swift in Sources */,
 				2C2A683A04E04111AF31E6DD /* GameLibrarySidebar.swift in Sources */,
 				2C2A683A04E04111AF31E6D6 /* ImmediateTabClick.swift in Sources */,
 				E7A1C0D2B3F4456A9C8D7E62 /* EmulatorGamepad.swift in Sources */,
@@ -889,7 +962,12 @@
 				F1C4E0020000000000000002 /* VideoTitleGeneratorRender.swift in Sources */,
 				F1C4E0030000000000000002 /* VideoTitleGeneratorBrowser.swift in Sources */,
 				F1C4F0010000000000000002 /* VideoMaskRender.swift in Sources */,
-				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,
+				F1C4U0010000000000000002 /* UbuntuEmulatorView.swift in Sources */,
+				F1C4U0020000000000000002 /* UbuntuVNCDisplay.swift in Sources */,
+				F1C4U0030000000000000002 /* UbuntuQEMURuntime.swift in Sources */,
+				F1C4U0040000000000000002 /* UbuntuISOStore.swift in Sources */,
+				F1C4U0050000000000000002 /* UbuntuVNCClient.swift in Sources */,
+				F1C4U0060000000000000002 /* UbuntuEmulatorSession.swift in Sources */,				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,
 				F1C4A0E10000000000000002 /* AudioEditorEffects.swift in Sources */,
 				F1C4A0E20000000000000002 /* AudioEditorEffectsPanel.swift in Sources */,
 				2C2A683A04E04111AF31E6C9 /* EditorDigitalTimeText.swift in Sources */,
@@ -918,6 +996,12 @@
 				9C4F2A11B7E04D6A8C31F901 /* MailFolderCustomizeView.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,
+				F1C4XP010000000000000002 /* WindowsXPEmulatorView.swift in Sources */,
+				F1C4XP020000000000000002 /* WindowsXPEmulatorScreen.swift in Sources */,
+				F1C4XP030000000000000002 /* WindowsXPEmulatorSession.swift in Sources */,
+				F1C4XP040000000000000002 /* WindowsXPEmulatorStore.swift in Sources */,
+				F1C4XP050000000000000002 /* WindowsXPToolLocator.swift in Sources */,
+				F1C4XP060000000000000002 /* WindowsXPVncClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

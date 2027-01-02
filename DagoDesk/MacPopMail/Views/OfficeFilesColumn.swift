@@ -10,6 +10,10 @@ enum OfficeFilesKind: String {
     case atari2600, atari5200, atari7800, atariLynx, colecoVision
     case gameBoy, gameBoyAdvance, intellivision
     case nintendo64, nintendoDS, segaGenesis, playStation, superNintendo
+    case windows31
+    case windows98
+    case windowsXP
+    case ubuntu
 
     var noun: String {
         switch self {
@@ -20,6 +24,10 @@ enum OfficeFilesKind: String {
         case .pdf: return "PDFs"
         case .atari: return "Atari games"
         case .nintendo: return "Nintendo games"
+        case .windows31: return "Windows 3.1 disk images"
+        case .windows98: return "Windows 98 disk images"
+        case .windowsXP: return "Windows XP disk images"
+        case .ubuntu: return "Ubuntu install images"
         default:
             return "\(gameSystem?.title ?? "console") games"
         }
@@ -38,6 +46,10 @@ enum OfficeFilesPage: String, CaseIterable {
     case atari2600Games, atari5200Games, atari7800Games, atariLynxGames, colecoVisionGames
     case gameBoyGames, gameBoyAdvanceGames, intellivisionGames
     case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
+    case windows31Files
+    case windows98
+    case windowsXP
+    case ubuntu
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -61,6 +73,10 @@ enum OfficeFilesPage: String, CaseIterable {
         case .segaGenesis: self = .segaGenesisGames
         case .playStation: self = .playStationGames
         case .superNintendo: self = .superNintendoGames
+        case .windows31: self = .windows31Files
+        case .windows98: self = .windows98
+        case .windowsXP: self = .windowsXP
+        case .ubuntu: self = .ubuntu
         }
     }
 
@@ -86,6 +102,10 @@ enum OfficeFilesPage: String, CaseIterable {
         case .segaGenesisGames: return .segaGenesis
         case .playStationGames: return .playStation
         case .superNintendoGames: return .superNintendo
+        case .windows31Files: return .windows31
+        case .windows98: return .windows98
+        case .windowsXP: return .windowsXP
+        case .ubuntu: return .ubuntu
         }
     }
 
@@ -126,7 +146,7 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads, .imageDownloads: return nil
+        case .audioDownloads, .videoDownloads, .imageDownloads, .windows31Files, .windows98, .windowsXP, .ubuntu: return nil
         default:
             return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }
@@ -187,6 +207,10 @@ extension OfficeFilesKind {
         case .video: return Self.mediaExtensions.contains(ext) || ext == VideoProjectFile.projectExtension
         case .audio: return Self.mediaExtensions.contains(ext) || ext == AudioProjectFile.projectExtension
         case .pdf: return ext == "pdf"
+        case .windows31: return Self.windows31Extensions.contains(ext)
+        case .windows98: return Windows98DiskStore.mediaExtensions.contains(ext)
+        case .windowsXP: return WindowsXPEmulatorStore.mediaExtensions.contains(ext)
+        case .ubuntu: return ext == "iso" || ext == "img"
         default: return false
         }
     }
@@ -200,10 +224,20 @@ extension OfficeFilesKind {
             let type = UTType(filenameExtension: url.pathExtension.lowercased())
             return type?.conforms(to: .audio) == true ? "waveform" : "film"
         case .pdf: return "doc.richtext"
+        case .ubuntu: return "opticaldiscdrive"
         case .atari, .nintendo: return "gamecontroller"
+        case .windows31:
+            let ext = url.pathExtension.lowercased()
+            return ["iso", "cdr", "toast", "cue", "bin"].contains(ext) ? "opticaldisc" : "externaldrive"
+        case .windows98: return "opticaldisc"
+        case .windowsXP: return "opticaldisc"
         default: return isGameLibrary ? "gamecontroller" : "doc"
         }
     }
+
+    private static let windows31Extensions: Set<String> = [
+        "img", "ima", "vfd", "flp", "dsk", "iso", "cdr", "toast", "cue", "bin"
+    ]
 
     private static let photoExtensions: Set<String> = {
         let identifiers = CGImageSourceCopyTypeIdentifiers() as? [String] ?? []
@@ -475,13 +509,20 @@ extension View {
 struct WorkspaceFilesLayout<Content: View>: View {
     let kind: OfficeFilesKind
     var isVisible: Bool
+    var onOpenFile: ((URL) -> Void)?
     let content: Content
 
     @StateObject private var library: OfficeFileLibrary
 
-    init(kind: OfficeFilesKind, isVisible: Bool, @ViewBuilder content: () -> Content) {
+    init(
+        kind: OfficeFilesKind,
+        isVisible: Bool,
+        onOpenFile: ((URL) -> Void)? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.kind = kind
         self.isVisible = isVisible
+        self.onOpenFile = onOpenFile
         self.content = content()
         _library = StateObject(wrappedValue: OfficeFileLibrary(kind: kind, page: OfficeFilesPage(kind: kind)))
     }
@@ -518,6 +559,10 @@ struct WorkspaceFilesLayout<Content: View>: View {
     }
 
     private func open(_ url: URL) {
+        if let onOpenFile {
+            onOpenFile(url)
+            return
+        }
         switch kind {
         case .photo:
             PhotoProjectStore.shared.openOrImport(url)
@@ -525,6 +570,11 @@ struct WorkspaceFilesLayout<Content: View>: View {
         case .audio: AudioProjectStore.shared.openOrImport(url)
         case .pdf: PDFTabStore.shared.open(url: url)
         case .documents: OfficeOpening.open(url)
+        case .windows98: Windows98EmulatorSession.shared.selectMedia(at: url)
+        case .windowsXP:
+            NotificationCenter.default.post(name: .windowsXPInstallImageChosen, object: url)
+        case .ubuntu:
+            NotificationCenter.default.post(name: .ubuntuInstallImageChosen, object: url)
         default: break
         }
     }

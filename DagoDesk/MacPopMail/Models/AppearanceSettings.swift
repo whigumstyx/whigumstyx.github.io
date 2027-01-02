@@ -941,7 +941,7 @@ final class AppearanceSettings: ObservableObject {
             .filter { !$0.isEmpty }
         let builtins = [
             "Email", "Address Book", "Calendar", "Browser", "Video", "Audio", "Download",
-            "Calculator", "Map", "Altirra", "PDF", "Documents", "Stocks", "Photo"
+            "Calculator", "Map", "Altirra", "Systems", "PDF", "Documents", "Stocks", "Photo"
         ]
         for name in builtins where !tokens.contains(name) {
             tokens.append(name)
