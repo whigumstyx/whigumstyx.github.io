@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import AVKit
+import CoreVideo
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -256,13 +257,13 @@ struct VideoEditorPane: View {
                 List(selection: $session.selectedBinID) {
                     ForEach(session.bin) { clip in
                         HStack(spacing: 8) {
-                            Image(systemName: clip.isAudioOnly ? "waveform" : "film")
+                            Image(systemName: clip.isStillImage ? "photo" : (clip.isAudioOnly ? "waveform" : "film"))
                                 .foregroundStyle(appearance.mailboxIconColor)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(clip.displayName)
                                     .font(appearance.sidebarListFont(.videoProjectBin))
                                     .lineLimit(1)
-                                Text(VideoEditorSession.formatTime(clip.duration))
+                                Text(clip.isStillImage ? "PNG" : VideoEditorSession.formatTime(clip.duration))
                                     .font(appearance.sidebarListFont(.videoProjectBin, delta: -2))
                                     .foregroundStyle(.secondary)
                             }
@@ -1683,6 +1684,8 @@ struct VideoBinClip: Identifiable, Equatable {
     let isAudioOnly: Bool
     /// True when the source file has an audio track that can be detached.
     let hasAudio: Bool
+    /// A PNG still from Photo. The bin keeps the PNG; the timeline uses a short movie.
+    let isStillImage: Bool
     /// Security-scoped bookmark so sandbox can reopen the file.
     let bookmark: Data?
 
@@ -1693,6 +1696,7 @@ struct VideoBinClip: Identifiable, Equatable {
         duration: TimeInterval,
         isAudioOnly: Bool,
         hasAudio: Bool,
+        isStillImage: Bool = false,
         bookmark: Data?
     ) {
         self.id = id
@@ -1701,6 +1705,7 @@ struct VideoBinClip: Identifiable, Equatable {
         self.duration = duration
         self.isAudioOnly = isAudioOnly
         self.hasAudio = hasAudio
+        self.isStillImage = isStillImage
         self.bookmark = bookmark
     }
 }
@@ -2086,11 +2091,46 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
 
     func addBinClipToTimeline(_ binID: UUID) {
         guard let clip = bin.first(where: { $0.id == binID }) else { return }
+        if clip.isStillImage {
+            Task { await addStillClipToTimeline(clip) }
+            return
+        }
         let item = placeClipOnTimeline(from: clip)
         selectedTimelineID = item.id
         statusMessage = "Added “\(clip.displayName)” to its own channel"
         lastError = nil
         rebuildPlayerComposition()
+    }
+
+    /// Puts a Photo PNG in the Project Bin. The Video tab can stay closed until the user opens it.
+    func addPhotoPNG(_ url: URL, displayName: String) {
+        let clip = VideoBinClip(
+            url: url,
+            displayName: displayName,
+            duration: VideoStillMovie.duration,
+            isAudioOnly: false,
+            hasAudio: false,
+            isStillImage: true,
+            bookmark: nil
+        )
+        bin.append(clip)
+        selectedBinID = clip.id
+        statusMessage = "Added \(url.lastPathComponent) to the Project Bin"
+        lastError = nil
+    }
+
+    private func addStillClipToTimeline(_ clip: VideoBinClip) async {
+        do {
+            let movie = try await VideoStillMovie.ensureMovie(from: clip.url)
+            let item = placeClipOnTimeline(from: clip, sourceURL: movie)
+            selectedTimelineID = item.id
+            statusMessage = "Added “\(clip.displayName)” to its own channel"
+            lastError = nil
+            rebuildPlayerComposition()
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = "Could not add \(clip.displayName) to the timeline"
+        }
     }
 
     func deleteSelectedTimelineClip() {
@@ -2460,7 +2500,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
     /// A new bin file starts at time 0 on a new channel. Adding the same file again
     /// appends after the last clip on the channel that still holds that file.
     @discardableResult
-    private func placeClipOnTimeline(from clip: VideoBinClip) -> VideoTimelineItem {
+    private func placeClipOnTimeline(from clip: VideoBinClip, sourceURL: URL? = nil) -> VideoTimelineItem {
         let channelID: UUID
         if channelOrder.contains(clip.id) {
             channelID = clip.id
@@ -2483,12 +2523,12 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         let item = VideoTimelineItem(
             binClipID: clip.id,
             displayName: clip.displayName,
-            sourceURL: clip.url,
+            sourceURL: sourceURL ?? clip.url,
             inPoint: 0,
             outPoint: clip.duration,
             timelineStart: start,
             channelID: channelID,
-            bookmark: clip.bookmark
+            bookmark: sourceURL == nil ? clip.bookmark : nil
         )
         timeline.append(item)
         return item
@@ -3151,6 +3191,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 let cm = CMTime(seconds: min(sourceTime, max(item.outPoint - 0.04, item.inPoint)), preferredTimescale: 600)
                 if let cg = try? await generator.image(at: cm).image {
                     images[channelID] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                } else if let still = NSImage(contentsOf: fileURL) {
+                    images[channelID] = still
                 }
             }
             guard generation == thumbnailGeneration else { return }
@@ -3730,6 +3772,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                     duration: $0.duration,
                     isAudioOnly: $0.isAudioOnly,
                     hasAudio: $0.hasAudio,
+                    isStillImage: $0.isStillImage,
                     bookmark: $0.bookmark
                 )
             },
@@ -3780,6 +3823,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 duration: clip.duration,
                 isAudioOnly: clip.isAudioOnly,
                 hasAudio: clip.hasAudio ?? true,
+                isStillImage: clip.isStillImage ?? (url.pathExtension.lowercased() == "png"),
                 bookmark: clip.bookmark
             )
         }
@@ -4083,6 +4127,117 @@ private struct TimelineHorizontalScrollCatcher: NSViewRepresentable {
     }
 }
 
+/// Turns a Photo PNG into a short movie so the Video timeline can play that still.
+enum VideoStillMovie {
+    static let duration: TimeInterval = 5
+
+    static func movieURL(for png: URL) -> URL {
+        png.deletingPathExtension().appendingPathExtension("mov")
+    }
+
+    static func ensureMovie(from png: URL) async throws -> URL {
+        let movie = movieURL(for: png)
+        if FileManager.default.fileExists(atPath: movie.path) { return movie }
+        try await write(from: png, to: movie)
+        return movie
+    }
+
+    private static func write(from png: URL, to movie: URL) async throws {
+        guard let image = NSImage(contentsOf: png),
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            throw NSError(domain: "DagoDesk.VideoStill", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "The PNG could not be read."
+            ])
+        }
+        let width = max(2, cgImage.width - cgImage.width % 2)
+        let height = max(2, cgImage.height - cgImage.height % 2)
+        if FileManager.default.fileExists(atPath: movie.path) {
+            try FileManager.default.removeItem(at: movie)
+        }
+        let writer = try AVAssetWriter(outputURL: movie, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32ARGB),
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height
+            ]
+        )
+        guard writer.canAdd(input) else {
+            throw NSError(domain: "DagoDesk.VideoStill", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "The still movie could not be created."
+            ])
+        }
+        writer.add(input)
+        guard writer.startWriting() else {
+            throw writer.error ?? NSError(domain: "DagoDesk.VideoStill", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "The still movie could not start."
+            ])
+        }
+        writer.startSession(atSourceTime: .zero)
+        let fps: Int32 = 10
+        let frames = max(1, Int(duration * Double(fps)))
+        for frame in 0..<frames {
+            while !input.isReadyForMoreMediaData {
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            guard let buffer = pixelBuffer(from: cgImage, width: width, height: height) else {
+                throw NSError(domain: "DagoDesk.VideoStill", code: 4, userInfo: [
+                    NSLocalizedDescriptionKey: "The still frame could not be drawn."
+                ])
+            }
+            let time = CMTime(value: CMTimeValue(frame), timescale: fps)
+            if !adaptor.append(buffer, withPresentationTime: time) {
+                throw writer.error ?? NSError(domain: "DagoDesk.VideoStill", code: 5, userInfo: [
+                    NSLocalizedDescriptionKey: "The still frame could not be written."
+                ])
+            }
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        if writer.status != .completed {
+            throw writer.error ?? NSError(domain: "DagoDesk.VideoStill", code: 6, userInfo: [
+                NSLocalizedDescriptionKey: "The still movie could not be finished."
+            ])
+        }
+    }
+
+    private static func pixelBuffer(from image: CGImage, width: Int, height: Int) -> CVPixelBuffer? {
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            width,
+            height,
+            kCVPixelFormatType_32ARGB,
+            [
+                kCVPixelBufferCGImageCompatibilityKey: true,
+                kCVPixelBufferCGBitmapContextCompatibilityKey: true
+            ] as CFDictionary,
+            &buffer
+        )
+        guard status == kCVReturnSuccess, let buffer else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(buffer),
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
+        ) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return buffer
+    }
+}
+
 /// AVAssetExportSession is not Sendable; the export callback runs on AVFoundation’s queue.
 private final class ExportSessionBox: @unchecked Sendable {
     let session: AVAssetExportSession
@@ -4110,6 +4265,7 @@ struct VideoProjectFile: Codable {
         var duration: TimeInterval
         var isAudioOnly: Bool
         var hasAudio: Bool?
+        var isStillImage: Bool?
         var bookmark: Data?
     }
 

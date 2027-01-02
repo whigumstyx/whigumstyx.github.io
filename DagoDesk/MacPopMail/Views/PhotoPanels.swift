@@ -535,6 +535,13 @@ private struct PhotoLayersPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .layoutPriority(1)
                 .background(PhotoTheme.well)
+                .overlay(alignment: .topLeading) {
+                    DocumentTabSaveDot(tabID: PhotoProjectStore.shared.selectedID, kind: .photo)
+                        .frame(width: 14, height: 14)
+                        .padding(.leading, 2)
+                        .padding(.top, 2)
+                        .help("Drag this image onto the Video tab to add it to the Video Project Bin")
+                }
                 .overlay {
                     if session.layersDropTargeted {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
