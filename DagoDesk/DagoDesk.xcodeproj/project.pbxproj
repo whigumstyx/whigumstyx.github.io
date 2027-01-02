@@ -92,6 +92,9 @@
 		F1C4B0020000000000000002 /* VideoInspectorProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4B0020000000000000001 /* VideoInspectorProcessing.swift */; };
 		F1C4B0030000000000000002 /* VideoInspectorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4B0030000000000000001 /* VideoInspectorPanel.swift */; };
 		F1C4D0010000000000000002 /* VideoClipTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4D0010000000000000001 /* VideoClipTools.swift */; };
+		F1C4E0010000000000000002 /* VideoTitleGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0010000000000000001 /* VideoTitleGenerators.swift */; };
+		F1C4E0020000000000000002 /* VideoTitleGeneratorRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0020000000000000001 /* VideoTitleGeneratorRender.swift */; };
+		F1C4E0030000000000000002 /* VideoTitleGeneratorBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0030000000000000001 /* VideoTitleGeneratorBrowser.swift */; };
 		2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */; };
 		F1C4E0010000000000000002 /* AudioEditorEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0010000000000000001 /* AudioEditorEffects.swift */; };
 		F1C4E0020000000000000002 /* AudioEditorEffectsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0020000000000000001 /* AudioEditorEffectsPanel.swift */; };
@@ -363,6 +366,9 @@
 		F1C4B0020000000000000001 /* VideoInspectorProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoInspectorProcessing.swift; sourceTree = "<group>"; };
 		F1C4B0030000000000000001 /* VideoInspectorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoInspectorPanel.swift; sourceTree = "<group>"; };
 		F1C4D0010000000000000001 /* VideoClipTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoClipTools.swift; sourceTree = "<group>"; };
+		F1C4E0010000000000000001 /* VideoTitleGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTitleGenerators.swift; sourceTree = "<group>"; };
+		F1C4E0020000000000000001 /* VideoTitleGeneratorRender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTitleGeneratorRender.swift; sourceTree = "<group>"; };
+		F1C4E0030000000000000001 /* VideoTitleGeneratorBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTitleGeneratorBrowser.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorView.swift; sourceTree = "<group>"; };
 		F1C4E0010000000000000001 /* AudioEditorEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorEffects.swift; sourceTree = "<group>"; };
 		F1C4E0020000000000000001 /* AudioEditorEffectsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorEffectsPanel.swift; sourceTree = "<group>"; };
@@ -584,6 +590,9 @@
 				F1C4B0020000000000000001 /* VideoInspectorProcessing.swift */,
 				F1C4B0030000000000000001 /* VideoInspectorPanel.swift */,
 				F1C4D0010000000000000001 /* VideoClipTools.swift */,
+				F1C4E0010000000000000001 /* VideoTitleGenerators.swift */,
+				F1C4E0020000000000000001 /* VideoTitleGeneratorRender.swift */,
+				F1C4E0030000000000000001 /* VideoTitleGeneratorBrowser.swift */,
 				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
 				F1C4E0010000000000000001 /* AudioEditorEffects.swift */,
 				F1C4E0020000000000000001 /* AudioEditorEffectsPanel.swift */,
@@ -869,6 +878,9 @@
 				F1C4B0020000000000000002 /* VideoInspectorProcessing.swift in Sources */,
 				F1C4B0030000000000000002 /* VideoInspectorPanel.swift in Sources */,
 				F1C4D0010000000000000002 /* VideoClipTools.swift in Sources */,
+				F1C4E0010000000000000002 /* VideoTitleGenerators.swift in Sources */,
+				F1C4E0020000000000000002 /* VideoTitleGeneratorRender.swift in Sources */,
+				F1C4E0030000000000000002 /* VideoTitleGeneratorBrowser.swift in Sources */,
 				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,
 				F1C4E0010000000000000002 /* AudioEditorEffects.swift in Sources */,
 				F1C4E0020000000000000002 /* AudioEditorEffectsPanel.swift in Sources */,
