@@ -775,14 +775,22 @@ private struct SwipeableMessageRow: View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(revealsActions ? appearance.themeTemplate.listBackground : Color.clear)
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(
-                    isSelected
-                        ? appearance.themeTemplate.listRowSelection
-                        : (hovering
-                            ? appearance.mailboxIconColor.opacity(0.16)
-                            : Color.clear)
-                )
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(appearance.themeTemplate.listRowSelection)
+            } else if hovering {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                appearance.mailboxIconColor.opacity(0.16),
+                                appearance.mailboxIconColor.opacity(0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            }
         }
     }
 

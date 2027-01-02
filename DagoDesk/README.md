@@ -54,6 +54,8 @@ OAuth redirect stays `macpopmail://auth` (do not change this in Azure).
 
 The lines between emails in a mailbox have the same soft shadow as the line under the mailbox name.
 
+Hovering an inbox email fades that row’s background from the current hover color at the top of the row to transparent at the bottom.
+
 Drag messages onto sidebar folders to move them. Use the **Flag** menu in the menu bar, or the toolbar **Flag** control (Orange/Red/Purple/Blue/Yellow/Green/Gray, Clear Flag, Toggle Flag). A flagged message shows its flag on the inbox row between the sender and the date. Unread Inbox messages show a blue dot.
 
 **Sidebar Fonts:** Each sidebar has a collapsible **Fonts** section at its base, with family and size pickers like the Files column. A sidebar with a parent folder name and a file or folder list offers those two controls. A sidebar with a title and a list offers controls for the title and the list. Each sidebar remembers its own choices, starting from the font that sidebar already used. Right-click **Font** menus stay in place.
