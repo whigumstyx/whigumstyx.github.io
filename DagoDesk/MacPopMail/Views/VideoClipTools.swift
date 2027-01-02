@@ -235,6 +235,107 @@ extension Notification.Name {
     static let videoClipToolFlagsChanged = Notification.Name("com.whigumstyx.DagoDesk.videoClipToolFlagsChanged")
 }
 
+/// Brief magnetic hold when a moving clip end lines up with a clip end on another layer.
+struct ClipEdgeSnapHold: Equatable {
+    var target: TimeInterval
+    var movingStart: Bool
+    /// After a hold releases, ignore that same alignment until the raw edge leaves the snap zone.
+    var releasedTarget: TimeInterval? = nil
+}
+
+enum ClipEdgeSnap {
+    static func snappedStart(
+        rawStart: TimeInterval,
+        duration: TimeInterval,
+        movingID: UUID,
+        movingLayer: UUID,
+        others: [(id: UUID, layer: UUID, start: TimeInterval, duration: TimeInterval)],
+        threshold: TimeInterval,
+        release: TimeInterval,
+        hold: inout ClipEdgeSnapHold?
+    ) -> TimeInterval {
+        let rawEnd = rawStart + duration
+        var ignoredTarget = hold?.releasedTarget
+        if let current = hold, current.releasedTarget == nil {
+            let rawEdge = current.movingStart ? rawStart : rawEnd
+            if abs(rawEdge - current.target) <= release {
+                let snapped = current.movingStart ? current.target : current.target - duration
+                return max(0, snapped)
+            }
+            ignoredTarget = current.target
+            hold = ClipEdgeSnapHold(target: current.target, movingStart: current.movingStart, releasedTarget: current.target)
+        }
+
+        if let released = ignoredTarget {
+            let stillNear = abs(rawStart - released) <= threshold || abs(rawEnd - released) <= threshold
+            if !stillNear {
+                hold = nil
+                ignoredTarget = nil
+            }
+        }
+
+        var bestStart = max(0, rawStart)
+        var bestHold: ClipEdgeSnapHold?
+        var bestDistance = threshold + 1
+        for other in others where other.id != movingID && other.layer != movingLayer {
+            for edge in [other.start, other.start + other.duration] {
+                if let ignoredTarget, abs(edge - ignoredTarget) < 0.0001 { continue }
+                let startDistance = abs(rawStart - edge)
+                if startDistance <= threshold, startDistance < bestDistance {
+                    bestDistance = startDistance
+                    bestStart = max(0, edge)
+                    bestHold = ClipEdgeSnapHold(target: edge, movingStart: true)
+                }
+                let endDistance = abs(rawEnd - edge)
+                if endDistance <= threshold, endDistance < bestDistance {
+                    bestDistance = endDistance
+                    bestStart = max(0, edge - duration)
+                    bestHold = ClipEdgeSnapHold(target: edge, movingStart: false)
+                }
+            }
+        }
+        if let bestHold {
+            hold = bestHold
+            return bestStart
+        }
+        if ignoredTarget != nil {
+            return max(0, rawStart)
+        }
+        hold = nil
+        return bestStart
+    }
+
+    static func threshold(pixelsPerSecond: CGFloat) -> TimeInterval {
+        TimeInterval(10 / max(pixelsPerSecond, 0.001))
+    }
+
+    static func release(pixelsPerSecond: CGFloat) -> TimeInterval {
+        TimeInterval(18 / max(pixelsPerSecond, 0.001))
+    }
+}
+
+/// Keeps a clip drag's origin and snap hold across SwiftUI gesture restarts.
+final class ClipMoveDragMemory {
+    static let video = ClipMoveDragMemory()
+    static let audio = ClipMoveDragMemory()
+
+    var videoEdit: TimelineClipEdit?
+    var clipID: UUID?
+    var originStart: TimeInterval = 0
+    var mouseOriginX: CGFloat?
+    var lastTranslationY: CGFloat = 0
+    var hold: ClipEdgeSnapHold?
+
+    func clear() {
+        videoEdit = nil
+        clipID = nil
+        originStart = 0
+        mouseOriginX = nil
+        lastTranslationY = 0
+        hold = nil
+    }
+}
+
 struct VideoClipToolButtonAnchor: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? = nil
 

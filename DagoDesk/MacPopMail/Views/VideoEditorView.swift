@@ -32,6 +32,9 @@ struct VideoEditorView: View {
     @State private var timelineHovering = false
     @State private var optionZoomOut = false
     @State private var handDragging = false
+    @State private var clipSnapHold: ClipEdgeSnapHold?
+    @State private var clipDragMouseOriginX: CGFloat?
+    @State private var clipDragFinishMonitor: Any?
     @State private var lastTimelineLabelWidth: CGFloat = 168
     @State private var lastTimelineTrackWidth: CGFloat = 1
     @State private var lastTimelinePixelsPerSecond: CGFloat = 1
@@ -85,6 +88,7 @@ struct VideoEditorView: View {
         .onAppear {
             VideoClipToolShortcuts.setVisible(isWorkspaceVisible)
             VideoClipToolShortcuts.closeMenu = { session.clipToolMenuOpen = false }
+            startClipDragFinishMonitor()
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             VideoClipToolShortcuts.setVisible(visible)
@@ -99,6 +103,7 @@ struct VideoEditorView: View {
             clipEdit = nil
             clipChannelDrop = nil
             frozenTimelineDuration = nil
+            ClipMoveDragMemory.video.clear()
             session.clipToolMenuOpen = false
             handDragging = false
             refreshTimelineCursor()
@@ -112,6 +117,8 @@ struct VideoEditorView: View {
             VideoClipToolShortcuts.setVisible(false)
             VideoClipToolShortcuts.closeMenu = nil
             session.clipToolMenuOpen = false
+            stopClipDragFinishMonitor()
+            ClipMoveDragMemory.video.clear()
         }
         .overlayPreferenceValue(VideoClipToolButtonAnchor.self) { anchor in
             GeometryReader { geo in
@@ -1414,15 +1421,29 @@ struct VideoEditorView: View {
         pixelsPerSecond: CGFloat,
         value: DragGesture.Value
     ) {
-        if clipEdit?.id != item.id || clipEdit?.mode != mode {
-            clipEdit = TimelineClipEdit(id: item.id, mode: mode, original: item)
+        let memory = ClipMoveDragMemory.video
+        if memory.videoEdit?.id == item.id, memory.videoEdit?.mode == mode, let saved = memory.videoEdit {
+            clipEdit = saved
+            clipDragMouseOriginX = memory.mouseOriginX
+            clipSnapHold = memory.hold
+        } else if clipEdit?.id != item.id || clipEdit?.mode != mode {
+            let edit = TimelineClipEdit(id: item.id, mode: mode, original: item)
+            clipEdit = edit
             frozenTimelineDuration = max(session.timelineDuration, 0.001)
             session.selectedTimelineID = item.id
             session.selectChannel(item.channelID)
+            clipSnapHold = nil
+            clipDragMouseOriginX = NSEvent.mouseLocation.x
+            memory.videoEdit = edit
+            memory.mouseOriginX = clipDragMouseOriginX
+            memory.hold = nil
         }
         guard let edit = clipEdit else { return }
-        let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
+        let rawDelta = clipDragDelta(value, pixelsPerSecond: pixelsPerSecond, mode: mode)
+        let delta = snappedMoveDelta(edit, rawDelta: rawDelta, pixelsPerSecond: pixelsPerSecond)
         session.previewClipEdit(edit, deltaSeconds: delta)
+        memory.hold = clipSnapHold
+        memory.lastTranslationY = value.translation.height
         if mode == .move {
             clipChannelDrop = channelDrop(for: item, translationY: value.translation.height)
         }
@@ -1434,9 +1455,14 @@ struct VideoEditorView: View {
         pixelsPerSecond: CGFloat,
         value: DragGesture.Value
     ) {
-        let moved = abs(value.translation.width) >= 2 || (mode == .move && abs(value.translation.height) >= 8)
+        if NSEvent.pressedMouseButtons & 0x1 != 0 {
+            return
+        }
+        guard clipEdit != nil || ClipMoveDragMemory.video.videoEdit != nil else { return }
+        let rawDelta = clipDragDelta(value, pixelsPerSecond: pixelsPerSecond, mode: mode)
+        let moved = abs(rawDelta * TimeInterval(pixelsPerSecond)) >= 2 || (mode == .move && abs(value.translation.height) >= 8)
         if moved, let edit = clipEdit {
-            let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
+            let delta = snappedMoveDelta(edit, rawDelta: rawDelta, pixelsPerSecond: pixelsPerSecond)
             session.previewClipEdit(edit, deltaSeconds: delta)
             if mode == .move {
                 let drop = channelDrop(for: item, translationY: value.translation.height)
@@ -1452,6 +1478,95 @@ struct VideoEditorView: View {
         clipEdit = nil
         clipChannelDrop = nil
         frozenTimelineDuration = nil
+        clipSnapHold = nil
+        clipDragMouseOriginX = nil
+        ClipMoveDragMemory.video.clear()
+    }
+
+    private func startClipDragFinishMonitor() {
+        guard clipDragFinishMonitor == nil else { return }
+        clipDragFinishMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+            if ClipMoveDragMemory.video.videoEdit != nil {
+                DispatchQueue.main.async {
+                    finishClipDragFromMouseUp()
+                }
+            }
+            return event
+        }
+    }
+
+    private func stopClipDragFinishMonitor() {
+        if let clipDragFinishMonitor {
+            NSEvent.removeMonitor(clipDragFinishMonitor)
+            self.clipDragFinishMonitor = nil
+        }
+    }
+
+    private func finishClipDragFromMouseUp() {
+        guard let edit = ClipMoveDragMemory.video.videoEdit ?? clipEdit else { return }
+        let item = edit.original
+        let pps = lastTimelinePixelsPerSecond
+        let rawDelta = moveDeltaFromMouse(edit.mode, pixelsPerSecond: pps, translationWidth: 0)
+        let height = ClipMoveDragMemory.video.lastTranslationY
+        let moved = abs(rawDelta * TimeInterval(pps)) >= 2 || (edit.mode == .move && abs(height) >= 8)
+        if moved {
+            let delta = snappedMoveDelta(edit, rawDelta: rawDelta, pixelsPerSecond: pps)
+            session.previewClipEdit(edit, deltaSeconds: delta)
+            if edit.mode == .move {
+                session.finishClipMove(edit, drop: clipChannelDrop ?? channelDrop(for: item, translationY: height))
+            } else {
+                session.commitClipEdit()
+            }
+        }
+        clipEdit = nil
+        clipChannelDrop = nil
+        frozenTimelineDuration = nil
+        clipSnapHold = nil
+        clipDragMouseOriginX = nil
+        ClipMoveDragMemory.video.clear()
+    }
+
+    private func clipDragDelta(
+        _ value: DragGesture.Value,
+        pixelsPerSecond: CGFloat,
+        mode: TimelineClipEdit.Mode
+    ) -> TimeInterval {
+        moveDeltaFromMouse(mode, pixelsPerSecond: pixelsPerSecond, translationWidth: value.translation.width)
+    }
+
+    private func moveDeltaFromMouse(
+        _ mode: TimelineClipEdit.Mode,
+        pixelsPerSecond: CGFloat,
+        translationWidth: CGFloat
+    ) -> TimeInterval {
+        let origin = clipDragMouseOriginX ?? ClipMoveDragMemory.video.mouseOriginX
+        if mode == .move, let origin {
+            return TimeInterval((NSEvent.mouseLocation.x - origin) / max(pixelsPerSecond, 0.001))
+        }
+        return TimeInterval(translationWidth / max(pixelsPerSecond, 0.001))
+    }
+
+    private func snappedMoveDelta(
+        _ edit: TimelineClipEdit,
+        rawDelta: TimeInterval,
+        pixelsPerSecond: CGFloat
+    ) -> TimeInterval {
+        guard edit.mode == .move else { return rawDelta }
+        let rawStart = max(0, edit.original.timelineStart + rawDelta)
+        let others = session.timeline.map {
+            (id: $0.id, layer: $0.channelID, start: $0.timelineStart, duration: $0.trimmedDuration)
+        }
+        let snapped = ClipEdgeSnap.snappedStart(
+            rawStart: rawStart,
+            duration: edit.original.trimmedDuration,
+            movingID: edit.id,
+            movingLayer: edit.original.channelID,
+            others: others,
+            threshold: ClipEdgeSnap.threshold(pixelsPerSecond: pixelsPerSecond),
+            release: ClipEdgeSnap.release(pixelsPerSecond: pixelsPerSecond),
+            hold: &clipSnapHold
+        )
+        return snapped - edit.original.timelineStart
     }
 
     private func channelDrop(for item: VideoTimelineItem, translationY: CGFloat) -> ClipChannelDrop {

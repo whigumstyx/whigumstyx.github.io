@@ -24,6 +24,9 @@ struct AudioEditorView: View {
     @State private var timelineHovering = false
     @State private var optionZoomOut = false
     @State private var handDragging = false
+    @State private var clipSnapHold: ClipEdgeSnapHold?
+    @State private var audioClipDragMonitor: Any?
+    @State private var audioLaneWidth: CGFloat = 1
 
     var body: some View {
         VStack(spacing: 0) {
@@ -64,6 +67,7 @@ struct AudioEditorView: View {
         .onAppear {
             VideoClipToolShortcuts.setVisible(isWorkspaceVisible)
             VideoClipToolShortcuts.closeMenu = { session.clipToolMenuOpen = false }
+            startAudioClipDragMonitor()
         }
         .onChange(of: isWorkspaceVisible) { _, visible in
             VideoClipToolShortcuts.setVisible(visible)
@@ -94,6 +98,8 @@ struct AudioEditorView: View {
                 VideoClipToolShortcuts.closeMenu = nil
             }
             session.clipToolMenuOpen = false
+            stopAudioClipDragMonitor()
+            ClipMoveDragMemory.audio.clear()
         }
         .overlayPreferenceValue(VideoClipToolButtonAnchor.self) { anchor in
             GeometryReader { geo in
@@ -557,7 +563,17 @@ struct AudioEditorView: View {
                 isDraggingClip = false
             },
             onMoveClip: { clipID, start in
-                session.previewClipStart(clipID, start: start)
+                session.previewClipStart(clipID, start: snappedAudioStart(clipID, rawStart: start, laneWidth: laneWidth))
+            },
+            onMoveBegan: { clipID, start in
+                let memory = ClipMoveDragMemory.audio
+                if memory.clipID != clipID {
+                    clipSnapHold = nil
+                    memory.clear()
+                    memory.clipID = clipID
+                    memory.originStart = start
+                    memory.mouseOriginX = NSEvent.mouseLocation.x
+                }
             },
             onTrimClip: { clipID, edge, delta, original in
                 session.previewClipTrim(clipID, edge: edge, delta: delta, original: original)
@@ -568,7 +584,10 @@ struct AudioEditorView: View {
             onLaneDrag: { value, ended in
                 handleLaneTool(value, ended: ended, laneWidth: laneWidth, maxScroll: maxScroll, viewport: viewport)
             },
-            onCommitClipEdit: { session.commitClipEdit() },
+            onCommitClipEdit: {
+                session.commitClipEdit()
+                clipSnapHold = nil
+            },
             onApplyFade: { clipID, payload in
                 session.applyFadePayload(payload, to: clipID)
             },
@@ -613,6 +632,71 @@ struct AudioEditorView: View {
     private func refreshTimelineCursor() {
         guard timelineHovering else { return }
         VideoClipToolCursor.apply(session.clipTool, optionZoomOut: optionZoomOut, dragging: handDragging)
+    }
+
+    private func snappedAudioStart(_ clipID: UUID, rawStart: TimeInterval, laneWidth: CGFloat) -> TimeInterval {
+        audioLaneWidth = laneWidth
+        let duration = max(session.projectDuration, 0.1)
+        let pixelsPerSecond = laneWidth / CGFloat(duration)
+        guard let moving = session.tracks.flatMap({ track in track.clips.map { (track.id, $0) } }).first(where: { $0.1.id == clipID }) else {
+            return rawStart
+        }
+        let others = session.tracks.flatMap { track in
+            track.clips.map { (id: $0.id, layer: track.id, start: $0.timelineStart, duration: $0.duration) }
+        }
+        let memory = ClipMoveDragMemory.audio
+        let mouseStart: TimeInterval
+        if memory.clipID == clipID, let originX = memory.mouseOriginX, pixelsPerSecond > 0 {
+            clipSnapHold = memory.hold
+            let delta = TimeInterval((NSEvent.mouseLocation.x - originX) / pixelsPerSecond)
+            mouseStart = max(0, memory.originStart + delta)
+        } else {
+            mouseStart = rawStart
+        }
+        var hold = clipSnapHold
+        let snapped = ClipEdgeSnap.snappedStart(
+            rawStart: mouseStart,
+            duration: moving.1.duration,
+            movingID: clipID,
+            movingLayer: moving.0,
+            others: others,
+            threshold: ClipEdgeSnap.threshold(pixelsPerSecond: pixelsPerSecond),
+            release: ClipEdgeSnap.release(pixelsPerSecond: pixelsPerSecond),
+            hold: &hold
+        )
+        clipSnapHold = hold
+        if memory.clipID == clipID {
+            memory.hold = hold
+        }
+        return snapped
+    }
+
+    private func startAudioClipDragMonitor() {
+        guard audioClipDragMonitor == nil else { return }
+        audioClipDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+            if ClipMoveDragMemory.audio.clipID != nil {
+                DispatchQueue.main.async {
+                    finishAudioClipDragFromMouseUp()
+                }
+            }
+            return event
+        }
+    }
+
+    private func stopAudioClipDragMonitor() {
+        if let audioClipDragMonitor {
+            NSEvent.removeMonitor(audioClipDragMonitor)
+            self.audioClipDragMonitor = nil
+        }
+    }
+
+    private func finishAudioClipDragFromMouseUp() {
+        guard let clipID = ClipMoveDragMemory.audio.clipID else { return }
+        let rawStart = ClipMoveDragMemory.audio.originStart
+        session.previewClipStart(clipID, start: snappedAudioStart(clipID, rawStart: rawStart, laneWidth: audioLaneWidth))
+        session.commitClipEdit()
+        clipSnapHold = nil
+        ClipMoveDragMemory.audio.clear()
     }
 
     private func expandTimeline() {
@@ -763,6 +847,7 @@ private struct AudioTrackRow: View {
     var onClipDragChanged: (UUID, CGFloat) -> Void
     var onClipDragEnded: () -> Void
     var onMoveClip: (UUID, TimeInterval) -> Void
+    var onMoveBegan: (UUID, TimeInterval) -> Void
     var onTrimClip: (UUID, AudioClipTrimEdge, TimeInterval, AudioClip) -> Void
     var onSplitClip: (UUID, TimeInterval) -> Void
     var onLaneDrag: (DragGesture.Value, Bool) -> Void
@@ -1026,18 +1111,25 @@ private struct AudioTrackRow: View {
                         horizontalClipDrag = true
                         clipDragOrigin = clip.timelineStart
                         onSelectClip(clip.id)
+                        onMoveBegan(clip.id, clip.timelineStart)
                     }
-                    if horizontalClipDrag {
+                    if horizontalClipDrag || ClipMoveDragMemory.audio.clipID == clip.id {
+                        horizontalClipDrag = true
+                        let origin = ClipMoveDragMemory.audio.clipID == clip.id ? ClipMoveDragMemory.audio.originStart : clipDragOrigin
                         let delta = TimeInterval(value.translation.width / max(laneWidth, 1)) * projectDuration
-                        onMoveClip(clip.id, max(0, clipDragOrigin + delta))
+                        onMoveClip(clip.id, max(0, origin + delta))
                     } else if abs(value.translation.height) >= 10 {
                         onClipDragChanged(clip.id, value.location.y)
                     }
                 }
                 .onEnded { _ in
                     guard clipTool.allowsClipMove else { return }
-                    if horizontalClipDrag {
+                    if NSEvent.pressedMouseButtons & 0x1 != 0 {
+                        return
+                    }
+                    if horizontalClipDrag || ClipMoveDragMemory.audio.clipID == clip.id {
                         onCommitClipEdit()
+                        ClipMoveDragMemory.audio.clear()
                     } else {
                         onClipDragEnded()
                     }
