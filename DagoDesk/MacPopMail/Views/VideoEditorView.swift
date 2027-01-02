@@ -1957,6 +1957,14 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         return bin.count > before
     }
 
+    /// Add an audio file from an Audio timeline track to the Project Bin only.
+    @discardableResult
+    func addAudioFileToBin(_ url: URL) async -> Bool {
+        let before = bin.count
+        await importURLs([url], placeOnTimeline: false)
+        return bin.count > before
+    }
+
     func importMedia() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true

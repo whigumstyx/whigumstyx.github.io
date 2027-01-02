@@ -9,6 +9,8 @@ enum DocumentTabSaveKind {
     case video
     case audio
     case photo
+    /// One Audio timeline track. `tabID` is that track’s id.
+    case audioTrack
 }
 
 /// White crosshair: a circle crossed by a vertical line and a horizontal line.
@@ -43,7 +45,7 @@ final class DocumentTabSaveDrag: ObservableObject {
     @Published private(set) var currentInWindow = CGPoint.zero
     /// Folder row under the pointer while a save drag is hovering. Nil once the pointer leaves every folder.
     @Published private(set) var hoveredFolderPath: String?
-    /// True while a Photo green-dot drag is over the top Video workspace tab.
+    /// True while a Photo green-dot drag or an Audio track drag is over the top Video workspace tab.
     @Published private(set) var hoveredVideoTab = false
 
     private var tabID: UUID?
@@ -94,7 +96,7 @@ final class DocumentTabSaveDrag: ObservableObject {
     func end() {
         guard isDragging || tabID != nil else { return }
         let screen = NSEvent.mouseLocation
-        let dropOnVideo = isDragging && !handlingSave && kind == .photo
+        let dropOnVideo = isDragging && !handlingSave && (kind == .photo || kind == .audioTrack)
             && VideoWorkspaceTabDropRegistry.contains(screen)
         let dropFolder = (isDragging && !handlingSave && !dropOnVideo)
             ? FilesFolderSaveRegistry.folder(atScreen: screen)
@@ -111,8 +113,10 @@ final class DocumentTabSaveDrag: ObservableObject {
         hideLine()
         DocumentTabSaveDotRegistry.refresh()
         NSCursor.arrow.set()
-        if dropOnVideo, let savedTabID {
+        if dropOnVideo, let savedTabID, savedKind == .photo {
             addPhotoPNGToVideoBin(tabID: savedTabID)
+        } else if dropOnVideo, let savedTabID, savedKind == .audioTrack {
+            placeTrackInVideoBin(trackID: savedTabID)
         } else if let dropFolder, let savedTabID, let savedKind {
             save(into: dropFolder, tabID: savedTabID, kind: savedKind)
         }
@@ -133,6 +137,8 @@ final class DocumentTabSaveDrag: ObservableObject {
             AudioProjectStore.shared.select(tabID)
         case .photo:
             PhotoProjectStore.shared.select(tabID)
+        case .audioTrack:
+            break
         }
     }
 
@@ -222,7 +228,7 @@ final class DocumentTabSaveDrag: ObservableObject {
             if hoveredVideoTab { hoveredVideoTab = false }
             return
         }
-        let overVideo = kind == .photo && VideoWorkspaceTabDropRegistry.contains(screen)
+        let overVideo = (kind == .photo || kind == .audioTrack) && VideoWorkspaceTabDropRegistry.contains(screen)
         if hoveredVideoTab != overVideo {
             hoveredVideoTab = overVideo
         }
@@ -247,6 +253,13 @@ final class DocumentTabSaveDrag: ObservableObject {
         VideoProjectStore.shared.active.addPhotoPNG(png.url, displayName: png.displayName)
         tab.session.status = "Added \(png.url.lastPathComponent) to the Video Project Bin."
         tab.session.statusIsError = false
+    }
+
+    private func placeTrackInVideoBin(trackID: UUID) {
+        handlingSave = true
+        defer { handlingSave = false }
+        guard let session = AudioProjectStore.shared.session(containingTrack: trackID) else { return }
+        session.placeTrackInVideoBin(trackID)
     }
 
     private func save(into folder: URL, tabID: UUID, kind: DocumentTabSaveKind) {
@@ -277,6 +290,8 @@ final class DocumentTabSaveDrag: ObservableObject {
             let store = PhotoProjectStore.shared
             store.select(tabID)
             store.tabs.first(where: { $0.id == tabID })?.session.saveIntoFolder(folder)
+        case .audioTrack:
+            AudioProjectStore.shared.session(containingTrack: tabID)?.saveTrackIntoFolder(tabID, folder: folder)
         }
     }
 }
@@ -341,7 +356,7 @@ enum DocumentTabSaveDotRegistry {
     }
 }
 
-/// The top Video workspace tab, so a Photo green-dot drag can land there.
+/// The top Video workspace tab, so a Photo green-dot drag or an Audio track drag can land there.
 @MainActor
 enum VideoWorkspaceTabDropRegistry {
     private static let views = NSHashTable<VideoWorkspaceTabDropTargetView>.weakObjects()
