@@ -37,6 +37,8 @@ struct EventEditorView: View {
     @State private var panelOffset: CGSize = .zero
     @GestureState private var dragTranslation: CGSize = .zero
     @StateObject private var descriptionBridge = EventDescriptionEditorBridge()
+    @StateObject private var locationLookup = EventLocationLookup()
+    @State private var mapExpanded = false
 
     private let labelWidth: CGFloat = 88
 
@@ -76,11 +78,11 @@ struct EventEditorView: View {
                 }
             }
 
-            // Title uses the Month header face and weight, two points larger.
+            // Title uses the Month header face and weight, six points larger.
             TextField("New Event", text: $titleText)
                 .font(appearance.font(
                     named: appearance.headerFontName,
-                    size: appearance.headerFontSize + 2,
+                    size: appearance.headerFontSize + 6,
                     weight: .semibold
                 ))
                 .textFieldStyle(.roundedBorder)
@@ -145,7 +147,24 @@ struct EventEditorView: View {
             panelOffset = .zero
             loadDraft()
         }
-        .onExitCommand(perform: closeEditor)
+        .onExitCommand {
+            if mapExpanded {
+                mapExpanded = false
+            } else {
+                closeEditor()
+            }
+        }
+        .onChange(of: location) { _, newValue in
+            locationLookup.locationDidChange(newValue)
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                mapExpanded = false
+            }
+        }
+        .overlay {
+            if mapExpanded, locationLookup.hasMap {
+                expandedLocationMap
+            }
+        }
         .onChange(of: start) { _, newStart in
             guard linkDuration else { return }
             end = newStart.addingTimeInterval(max(duration, allDay ? 0 : 900))
@@ -328,9 +347,8 @@ struct EventEditorView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            labeledRow("Location:") {
-                TextField("", text: $location)
-                    .textFieldStyle(.roundedBorder)
+            labeledRow("Location:", alignment: .top) {
+                locationField
             }
 
             labeledRow("Category:") {
@@ -408,14 +426,117 @@ struct EventEditorView: View {
         }
     }
 
-    private func labeledRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .center, spacing: 10) {
+    private func labeledRow<Content: View>(
+        _ label: String,
+        alignment: VerticalAlignment = .center,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(alignment: alignment, spacing: 10) {
             Text(label)
                 .font(appearance.calendarEventFont)
                 .foregroundStyle(.primary)
                 .frame(width: labelWidth, alignment: .trailing)
+                .padding(.top, alignment == .top ? 5 : 0)
             content()
         }
+    }
+
+    private var locationField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("", text: $location)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("calendar-event-location")
+
+            if locationLookup.showsSuggestion(for: location) {
+                Button(action: acceptLocationSuggestion) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "mappin.and.ellipse")
+                            .foregroundStyle(appearance.accentColor)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Best suggestion")
+                                .font(appearance.calendarEventFont)
+                                .foregroundStyle(.secondary)
+                            Text(locationLookup.suggestionLabel)
+                                .font(appearance.calendarEventFont.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                        Text("Use")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(appearance.accentColor)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color(nsColor: .controlBackgroundColor).opacity(0.7))
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Use this address")
+                .accessibilityIdentifier("calendar-event-location-suggestion")
+                .accessibilityLabel("Best suggestion \(locationLookup.suggestionLabel)")
+            }
+
+            if locationLookup.hasMap {
+                EventLocationMapPane(
+                    lookup: locationLookup,
+                    accent: appearance.accentColor,
+                    expanded: false,
+                    onExpand: { mapExpanded = true },
+                    onCloseExpanded: { mapExpanded = false }
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: 148)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var expandedLocationMap: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { mapExpanded = false }
+
+            VStack(spacing: 10) {
+                HStack {
+                    Text(location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Location" : location)
+                        .font(appearance.calendarEventFont.weight(.semibold))
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button("Close") { mapExpanded = false }
+                        .keyboardShortcut(.cancelAction)
+                        .help("Close map")
+                        .accessibilityIdentifier("calendar-event-map-close")
+                }
+                EventLocationMapPane(
+                    lookup: locationLookup,
+                    accent: appearance.accentColor,
+                    expanded: true,
+                    onExpand: {},
+                    onCloseExpanded: { mapExpanded = false }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+    }
+
+    private func acceptLocationSuggestion() {
+        guard let filled = locationLookup.acceptSuggestion() else { return }
+        location = filled
     }
 
     // MARK: - Tabs
@@ -461,7 +582,7 @@ struct EventEditorView: View {
                     attendeesPane
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 360, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: locationLookup.hasMap ? 220 : 360, maxHeight: .infinity, alignment: .topLeading)
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -700,6 +821,7 @@ struct EventEditorView: View {
             separateInvitation = event.separateInvitation
             disallowCounter = event.disallowCounter
             duration = max(event.end.timeIntervalSince(event.start), 900)
+            locationLookup.resolveSavedLocation(event.location)
         } else {
             let dayStart = Calendar.current.date(
                 bySettingHour: 9,
@@ -712,6 +834,7 @@ struct EventEditorView: View {
             duration = 3600
             calendarID = calendarStore.calendars.first?.id
             titleText = "New Event"
+            locationLookup.resolveSavedLocation("")
         }
     }
 

@@ -100,6 +100,7 @@
 		2C2A683A04E04111AF31E693 /* CalendarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */; };
 		2C2A683A04E04111AF31E694 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */; };
 		2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */; };
+		C4A1E0D1C4A1E0D100000002 /* EventLocationLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A1E0D1C4A1E0D100000001 /* EventLocationLookup.swift */; };
 		2C2A683A04E04111AF31E696 /* ComposeRichTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */; };
 		2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */; };
 		5A7E0D7C3374A00100000001 /* PendingSavedWebsiteCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0D7C3374A00100000002 /* PendingSavedWebsiteCard.swift */; };
@@ -265,6 +266,7 @@
 		A2B3C4D5E6F74899AABBCC1A /* CalendarStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarStore.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventEditorView.swift; sourceTree = "<group>"; };
+		C4A1E0D1C4A1E0D100000001 /* EventLocationLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventLocationLookup.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeRichTextEditor.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC1E /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
 		5A7E0D7C3374A00100000002 /* PendingSavedWebsiteCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingSavedWebsiteCard.swift; sourceTree = "<group>"; };
@@ -521,6 +523,7 @@
 				C4A1E0D10000000000000001 /* MessagesCalendarEventView.swift */,
 				A2B3C4D5E6F74899AABBCC1B /* CalendarView.swift */,
 				A2B3C4D5E6F74899AABBCC1C /* EventEditorView.swift */,
+				C4A1E0D1C4A1E0D100000001 /* EventLocationLookup.swift */,
 				A2B3C4D5E6F74899AABBCC1D /* ComposeRichTextEditor.swift */,
 				A2B3C4D5E6F74899AABBCC32 /* ComposeMediaPickers.swift */,
 				A2B3C4D5E6F74899AABBCC33 /* ContactInfoEditor.swift */,
@@ -797,6 +800,7 @@
 				2C2A683A04E04111AF31E693 /* CalendarStore.swift in Sources */,
 				2C2A683A04E04111AF31E694 /* CalendarView.swift in Sources */,
 				2C2A683A04E04111AF31E695 /* EventEditorView.swift in Sources */,
+				C4A1E0D1C4A1E0D100000002 /* EventLocationLookup.swift in Sources */,
 				2C2A683A04E04111AF31E696 /* ComposeRichTextEditor.swift in Sources */,
 				2C2A683A04E04111AF31E697 /* BrowserView.swift in Sources */,
 				5A7E0D7C3374A00100000001 /* PendingSavedWebsiteCard.swift in Sources */,
