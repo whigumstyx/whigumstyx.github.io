@@ -850,7 +850,7 @@ struct VideoEditorView: View {
         let items = session.timeline.filter { $0.channelID == channelID }
         guard !items.isEmpty else { return false }
         return items.allSatisfy { item in
-            session.bin.first(where: { $0.id == item.binClipID })?.isAudioOnly == true
+            session.itemIsAudioOnly(item)
         }
     }
 
@@ -924,6 +924,12 @@ struct VideoEditorView: View {
         .help("Drag sideways to move this clip. Drag onto another channel to place it there, or onto the line between channels to make a new channel. Drag either edge to shorten or lengthen it. Drop Fade In or Fade Out onto the clip.")
         .contextMenu {
             Button("Split at Playhead") { session.splitAtPlayhead() }
+            if session.canDetachAudio(from: item.id) {
+                Button("Detach Audio") {
+                    session.selectedTimelineID = item.id
+                    session.detachAudio(from: item.id)
+                }
+            }
             Button("Delete", role: .destructive) {
                 session.selectedTimelineID = item.id
                 session.deleteSelectedTimelineClip()
@@ -1181,15 +1187,26 @@ struct VideoBinClip: Identifiable, Equatable {
     let displayName: String
     let duration: TimeInterval
     let isAudioOnly: Bool
+    /// True when the source file has an audio track that can be detached.
+    let hasAudio: Bool
     /// Security-scoped bookmark so sandbox can reopen the file.
     let bookmark: Data?
 
-    init(id: UUID = UUID(), url: URL, displayName: String, duration: TimeInterval, isAudioOnly: Bool, bookmark: Data?) {
+    init(
+        id: UUID = UUID(),
+        url: URL,
+        displayName: String,
+        duration: TimeInterval,
+        isAudioOnly: Bool,
+        hasAudio: Bool,
+        bookmark: Data?
+    ) {
         self.id = id
         self.url = url
         self.displayName = displayName
         self.duration = duration
         self.isAudioOnly = isAudioOnly
+        self.hasAudio = hasAudio
         self.bookmark = bookmark
     }
 }
@@ -1210,6 +1227,10 @@ struct VideoTimelineItem: Identifiable, Equatable {
     let bookmark: Data?
     var fadeIn: TimeInterval = 0
     var fadeOut: TimeInterval = 0
+    /// After Detach Audio, the video clip keeps the picture and drops the sound.
+    var includesAudio: Bool = true
+    /// Detached audio clips play sound from a video file without the picture.
+    var includesVideo: Bool = true
 
     var trimmedDuration: TimeInterval { max(0, outPoint - inPoint) }
 
@@ -1222,7 +1243,9 @@ struct VideoTimelineItem: Identifiable, Equatable {
         outPoint: TimeInterval,
         timelineStart: TimeInterval = 0,
         channelID: UUID? = nil,
-        bookmark: Data?
+        bookmark: Data?,
+        includesAudio: Bool = true,
+        includesVideo: Bool = true
     ) {
         self.id = id
         self.binClipID = binClipID
@@ -1233,6 +1256,8 @@ struct VideoTimelineItem: Identifiable, Equatable {
         self.outPoint = outPoint
         self.timelineStart = timelineStart
         self.bookmark = bookmark
+        self.includesAudio = includesAudio
+        self.includesVideo = includesVideo
     }
 }
 
@@ -1464,6 +1489,7 @@ final class VideoEditorSession: ObservableObject {
                 let duration = try await asset.load(.duration).seconds
                 guard duration.isFinite, duration > 0 else { continue }
                 let tracks = try await asset.loadTracks(withMediaType: .video)
+                let audioTracks = try await asset.loadTracks(withMediaType: .audio)
                 let isAudioOnly = tracks.isEmpty
                 let bookmark = try? url.bookmarkData(
                     options: .withSecurityScope,
@@ -1475,6 +1501,7 @@ final class VideoEditorSession: ObservableObject {
                     displayName: url.deletingPathExtension().lastPathComponent,
                     duration: duration,
                     isAudioOnly: isAudioOnly,
+                    hasAudio: !audioTracks.isEmpty,
                     bookmark: bookmark
                 )
                 bin.append(clip)
@@ -1784,6 +1811,8 @@ final class VideoEditorSession: ObservableObject {
             bookmark: item.bookmark
         )
         right.fadeOut = item.fadeOut
+        right.includesAudio = item.includesAudio
+        right.includesVideo = item.includesVideo
         clampFades(&right)
         timeline.remove(at: index)
         timeline.insert(contentsOf: [left, right], at: index)
@@ -1794,6 +1823,93 @@ final class VideoEditorSession: ObservableObject {
 
     func startTime(of id: UUID) -> TimeInterval? {
         timeline.first(where: { $0.id == id })?.timelineStart
+    }
+
+    func itemIsAudioOnly(_ item: VideoTimelineItem) -> Bool {
+        if !item.includesVideo { return true }
+        return bin.first(where: { $0.id == item.binClipID })?.isAudioOnly == true
+    }
+
+    /// Video clips with sound can detach. Audio-only clips, silent video, and clips
+    /// whose audio was already detached cannot.
+    func canDetachAudio(from id: UUID) -> Bool {
+        guard let item = timeline.first(where: { $0.id == id }) else { return false }
+        guard item.includesVideo, item.includesAudio else { return false }
+        guard let clip = bin.first(where: { $0.id == item.binClipID }) else { return false }
+        if clip.isAudioOnly { return false }
+        return clip.hasAudio
+    }
+
+    /// Pull the audio out of a video clip. The picture stays put and silent.
+    /// The sound lands on the timeline row directly below, aligned to the same start and trim.
+    /// After detach the two clips move independently.
+    func detachAudio(from id: UUID) {
+        guard canDetachAudio(from: id),
+              let index = timeline.firstIndex(where: { $0.id == id }) else {
+            statusMessage = "This clip has no audio to detach"
+            return
+        }
+        var video = timeline[index]
+        guard let videoIndex = channelOrder.firstIndex(of: video.channelID) else { return }
+
+        video.includesAudio = false
+        timeline[index] = video
+
+        let start = video.timelineStart
+        let end = start + video.trimmedDuration
+        // Timeline rows follow channelOrder from top to bottom, so the row
+        // directly below this video clip is the next channel.
+        let belowIndex = videoIndex + 1
+        let targetChannel: UUID
+        if channelOrder.indices.contains(belowIndex) {
+            let belowID = channelOrder[belowIndex]
+            let occupied = timeline.contains { other in
+                other.channelID == belowID
+                    && start < other.timelineStart + other.trimmedDuration - 0.001
+                    && end > other.timelineStart + 0.001
+            }
+            if occupied {
+                targetChannel = insertChannel(at: belowIndex, named: "\(video.displayName) Audio")
+            } else {
+                targetChannel = belowID
+            }
+        } else {
+            targetChannel = insertChannel(at: belowIndex, named: "\(video.displayName) Audio")
+        }
+
+        var audio = VideoTimelineItem(
+            binClipID: video.binClipID,
+            displayName: "\(video.displayName) Audio",
+            sourceURL: video.sourceURL,
+            inPoint: video.inPoint,
+            outPoint: video.outPoint,
+            timelineStart: video.timelineStart,
+            channelID: targetChannel,
+            bookmark: video.bookmark,
+            includesAudio: true,
+            includesVideo: false
+        )
+        audio.fadeIn = video.fadeIn
+        audio.fadeOut = video.fadeOut
+        clampFades(&audio)
+        timeline.append(audio)
+        selectedTimelineID = audio.id
+        selectedChannelID = targetChannel
+        playhead = min(playhead, timelineDuration)
+        lastError = nil
+        statusMessage = "Detached audio from “\(video.displayName)”"
+        rebuildPlayerComposition()
+    }
+
+    /// Insert an empty channel at `index` in timeline row order.
+    @discardableResult
+    private func insertChannel(at index: Int, named name: String) -> UUID {
+        let channelID = UUID()
+        let insertAt = min(max(index, 0), channelOrder.count)
+        channelOrder.insert(channelID, at: insertAt)
+        ensureChannelLayout(for: channelID)
+        channelNames[channelID] = name
+        return channelID
     }
 
     /// A new bin file starts at time 0 on a new channel. Adding the same file again
@@ -1891,9 +2007,10 @@ final class VideoEditorSession: ObservableObject {
         guard channelPlayers[channelID] != nil else { return false }
         return timeline.contains { item in
             item.channelID == channelID
+                && item.includesVideo
                 && time >= item.timelineStart
                 && time < item.timelineStart + item.trimmedDuration
-        } || (abs(time - timelineDuration) < 0.02 && timeline.contains { $0.channelID == channelID && abs(($0.timelineStart + $0.trimmedDuration) - timelineDuration) < 0.05 })
+        } || (abs(time - timelineDuration) < 0.02 && timeline.contains { $0.channelID == channelID && $0.includesVideo && abs(($0.timelineStart + $0.trimmedDuration) - timelineDuration) < 0.05 })
     }
 
     private func ensureChannelLayout(for channelID: UUID) {
@@ -2229,6 +2346,7 @@ final class VideoEditorSession: ObservableObject {
             for item in lane {
                 let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
                 let asset = AVURLAsset(url: fileURL)
+                guard item.includesVideo else { continue }
                 guard let sourceVideo = try await asset.loadTracks(withMediaType: .video).first else { continue }
                 let range = CMTimeRange(
                     start: CMTime(seconds: item.inPoint, preferredTimescale: 600),
@@ -2383,9 +2501,10 @@ final class VideoEditorSession: ObservableObject {
             for channelID in order {
                 guard let item = snapshot.first(where: {
                     $0.channelID == channelID
+                        && $0.includesVideo
                         && now >= $0.timelineStart
                         && now < $0.timelineStart + $0.trimmedDuration
-                }) ?? snapshot.last(where: { $0.channelID == channelID && abs(now - timelineDuration) < 0.05 }) else {
+                }) ?? snapshot.last(where: { $0.channelID == channelID && $0.includesVideo && abs(now - timelineDuration) < 0.05 }) else {
                     continue
                 }
                 let fileURL = resolveAccessibleURL(for: item) ?? item.sourceURL
@@ -2447,7 +2566,7 @@ final class VideoEditorSession: ObservableObject {
                     guard range.duration.seconds > 0 else { continue }
                     let at = CMTime(seconds: item.timelineStart, preferredTimescale: 600)
 
-                    if let sourceVideo = try await asset.loadTracks(withMediaType: .video).first {
+                    if item.includesVideo, let sourceVideo = try await asset.loadTracks(withMediaType: .video).first {
                         if videoTrack == nil {
                             videoTrack = composition.addMutableTrack(
                                 withMediaType: .video,
@@ -2476,7 +2595,7 @@ final class VideoEditorSession: ObservableObject {
                         insertedMedia = true
                         laneVideo.append(item)
                     }
-                    if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
+                    if item.includesAudio, let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
                         if audioTrack == nil {
                             audioTrack = composition.addMutableTrack(
                                 withMediaType: .audio,
