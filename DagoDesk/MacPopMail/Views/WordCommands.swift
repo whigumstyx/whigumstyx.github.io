@@ -1258,18 +1258,15 @@ extension WordProcessorSession {
         report("\(drawing.kind.title) inserted.")
     }
 
-    /// Keeps enough scroll room for objects placed below the text.
+    /// Keeps the editor on whole pages, including room for objects below the text.
     func fitCanvas() {
         guard let textView else { return }
-        let bottom = extras.drawings.map(\.frame.maxY).max() ?? 0
-        let visible = textView.enclosingScrollView?.contentView.frame.height ?? 0
         let page = WordPageGeometry.minimumHeight(width: textView.bounds.width)
-        let wanted = max(visible, page, bottom > 0 ? bottom + WordPageGeometry.bandHeight + 24 : 0)
-        let chrome = extras.pageChrome
-        let floorChanged = chrome.map { abs($0.minimumHeight - wanted) > 0.5 } ?? false
-        chrome?.minimumHeight = wanted
-        if floorChanged || abs(textView.minSize.height - wanted) > 0.5 || textView.frame.height < wanted - 0.5 {
-            textView.minSize = NSSize(width: textView.minSize.width, height: wanted)
+        extras.pageChrome?.minimumHeight = page
+        textView.minSize = NSSize(width: textView.minSize.width, height: page)
+        if let body = textView as? WordBodyTextView {
+            body.refreshPages()
+        } else {
             textView.sizeToFit()
         }
     }

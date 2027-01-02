@@ -595,8 +595,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
         // Clip frame stays the visible document area. contentSize can jump after magnification changes.
         let visible = scroll.contentView.frame.size
         let layoutWidth = max(visible.width, 1)
-        let layoutHeight = max(textView.bounds.height, WordPageGeometry.minimumHeight(width: layoutWidth))
-        let page = WordPageGeometry(bounds: CGRect(x: 0, y: 0, width: layoutWidth, height: layoutHeight)).page
+        let page = WordPageGeometry(bounds: CGRect(x: 0, y: 0, width: layoutWidth, height: WordPageGeometry.minimumHeight(width: layoutWidth))).page
         guard page.width > 1, page.height > 1, visible.width > 1, visible.height > 1 else { return }
         let scaleX = visible.width / (page.width + WordPageGeometry.gap * 2)
         let scaleY = visible.height / (page.height + WordPageGeometry.gap * 2)
@@ -856,6 +855,7 @@ final class WordProcessorSession: ObservableObject, OfficeClosableDocument {
             applyImageWrap()
             applying = false
             refreshDecorations()
+            fitCanvas()
             extras.canvas?.sync()
             if accessed { accessedURL = url }
             fileURL = url
@@ -1711,21 +1711,23 @@ enum TextViewUndoCleanup {
 }
 
 /// Clicking the document text clears the image selection, so Delete edits the text again.
-private final class WordBodyTextView: NSTextView {
+final class WordBodyTextView: NSTextView {
     weak var wordSession: WordProcessorSession?
     let canvas = WordDrawingCanvas()
     let chrome = WordPageChrome()
     private var selectionBeforeBandClick: NSRange?
+    private var paginating = false
 
     override func mouseDown(with event: NSEvent) {
         guard let session = wordSession else { super.mouseDown(with: event); return }
         let clicked = convert(event.locationInWindow, from: nil)
-        if event.clickCount == 2, let footer = chrome.area(at: clicked) {
+        if event.clickCount == 2, let hit = chrome.bandHit(at: clicked) {
             if let kept = selectionBeforeBandClick, NSMaxRange(kept) <= (string as NSString).length {
                 setSelectedRange(kept)
             }
             selectionBeforeBandClick = nil
-            chrome.beginEditing(footer: footer)
+            chrome.editingPage = hit.page
+            chrome.beginEditing(footer: hit.footer)
             return
         }
         selectionBeforeBandClick = event.clickCount == 1 && chrome.area(at: clicked) != nil ? selectedRange() : nil
@@ -1773,14 +1775,145 @@ private final class WordBodyTextView: NSTextView {
     }
 
     override func setFrameSize(_ requested: NSSize) {
-        // The scroll view resets minSize when it resizes, so keep the page height here.
-        let page = WordPageGeometry.minimumHeight(width: requested.width)
-        let newSize = NSSize(width: requested.width, height: max(requested.height, page, chrome.minimumHeight))
+        // Each page keeps a fixed paper height. Extra content adds pages below.
+        applyPageMetrics(width: requested.width)
+        if !paginating {
+            chrome.pageCount = measuredPageCount(width: requested.width)
+        }
+        let pages = max(1, chrome.pageCount)
+        let floor = WordPageGeometry.documentHeight(pageCount: pages, viewWidth: requested.width)
+        let newSize = NSSize(width: requested.width, height: max(floor, chrome.minimumHeight))
         let changed = newSize != frame.size
         super.setFrameSize(newSize)
         canvas.frame = NSRect(origin: .zero, size: newSize)
         chrome.layout()
         if changed { needsDisplay = true }
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        refreshPages()
+    }
+
+    /// Sizes the editor to whole pages and keeps the text container tall enough to paginate.
+    func refreshPages() {
+        guard !paginating else { return }
+        paginating = true
+        defer { paginating = false }
+        applyPageMetrics(width: bounds.width)
+        if let container = textContainer {
+            container.heightTracksTextView = false
+            if container.size.height < 100_000 {
+                container.containerSize = NSSize(width: max(container.size.width, 40), height: CGFloat.greatestFiniteMagnitude)
+            }
+            layoutManager?.ensureLayout(for: container)
+        }
+        var pages = measuredPageCount(width: bounds.width)
+        settleObjects(onto: &pages)
+        chrome.pageCount = pages
+        wordSession?.extras.pageCount = pages
+        let height = max(WordPageGeometry.documentHeight(pageCount: pages, viewWidth: bounds.width), chrome.minimumHeight)
+        if abs(frame.height - height) > 0.5 {
+            super.setFrameSize(NSSize(width: frame.width, height: height))
+        }
+        canvas.frame = bounds
+        chrome.layout()
+        needsDisplay = true
+    }
+
+    private func applyPageMetrics(width: CGFloat) {
+        let geometry = WordPageGeometry(bounds: CGRect(x: 0, y: 0, width: max(width, 1), height: 1), pageCount: chrome.pageCount)
+        if let layout = layoutManager as? WordLayoutManager {
+            let changed = abs(layout.pageContentHeight - geometry.contentHeight) > 0.5 || abs(layout.pageStride - geometry.pageStride) > 0.5
+            layout.pageContentHeight = geometry.contentHeight
+            layout.pageStride = geometry.pageStride
+            if changed { layout.relayout() }
+        }
+        if let container = textContainer {
+            container.heightTracksTextView = false
+            container.containerSize = NSSize(width: max(geometry.content.width, 40), height: CGFloat.greatestFiniteMagnitude)
+        }
+        let inset = geometry.inset
+        if abs(textContainerInset.width - inset.width) > 0.5 || abs(textContainerInset.height - inset.height) > 0.5 {
+            textContainerInset = inset
+        }
+    }
+
+    private func measuredPageCount(width: CGFloat) -> Int {
+        let geometry = WordPageGeometry(bounds: CGRect(x: 0, y: 0, width: max(width, 1), height: 1), pageCount: 1)
+        guard let layout = layoutManager, let container = textContainer else { return 1 }
+        layout.ensureLayout(for: container)
+        let used = layout.usedRect(for: container)
+        var pages = 1
+        if geometry.pageStride > 1, used.height > 0 || used.maxY > 0 {
+            pages = max(1, geometry.pageIndex(containingContainerY: max(0, used.maxY - 0.5)) + 1)
+        }
+        if let storage = textStorage, storage.length > 0,
+           (storage.string as NSString).character(at: storage.length - 1) == 12 {
+            pages += 1
+        }
+        let objectBottom = objectBottomY()
+        while WordPageGeometry.documentHeight(pageCount: pages, viewWidth: width) < objectBottom + WordPageGeometry.gap {
+            pages += 1
+            if pages > 2000 { break }
+        }
+        return pages
+    }
+
+    private func objectBottomY() -> CGFloat {
+        let imageBottom = wordSession?.placedImages.map(\.frame.maxY).max() ?? 0
+        let drawingBottom = wordSession?.extras.drawings.map(\.frame.maxY).max() ?? 0
+        return max(imageBottom, drawingBottom)
+    }
+
+    /// Moves a table-height image or text box onto the next page when it fits there.
+    private func settleObjects(onto pages: inout Int) {
+        guard let session = wordSession else { return }
+        var geometry = WordPageGeometry(bounds: bounds, pageCount: max(pages, 1))
+        var moved = false
+        for index in session.placedImages.indices {
+            var image = session.placedImages[index]
+            if let nextY = settledY(top: image.y, height: image.height, geometry: geometry) {
+                image.y = nextY
+                session.placedImages[index] = image
+                moved = true
+            }
+        }
+        for index in session.extras.drawings.indices {
+            var drawing = session.extras.drawings[index]
+            if let nextY = settledY(top: drawing.frame.minY, height: drawing.frame.height, geometry: geometry) {
+                drawing.frame.origin.y = nextY
+                session.extras.drawings[index] = drawing
+                moved = true
+            }
+        }
+        if moved {
+            session.applyImageWrap()
+            geometry = WordPageGeometry(bounds: bounds, pageCount: max(pages, 1))
+        }
+        let bottom = objectBottomY()
+        while WordPageGeometry.documentHeight(pageCount: pages, viewWidth: bounds.width) < bottom + WordPageGeometry.gap {
+            pages += 1
+            if pages > 2000 { break }
+        }
+        _ = geometry
+    }
+
+    private func settledY(top: CGFloat, height: CGFloat, geometry: WordPageGeometry) -> CGFloat? {
+        guard height > 1, height <= geometry.contentHeight + 0.5 else { return nil }
+        let page = geometry.pageIndex(containingViewY: top)
+        let content = geometry.content(on: page)
+        let bottom = top + height
+        let overflows = bottom > content.maxY + 0.5 || top < content.minY - 0.5
+        guard overflows else { return nil }
+        let next = page + (top < content.minY - 0.5 ? 0 : 1)
+        let destination = geometry.content(on: next)
+        // The next page may not exist yet; place the object at that page's content top.
+        if next >= geometry.pageCount {
+            let frame = geometry.pageFrame(next)
+            return frame.minY + geometry.marginY
+        }
+        return destination.minY
     }
 
     override func drawBackground(in rect: NSRect) {
@@ -2042,7 +2175,9 @@ private struct WordTextView: NSViewRepresentable {
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
-        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.heightTracksTextView = false
+        textView.refreshPages()
         scroll.documentView = textView
         scroll.isHidden = !isActive
         context.coordinator.isActive = isActive
