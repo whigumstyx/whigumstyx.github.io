@@ -50,6 +50,11 @@ final class WordLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
     }
 
+    /// Body height of one on-screen page. Zero leaves layout continuous.
+    var pageContentHeight: CGFloat = 0
+    /// Content top of one page to the content top of the next, including the gap and bands.
+    var pageStride: CGFloat = 0
+
     override init() {
         super.init()
         delegate = self
@@ -118,7 +123,67 @@ final class WordLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         shouldUse action: NSLayoutManager.ControlCharacterAction,
         forControlCharacterAt charIndex: Int
     ) -> NSLayoutManager.ControlCharacterAction {
-        isHidden(charIndex) ? .zeroAdvancement : action
+        if isHidden(charIndex) { return .zeroAdvancement }
+        return action
+    }
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+        lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
+        baselineOffset: UnsafeMutablePointer<CGFloat>,
+        in textContainer: NSTextContainer,
+        forGlyphRange glyphRange: NSRange
+    ) -> Bool {
+        guard pageContentHeight > 1, pageStride > pageContentHeight else { return false }
+        var rect = lineFragmentRect.pointee
+        let originalY = rect.minY
+        let followsBreak = startsAfterPageBreak(glyphRange)
+        var page = pageIndex(for: rect.minY)
+        var top = CGFloat(page) * pageStride
+        var bottom = top + pageContentHeight
+
+        if followsBreak, rect.minY < top + pageStride - 0.5 {
+            page += 1
+            top = CGFloat(page) * pageStride
+            bottom = top + pageContentHeight
+            rect.origin.y = top
+        } else if rect.minY >= bottom - 0.5 {
+            page += 1
+            top = CGFloat(page) * pageStride
+            bottom = top + pageContentHeight
+            rect.origin.y = top
+        }
+
+        if rect.maxY > bottom + 0.5 {
+            let tallerThanPage = rect.height > pageContentHeight + 0.5
+            let atPageTop = rect.minY <= top + 0.5
+            if !(tallerThanPage && atPageTop) {
+                page += 1
+                top = CGFloat(page) * pageStride
+                rect.origin.y = top
+            }
+        }
+
+        guard abs(rect.minY - originalY) > 0.4 else { return false }
+        let dy = rect.minY - originalY
+        lineFragmentRect.pointee = rect
+        var used = lineFragmentUsedRect.pointee
+        used.origin.y += dy
+        lineFragmentUsedRect.pointee = used
+        return true
+    }
+
+    private func pageIndex(for y: CGFloat) -> Int {
+        guard pageStride > 1 else { return 0 }
+        return max(0, Int(floor(max(0, y) / pageStride)))
+    }
+
+    private func startsAfterPageBreak(_ glyphRange: NSRange) -> Bool {
+        guard glyphRange.location > 0, let storage = textStorage else { return false }
+        let start = characterIndexForGlyph(at: glyphRange.location)
+        guard start > 0, start <= storage.length else { return false }
+        return (storage.string as NSString).character(at: start - 1) == 12
     }
 }
 
@@ -329,23 +394,20 @@ final class WordPagination {
         func place(_ rect: CGRect) -> (Int, CGRect) {
             var index = 0
             var offset: CGFloat = 0
-            let y = max(0, rect.minY - inset.y)
-            if let editor, let layout = editor.layoutManager, let container = editor.textContainer,
-               let storage = editor.textStorage, storage.length > 0 {
-                let used = layout.usedRect(for: container)
-                let glyph = layout.glyphIndex(for: CGPoint(x: 0, y: y), in: container)
-                let char = layout.characterIndexForGlyph(at: glyph)
-                let page = pageNumber(for: char) - 1
-                let pageTop = page == 0 ? 0 : lineTop(for: pageStarts[page], editor: editor)
-                let within = max(0, (y - pageTop) * scale)
-                if y > used.maxY {
-                    index = page + Int(within / area.height)
-                    offset = within.truncatingRemainder(dividingBy: area.height)
-                } else {
-                    index = page
-                    offset = within
+            if let editor {
+                let geometry = WordPageGeometry(bounds: editor.bounds, pageCount: 1)
+                let screenPage = geometry.pageIndex(containingViewY: rect.minY)
+                let content = geometry.content(on: screenPage)
+                let localY = max(0, rect.minY - content.minY)
+                let scaleY = geometry.contentHeight > 1 ? area.height / geometry.contentHeight : scale
+                index = screenPage
+                offset = localY * scaleY
+                if offset > area.height, rect.height <= geometry.contentHeight {
+                    index += Int(offset / area.height)
+                    offset = offset.truncatingRemainder(dividingBy: area.height)
                 }
             } else {
+                let y = max(0, rect.minY - inset.y)
                 let scaled = y * scale
                 index = Int(scaled / area.height)
                 offset = scaled.truncatingRemainder(dividingBy: area.height)
@@ -377,12 +439,6 @@ final class WordPagination {
             scaled.textSize *= scale
             pages[index].drawings.append((scaled, rect))
         }
-    }
-
-    private func lineTop(for index: Int, editor: NSTextView) -> CGFloat {
-        guard let layout = editor.layoutManager, let storage = editor.textStorage, index >= 0, index < storage.length else { return 0 }
-        let glyph = layout.glyphIndexForCharacter(at: index)
-        return layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
     }
 
     func pdfData() -> Data {

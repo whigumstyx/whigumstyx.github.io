@@ -51,40 +51,95 @@ struct WordPageBands: Codable, Equatable {
     }
 }
 
-/// Where the page and its margins sit in the editor.
+/// Where each page and its margins sit in the editor.
 struct WordPageGeometry {
     static let gap: CGFloat = 14
     static let maxWidth: CGFloat = 760
     static let bandHeight: CGFloat = 64
+    static let paperRatio: CGFloat = 11 / 8.5
+    static let maxPaperHeight: CGFloat = 980
 
+    /// First page. Later pages use the same size, stacked below.
     var page: CGRect
     var marginX: CGFloat
+    var pageCount: Int
     var marginY: CGFloat { Self.bandHeight }
 
-    init(bounds: CGRect) {
+    init(bounds: CGRect, pageCount: Int = 1) {
         let width = max(120, min(Self.maxWidth, bounds.width - Self.gap * 2))
         let x = max(0, (bounds.width - width) / 2)
-        page = CGRect(x: x, y: Self.gap, width: width, height: max(Self.bandHeight * 3, bounds.height - Self.gap * 2))
+        page = CGRect(x: x, y: Self.gap, width: width, height: Self.paperHeight(pageWidth: width))
         marginX = min(60, max(16, width * 0.09))
+        self.pageCount = max(1, pageCount)
     }
 
     var inset: NSSize { NSSize(width: page.minX + marginX, height: page.minY + marginY) }
 
-    var content: CGRect {
-        CGRect(x: page.minX + marginX, y: page.minY + marginY, width: max(40, page.width - marginX * 2), height: max(20, page.height - marginY * 2))
+    var content: CGRect { content(on: 0) }
+
+    var contentHeight: CGFloat { max(20, page.height - marginY * 2) }
+
+    /// Distance from one page's content top to the next, in text-container coordinates.
+    var pageStride: CGFloat { contentHeight + marginY * 2 + Self.gap }
+
+    var headerArea: CGRect { headerArea(on: 0) }
+    var footerArea: CGRect { footerArea(on: 0) }
+
+    func pageFrame(_ index: Int) -> CGRect {
+        var frame = page
+        frame.origin.y = page.minY + CGFloat(max(0, index)) * (page.height + Self.gap)
+        return frame
     }
 
-    var headerArea: CGRect { CGRect(x: page.minX, y: page.minY, width: page.width, height: marginY) }
-    var footerArea: CGRect { CGRect(x: page.minX, y: page.maxY - marginY, width: page.width, height: marginY) }
+    func content(on index: Int) -> CGRect {
+        let frame = pageFrame(index)
+        return CGRect(x: frame.minX + marginX, y: frame.minY + marginY, width: max(40, frame.width - marginX * 2), height: contentHeight)
+    }
 
-    func band(_ footer: Bool) -> CGRect {
-        let area = footer ? footerArea : headerArea
-        return CGRect(x: content.minX, y: area.minY + 14, width: content.width, height: marginY - 26)
+    func headerArea(on index: Int) -> CGRect {
+        let frame = pageFrame(index)
+        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: marginY)
+    }
+
+    func footerArea(on index: Int) -> CGRect {
+        let frame = pageFrame(index)
+        return CGRect(x: frame.minX, y: frame.maxY - marginY, width: frame.width, height: marginY)
+    }
+
+    func band(_ footer: Bool, page index: Int = 0) -> CGRect {
+        let area = footer ? footerArea(on: index) : headerArea(on: index)
+        let body = content(on: index)
+        return CGRect(x: body.minX, y: area.minY + 14, width: body.width, height: marginY - 26)
+    }
+
+    /// Page whose paper, including the gap after it, contains this view y.
+    func pageIndex(containingViewY y: CGFloat) -> Int {
+        let stride = page.height + Self.gap
+        guard stride > 1 else { return 0 }
+        return max(0, Int(floor((y - page.minY) / stride)))
+    }
+
+    func pageIndex(containingContainerY y: CGFloat) -> Int {
+        guard pageStride > 1 else { return 0 }
+        return max(0, Int(floor(max(0, y) / pageStride)))
+    }
+
+    static func paperHeight(pageWidth: CGFloat) -> CGFloat {
+        min(pageWidth * paperRatio, maxPaperHeight)
+    }
+
+    static func pageWidth(forViewWidth width: CGFloat) -> CGFloat {
+        max(120, min(maxWidth, width - gap * 2))
+    }
+
+    static func documentHeight(pageCount: Int, viewWidth: CGFloat) -> CGFloat {
+        let count = max(1, pageCount)
+        let paper = paperHeight(pageWidth: pageWidth(forViewWidth: viewWidth))
+        return gap + CGFloat(count) * paper + CGFloat(count - 1) * gap + gap
     }
 
     static func minimumHeight(width: CGFloat) -> CGFloat {
-        let pageWidth = max(120, min(maxWidth, width - gap * 2))
-        return min(pageWidth * 11 / 8.5, 980) + gap * 2
+        documentHeight(pageCount: 1, viewWidth: width)
     }
 }
 
@@ -101,10 +156,13 @@ final class WordPageChrome: NSObject, NSTextViewDelegate {
     /// The band as the editor encodes it before any change.
     private var unchanged: Data?
     var minimumHeight: CGFloat = 0
+    var pageCount = 1
+    var editingPage = 0
     private let undo = UndoManager()
     private var hover: Bool?
+    private var hoverPage = 0
 
-    var geometry: WordPageGeometry { WordPageGeometry(bounds: body?.bounds ?? .zero) }
+    var geometry: WordPageGeometry { WordPageGeometry(bounds: body?.bounds ?? .zero, pageCount: pageCount) }
 
     func layout() {
         guard let body else { return }
@@ -120,38 +178,42 @@ final class WordPageChrome: NSObject, NSTextViewDelegate {
         let g = geometry
         NSColor(white: 0.88, alpha: 1).setFill()
         dirty.fill()
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
-        shadow.shadowBlurRadius = 6
-        shadow.shadowOffset = NSSize(width: 0, height: -1)
-        shadow.set()
-        NSColor.white.setFill()
-        g.page.fill()
-        NSGraphicsContext.restoreGraphicsState()
-
-        drawCorners(g.content)
         let bands = session.extras.bands
-        for footer in [false, true] {
-            let rect = g.band(footer)
-            guard rect.insetBy(dx: -10, dy: -20).intersects(dirty) else { continue }
-            if editor != nil, editingFooter == footer {
-                let outline = NSBezierPath(rect: rect.insetBy(dx: -4, dy: -3))
-                outline.setLineDash([4, 3], count: 2, phase: 0)
-                NSColor.controlAccentColor.setStroke()
-                outline.lineWidth = 1
-                outline.stroke()
-                continue
-            }
-            let data = footer ? bands.footer : bands.header
-            if data != nil {
-                let text = WordPageBands.filled(WordPageBands.decode(data), page: 1, pages: max(1, session.extras.pageCount),
-                                                title: session.documentTitle, file: session.fileName)
-                text.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine])
-            } else if hover == footer {
-                let hint = NSAttributedString(string: footer ? "Double-click to add a footer" : "Double-click to add a header",
-                                              attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor(white: 0.6, alpha: 1)])
-                hint.draw(at: CGPoint(x: rect.minX, y: rect.midY - 7))
+        let pages = max(1, g.pageCount)
+        for index in 0..<pages {
+            let frame = g.pageFrame(index)
+            guard frame.insetBy(dx: -10, dy: -10).intersects(dirty) else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+            shadow.shadowBlurRadius = 6
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.set()
+            NSColor.white.setFill()
+            frame.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            drawCorners(g.content(on: index))
+            for footer in [false, true] {
+                let rect = g.band(footer, page: index)
+                guard rect.insetBy(dx: -10, dy: -20).intersects(dirty) else { continue }
+                if editor != nil, editingFooter == footer, editingPage == index {
+                    let outline = NSBezierPath(rect: rect.insetBy(dx: -4, dy: -3))
+                    outline.setLineDash([4, 3], count: 2, phase: 0)
+                    NSColor.controlAccentColor.setStroke()
+                    outline.lineWidth = 1
+                    outline.stroke()
+                    continue
+                }
+                let data = footer ? bands.footer : bands.header
+                if data != nil {
+                    let text = WordPageBands.filled(WordPageBands.decode(data), page: index + 1, pages: pages,
+                                                    title: session.documentTitle, file: session.fileName)
+                    text.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine])
+                } else if hover == footer, hoverPage == index {
+                    let hint = NSAttributedString(string: footer ? "Double-click to add a footer" : "Double-click to add a header",
+                                                  attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor(white: 0.6, alpha: 1)])
+                    hint.draw(at: CGPoint(x: rect.minX, y: rect.midY - 7))
+                }
             }
         }
     }
@@ -169,18 +231,28 @@ final class WordPageChrome: NSObject, NSTextViewDelegate {
         path.stroke()
     }
 
-    /// True for the footer area, false for the header area.
-    func area(at point: CGPoint) -> Bool? {
+    /// Header or footer hit, with the page that was clicked.
+    func bandHit(at point: CGPoint) -> (footer: Bool, page: Int)? {
         let g = geometry
-        if g.headerArea.contains(point) { return false }
-        if g.footerArea.contains(point) { return true }
+        for index in 0..<max(1, g.pageCount) {
+            if g.headerArea(on: index).contains(point) { return (false, index) }
+            if g.footerArea(on: index).contains(point) { return (true, index) }
+        }
         return nil
     }
 
+    /// True for the footer area, false for the header area.
+    func area(at point: CGPoint) -> Bool? {
+        bandHit(at: point)?.footer
+    }
+
     func updateHover(_ point: CGPoint?) {
-        let next = point.flatMap(area(at:))
-        guard next != hover else { return }
+        let hit = point.flatMap(bandHit(at:))
+        let next = hit?.footer
+        let nextPage = hit?.page ?? 0
+        guard next != hover || nextPage != hoverPage else { return }
         hover = next
+        hoverPage = nextPage
         body?.needsDisplay = true
     }
 
@@ -226,7 +298,7 @@ final class WordPageChrome: NSObject, NSTextViewDelegate {
         placeEditor()
         body.window?.makeFirstResponder(text)
         text.setSelectedRange(NSRange(location: saved.length, length: 0))
-        body.scrollToVisible(footer ? geometry.footerArea : geometry.headerArea)
+        body.scrollToVisible(footer ? geometry.footerArea(on: editingPage) : geometry.headerArea(on: editingPage))
         body.needsDisplay = true
         session.extras.editingBand = footer ? "footer" : "header"
         session.refreshFormatState()
@@ -235,12 +307,15 @@ final class WordPageChrome: NSObject, NSTextViewDelegate {
     private func placeEditor() {
         guard let editorScroll else { return }
         let g = geometry
-        let rect = g.band(editingFooter)
+        let page = min(max(0, editingPage), max(0, g.pageCount - 1))
+        let rect = g.band(editingFooter, page: page)
         editorScroll.frame = rect
         if let editorBar {
             let size = editorBar.fittingSize
-            let y = editingFooter ? g.content.maxY - size.height - 4 : g.content.minY + 4
-            editorBar.frame = CGRect(x: max(g.page.minX + 4, g.content.maxX - size.width), y: y, width: size.width, height: size.height)
+            let body = g.content(on: page)
+            let frame = g.pageFrame(page)
+            let y = editingFooter ? body.maxY - size.height - 4 : body.minY + 4
+            editorBar.frame = CGRect(x: max(frame.minX + 4, body.maxX - size.width), y: y, width: size.width, height: size.height)
         }
     }
 
