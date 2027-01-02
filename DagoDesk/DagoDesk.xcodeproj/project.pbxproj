@@ -93,6 +93,8 @@
 		F1C4B0030000000000000002 /* VideoInspectorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4B0030000000000000001 /* VideoInspectorPanel.swift */; };
 		F1C4D0010000000000000002 /* VideoClipTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4D0010000000000000001 /* VideoClipTools.swift */; };
 		2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */; };
+		F1C4E0010000000000000002 /* AudioEditorEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0010000000000000001 /* AudioEditorEffects.swift */; };
+		F1C4E0020000000000000002 /* AudioEditorEffectsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0020000000000000001 /* AudioEditorEffectsPanel.swift */; };
 		2C2A683A04E04111AF31E6C9 /* EditorDigitalTimeText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */; };
 		2C2A683A04E04111AF31E6C7 /* DagoDeskLinkOpening.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3F /* DagoDeskLinkOpening.swift */; };
 		F1C4A0010000000000000002 /* DagoDeskFileOpening.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4A0010000000000000001 /* DagoDeskFileOpening.swift */; };
@@ -362,6 +364,8 @@
 		F1C4B0030000000000000001 /* VideoInspectorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoInspectorPanel.swift; sourceTree = "<group>"; };
 		F1C4D0010000000000000001 /* VideoClipTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoClipTools.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorView.swift; sourceTree = "<group>"; };
+		F1C4E0010000000000000001 /* AudioEditorEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorEffects.swift; sourceTree = "<group>"; };
+		F1C4E0020000000000000001 /* AudioEditorEffectsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorEffectsPanel.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorDigitalTimeText.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC3F /* DagoDeskLinkOpening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DagoDeskLinkOpening.swift; sourceTree = "<group>"; };
 		F1C4A0010000000000000001 /* DagoDeskFileOpening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DagoDeskFileOpening.swift; sourceTree = "<group>"; };
@@ -581,6 +585,8 @@
 				F1C4B0030000000000000001 /* VideoInspectorPanel.swift */,
 				F1C4D0010000000000000001 /* VideoClipTools.swift */,
 				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
+				F1C4E0010000000000000001 /* AudioEditorEffects.swift */,
+				F1C4E0020000000000000001 /* AudioEditorEffectsPanel.swift */,
 				A11D0D10AD00000000000004 /* MediaDownloadView.swift */,
 				A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */,
 				A11D0D10AD00000000000006 /* BrowserPageMediaView.swift */,
@@ -864,6 +870,8 @@
 				F1C4B0030000000000000002 /* VideoInspectorPanel.swift in Sources */,
 				F1C4D0010000000000000002 /* VideoClipTools.swift in Sources */,
 				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,
+				F1C4E0010000000000000002 /* AudioEditorEffects.swift in Sources */,
+				F1C4E0020000000000000002 /* AudioEditorEffectsPanel.swift in Sources */,
 				2C2A683A04E04111AF31E6C9 /* EditorDigitalTimeText.swift in Sources */,
 				2C2A683A04E04111AF31E6C7 /* DagoDeskLinkOpening.swift in Sources */,
 				F1C4A0010000000000000002 /* DagoDeskFileOpening.swift in Sources */,
