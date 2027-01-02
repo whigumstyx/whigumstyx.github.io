@@ -4,6 +4,8 @@ Selected text is highlighted in blue, the highlighted letters are white, and the
 
 Search fields have a little x on the right. Click the x to clear that field.
 
+The window toolbar has a blue **Screenshot** button next to Search, and a blue folder button beside it. Click Screenshot, then drag and release to capture that screen area. The selection rectangle stays visible while you drag. Escape cancels without capturing. A finished capture is copied to the clipboard, and the PNG is saved in the screenshot folder. Until a folder is chosen, that folder is Downloads → DagoDesk Screenshots. Click the folder button to choose another folder, and DagoDesk remembers that folder for later screenshots. If Screen Recording permission is required, DagoDesk asks for it and reports the result. When Screen Recording is allowed, the drag can cover the screen. When Screen Recording is off, Screenshot still captures the dragged area of the DagoDesk window.
+
 Pointing at a button shows its tooltip after a short hover.
 
 A native **macOS** desktop app (Swift / SwiftUI) for mail and the rest of the desk, with:
