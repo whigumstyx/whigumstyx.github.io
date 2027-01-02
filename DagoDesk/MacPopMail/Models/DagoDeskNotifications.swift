@@ -11,6 +11,8 @@ extension Notification.Name {
     static let dagoDeskBrowserFind = Notification.Name("com.whigumstyx.DagoDesk.browserFind")
     /// Browser: close the find-on-page bar and clear highlights.
     static let dagoDeskBrowserFindClose = Notification.Name("com.whigumstyx.DagoDesk.browserFindClose")
+    /// Browser: show the favorites bar after Import Favorites.
+    static let dagoDeskShowBrowserFavorites = Notification.Name("com.whigumstyx.DagoDesk.showBrowserFavorites")
     /// Mailbox → Import Messages… (Apple Mail .eml/.emlx/.mbox and folders).
     static let dagoMailImportMail = Notification.Name("com.whigumstyx.MacPopMail.importMail")
     /// Open Settings (sheet). Optional `userInfo["tab"]` raw value selects a settings sidebar tab.

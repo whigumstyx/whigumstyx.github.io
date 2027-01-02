@@ -399,6 +399,9 @@ struct ContentView: View {
         photoNotifications
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenSettingsTab), perform: handleOpenSettings)
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenBrowserURL), perform: handleOpenBrowserURL)
+            .onReceive(NotificationCenter.default.publisher(for: .dagoDeskShowBrowserFavorites)) { _ in
+                workspace = .browser
+            }
             .onReceive(NotificationCenter.default.publisher(for: .dagoDeskOpenContact), perform: handleOpenContact)
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenMapAddress)) { _ in
                 workspace = .map

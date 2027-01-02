@@ -228,6 +228,9 @@ struct BrowserView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dagoDeskBrowserFindClose)) { _ in
             closeFindBar()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dagoDeskShowBrowserFavorites)) { _ in
+            favoritesBarVisible = true
+        }
         .task {
             await session.preloadRemainingTabs()
         }
@@ -643,6 +646,9 @@ struct BrowserView: View {
         }
         Button("Manage Favorites…") {
             showFavoritesManager = true
+        }
+        Button("Import Favorites…") {
+            BrowserFavoritesImport.chooseAndImport()
         }
     }
 
