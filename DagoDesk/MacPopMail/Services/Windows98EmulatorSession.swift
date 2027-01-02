@@ -59,6 +59,26 @@ final class Windows98EmulatorSession: ObservableObject {
         }
     }
 
+    /// Opening a disk image in the Files column selects it as Windows 98 install media.
+    func selectMedia(at url: URL) {
+        if isRunning {
+            promptMessage = "Stop Windows 98 before choosing different install media."
+            showsPrompt = true
+            return
+        }
+        do {
+            try store.importMedia(from: url)
+            statusMessage = store.statusMessage
+            if tools == nil {
+                statusMessage = Windows98QEMU.missingToolMessage()
+            }
+        } catch {
+            promptMessage = error.localizedDescription
+            showsPrompt = true
+            statusMessage = error.localizedDescription
+        }
+    }
+
     func start(installFromMedia: Bool = false) {
         refreshTools()
         promptMessage = nil

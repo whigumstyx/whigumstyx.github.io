@@ -9,12 +9,14 @@ struct Windows98EmulatorView: View {
     @ObservedObject private var store = Windows98EmulatorSession.shared.store
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            mediaBar
-            screen
+        WorkspaceFilesLayout(kind: .windows98, isVisible: isWorkspaceVisible) {
+            VStack(spacing: 0) {
+                header
+                mediaBar
+                screen
+            }
+            .background(appearance.windowBackground)
         }
-        .background(appearance.windowBackground)
         .onAppear {
             session.refreshTools()
         }

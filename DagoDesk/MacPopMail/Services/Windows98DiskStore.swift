@@ -173,6 +173,12 @@ final class Windows98DiskStore: ObservableObject {
         return items.first { $0.lastPathComponent.hasPrefix("media-") }
     }
 
+    /// Disk images and install media this emulator can open. Nothing is downloaded.
+    static let mediaExtensions: Set<String> = [
+        "iso", "img", "ima", "cue", "cdr", "toast",
+        "qcow2", "qcow", "vhd", "vhdx", "vmdk", "vfd", "flp"
+    ]
+
     static func classify(_ url: URL) throws -> Windows98MediaKind {
         let ext = url.pathExtension.lowercased()
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
