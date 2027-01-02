@@ -47,11 +47,19 @@ struct AudioEditorPane: View {
             chromeBar
             transportBar
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-            if session.tracks.isEmpty {
-                clipToolsBar
-                emptyState
-            } else {
-                trackLaneScroll
+            HStack(spacing: 0) {
+                Group {
+                    if session.tracks.isEmpty {
+                        VStack(spacing: 0) {
+                            clipToolsBar
+                            emptyState
+                        }
+                    } else {
+                        trackLaneScroll
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                AudioEditorEffectsPanel(session: session)
             }
         }
         .background(appearance.windowBackground)
@@ -615,6 +623,12 @@ struct AudioEditorPane: View {
             },
             onPreviewFade: { clipID, fadeIn, duration in
                 session.previewFade(clipID, fadeIn: fadeIn, duration: duration)
+            },
+            onDropEffectOnTrack: { payload in
+                session.applyDroppedEffect(payload, toTrack: track.id)
+            },
+            onDropEffectOnClip: { clipID, payload in
+                session.applyDroppedEffect(payload, toClip: clipID)
             }
         )
     }
@@ -876,6 +890,10 @@ private struct AudioTrackRow: View {
     var onCommitClipEdit: () -> Void
     var onApplyFade: (UUID, String) -> Bool
     var onPreviewFade: (UUID, Bool, TimeInterval) -> Void
+    var onDropEffectOnTrack: (String) -> Bool
+    var onDropEffectOnClip: (UUID, String) -> Bool
+    @State private var trackEffectTargeted = false
+    @State private var clipEffectTargetedID: UUID?
     @State private var horizontalClipDrag = false
     @State private var clipDragOrigin: TimeInterval = 0
     @State private var trimDrag: (id: UUID, edge: AudioClipTrimEdge, original: AudioClip)?
@@ -902,6 +920,14 @@ private struct AudioTrackRow: View {
                 ? appearance.mailboxIconColor.opacity(0.10)
                 : appearance.themeTemplate.listBackground
         )
+        .overlay {
+            if trackEffectTargeted {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                    .background(appearance.mailboxIconColor.opacity(0.12))
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(appearance.themeTemplate.hairline.opacity(0.7))
@@ -909,6 +935,11 @@ private struct AudioTrackRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelectTrack)
+        .onDrop(of: [.plainText, .utf8PlainText, .text], isTargeted: $trackEffectTargeted) { providers in
+            loadAudioEffectPayload(providers) { payload in
+                _ = onDropEffectOnTrack(payload)
+            }
+        }
     }
 
     private var sidebar: some View {
@@ -1106,10 +1137,38 @@ private struct AudioTrackRow: View {
         .offset(x: startX)
         .contentShape(Rectangle())
         .allowsHitTesting(clipTool.clipsAcceptHits)
+        .overlay {
+            if clipEffectTargetedID == clip.id {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 3)
+                    .background(appearance.mailboxIconColor.opacity(0.18))
+                    .allowsHitTesting(false)
+            }
+        }
         .fadeOrFileDrop(
-            fade: { _ = onApplyFade(clip.id, $0) },
+            fade: { payload in
+                if AudioEffectDrag.kind(from: payload) != nil {
+                    _ = onDropEffectOnClip(clip.id, payload)
+                } else {
+                    _ = onApplyFade(clip.id, payload)
+                }
+            },
             files: { _ = AudioProjectStore.shared.openDropped($0) }
         )
+        .onDrop(of: [.plainText, .utf8PlainText, .text], isTargeted: Binding(
+            get: { clipEffectTargetedID == clip.id },
+            set: { targeted in
+                if targeted {
+                    clipEffectTargetedID = clip.id
+                } else if clipEffectTargetedID == clip.id {
+                    clipEffectTargetedID = nil
+                }
+            }
+        )) { providers in
+            loadAudioEffectPayload(providers) { payload in
+                _ = onDropEffectOnClip(clip.id, payload)
+            }
+        }
         .gesture(
             SpatialTapGesture()
                 .onEnded { event in
@@ -1341,6 +1400,16 @@ enum AudioFadeDrag {
     static let fadeOut = "dagomail-fade:out"
 }
 
+@discardableResult
+private func loadAudioEffectPayload(_ providers: [NSItemProvider], then apply: @escaping @MainActor (String) -> Void) -> Bool {
+    guard let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
+    _ = provider.loadObject(ofClass: NSString.self) { payload, _ in
+        guard let payload = payload as? String, AudioEffectDrag.kind(from: payload) != nil else { return }
+        Task { @MainActor in apply(payload) }
+    }
+    return true
+}
+
 enum AudioClipTrimEdge {
     case start
     case end
@@ -1386,6 +1455,7 @@ struct AudioClip: Identifiable, Hashable {
     var bookmark: Data?
     var fadeIn: TimeInterval = 0
     var fadeOut: TimeInterval = 0
+    var effects: [AudioEditorAppliedEffect] = []
 
     var duration: TimeInterval { max(0, outPoint - inPoint) }
 
@@ -1426,6 +1496,7 @@ struct AudioTrack: Identifiable, Hashable {
     var speakerMutedGain: Float?
     var isMuted: Bool
     var isSolo: Bool
+    var effects: [AudioEditorAppliedEffect] = []
 
     var isSpeakerMuted: Bool { speakerMutedGain != nil }
     /// When true for the current mix, the track contributes to playback.
@@ -1443,7 +1514,8 @@ struct AudioTrack: Identifiable, Hashable {
         speakerMutedGain: Float? = nil,
         isMuted: Bool = false,
         isSolo: Bool = false,
-        isAudible: Bool = true
+        isAudible: Bool = true,
+        effects: [AudioEditorAppliedEffect] = []
     ) {
         self.id = id
         self.displayName = displayName
@@ -1453,6 +1525,7 @@ struct AudioTrack: Identifiable, Hashable {
         self.isMuted = isMuted
         self.isSolo = isSolo
         self.isAudible = isAudible
+        self.effects = effects
     }
 }
 
@@ -1486,6 +1559,7 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
     private var accessedURLs: [URL] = []
     private var rebuildGeneration = 0
     private var mixLanes: [AudioMixLane] = []
+    private var effectBoxes: [CMPersistentTrackID: AudioEditorEffectBox] = [:]
     @Published var projectURL: URL?
     @Published var projectName = "Untitled Project"
     @Published var isDirty = false
@@ -1747,6 +1821,140 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         return true
     }
 
+    var canApplyEffect: Bool {
+        selectedTrackID != nil || selectedClipID != nil || !tracks.isEmpty
+    }
+
+    var selectedAppliedEffects: [AudioEditorAppliedEffect] {
+        if let clipID = selectedClipID, let location = clipLocation(clipID) {
+            return tracks[location.track].clips[location.clip].effects
+        }
+        if let trackID = selectedTrackID, let track = tracks.first(where: { $0.id == trackID }) {
+            return track.effects
+        }
+        return []
+    }
+
+    func applyEffect(_ kind: AudioEditorEffectKind) {
+        if let trackID = selectedTrackID ?? tracks.first?.id {
+            addEffect(kind, toTrack: trackID)
+            return
+        }
+        statusMessage = "Select a track to apply \(kind.rawValue)"
+    }
+
+    @discardableResult
+    func applyDroppedEffect(_ payload: String, toTrack trackID: UUID) -> Bool {
+        guard let kind = AudioEffectDrag.kind(from: payload) else { return false }
+        addEffect(kind, toTrack: trackID)
+        return true
+    }
+
+    @discardableResult
+    func applyDroppedEffect(_ payload: String, toClip clipID: UUID) -> Bool {
+        guard let kind = AudioEffectDrag.kind(from: payload),
+              let location = clipLocation(clipID) else { return false }
+        addEffect(kind, toClipAt: location)
+        return true
+    }
+
+    func setEffectEnabled(_ id: UUID, enabled: Bool) {
+        if mutateEffect(id, { $0.isEnabled = enabled }) {
+            refreshEffectsAfterChange()
+            statusMessage = enabled ? "Effect on" : "Effect off"
+        }
+    }
+
+    func removeEffect(_ id: UUID) {
+        var removed = false
+        for trackIndex in tracks.indices {
+            if let index = tracks[trackIndex].effects.firstIndex(where: { $0.id == id }) {
+                tracks[trackIndex].effects.remove(at: index)
+                removed = true
+            }
+            for clipIndex in tracks[trackIndex].clips.indices {
+                if let index = tracks[trackIndex].clips[clipIndex].effects.firstIndex(where: { $0.id == id }) {
+                    tracks[trackIndex].clips[clipIndex].effects.remove(at: index)
+                    removed = true
+                }
+            }
+        }
+        if removed {
+            refreshEffectsAfterChange()
+            statusMessage = "Removed effect"
+        }
+    }
+
+    private func addEffect(_ kind: AudioEditorEffectKind, toTrack trackID: UUID) {
+        guard let index = tracks.firstIndex(where: { $0.id == trackID }) else { return }
+        if let existing = tracks[index].effects.firstIndex(where: { $0.kind == kind }) {
+            tracks[index].effects[existing].isEnabled = true
+        } else {
+            tracks[index].effects.append(AudioEditorAppliedEffect(kind: kind))
+        }
+        selectedTrackID = trackID
+        refreshEffectsAfterChange()
+        statusMessage = "Added \(kind.rawValue) to \(tracks[index].displayName)"
+    }
+
+    private func addEffect(_ kind: AudioEditorEffectKind, toClipAt location: (track: Int, clip: Int)) {
+        if let existing = tracks[location.track].clips[location.clip].effects.firstIndex(where: { $0.kind == kind }) {
+            tracks[location.track].clips[location.clip].effects[existing].isEnabled = true
+        } else {
+            tracks[location.track].clips[location.clip].effects.append(AudioEditorAppliedEffect(kind: kind))
+        }
+        selectedTrackID = tracks[location.track].id
+        selectedClipID = tracks[location.track].clips[location.clip].id
+        refreshEffectsAfterChange()
+        statusMessage = "Added \(kind.rawValue) to the audio file"
+    }
+
+    @discardableResult
+    private func mutateEffect(_ id: UUID, _ body: (inout AudioEditorAppliedEffect) -> Void) -> Bool {
+        for trackIndex in tracks.indices {
+            if let index = tracks[trackIndex].effects.firstIndex(where: { $0.id == id }) {
+                body(&tracks[trackIndex].effects[index])
+                return true
+            }
+            for clipIndex in tracks[trackIndex].clips.indices {
+                if let index = tracks[trackIndex].clips[clipIndex].effects.firstIndex(where: { $0.id == id }) {
+                    body(&tracks[trackIndex].clips[clipIndex].effects[index])
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private func refreshEffectsAfterChange() {
+        refreshEffectBoxes()
+        if player == nil {
+            rebuildPlayer()
+        } else {
+            applyMix()
+        }
+    }
+
+    private func refreshEffectBoxes() {
+        for lane in mixLanes {
+            guard let track = tracks.first(where: { $0.id == lane.trackID }) else { continue }
+            let box = effectBoxes[lane.compositionTrackID] ?? AudioEditorEffectBox()
+            let windows = lane.clipIDs.compactMap { clipID -> AudioEditorClipEffectWindow? in
+                guard let clip = track.clips.first(where: { $0.id == clipID }) else { return nil }
+                return AudioEditorClipEffectWindow(start: clip.timelineStart, duration: clip.duration, effects: clip.effects)
+            }
+            box.update(trackEffects: track.effects, clipWindows: windows)
+            effectBoxes[lane.compositionTrackID] = box
+        }
+    }
+
+    private var hasEnabledEffects: Bool {
+        tracks.contains { track in
+            track.effects.contains(where: \.isEnabled)
+                || track.clips.contains { $0.effects.contains(where: \.isEnabled) }
+        }
+    }
+
     func previewFade(_ clipID: UUID, fadeIn: Bool, duration: TimeInterval) {
         guard let location = clipLocation(clipID) else { return }
         if fadeIn {
@@ -1853,6 +2061,7 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             bookmark: clip.bookmark
         )
         left.fadeIn = min(clip.fadeIn, left.duration)
+        left.effects = clip.effects
         var right = AudioClip(
             sourceURL: clip.sourceURL,
             inPoint: splitSource,
@@ -1863,6 +2072,7 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             bookmark: clip.bookmark
         )
         right.fadeOut = min(clip.fadeOut, right.duration)
+        right.effects = clip.effects
         tracks[location.track].clips.remove(at: location.clip)
         tracks[location.track].clips.insert(contentsOf: [left, right], at: location.clip)
         selectedClipID = right.id
@@ -1896,7 +2106,8 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             gain: source.gain,
             speakerMutedGain: source.speakerMutedGain,
             isMuted: source.isMuted,
-            isSolo: source.isSolo
+            isSolo: source.isSolo,
+            effects: source.effects
         )
         tracks.insert(newTrack, at: insertAt)
         selectedTrackID = newTrack.id
@@ -1998,21 +2209,27 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         Task {
             do {
                 let built = try await buildComposition()
-                guard let export = AVAssetExportSession(
-                    asset: built.composition,
-                    presetName: AVAssetExportPresetAppleM4A
-                ) else {
-                    throw AudioExportError.sessionUnavailable
+                if hasEnabledEffects {
+                    mixLanes = built.lanes
+                    refreshEffectBoxes()
+                    try await exportProcessedMix(built: built, to: url)
+                } else {
+                    guard let export = AVAssetExportSession(
+                        asset: built.composition,
+                        presetName: AVAssetExportPresetAppleM4A
+                    ) else {
+                        throw AudioExportError.sessionUnavailable
+                    }
+                    export.outputURL = url
+                    export.outputFileType = .m4a
+                    export.audioMix = makeAudioMix(lanes: built.lanes)
+                    if FileManager.default.fileExists(atPath: url.path) {
+                        try FileManager.default.removeItem(at: url)
+                    }
+                    let progress = TransferExportProgress.poll(export, title: "Exporting audio…", detail: url.lastPathComponent)
+                    defer { progress.cancel() }
+                    try await Self.runExport(export)
                 }
-                export.outputURL = url
-                export.outputFileType = .m4a
-                export.audioMix = makeAudioMix(lanes: built.lanes)
-                if FileManager.default.fileExists(atPath: url.path) {
-                    try FileManager.default.removeItem(at: url)
-                }
-                let progress = TransferExportProgress.poll(export, title: "Exporting audio…", detail: url.lastPathComponent)
-                defer { progress.cancel() }
-                try await Self.runExport(export)
                 var videoCopyError: String?
                 if alsoSendToVideo {
                     do {
@@ -2117,6 +2334,7 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         player?.replaceCurrentItem(with: nil)
         player = nil
         mixLanes = []
+        effectBoxes = [:]
         guard tracks.contains(where: { !$0.clips.isEmpty }) else { return }
         Task {
             do {
@@ -2128,6 +2346,8 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                 await MainActor.run {
                     guard generation == self.rebuildGeneration else { return }
                     self.mixLanes = built.lanes
+                    self.refreshEffectBoxes()
+                    newPlayer.currentItem?.audioMix = self.makeAudioMix(lanes: built.lanes)
                     self.player = newPlayer
                     self.installTimeObserver(on: newPlayer)
                     self.seek(to: min(self.playhead, self.projectDuration))
@@ -2190,10 +2410,71 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                     volume: volume
                 )
             }
+            if let box = effectBoxes[lane.compositionTrackID], box.needsProcessing {
+                AudioEditorAudioTap.attach(box, to: params)
+            }
             inputs.append(params)
         }
         mix.inputParameters = inputs
         return mix
+    }
+
+    private func exportProcessedMix(built: BuiltComposition, to url: URL) async throws {
+        let duration = max(built.composition.duration.seconds, projectDuration)
+        let anySolo = tracks.contains(where: \.isSolo)
+        var lanes: [(urlTrackID: CMPersistentTrackID, box: AudioEditorEffectBox, volumeAt: (TimeInterval) -> Float)] = []
+        for lane in built.lanes {
+            guard let track = tracks.first(where: { $0.id == lane.trackID }) else { continue }
+            let box = effectBoxes[lane.compositionTrackID] ?? AudioEditorEffectBox()
+            let audible: Bool
+            if track.isMuted {
+                audible = false
+            } else if anySolo {
+                audible = track.isSolo
+            } else {
+                audible = true
+            }
+            let volume = audible ? track.gain * masterGain : 0
+            let peers = track.clips.map { ($0.id, $0.timelineStart, $0.duration) }
+            let clips = lane.clipIDs.compactMap { id in track.clips.first(where: { $0.id == id }) }
+            lanes.append((
+                lane.compositionTrackID,
+                box,
+                { time in
+                    var level: Float = 0
+                    for clip in clips {
+                        let start = clip.timelineStart
+                        let end = start + clip.duration
+                        guard time >= start, time < end else { continue }
+                        let fades = Self.fadeDurations(
+                            start: start,
+                            duration: clip.duration,
+                            fadeIn: clip.fadeIn,
+                            fadeOut: clip.fadeOut,
+                            peers: peers,
+                            id: clip.id
+                        )
+                        var clipLevel = volume
+                        let local = time - start
+                        if fades.fadeIn > 0.02, local < fades.fadeIn {
+                            clipLevel *= Float(max(local / fades.fadeIn, 0))
+                        }
+                        let remaining = clip.duration - local
+                        if fades.fadeOut > 0.02, remaining < fades.fadeOut {
+                            clipLevel *= Float(max(remaining / fades.fadeOut, 0))
+                        }
+                        level = max(level, clipLevel)
+                    }
+                    return level
+                }
+            ))
+        }
+        try await AudioEditorEffectExport.writeMix(
+            lanes: lanes,
+            asset: built.composition,
+            duration: duration,
+            to: url
+        )
     }
 
     private func applyVolumeFades(
@@ -2607,9 +2888,11 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                             sourceDuration: clip.sourceDuration,
                             bookmark: clip.bookmark,
                             fadeIn: clip.fadeIn,
-                            fadeOut: clip.fadeOut
+                            fadeOut: clip.fadeOut,
+                            effects: clip.effects
                         )
-                    }
+                    },
+                    effects: track.effects
                 )
             }
         )
@@ -2637,6 +2920,7 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                 )
                 restoredClip.fadeIn = clip.fadeIn
                 restoredClip.fadeOut = clip.fadeOut
+                restoredClip.effects = clip.effects ?? []
                 clips.append(restoredClip)
             }
             restored.append(
@@ -2647,7 +2931,8 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                     gain: track.gain,
                     speakerMutedGain: track.speakerMutedGain,
                     isMuted: track.isMuted,
-                    isSolo: track.isSolo
+                    isSolo: track.isSolo,
+                    effects: track.effects ?? []
                 )
             )
         }
@@ -2776,6 +3061,7 @@ struct AudioProjectFile: Codable {
         var isMuted: Bool
         var isSolo: Bool
         var clips: [Clip]
+        var effects: [AudioEditorAppliedEffect]?
     }
 
     struct Clip: Codable {
@@ -2788,6 +3074,7 @@ struct AudioProjectFile: Codable {
         var bookmark: Data?
         var fadeIn: TimeInterval
         var fadeOut: TimeInterval
+        var effects: [AudioEditorAppliedEffect]?
     }
 }
 
