@@ -4180,14 +4180,9 @@ final class VideoProjectStore: ObservableObject {
         selectedID = id
     }
 
-    /// New on an empty project reuses that tab. Otherwise a new tab opens.
+    /// Opens a new empty project tab. The current project stays open.
     func addProject() {
         active.prepareForClose()
-        if !active.hasProjectContent && !active.isDirty {
-            active.newEmptyProject()
-            objectWillChange.send()
-            return
-        }
         let session = VideoEditorSession()
         session.newEmptyProject()
         let tab = VideoProjectTab(id: UUID(), session: session)

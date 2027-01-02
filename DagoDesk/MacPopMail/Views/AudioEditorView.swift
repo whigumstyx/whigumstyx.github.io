@@ -142,7 +142,7 @@ struct AudioEditorPane: View {
     }
 
     private var chromeBar: some View {
-        WrappingBarLayout(spacing: 10) {
+        HStack(spacing: 10) {
             Image(systemName: "waveform")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(appearance.mailboxIconColor)
@@ -169,12 +169,21 @@ struct AudioEditorPane: View {
                     .help(status)
             }
 
-            WrappingBarGap()
-
-            ButtonBarItems(bar: "audio.file", entries: Self.audioFileEntries, spacing: 8) { id in
-                audioFileButton(id)
+            ScrollView(.horizontal, showsIndicators: false) {
+                ButtonBarItems(
+                    bar: "audio.file",
+                    entries: Self.audioFileEntries,
+                    spacing: 0,
+                    overlap: FolderTabShape.defaultFlare * 2
+                ) { id in
+                    audioFileButton(id)
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+            .defaultScrollAnchor(.trailing)
         }
+        .buttonStyle(OfficeFolderTabButtonStyle())
         .customizableButtonBar("audio.file", title: "Audio File Buttons", entries: Self.audioFileEntries)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -188,9 +197,20 @@ struct AudioEditorPane: View {
     }
 
     private static let audioFileEntries = [
+        ButtonBarEntry(id: "new", title: "New"),
+        ButtonBarEntry(id: "open", title: "Open…"),
         ButtonBarEntry(id: "import", title: "Import…"),
-        ButtonBarEntry(id: "export", title: "Export…")
+        ButtonBarEntry(id: "save", title: "Save"),
+        ButtonBarEntry(id: "saveAs", title: "Save As…"),
+        ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
+        ButtonBarEntry(id: "print", title: "Print"),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF"),
+        ButtonBarEntry(id: "export", title: "Export")
     ]
+
+    private var audioHasContent: Bool {
+        !session.tracks.isEmpty || session.projectURL != nil
+    }
 
     private static let audioTransportEntries = [
         ButtonBarEntry(id: "start", title: "Go to start"),
@@ -207,19 +227,33 @@ struct AudioEditorPane: View {
     @ViewBuilder
     private func audioFileButton(_ id: String) -> some View {
         switch id {
+        case "new":
+            Button("New") { AudioProjectStore.shared.addProject() }
+        case "open":
+            Button("Open…") { AudioProjectStore.shared.openFromPanel() }
+                .help("Open an audio project, or import audio or video")
         case "import":
-            Button { session.importAudio() } label: {
-                Label("Import…", systemImage: "plus")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .help("Add audio files, or the audio track from a video, as tracks")
+            Button("Import…") { session.importAudio() }
+                .help("Add audio files, or the audio track from a video, as tracks")
+        case "save":
+            Button("Save") { session.save() }
+                .disabled(!audioHasContent)
+        case "saveAs":
+            Button("Save As…") { session.saveAs() }
+                .disabled(!audioHasContent)
+        case "savePDF":
+            Button("Save as PDF") { session.saveAsPDF() }
+                .disabled(session.tracks.isEmpty)
+        case "print":
+            Button("Print") { session.printPreview() }
+                .disabled(session.tracks.isEmpty)
+        case "printAsPDF":
+            Button("Print as PDF") { session.printAsPDF() }
+                .disabled(session.tracks.isEmpty)
         case "export":
-            Button { session.exportAudio() } label: {
-                Label("Export…", systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.tracks.isEmpty || session.isExporting)
-            .help("Export the mix to an audio file, with an option to send a copy to the Video Editor")
+            Button("Export") { session.exportAudio() }
+                .disabled(session.tracks.isEmpty || session.isExporting)
+                .help("Export the mix to an audio file, with an option to send a copy to the Video Editor")
         default:
             EmptyView()
         }
@@ -2543,6 +2577,121 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         return true
     }
 
+    func saveAsPDF() {
+        writeProjectViewPDF(panelMessage: "Save this audio project view as a PDF")
+    }
+
+    func printAsPDF() {
+        writeProjectViewPDF(panelMessage: "Print this audio project view as a PDF")
+    }
+
+    func printPreview() {
+        guard let image = projectViewImage() else {
+            statusMessage = "The audio project view could not be printed."
+            lastError = statusMessage
+            return
+        }
+        let view = NSImageView(frame: NSRect(origin: .zero, size: image.size))
+        view.image = image
+        view.imageScaling = .scaleProportionallyUpOrDown
+        let operation = NSPrintOperation(view: view)
+        operation.jobTitle = projectName
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        operation.run()
+    }
+
+    private func writeProjectViewPDF(panelMessage: String) {
+        let suggested = ((projectName as NSString).deletingPathExtension) + ".pdf"
+        guard let image = projectViewImage(), let data = Self.pdfData(from: image) else {
+            statusMessage = "The audio project view could not be saved as a PDF."
+            lastError = statusMessage
+            return
+        }
+        OfficePDFExport.saveAndOpen(suggestedName: suggested, message: panelMessage) { url in
+            let wrote = (try? data.write(to: url, options: .atomic)) != nil
+            statusMessage = wrote ? "Saved \(url.lastPathComponent)" : "Could not save \(url.lastPathComponent)"
+            lastError = wrote ? nil : statusMessage
+            return wrote
+        }
+    }
+
+    /// Renders the current tracks and waveforms as a printable project view.
+    private func projectViewImage() -> NSImage? {
+        guard !tracks.isEmpty else { return nil }
+        let width: CGFloat = 960
+        let nameWidth: CGFloat = 148
+        let rowHeight: CGFloat = 84
+        let headerHeight: CGFloat = 40
+        let height = headerHeight + CGFloat(tracks.count) * rowHeight
+        let image = NSImage(size: NSSize(width: width, height: height))
+        image.lockFocus()
+        NSColor.white.setFill()
+        NSBezierPath.fill(NSRect(x: 0, y: 0, width: width, height: height))
+
+        let title = projectName as NSString
+        title.draw(
+            at: NSPoint(x: 16, y: height - 28),
+            withAttributes: [
+                .font: NSFont.systemFont(ofSize: 16, weight: .semibold),
+                .foregroundColor: NSColor.black
+            ]
+        )
+
+        let duration = max(projectDuration, 0.001)
+        let laneWidth = width - nameWidth - 24
+        for (index, track) in tracks.enumerated() {
+            let rowTop = height - headerHeight - CGFloat(index) * rowHeight
+            let rowRect = NSRect(x: 12, y: rowTop - rowHeight + 6, width: width - 24, height: rowHeight - 10)
+            NSColor(calibratedWhite: 0.94, alpha: 1).setFill()
+            NSBezierPath(roundedRect: rowRect, xRadius: 6, yRadius: 6).fill()
+
+            (track.displayName as NSString).draw(
+                in: NSRect(x: 20, y: rowRect.midY - 8, width: nameWidth - 16, height: 18),
+                withAttributes: [
+                    .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+                    .foregroundColor: NSColor.black
+                ]
+            )
+
+            let waveOriginX = 12 + nameWidth
+            let midY = rowRect.midY
+            let maxAmp = rowRect.height * 0.38
+            NSColor(calibratedRed: 0.12, green: 0.45, blue: 0.92, alpha: 1).setStroke()
+            for clip in track.clips {
+                let peaks = clip.displayPeaks
+                guard !peaks.isEmpty, clip.duration > 0 else { continue }
+                let clipX = waveOriginX + CGFloat(clip.timelineStart / duration) * laneWidth
+                let clipW = max(CGFloat(clip.duration / duration) * laneWidth, 1)
+                let path = NSBezierPath()
+                path.lineWidth = 1
+                let last = max(peaks.count - 1, 1)
+                for (peakIndex, peak) in peaks.enumerated() {
+                    let x = clipX + clipW * CGFloat(peakIndex) / CGFloat(last)
+                    let amp = CGFloat(min(max(peak, 0), 1)) * maxAmp
+                    path.move(to: NSPoint(x: x, y: midY - amp))
+                    path.line(to: NSPoint(x: x, y: midY + amp))
+                }
+                path.stroke()
+            }
+        }
+        image.unlockFocus()
+        return image
+    }
+
+    private static func pdfData(from image: NSImage) -> Data? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let out = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height)
+        guard let consumer = CGDataConsumer(data: out as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
+        context.beginPDFPage(nil)
+        context.draw(cgImage, in: box)
+        context.endPDFPage()
+        context.closePDF()
+        return out.length > 0 ? out as Data : nil
+    }
+
     private func projectFileName() -> String {
         let base = (projectName as NSString).deletingPathExtension
         let stem = base.isEmpty || base == "Untitled Project" ? "Project" : base
@@ -2831,13 +2980,9 @@ final class AudioProjectStore: ObservableObject {
         selectedID = id
     }
 
+    /// Opens a new empty project tab. The current project stays open.
     func addProject() {
         active.prepareForClose()
-        if !active.hasProjectContent && !active.isDirty {
-            active.newEmptyProject()
-            objectWillChange.send()
-            return
-        }
         let session = AudioEditorSession()
         session.newEmptyProject()
         let tab = AudioProjectTab(id: UUID(), session: session)
@@ -2872,7 +3017,7 @@ final class AudioProjectStore: ObservableObject {
             .audio, .mp3, .wav, .aiff, .mpeg4Audio,
             .movie, .mpeg4Movie, .quickTimeMovie, .audiovisualContent
         ]
-        panel.message = "Choose an audio project, or audio files"
+        panel.message = "Choose an audio project, or audio and video files"
         panel.prompt = "Open"
         guard panel.runModal() == .OK else { return }
         openDropped(panel.urls)
