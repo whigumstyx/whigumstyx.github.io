@@ -65,25 +65,25 @@ struct OSEmulatorWorkspaceView: View {
             systemsTabBar
             ZStack {
                 if openedTabs.contains(OSEmulatorTab.windows31.rawValue) {
-                    Windows31EmulatorView()
+                    Windows31EmulatorView(isWorkspaceVisible: isWorkspaceVisible && selected == .windows31)
                         .opacity(selected == .windows31 ? 1 : 0)
                         .allowsHitTesting(selected == .windows31)
                         .accessibilityHidden(selected != .windows31)
                 }
                 if openedTabs.contains(OSEmulatorTab.windows98.rawValue) {
-                    Windows98EmulatorView()
+                    Windows98EmulatorView(isWorkspaceVisible: isWorkspaceVisible && selected == .windows98)
                         .opacity(selected == .windows98 ? 1 : 0)
                         .allowsHitTesting(selected == .windows98)
                         .accessibilityHidden(selected != .windows98)
                 }
                 if openedTabs.contains(OSEmulatorTab.windowsXP.rawValue) {
-                    WindowsXPEmulatorView()
+                    WindowsXPEmulatorView(isWorkspaceVisible: isWorkspaceVisible && selected == .windowsXP)
                         .opacity(selected == .windowsXP ? 1 : 0)
                         .allowsHitTesting(selected == .windowsXP)
                         .accessibilityHidden(selected != .windowsXP)
                 }
                 if openedTabs.contains(OSEmulatorTab.linux.rawValue) {
-                    UbuntuEmulatorView()
+                    UbuntuEmulatorView(isWorkspaceVisible: isWorkspaceVisible && selected == .linux)
                         .opacity(selected == .linux ? 1 : 0)
                         .allowsHitTesting(selected == .linux)
                         .accessibilityHidden(selected != .linux)
