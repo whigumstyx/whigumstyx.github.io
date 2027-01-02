@@ -106,16 +106,19 @@ struct Windows31EmulatorView: View {
     }
 
     private var statusRow: some View {
-        HStack(spacing: 12) {
-            Text(mediaLabel)
-            Text(diskLabel)
-            if session.isRunning {
-                Text(session.isPaused ? "Paused" : "Running")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Text(mediaLabel)
+                Text(diskLabel)
+                if session.isRunning {
+                    Text(session.isPaused ? "Paused" : "Running")
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             if !session.statusMessage.isEmpty {
                 Text(session.statusMessage)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .font(appearance.uiFont)
