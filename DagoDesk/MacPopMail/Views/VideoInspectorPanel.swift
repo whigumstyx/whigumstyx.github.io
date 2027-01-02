@@ -144,6 +144,19 @@ struct VideoInspectorPanel: View {
 
     private var compositingTab: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if session.selectedTimelineItem?.generated?.isTitle == true {
+                sectionTitle("Title")
+                TextField("Title text", text: Binding(
+                    get: { session.selectedTimelineItem?.generated?.text ?? "" },
+                    set: { session.updateSelectedGeneratedText($0, secondary: nil) }
+                ))
+                .textFieldStyle(.roundedBorder)
+                TextField("Second line", text: Binding(
+                    get: { session.selectedTimelineItem?.generated?.secondaryText ?? "" },
+                    set: { session.updateSelectedGeneratedText(nil, secondary: $0) }
+                ))
+                .textFieldStyle(.roundedBorder)
+            }
             sectionTitle("Compositing")
             pickerRow("Blend Mode", selection: bindText(\.blendMode), options: ["Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "Add"])
             sliderRow("Opacity", value: bind(\.opacity), range: 0...100, suffix: "%")

@@ -59,8 +59,14 @@ struct VideoEditorPane: View {
             chromeBar
             HStack(spacing: 0) {
                 HSplitView {
-                    projectBin
-                        .frame(minWidth: 180, idealWidth: 220, maxWidth: 300)
+                    VStack(spacing: 0) {
+                        projectBin
+                            .frame(minHeight: 120, idealHeight: 168, maxHeight: 220)
+                        Divider().overlay(appearance.themeTemplate.hairline)
+                        VideoTitleGeneratorBrowser(session: session)
+                            .frame(minHeight: 240)
+                    }
+                    .frame(minWidth: 188, idealWidth: 220, maxWidth: 280)
                     VStack(spacing: 0) {
                         previewPane
                             .frame(minHeight: 180)
@@ -195,6 +201,7 @@ struct VideoEditorPane: View {
 
             fadeEffectChip(title: "Fade In", payload: FadeDrag.fadeIn)
             fadeEffectChip(title: "Fade Out", payload: FadeDrag.fadeOut)
+            titleTextFields
 
             ScrollView(.horizontal, showsIndicators: false) {
                 ButtonBarItems(
@@ -256,7 +263,7 @@ struct VideoEditorPane: View {
                 List(selection: $session.selectedBinID) {
                     ForEach(session.bin) { clip in
                         HStack(spacing: 8) {
-                            Image(systemName: clip.isAudioOnly ? "waveform" : "film")
+                            Image(systemName: clip.generated == nil ? (clip.isAudioOnly ? "waveform" : "film") : (clip.generated?.isTitle == true ? "textformat" : "circle.circle"))
                                 .foregroundStyle(appearance.mailboxIconColor)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(clip.displayName)
@@ -274,6 +281,9 @@ struct VideoEditorPane: View {
                         .help("Drag onto the timeline, or double-click to add")
                         .onDrag {
                             makeBinClipDragProvider(clip)
+                        }
+                        .onDrop(of: [.plainText, .utf8PlainText, .text], isTargeted: nil) { providers in
+                            handleGeneratedDrop(providers, ontoBinFile: clip.id)
                         }
                         .contextMenu {
                             Button("Add to Timeline") {
@@ -330,14 +340,27 @@ struct VideoEditorPane: View {
                 appearance.themeTemplate.readerBackground
                 if session.timeline.isEmpty {
                     previewPlaceholder("Preview")
-                } else if session.channelPlayers.isEmpty && session.player == nil {
+                } else if session.channelPlayers.isEmpty && session.player == nil && !session.hasGeneratedClips {
                     previewPlaceholder("Building preview…")
                 } else {
                     // First channel is the base layer; later channels stack on top.
                     // An inactive channel stays visible at 50% opacity instead of hiding.
                     ForEach(session.channelOrder, id: \.self) { channelID in
-                        if let player = session.channelPlayers[channelID] {
-                            let active = session.selectedChannelID == nil || session.selectedChannelID == channelID
+                        let active = session.selectedChannelID == nil || session.selectedChannelID == channelID
+                        if let image = session.generatedPreviewImage(for: channelID) {
+                            GeneratedChannelLayer(
+                                channelID: channelID,
+                                image: image,
+                                canvas: geo.size,
+                                layout: session.layout(for: channelID),
+                                effects: session.previewEffects(for: channelID),
+                                selected: session.selectedChannelID == channelID,
+                                accent: appearance.mailboxIconColor,
+                                onSelect: { session.selectChannel(channelID) },
+                                onChange: { session.updateLayout($0) }
+                            )
+                            .opacity(active ? 1 : 0.5)
+                        } else if let player = session.channelPlayers[channelID] {
                             PreviewChannelLayer(
                                 channelID: channelID,
                                 player: player,
@@ -358,6 +381,10 @@ struct VideoEditorPane: View {
             .clipped()
         }
         .clipShape(Rectangle())
+        .onDrop(of: [.fileURL, .plainText, .utf8PlainText, .text], isTargeted: nil) { providers in
+            if OfficeFilesDrag.loadFiles(providers, then: { _ = VideoProjectStore.shared.openDropped($0) }) { return true }
+            return handleGeneratedDrop(providers, ontoBinFile: nil)
+        }
     }
 
     private func previewPlaceholder(_ title: String) -> some View {
@@ -767,6 +794,7 @@ struct VideoEditorPane: View {
             isTargeted: $isBinClipDropTargeted
         ) { providers in
             if OfficeFilesDrag.loadFiles(providers, then: { _ = VideoProjectStore.shared.openDropped($0) }) { return true }
+            if handleGeneratedDrop(providers, ontoBinFile: nil) { return true }
             return handleBinClipTimelineDrop(providers)
         }
     }
@@ -1122,7 +1150,11 @@ struct VideoEditorPane: View {
         ZStack {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(Color.black.opacity(0.82))
-            if let player = session.channelRowPlayers[channelID] {
+            if let image = session.generatedPreviewImage(for: channelID) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            } else if let player = session.channelRowPlayers[channelID] {
                 VideoEditorPlayerView(player: player)
                     .allowsHitTesting(false)
             } else if let image = session.channelThumbnails[channelID] {
@@ -1256,6 +1288,8 @@ struct VideoEditorPane: View {
                 if payload.hasPrefix(Self.binClipDragPrefix),
                    let id = UUID(uuidString: String(payload.dropFirst(Self.binClipDragPrefix.count))) {
                     session.addBinClipToTimeline(id)
+                } else if VideoGeneratedDrag.itemID(from: payload) != nil {
+                    session.addGeneratedPayload(payload, ontoTimelineClip: item.id)
                 } else {
                     _ = session.applyFadePayload(payload, to: item.id)
                 }
@@ -1293,6 +1327,62 @@ struct VideoEditorPane: View {
             )
             .onDrag { NSItemProvider(object: payload as NSString) }
             .help("Drag onto a clip")
+    }
+
+    @ViewBuilder
+    private var titleTextFields: some View {
+        if let item = session.selectedTimelineItem, item.generated?.isTitle == true {
+            TextField("Title text", text: Binding(
+                get: { session.selectedTimelineItem?.generated?.text ?? "" },
+                set: { session.updateSelectedGeneratedText($0, secondary: nil) }
+            ))
+            .textFieldStyle(.roundedBorder)
+            .frame(minWidth: 120, idealWidth: 180, maxWidth: 220)
+            .help("Change the title text")
+            if item.generated?.itemID == "title.lower-third.name"
+                || item.generated?.itemID == "title.bumper.opener"
+                || item.generated?.itemID == "title.social.handle" {
+                TextField("Second line", text: Binding(
+                    get: { session.selectedTimelineItem?.generated?.secondaryText ?? "" },
+                    set: { session.updateSelectedGeneratedText(nil, secondary: $0) }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 90, idealWidth: 140, maxWidth: 180)
+                .help("Change the second line")
+            }
+        }
+    }
+
+    private func handleGeneratedDrop(_ providers: [NSItemProvider], ontoBinFile binID: UUID?) -> Bool {
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.utf8PlainText.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.text.identifier)
+        }) else {
+            return false
+        }
+        let type = [
+            UTType.plainText.identifier,
+            UTType.utf8PlainText.identifier,
+            UTType.text.identifier,
+        ].first { provider.hasItemConformingToTypeIdentifier($0) } ?? UTType.plainText.identifier
+        provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
+            let raw: String?
+            if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let text = item as? String {
+                raw = text
+            } else if let text = item as? NSString {
+                raw = text as String
+            } else {
+                raw = nil
+            }
+            guard let raw, VideoGeneratedDrag.itemID(from: raw) != nil else { return }
+            Task { @MainActor in
+                session.addGeneratedPayload(raw, ontoBinFile: binID)
+            }
+        }
+        return true
     }
 
     private func fadeMarks(
@@ -1685,6 +1775,8 @@ struct VideoBinClip: Identifiable, Equatable {
     let hasAudio: Bool
     /// Security-scoped bookmark so sandbox can reopen the file.
     let bookmark: Data?
+    /// Title or generator drawing instructions. Nil for imported media.
+    var generated: VideoGeneratedSpec?
 
     init(
         id: UUID = UUID(),
@@ -1693,7 +1785,8 @@ struct VideoBinClip: Identifiable, Equatable {
         duration: TimeInterval,
         isAudioOnly: Bool,
         hasAudio: Bool,
-        bookmark: Data?
+        bookmark: Data?,
+        generated: VideoGeneratedSpec? = nil
     ) {
         self.id = id
         self.url = url
@@ -1702,6 +1795,7 @@ struct VideoBinClip: Identifiable, Equatable {
         self.isAudioOnly = isAudioOnly
         self.hasAudio = hasAudio
         self.bookmark = bookmark
+        self.generated = generated
     }
 }
 
@@ -1711,7 +1805,7 @@ struct VideoTimelineItem: Identifiable, Equatable {
     /// Channel row that holds this clip. Starts as the bin file, then follows drags.
     var channelID: UUID
     let displayName: String
-    let sourceURL: URL
+    var sourceURL: URL
     /// Trim start inside the source media.
     var inPoint: TimeInterval
     /// Trim end inside the source media.
@@ -1726,6 +1820,8 @@ struct VideoTimelineItem: Identifiable, Equatable {
     var includesAudio: Bool = true
     /// Detached audio clips play sound from a video file without the picture.
     var includesVideo: Bool = true
+    /// Title or generator drawing instructions. Nil for imported media.
+    var generated: VideoGeneratedSpec?
 
     var sourceDuration: TimeInterval { max(0, outPoint - inPoint) }
     var playbackRate: Double { effects.playbackRate }
@@ -2093,6 +2189,196 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         rebuildPlayerComposition()
     }
 
+    var hasGeneratedClips: Bool {
+        timeline.contains { $0.generated != nil }
+    }
+
+    func generatedPreviewImage(for channelID: UUID) -> NSImage? {
+        let items = timeline.filter { $0.channelID == channelID && $0.generated != nil && $0.includesVideo }
+        guard let item = items.first(where: {
+            playhead >= $0.timelineStart && playhead < $0.timelineStart + $0.trimmedDuration
+        }) ?? items.last(where: {
+            abs(playhead - timelineDuration) < 0.05
+                && abs(($0.timelineStart + $0.trimmedDuration) - timelineDuration) < 0.05
+        }), let spec = item.generated else {
+            return nil
+        }
+        let local = item.sourceTime(atTimelineOffset: max(0, playhead - item.timelineStart))
+        return VideoTitleGeneratorRender.previewImage(
+            spec: spec,
+            time: local,
+            duration: max(item.outPoint, VideoTitleGeneratorCatalog.movieDuration)
+        )
+    }
+
+    func addGeneratedItem(_ itemID: String, ontoBinFile binID: UUID? = nil, ontoTimelineClip clipID: UUID? = nil) {
+        Task { await placeGeneratedItem(itemID, ontoBinFile: binID, ontoTimelineClip: clipID) }
+    }
+
+    func addGeneratedPayload(_ payload: String, ontoBinFile binID: UUID? = nil, ontoTimelineClip clipID: UUID? = nil) {
+        guard let itemID = VideoGeneratedDrag.itemID(from: payload) else { return }
+        addGeneratedItem(itemID, ontoBinFile: binID, ontoTimelineClip: clipID)
+    }
+
+    func updateSelectedGeneratedText(_ text: String?, secondary: String?) {
+        guard let id = selectedTimelineID,
+              let index = timeline.firstIndex(where: { $0.id == id }),
+              var spec = timeline[index].generated,
+              spec.isTitle else { return }
+        if let text { spec.text = text }
+        if let secondary { spec.secondaryText = secondary }
+        timeline[index].generated = spec
+        if let binIndex = bin.firstIndex(where: { $0.id == timeline[index].binClipID }) {
+            var clip = bin[binIndex]
+            clip.generated = spec
+            bin[binIndex] = clip
+        }
+        for other in timeline.indices where timeline[other].binClipID == timeline[index].binClipID {
+            timeline[other].generated = spec
+        }
+        statusMessage = "Updated title text"
+        scheduleGeneratedRewrite(binClipID: timeline[index].binClipID)
+    }
+
+    private var generatedRewriteTasks: [UUID: Task<Void, Never>] = [:]
+
+    private func scheduleGeneratedRewrite(binClipID: UUID) {
+        generatedRewriteTasks[binClipID]?.cancel()
+        generatedRewriteTasks[binClipID] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.rewriteGeneratedMovie(binClipID: binClipID)
+        }
+    }
+
+    private func placeGeneratedItem(
+        _ itemID: String,
+        ontoBinFile binID: UUID?,
+        ontoTimelineClip clipID: UUID?
+    ) async {
+        guard let libraryItem = VideoTitleGeneratorCatalog.item(id: itemID) else { return }
+        statusMessage = "Drawing \(libraryItem.name)…"
+        lastError = nil
+        let spec = libraryItem.makeSpec()
+        do {
+            let url = try await writeGeneratedMovie(spec: spec)
+            let clip = VideoBinClip(
+                url: url,
+                displayName: libraryItem.name,
+                duration: VideoTitleGeneratorCatalog.movieDuration,
+                isAudioOnly: false,
+                hasAudio: false,
+                bookmark: nil,
+                generated: spec
+            )
+            bin.append(clip)
+            selectedBinID = clip.id
+
+            var start = playhead
+            if let clipID, let host = timeline.first(where: { $0.id == clipID }) {
+                start = host.timelineStart
+            } else if let binID {
+                if let host = timeline.first(where: { $0.binClipID == binID }) {
+                    start = host.timelineStart
+                } else if bin.contains(where: { $0.id == binID }) {
+                    addBinClipToTimeline(binID)
+                    start = timeline.first(where: { $0.binClipID == binID })?.timelineStart ?? 0
+                }
+            }
+
+            let channelID = UUID()
+            channelOrder.append(channelID)
+            channelNames[channelID] = libraryItem.name
+            channelLayouts[channelID] = .base(channelID: channelID)
+            var placed = VideoTimelineItem(
+                binClipID: clip.id,
+                displayName: libraryItem.name,
+                sourceURL: url,
+                inPoint: 0,
+                outPoint: clip.duration,
+                timelineStart: max(0, start),
+                channelID: channelID,
+                bookmark: nil,
+                includesAudio: false,
+                includesVideo: true
+            )
+            placed.generated = spec
+            timeline.append(placed)
+            selectedTimelineID = placed.id
+            selectedChannelID = channelID
+            statusMessage = "Added “\(libraryItem.name)” to the timeline"
+            lastError = nil
+            rebuildPlayerComposition()
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = "Could not add \(libraryItem.name)"
+        }
+    }
+
+    private func writeGeneratedMovie(spec: VideoGeneratedSpec) async throws -> URL {
+        let url = VideoTitleGeneratorRender.cacheFolder()
+            .appendingPathComponent("\(UUID().uuidString).mov")
+        try await Task.detached(priority: .userInitiated) {
+            try VideoTitleGeneratorRender.writeMovie(spec: spec, to: url)
+        }.value
+        return url
+    }
+
+    private func rewriteGeneratedMovie(binClipID: UUID) async {
+        guard let clip = bin.first(where: { $0.id == binClipID }), let spec = clip.generated else { return }
+        do {
+            let url = try await writeGeneratedMovie(spec: spec)
+            if let binIndex = bin.firstIndex(where: { $0.id == binClipID }) {
+                let current = bin[binIndex]
+                bin[binIndex] = VideoBinClip(
+                    id: current.id,
+                    url: url,
+                    displayName: current.displayName,
+                    duration: current.duration,
+                    isAudioOnly: current.isAudioOnly,
+                    hasAudio: current.hasAudio,
+                    bookmark: current.bookmark,
+                    generated: spec
+                )
+            }
+            for index in timeline.indices where timeline[index].binClipID == binClipID {
+                timeline[index].sourceURL = url
+                timeline[index].generated = spec
+            }
+            rebuildPlayerComposition()
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = "Could not redraw the title"
+        }
+    }
+
+    private func restoreGeneratedMedia() async {
+        for index in bin.indices {
+            guard let spec = bin[index].generated else { continue }
+            do {
+                let url = try await writeGeneratedMovie(spec: spec)
+                let current = bin[index]
+                bin[index] = VideoBinClip(
+                    id: current.id,
+                    url: url,
+                    displayName: current.displayName,
+                    duration: current.duration,
+                    isAudioOnly: false,
+                    hasAudio: false,
+                    bookmark: nil,
+                    generated: spec
+                )
+                for itemIndex in timeline.indices where timeline[itemIndex].binClipID == current.id {
+                    timeline[itemIndex].sourceURL = url
+                    timeline[itemIndex].generated = spec
+                }
+            } catch {
+                lastError = error.localizedDescription
+            }
+        }
+        rebuildPlayerComposition()
+    }
+
     func deleteSelectedTimelineClip() {
         guard let id = selectedTimelineID else { return }
         timeline.removeAll { $0.id == id }
@@ -2358,6 +2644,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         right.effects = item.effects
         right.includesAudio = item.includesAudio
         right.includesVideo = item.includesVideo
+        right.generated = item.generated
         clampFades(&right)
         timeline.remove(at: index)
         timeline.insert(contentsOf: [left, right], at: index)
@@ -2480,7 +2767,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             .filter { $0.channelID == channelID }
             .map { $0.timelineStart + $0.trimmedDuration }
             .max() ?? 0
-        let item = VideoTimelineItem(
+        var item = VideoTimelineItem(
             binClipID: clip.id,
             displayName: clip.displayName,
             sourceURL: clip.url,
@@ -2490,6 +2777,11 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             channelID: channelID,
             bookmark: clip.bookmark
         )
+        item.generated = clip.generated
+        if clip.generated != nil {
+            item.includesAudio = false
+            channelLayouts[channelID] = .base(channelID: channelID)
+        }
         timeline.append(item)
         return item
     }
@@ -2635,7 +2927,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
     private func ensureChannelLayout(for channelID: UUID) {
         guard channelLayouts[channelID] == nil else { return }
         let index = channelOrder.firstIndex(of: channelID) ?? 0
-        if index == 0 || channelOrder.count == 1 {
+        let generated = timeline.contains { $0.channelID == channelID && $0.generated != nil }
+        if generated || index == 0 || channelOrder.count == 1 {
             channelLayouts[channelID] = .base(channelID: channelID)
         } else {
             channelLayouts[channelID] = .pictureInPicture(channelID: channelID, index: index)
@@ -3730,7 +4023,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                     duration: $0.duration,
                     isAudioOnly: $0.isAudioOnly,
                     hasAudio: $0.hasAudio,
-                    bookmark: $0.bookmark
+                    bookmark: $0.bookmark,
+                    generated: $0.generated
                 )
             },
             timeline: timeline.map {
@@ -3748,7 +4042,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                     fadeOut: $0.fadeOut,
                     includesAudio: $0.includesAudio,
                     includesVideo: $0.includesVideo,
-                    effects: $0.effects
+                    effects: $0.effects,
+                    generated: $0.generated
                 )
             },
             channelOrder: channelOrder,
@@ -3780,7 +4075,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 duration: clip.duration,
                 isAudioOnly: clip.isAudioOnly,
                 hasAudio: clip.hasAudio ?? true,
-                bookmark: clip.bookmark
+                bookmark: clip.bookmark,
+                generated: clip.generated
             )
         }
         timeline = file.timeline.map { item in
@@ -3800,6 +4096,10 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             clip.includesAudio = item.includesAudio ?? true
             clip.includesVideo = item.includesVideo ?? true
             clip.effects = item.effects ?? VideoClipEffects()
+            clip.generated = item.generated ?? file.bin.first(where: { $0.id == item.binClipID })?.generated
+            if clip.generated != nil {
+                clip.includesAudio = false
+            }
             return clip
         }
         channelOrder = file.channelOrder
@@ -3821,7 +4121,11 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         selectedChannelID = channelOrder.first
         playhead = min(max(0, file.playhead), timelineDuration)
         loadingProject = false
-        rebuildPlayerComposition()
+        if bin.contains(where: { $0.generated != nil }) {
+            Task { await restoreGeneratedMedia() }
+        } else {
+            rebuildPlayerComposition()
+        }
     }
 
     private func resolvedMediaURL(path: String, bookmark: Data?) -> URL {
@@ -3869,6 +4173,77 @@ private struct PreviewChannelLayer: View {
         let height = max(layout.height * canvas.height, 36)
         ZStack(alignment: .bottomTrailing) {
             VideoEditorPlayerView(player: player, fill: effects.spatialConform == "Fill")
+                .allowsHitTesting(false)
+                .modifier(VideoInspectorPreviewModifier(effects: effects, size: CGSize(width: width, height: height)))
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { value in
+                            onSelect()
+                            let origin = moveOrigin ?? layout
+                            if moveOrigin == nil { moveOrigin = layout }
+                            var next = origin
+                            next.x = origin.x + value.translation.width / max(canvas.width, 1)
+                            next.y = origin.y + value.translation.height / max(canvas.height, 1)
+                            onChange(next)
+                        }
+                        .onEnded { _ in moveOrigin = nil }
+                )
+                .onTapGesture { onSelect() }
+
+            if selected {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 14, height: 14)
+                    .padding(6)
+                    .gesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { value in
+                                let origin = resizeOrigin ?? layout
+                                if resizeOrigin == nil { resizeOrigin = layout }
+                                var next = origin
+                                next.width = origin.width + value.translation.width / max(canvas.width, 1)
+                                next.height = origin.height + value.translation.height / max(canvas.height, 1)
+                                onChange(next)
+                            }
+                            .onEnded { _ in resizeOrigin = nil }
+                    )
+                    .help("Drag to resize this channel’s video")
+            }
+        }
+        .frame(width: width, height: height)
+        .overlay(
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .strokeBorder(selected ? accent : Color.white.opacity(0.35), lineWidth: selected ? 2 : 1)
+        )
+        .offset(x: layout.x * canvas.width, y: layout.y * canvas.height)
+    }
+}
+
+/// One generated title or generator drawn over the preview canvas.
+private struct GeneratedChannelLayer: View {
+    let channelID: UUID
+    let image: NSImage
+    let canvas: CGSize
+    let layout: VideoChannelLayout
+    let effects: VideoClipEffects
+    let selected: Bool
+    let accent: Color
+    let onSelect: () -> Void
+    let onChange: (VideoChannelLayout) -> Void
+
+    @State private var moveOrigin: VideoChannelLayout?
+    @State private var resizeOrigin: VideoChannelLayout?
+
+    var body: some View {
+        let width = max(layout.width * canvas.width, 48)
+        let height = max(layout.height * canvas.height, 36)
+        ZStack(alignment: .bottomTrailing) {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: effects.spatialConform == "Fill" ? .fill : .fit)
+                .frame(width: width, height: height)
                 .allowsHitTesting(false)
                 .modifier(VideoInspectorPreviewModifier(effects: effects, size: CGSize(width: width, height: height)))
             Color.clear
@@ -4111,6 +4486,7 @@ struct VideoProjectFile: Codable {
         var isAudioOnly: Bool
         var hasAudio: Bool?
         var bookmark: Data?
+        var generated: VideoGeneratedSpec?
     }
 
     struct TimelineClip: Codable {
@@ -4128,6 +4504,7 @@ struct VideoProjectFile: Codable {
         var includesAudio: Bool?
         var includesVideo: Bool?
         var effects: VideoClipEffects?
+        var generated: VideoGeneratedSpec?
     }
 
     struct Layout: Codable {
