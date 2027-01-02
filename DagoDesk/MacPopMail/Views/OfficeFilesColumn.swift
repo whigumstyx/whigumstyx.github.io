@@ -10,6 +10,7 @@ enum OfficeFilesKind: String {
     case atari2600, atari5200, atari7800, atariLynx, colecoVision
     case gameBoy, gameBoyAdvance, intellivision
     case nintendo64, nintendoDS, segaGenesis, playStation, superNintendo
+    case windows31
 
     var noun: String {
         switch self {
@@ -20,6 +21,7 @@ enum OfficeFilesKind: String {
         case .pdf: return "PDFs"
         case .atari: return "Atari games"
         case .nintendo: return "Nintendo games"
+        case .windows31: return "Windows 3.1 disk images"
         default:
             return "\(gameSystem?.title ?? "console") games"
         }
@@ -38,6 +40,7 @@ enum OfficeFilesPage: String, CaseIterable {
     case atari2600Games, atari5200Games, atari7800Games, atariLynxGames, colecoVisionGames
     case gameBoyGames, gameBoyAdvanceGames, intellivisionGames
     case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
+    case windows31Files
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -61,6 +64,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .segaGenesis: self = .segaGenesisGames
         case .playStation: self = .playStationGames
         case .superNintendo: self = .superNintendoGames
+        case .windows31: self = .windows31Files
         }
     }
 
@@ -86,6 +90,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .segaGenesisGames: return .segaGenesis
         case .playStationGames: return .playStation
         case .superNintendoGames: return .superNintendo
+        case .windows31Files: return .windows31
         }
     }
 
@@ -126,7 +131,7 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads, .imageDownloads: return nil
+        case .audioDownloads, .videoDownloads, .imageDownloads, .windows31Files: return nil
         default:
             return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }
@@ -187,6 +192,7 @@ extension OfficeFilesKind {
         case .video: return Self.mediaExtensions.contains(ext) || ext == VideoProjectFile.projectExtension
         case .audio: return Self.mediaExtensions.contains(ext) || ext == AudioProjectFile.projectExtension
         case .pdf: return ext == "pdf"
+        case .windows31: return Self.windows31Extensions.contains(ext)
         default: return false
         }
     }
@@ -201,9 +207,16 @@ extension OfficeFilesKind {
             return type?.conforms(to: .audio) == true ? "waveform" : "film"
         case .pdf: return "doc.richtext"
         case .atari, .nintendo: return "gamecontroller"
+        case .windows31:
+            let ext = url.pathExtension.lowercased()
+            return ["iso", "cdr", "toast", "cue", "bin"].contains(ext) ? "opticaldisc" : "externaldrive"
         default: return isGameLibrary ? "gamecontroller" : "doc"
         }
     }
+
+    private static let windows31Extensions: Set<String> = [
+        "img", "ima", "vfd", "flp", "dsk", "iso", "cdr", "toast", "cue", "bin"
+    ]
 
     private static let photoExtensions: Set<String> = {
         let identifiers = CGImageSourceCopyTypeIdentifiers() as? [String] ?? []
@@ -466,13 +479,20 @@ extension View {
 struct WorkspaceFilesLayout<Content: View>: View {
     let kind: OfficeFilesKind
     var isVisible: Bool
+    var onOpenFile: ((URL) -> Void)?
     let content: Content
 
     @StateObject private var library: OfficeFileLibrary
 
-    init(kind: OfficeFilesKind, isVisible: Bool, @ViewBuilder content: () -> Content) {
+    init(
+        kind: OfficeFilesKind,
+        isVisible: Bool,
+        onOpenFile: ((URL) -> Void)? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.kind = kind
         self.isVisible = isVisible
+        self.onOpenFile = onOpenFile
         self.content = content()
         _library = StateObject(wrappedValue: OfficeFileLibrary(kind: kind, page: OfficeFilesPage(kind: kind)))
     }
@@ -509,6 +529,10 @@ struct WorkspaceFilesLayout<Content: View>: View {
     }
 
     private func open(_ url: URL) {
+        if let onOpenFile {
+            onOpenFile(url)
+            return
+        }
         switch kind {
         case .photo:
             let session = PhotoSession.shared

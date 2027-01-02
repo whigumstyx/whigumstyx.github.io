@@ -438,11 +438,17 @@ final class Windows31Session: ObservableObject {
         panel.message = "Choose floppy images or a CD image made from your Windows 3.1 disks, or a folder of those images. DagoDesk installs only from media you choose on this Mac."
         panel.prompt = "Choose"
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        for url in panel.urls {
+        selectMedia(panel.urls)
+    }
+
+    /// Selects owner-chosen disk images as Windows 3.1 media, the same way Choose Media does.
+    func selectMedia(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        for url in urls {
             _ = url.startAccessingSecurityScopedResource()
             accessedURLs.append(url)
         }
-        guard let classified = Windows31Support.mediaFromChosenURLs(panel.urls) else {
+        guard let classified = Windows31Support.mediaFromChosenURLs(urls) else {
             statusMessage = "Choose floppy images or a CD image made from your Windows 3.1 disks."
             return
         }

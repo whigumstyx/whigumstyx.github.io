@@ -9,12 +9,20 @@ struct Windows31EmulatorView: View {
     @StateObject private var session = Windows31Session()
 
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            statusRow
-            screen
+        WorkspaceFilesLayout(
+            kind: .windows31,
+            isVisible: isWorkspaceVisible,
+            onOpenFile: { url in
+                session.selectMedia([url])
+            }
+        ) {
+            VStack(spacing: 0) {
+                toolbar
+                statusRow
+                screen
+            }
+            .background(appearance.windowBackground)
         }
-        .background(appearance.windowBackground)
         .onAppear {
             session.refreshTool()
             session.restoreRememberedMedia()
