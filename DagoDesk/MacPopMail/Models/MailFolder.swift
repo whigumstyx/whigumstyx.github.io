@@ -8,6 +8,8 @@ enum MailFolder: Hashable, Identifiable {
     case spam
     case trash
     case custom(UUID)
+    /// Alias to a local custom folder. Messages stay in the target folder.
+    case favorite(UUID)
     /// Account header. Messages stay in that account’s Inbox.
     case account(UUID)
     /// One system mailbox that belongs to one account. `box` is Inbox, Sent, Drafts, Spam, or Trash.
@@ -21,6 +23,7 @@ enum MailFolder: Hashable, Identifiable {
         case .spam: return "Spam"
         case .trash: return "Trash"
         case .custom(let uuid): return "custom:\(uuid.uuidString)"
+        case .favorite(let uuid): return "favorite:\(uuid.uuidString)"
         case .account(let uuid): return "account:\(uuid.uuidString)"
         case .accountBox(let uuid, let box): return "accountbox:\(uuid.uuidString):\(box)"
         }
@@ -86,6 +89,8 @@ enum MailFolder: Hashable, Identifiable {
         case .trash: return "Trash"
         case .custom(let uuid):
             return customFolders.first(where: { $0.id == uuid })?.name ?? "Folder"
+        case .favorite:
+            return "Favorite"
         case .account:
             return "Account"
         case .accountBox(_, let box):
@@ -101,6 +106,7 @@ enum MailFolder: Hashable, Identifiable {
         case .spam: return "xmark.bin"
         case .trash: return "trash"
         case .custom: return "folder"
+        case .favorite: return "folder"
         case .account: return "envelope"
         case .accountBox(_, let box):
             return Self.systemFolder(named: box).systemImage
@@ -122,6 +128,9 @@ extension MailFolder: Codable {
             if raw.hasPrefix("custom:"),
                let uuid = UUID(uuidString: String(raw.dropFirst("custom:".count))) {
                 self = .custom(uuid)
+            } else if raw.hasPrefix("favorite:"),
+                      let uuid = UUID(uuidString: String(raw.dropFirst("favorite:".count))) {
+                self = .favorite(uuid)
             } else if raw.hasPrefix("accountbox:") {
                 let rest = String(raw.dropFirst("accountbox:".count))
                 let parts = rest.split(separator: ":", maxSplits: 1).map(String.init)
@@ -182,6 +191,53 @@ struct CustomMailFolder: Identifiable, Codable, Hashable {
     }
 
     var asFolder: MailFolder { .custom(id) }
+}
+
+/// Alias to a local folder in the sidebar. Renaming and customizing affects only the alias.
+struct FavoriteMailFolder: Identifiable, Codable, Hashable {
+    var id: UUID
+    var name: String
+    /// Local folder this favorite opens.
+    var targetFolderID: UUID
+    var sortIndex: Int?
+    var iconName: String?
+    /// Folder drawing color as `#RRGGBB`.
+    var folderColor: String?
+    /// When set, the favorite sits in the mailbox group in the sidebar.
+    var mailboxAccountID: UUID?
+    /// System mailbox id (`Inbox`, `Sent`, …) when grouped with an account mailbox.
+    var mailboxBox: String?
+    /// Listed in the Favorite Folders section instead of inline below the target folder.
+    var pinnedInFavoriteSection: Bool?
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        targetFolderID: UUID,
+        sortIndex: Int? = nil,
+        iconName: String? = nil,
+        folderColor: String? = nil,
+        mailboxAccountID: UUID? = nil,
+        mailboxBox: String? = nil,
+        pinnedInFavoriteSection: Bool? = nil
+    ) {
+        self.id = id
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.targetFolderID = targetFolderID
+        self.sortIndex = sortIndex
+        self.iconName = iconName
+        self.folderColor = folderColor
+        self.mailboxAccountID = mailboxAccountID
+        self.mailboxBox = mailboxBox
+        self.pinnedInFavoriteSection = pinnedInFavoriteSection
+    }
+
+    var asFolder: MailFolder { .favorite(id) }
+}
+
+enum FavoriteMailFolderPlacement: Equatable {
+    case before(UUID)
+    case after(UUID)
 }
 
 /// Where a dragged local folder should land in the Folders tree.

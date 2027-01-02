@@ -17,6 +17,11 @@ extension UTType {
     static var dagomailFolder: UTType {
         UTType(exportedAs: "com.whigumstyx.dagodesk.mail-folder-drag")
     }
+
+    /// In-app drag of a favorite-folder alias in the sidebar.
+    static var dagomailFavoriteFolder: UTType {
+        UTType(exportedAs: "com.whigumstyx.dagodesk.mail-favorite-folder-drag")
+    }
 }
 
 /// Drag payload for moving one or more local messages between folders.

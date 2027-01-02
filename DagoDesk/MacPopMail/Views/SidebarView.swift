@@ -17,6 +17,11 @@ struct SidebarView: View {
     @State private var renameTarget: CustomMailFolder?
     @State private var renameText = ""
     @State private var customizeFolderID: UUID?
+    @State private var customizeFavoriteID: UUID?
+    @State private var renameFavoriteTarget: FavoriteMailFolder?
+    @State private var favoriteFoldersExpanded = true
+    @State private var expandedFavoriteIDs: Set<UUID> = []
+    @State private var favoriteReorderHighlight: FavoriteMailFolderReorderHighlight?
     @State private var folderError: String?
     @State private var dropTargetedFolder: MailFolder?
     @State private var hoveredFolder: MailFolder?
@@ -48,8 +53,20 @@ struct SidebarView: View {
                         onMoved: noteFolderTreeChanged
                     )
                 if foldersExpanded {
-                    ForEach(visibleCustomRows) { row in
-                        customFolderRow(row)
+                    ForEach(visibleSidebarRows) { row in
+                        switch row {
+                        case .custom(let customRow):
+                            customFolderRow(customRow)
+                        case .inlineFavorite(let favorite, let depth):
+                            favoriteFolderRow(favorite, depth: depth, inSection: false)
+                        }
+                    }
+
+                    outlineHeader("Favorite Folders", isExpanded: $favoriteFoldersExpanded)
+                    if favoriteFoldersExpanded {
+                        ForEach(store.favoriteSectionFolders()) { favorite in
+                            favoriteFolderRow(favorite, depth: 1, inSection: true)
+                        }
                     }
 
                     Button {
@@ -93,12 +110,21 @@ struct SidebarView: View {
             )
         }
         .sheet(isPresented: Binding(
-            get: { customizeFolderID != nil },
-            set: { if !$0 { customizeFolderID = nil } }
+            get: { customizeFolderID != nil || customizeFavoriteID != nil },
+            set: {
+                if !$0 {
+                    customizeFolderID = nil
+                    customizeFavoriteID = nil
+                }
+            }
         )) {
             if let folderID = customizeFolderID {
-                MailFolderCustomizeView(folderID: folderID) {
+                MailFolderCustomizeView(folderID: folderID, favoriteFolderID: nil) {
                     customizeFolderID = nil
+                }
+            } else if let favoriteID = customizeFavoriteID {
+                MailFolderCustomizeView(folderID: nil, favoriteFolderID: favoriteID) {
+                    customizeFavoriteID = nil
                 }
             }
         }
@@ -111,6 +137,21 @@ struct SidebarView: View {
                     do {
                         try store.renameFolder(folder.id, to: renameText)
                         renameTarget = nil
+                    } catch {
+                        folderError = error.localizedDescription
+                    }
+                }
+            )
+        }
+        .sheet(item: $renameFavoriteTarget) { favorite in
+            folderNameSheet(
+                title: "Rename Favorite Folder",
+                name: $renameText,
+                onCancel: { renameFavoriteTarget = nil },
+                onSave: {
+                    do {
+                        try store.renameFavoriteFolder(favorite.id, to: renameText)
+                        renameFavoriteTarget = nil
                     } catch {
                         folderError = error.localizedDescription
                     }
@@ -154,20 +195,25 @@ struct SidebarView: View {
         .lineShadow()
     }
 
-    /// Flattened visible custom folders — avoids recursive `some View` opaque types.
-    private var visibleCustomRows: [CustomFolderRow] {
-        var rows: [CustomFolderRow] = []
+    /// Flattened visible custom folders and inline favorite aliases.
+    private var visibleSidebarRows: [SidebarFolderRow] {
+        var rows: [SidebarFolderRow] = []
         func walk(_ folder: CustomMailFolder, depth: Int) {
             let children = store.childFolders(of: folder.id)
             let isExpanded = expandedCustomIDs.contains(folder.id)
             rows.append(
-                CustomFolderRow(
-                    folder: folder,
-                    depth: depth,
-                    hasChildren: !children.isEmpty,
-                    isExpanded: isExpanded
+                .custom(
+                    CustomFolderRow(
+                        folder: folder,
+                        depth: depth,
+                        hasChildren: !children.isEmpty,
+                        isExpanded: isExpanded
+                    )
                 )
             )
+            for favorite in store.inlineFavoriteFolders(after: folder.id) {
+                rows.append(.inlineFavorite(favorite, depth: depth + 1))
+            }
             if isExpanded {
                 for child in children {
                     walk(child, depth: depth + 1)
@@ -257,6 +303,87 @@ struct SidebarView: View {
             onMoved: noteFolderTreeChanged
         )
         .contextMenu { customFolderMenu(row.folder) }
+    }
+
+    @ViewBuilder
+    private func favoriteFolderRow(_ favorite: FavoriteMailFolder, depth: Int, inSection: Bool) -> some View {
+        let folder = favorite.asFolder
+        let isExpanded = expandedFavoriteIDs.contains(favorite.id)
+        HStack(spacing: 6) {
+            Button {
+                toggleFavoriteExpanded(favorite.id)
+            } label: {
+                mailFavoriteStateIcon(favorite, isOpen: isExpanded, showsDisclosure: true)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isExpanded ? "Collapse" : "Expand")
+
+            HStack(spacing: 0) {
+                Text(favorite.name)
+                    .font(appearance.sidebarListFont(.mail))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                unreadCountLabel(for: folder)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                selection = folder
+                toggleFavoriteExpanded(favorite.id)
+            }
+            .onTapGesture(count: 1) {
+                selection = folder
+            }
+        }
+        .padding(.leading, CGFloat(depth) * 10)
+        .onHover { setFolderHovered(folder, $0) }
+        .tag(folder)
+        .listRowBackground(favoriteRowBackground(for: folder, favoriteID: favorite.id))
+        .mailboxDropTarget(folder, store: store, targeted: $dropTargetedFolder, onMove: onDropMessage)
+        .onDrag {
+            MailFavoriteFolderDrag.begin(favoriteID: favorite.id)
+        }
+        .favoriteFolderReorderDrop(
+            favorite.id,
+            inSection: inSection,
+            store: store,
+            highlight: $favoriteReorderHighlight
+        ) { movedID in
+            noteFavoriteMoved(movedID)
+        }
+        .contextMenu { favoriteFolderMenu(favorite) }
+    }
+
+    private func toggleFavoriteExpanded(_ id: UUID) {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if expandedFavoriteIDs.contains(id) {
+                _ = expandedFavoriteIDs.remove(id)
+            } else {
+                _ = expandedFavoriteIDs.insert(id)
+            }
+        }
+    }
+
+    private func mailFavoriteStateIcon(
+        _ favorite: FavoriteMailFolder,
+        isOpen: Bool,
+        showsDisclosure: Bool
+    ) -> some View {
+        MailFolderGlyph(
+            isOpen: isOpen,
+            showsDisclosure: showsDisclosure,
+            iconName: favorite.iconName,
+            colorHex: favorite.folderColor,
+            kind: .favorite,
+            height: 16
+        )
+    }
+
+    private func noteFavoriteMoved(_ movedID: UUID) {
+        favoriteFoldersExpanded = true
+        foldersExpanded = true
+        selection = .favorite(movedID)
     }
 
     /// Select the folder and expand it so its children (and open icon) appear.
@@ -366,6 +493,21 @@ struct SidebarView: View {
 
     /// Opens the parents of a selected custom folder so its row is visible.
     private func revealSelectedFolder() {
+        if case .favorite(let favoriteID) = selection {
+            foldersExpanded = true
+            favoriteFoldersExpanded = true
+            if let target = store.targetCustomFolder(for: favoriteID) {
+                var id = target.id
+                expandedCustomIDs.insert(id)
+                var visited: Set<UUID> = [id]
+                while let parent = store.customFolders.first(where: { $0.id == id })?.parentID,
+                      visited.insert(parent).inserted {
+                    expandedCustomIDs.insert(parent)
+                    id = parent
+                }
+            }
+            return
+        }
         guard case .custom(var id) = selection else { return }
         foldersExpanded = true
         var visited: Set<UUID> = [id]
@@ -401,7 +543,17 @@ struct SidebarView: View {
         }
         .tag(folder)
         .listRowBackground(folderRowBackground(for: folder))
-        .mailboxDropTarget(folder, store: store, targeted: $dropTargetedFolder, onMove: onDropMessage)
+        .mailboxDropTarget(
+            folder,
+            store: store,
+            targeted: $dropTargetedFolder,
+            onMove: onDropMessage,
+            onFavoriteDrop: { favoriteID in
+                _ = store.assignFavoriteFolder(favoriteID, to: folder)
+                selection = .favorite(favoriteID)
+                favoriteFoldersExpanded = true
+            }
+        )
         .contextMenu {
             MailboxContentsMenuItem(folder: folder, store: store, request: $contentsRequest)
         }
@@ -458,6 +610,36 @@ struct SidebarView: View {
                 } else if folderReorderHighlight == .after(id) {
                     folderInsertLine(alignment: .bottom)
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func favoriteRowBackground(for folder: MailFolder, favoriteID: UUID) -> some View {
+        ZStack {
+            Color.clear
+            SuppressListSelectionHighlight()
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            if dropTargetedFolder == folder {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(appearance.mailboxIconColor.opacity(0.35))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                    }
+            } else if hoveredFolder == folder {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(appearance.mailboxIconColor.opacity(0.16))
+            } else if selection == folder {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.16))
+            }
+            if favoriteReorderHighlight == .before(favoriteID) {
+                folderInsertLine(alignment: .top)
+            } else if favoriteReorderHighlight == .after(favoriteID) {
+                folderInsertLine(alignment: .bottom)
             }
         }
     }
@@ -521,11 +703,39 @@ struct SidebarView: View {
         Button("Customize Folder…") {
             customizeFolderID = folder.id
         }
+        Button("Add to Favorite Folders") {
+            do {
+                let created = try store.createFavoriteFolder(for: folder.id)
+                foldersExpanded = true
+                selection = created.asFolder
+            } catch {
+                folderError = error.localizedDescription
+            }
+        }
         Divider()
         MailboxContentsMenuItem(folder: folder.asFolder, store: store, request: $contentsRequest)
         Button("Delete Folder", role: .destructive) {
             do {
                 try store.deleteFolder(folder.id)
+            } catch {
+                folderError = error.localizedDescription
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func favoriteFolderMenu(_ favorite: FavoriteMailFolder) -> some View {
+        Button("Rename…") {
+            renameText = favorite.name
+            renameFavoriteTarget = favorite
+        }
+        Button("Customize Folder…") {
+            customizeFavoriteID = favorite.id
+        }
+        Divider()
+        Button("Delete Favorite Folder", role: .destructive) {
+            do {
+                try store.deleteFavoriteFolder(favorite.id)
             } catch {
                 folderError = error.localizedDescription
             }
@@ -581,6 +791,25 @@ private enum MailFolderReorderHighlight: Equatable {
     case topLevel
 }
 
+private enum FavoriteMailFolderReorderHighlight: Equatable {
+    case before(UUID)
+    case after(UUID)
+}
+
+private enum SidebarFolderRow: Identifiable {
+    case custom(CustomFolderRow)
+    case inlineFavorite(FavoriteMailFolder, depth: Int)
+
+    var id: String {
+        switch self {
+        case .custom(let row):
+            return row.id.uuidString
+        case .inlineFavorite(let favorite, _):
+            return "inline-favorite-\(favorite.id.uuidString)"
+        }
+    }
+}
+
 private extension View {
     func mailFolderReorderDrop(
         _ folderID: UUID,
@@ -625,6 +854,60 @@ private extension View {
                     }
                     guard store.moveFolder(dragged, to: placement) else { return false }
                     onMoved(dragged)
+                    return true
+                }
+            )
+            .padding(.vertical, -4)
+            .padding(.horizontal, -8)
+        }
+    }
+
+    func favoriteFolderReorderDrop(
+        _ favoriteID: UUID,
+        inSection: Bool,
+        store: MailStore,
+        highlight: Binding<FavoriteMailFolderReorderHighlight?>,
+        onMoved: @escaping (UUID) -> Void
+    ) -> some View {
+        overlay {
+            MailFolderDropCatcher(
+                accepts: { pasteboard in
+                    guard let dragged = MailFavoriteFolderDrag.favoriteID(from: pasteboard) else { return false }
+                    guard dragged != favoriteID else { return false }
+                    return store.favoriteFolders.contains(where: { $0.id == dragged })
+                },
+                onTargeted: { isOver, zone in
+                    guard isOver, MailFavoriteFolderDrag.activeFavoriteID != nil else {
+                        if highlight.wrappedValue == .before(favoriteID) || highlight.wrappedValue == .after(favoriteID) {
+                            highlight.wrappedValue = nil
+                        }
+                        return
+                    }
+                    switch zone {
+                    case .into:
+                        highlight.wrappedValue = .after(favoriteID)
+                    case .before:
+                        highlight.wrappedValue = .before(favoriteID)
+                    case .after:
+                        highlight.wrappedValue = .after(favoriteID)
+                    }
+                },
+                onDrop: { pasteboard, zone in
+                    highlight.wrappedValue = nil
+                    guard let dragged = MailFavoriteFolderDrag.favoriteID(from: pasteboard) else { return false }
+                    let placement: FavoriteMailFolderPlacement
+                    switch zone {
+                    case .before, .into: placement = .before(favoriteID)
+                    case .after: placement = .after(favoriteID)
+                    }
+                    if inSection {
+                        guard store.moveFavoriteFolder(dragged, to: placement) else { return false }
+                    } else {
+                        store.pinFavoriteInSection(dragged)
+                        guard store.moveFavoriteFolder(dragged, to: placement) else { return false }
+                    }
+                    onMoved(dragged)
+                    MailFavoriteFolderDrag.noteFinished()
                     return true
                 }
             )

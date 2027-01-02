@@ -456,7 +456,7 @@ struct MessageListView: View {
         case .drafts: return "Saved drafts will appear here."
         case .spam: return "No spam messages."
         case .trash: return "Trash is empty."
-        case .custom: return "Drop messages here or move them from another folder."
+        case .custom, .favorite: return "Drop messages here or move them from another folder."
         case .account: return "Check mail to download this account’s messages."
         case .accountBox(_, let box):
             switch MailFolder.systemFolder(named: box) {
@@ -1043,7 +1043,8 @@ private struct MessageRowContent: View {
 
     private var showsSenderAsHeadline: Bool {
         switch message.folder {
-        case .inbox, .spam, .trash, .custom, .account, .accountBox: return message.folder != .sent && message.folder != .drafts
+        case .inbox, .spam, .trash, .custom, .favorite, .account, .accountBox:
+            return message.folder != .sent && message.folder != .drafts
         case .sent, .drafts: return false
         }
     }

@@ -1,17 +1,23 @@
 import AppKit
 import SwiftUI
 
+enum MailFolderGlyphKind {
+    case local
+    case favorite
+}
+
 /// Draws a local mail folder with its saved color and optional icon.
 struct MailFolderGlyph: View {
     let isOpen: Bool
     let showsDisclosure: Bool
     var iconName: String? = nil
     var colorHex: String? = nil
+    var kind: MailFolderGlyphKind = .local
     var height: CGFloat = 16
 
     var body: some View {
         Group {
-            if let nsImage = MailFolderArtwork.image(isOpen: isOpen, colorHex: colorHex, iconName: iconName) {
+            if let nsImage = glyphImage {
                 Image(nsImage: nsImage)
                     .resizable()
                     .interpolation(.high)
@@ -27,6 +33,15 @@ struct MailFolderGlyph: View {
             }
         }
         .frame(minWidth: height * 2.25, alignment: .leading)
+    }
+
+    private var glyphImage: NSImage? {
+        switch kind {
+        case .local:
+            return MailFolderArtwork.image(isOpen: isOpen, colorHex: colorHex, iconName: iconName)
+        case .favorite:
+            return MailFavoriteFolderArtwork.image(isOpen: isOpen, colorHex: colorHex, iconName: iconName)
+        }
     }
 }
 
@@ -93,18 +108,28 @@ enum MailFolderArtwork {
 
     static func image(isOpen: Bool, colorHex: String?, iconName: String? = nil) -> NSImage? {
         let asset = isOpen ? "MailFolderOpen" : "MailFolderClosed"
-        guard let base = NSImage(named: asset) else { return nil }
+        return composedImage(baseName: asset, isOpen: isOpen, colorHex: colorHex, iconName: iconName, cache: &cache)
+    }
+
+    fileprivate static func composedImage(
+        baseName: String,
+        isOpen: Bool,
+        colorHex: String?,
+        iconName: String?,
+        cache: inout [String: NSImage]
+    ) -> NSImage? {
+        guard let base = NSImage(named: baseName) else { return nil }
         let color = colorHex.flatMap(MailFolderColor.nsColor(from:))
         let symbol = iconName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasIcon = symbol?.isEmpty == false
         if color == nil && !hasIcon { return base }
 
-        let key = "\(asset)|\(colorHex?.uppercased() ?? "")|\(symbol ?? "")"
+        let key = "\(baseName)|\(colorHex?.uppercased() ?? "")|\(symbol ?? "")"
         if let cached = cache[key] { return cached }
 
         var drawn = base
         if let color {
-            drawn = recolor(base, to: color) ?? base
+            drawn = MailFolderRecolor.recolor(base, to: color) ?? base
         }
         if let symbol, hasIcon {
             drawn = stamp(symbol, onto: drawn) ?? drawn
@@ -174,8 +199,26 @@ enum MailFolderArtwork {
         return image
     }
 
-    /// Keeps the folder shading and outline, and paints them in the chosen color.
-    private static func recolor(_ image: NSImage, to color: NSColor) -> NSImage? {
+}
+
+enum MailFavoriteFolderArtwork {
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(isOpen: Bool, colorHex: String?, iconName: String? = nil) -> NSImage? {
+        let asset = isOpen ? "MailFavoriteFolderOpen" : "MailFavoriteFolderClosed"
+        return MailFolderArtwork.composedImage(
+            baseName: asset,
+            isOpen: isOpen,
+            colorHex: colorHex,
+            iconName: iconName,
+            cache: &cache
+        )
+    }
+}
+
+/// Keeps darker tab / back regions visible for any chosen folder color.
+enum MailFolderRecolor {
+    static func recolor(_ image: NSImage, to color: NSColor) -> NSImage? {
         guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let width = source.width
         let height = source.height
@@ -200,6 +243,30 @@ enum MailFolderArtwork {
         var targetAlpha: CGFloat = 0
         target.getHue(&targetHue, saturation: &targetSaturation, brightness: &targetBrightness, alpha: &targetAlpha)
 
+        var samples: [CGFloat] = []
+        samples.reserveCapacity(width * height / 4)
+        for index in stride(from: 0, to: pixels.count, by: bytesPerPixel) {
+            let alpha = pixels[index + 3]
+            guard alpha > 8 else { continue }
+            let scale = CGFloat(alpha) / 255
+            let red = min(1, CGFloat(pixels[index]) / 255 / scale)
+            let green = min(1, CGFloat(pixels[index + 1]) / 255 / scale)
+            let blue = min(1, CGFloat(pixels[index + 2]) / 255 / scale)
+            samples.append(max(red, green, blue))
+        }
+        guard !samples.isEmpty else { return nil }
+        samples.sort()
+        let low = samples[max(0, samples.count / 8)]
+        let high = samples[min(samples.count - 1, samples.count * 7 / 8)]
+        let spread = max(high - low, 0.12)
+
+        let lightAnchor = min(1, max(targetBrightness, 0.55))
+        let darkAnchor = max(
+            0.06,
+            min(lightAnchor - 0.24, targetBrightness * 0.62, lightAnchor - spread * 0.85)
+        )
+        let outputSpread = max(lightAnchor - darkAnchor, 0.22)
+
         for index in stride(from: 0, to: pixels.count, by: bytesPerPixel) {
             let alpha = pixels[index + 3]
             guard alpha > 0 else { continue }
@@ -208,10 +275,12 @@ enum MailFolderArtwork {
             let green = min(1, CGFloat(pixels[index + 1]) / 255 / scale)
             let blue = min(1, CGFloat(pixels[index + 2]) / 255 / scale)
             let brightness = max(red, green, blue)
+            let normalized = max(0, min(1, (brightness - low) / spread))
+            let outBrightness = darkAnchor + normalized * outputSpread
             let recolored = NSColor(
                 hue: targetHue,
                 saturation: targetSaturation,
-                brightness: brightness,
+                brightness: outBrightness,
                 alpha: scale
             )
             var outRed: CGFloat = 0
@@ -340,23 +409,34 @@ enum MailFolderIconCatalog {
 /// Panel for a local folder’s icon and color.
 struct MailFolderCustomizeView: View {
     @EnvironmentObject private var store: MailStore
-    let folderID: UUID
+    var folderID: UUID?
+    var favoriteFolderID: UUID?
     var onDone: () -> Void
 
     @State private var customColor = Color(red: 0, green: 0.47, blue: 1)
     @State private var colorPickerReady = false
     @State private var saveError: String?
 
-    private var folder: CustomMailFolder? {
-        store.customFolders.first(where: { $0.id == folderID })
+    private var customFolder: CustomMailFolder? {
+        guard let folderID else { return nil }
+        return store.customFolders.first(where: { $0.id == folderID })
+    }
+
+    private var favoriteFolder: FavoriteMailFolder? {
+        guard let favoriteFolderID else { return nil }
+        return store.favoriteFolders.first(where: { $0.id == favoriteFolderID })
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let folder {
-                header(folder)
-                colorRow(folder)
-                iconGrid(folder)
+            if let folder = customFolder {
+                header(name: folder.name, iconName: folder.iconName, colorHex: folder.folderColor, isFavorite: false)
+                colorRow(iconName: folder.iconName, colorHex: folder.folderColor)
+                iconGrid(iconName: folder.iconName, colorHex: folder.folderColor)
+            } else if let folder = favoriteFolder {
+                header(name: folder.name, iconName: folder.iconName, colorHex: folder.folderColor, isFavorite: true)
+                colorRow(iconName: folder.iconName, colorHex: folder.folderColor)
+                iconGrid(iconName: folder.iconName, colorHex: folder.folderColor)
             } else {
                 Text("That folder is no longer available.")
                     .foregroundStyle(.secondary)
@@ -372,7 +452,8 @@ struct MailFolderCustomizeView: View {
         .padding(20)
         .frame(width: 520, height: 560)
         .onAppear {
-            if let hex = folder?.folderColor, let color = MailFolderColor.color(from: hex) {
+            let hex = customFolder?.folderColor ?? favoriteFolder?.folderColor
+            if let hex, let color = MailFolderColor.color(from: hex) {
                 customColor = color
             }
             colorPickerReady = true
@@ -387,20 +468,23 @@ struct MailFolderCustomizeView: View {
         }
     }
 
-    private func header(_ folder: CustomMailFolder) -> some View {
+    private func header(name: String, iconName: String?, colorHex: String?, isFavorite: Bool) -> some View {
         HStack(spacing: 14) {
             MailFolderGlyph(
                 isOpen: false,
                 showsDisclosure: false,
-                iconName: folder.iconName,
-                colorHex: folder.folderColor,
+                iconName: iconName,
+                colorHex: colorHex,
+                kind: isFavorite ? .favorite : .local,
                 height: 56
             )
             VStack(alignment: .leading, spacing: 4) {
-                Text(folder.name)
+                Text(name)
                     .font(.title2.weight(.semibold))
                     .lineLimit(2)
-                Text("Choose a color and an icon for this folder.")
+                Text(isFavorite
+                     ? "Choose a color and an icon for this Favorite Folder."
+                     : "Choose a color and an icon for this folder.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -408,26 +492,26 @@ struct MailFolderCustomizeView: View {
         }
     }
 
-    private func colorRow(_ folder: CustomMailFolder) -> some View {
+    private func colorRow(iconName: String?, colorHex: String?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Color")
                 .font(.headline)
             HStack(spacing: 8) {
                 colorSwatch(
                     name: "Default",
-                    selected: folder.folderColor == nil,
+                    selected: colorHex == nil,
                     fill: Color(red: 0, green: 0.47, blue: 1)
                 ) {
-                    apply(iconName: folder.iconName, folderColor: nil)
+                    apply(iconName: iconName, folderColor: nil)
                 }
 
                 ForEach(MailFolderColor.presets, id: \.hex) { preset in
                     colorSwatch(
                         name: preset.name,
-                        selected: folder.folderColor?.uppercased() == preset.hex,
+                        selected: colorHex?.uppercased() == preset.hex,
                         fill: MailFolderColor.color(from: preset.hex) ?? .blue
                     ) {
-                        apply(iconName: folder.iconName, folderColor: preset.hex)
+                        apply(iconName: iconName, folderColor: preset.hex)
                     }
                 }
 
@@ -437,7 +521,7 @@ struct MailFolderCustomizeView: View {
                     .onChange(of: customColor) { _, newValue in
                         guard colorPickerReady else { return }
                         guard let hex = MailFolderColor.hex(from: newValue) else { return }
-                        apply(iconName: folder.iconName, folderColor: hex)
+                        apply(iconName: iconName, folderColor: hex)
                     }
             }
         }
@@ -459,7 +543,7 @@ struct MailFolderCustomizeView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func iconGrid(_ folder: CustomMailFolder) -> some View {
+    private func iconGrid(iconName: String?, colorHex: String?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Icon")
                 .font(.headline)
@@ -468,9 +552,9 @@ struct MailFolderCustomizeView: View {
                     iconChoiceButton(
                         title: "Folder",
                         symbol: nil,
-                        selected: folder.iconName == nil
+                        selected: iconName == nil
                     ) {
-                        apply(iconName: nil, folderColor: folder.folderColor)
+                        apply(iconName: nil, folderColor: colorHex)
                     }
 
                     ForEach(MailFolderIconCatalog.groups) { group in
@@ -483,9 +567,9 @@ struct MailFolderCustomizeView: View {
                                     iconChoiceButton(
                                         title: choice.name,
                                         symbol: choice.symbol,
-                                        selected: folder.iconName == choice.symbol
+                                        selected: iconName == choice.symbol
                                     ) {
-                                        apply(iconName: choice.symbol, folderColor: folder.folderColor)
+                                        apply(iconName: choice.symbol, folderColor: colorHex)
                                     }
                                 }
                             }
@@ -535,7 +619,11 @@ struct MailFolderCustomizeView: View {
 
     private func apply(iconName: String?, folderColor: String?) {
         do {
-            try store.customizeFolder(folderID, iconName: iconName, folderColor: folderColor)
+            if let folderID {
+                try store.customizeFolder(folderID, iconName: iconName, folderColor: folderColor)
+            } else if let favoriteFolderID {
+                try store.customizeFavoriteFolder(favoriteFolderID, iconName: iconName, folderColor: folderColor)
+            }
         } catch {
             saveError = error.localizedDescription
         }

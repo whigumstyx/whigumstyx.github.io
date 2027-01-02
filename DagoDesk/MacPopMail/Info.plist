@@ -79,6 +79,16 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.dagodesk.mail-favorite-folder-drag</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Mail Favorite Folder Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>com.whigumstyx.MacPopMail.photo-project</string>
 			<key>UTTypeDescription</key>
 			<string>DagoDesk Photo Project</string>
