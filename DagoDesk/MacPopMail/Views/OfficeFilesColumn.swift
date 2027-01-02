@@ -10,6 +10,7 @@ enum OfficeFilesKind: String {
     case atari2600, atari5200, atari7800, atariLynx, colecoVision
     case gameBoy, gameBoyAdvance, intellivision
     case nintendo64, nintendoDS, segaGenesis, playStation, superNintendo
+    case ubuntu
 
     var noun: String {
         switch self {
@@ -20,6 +21,7 @@ enum OfficeFilesKind: String {
         case .pdf: return "PDFs"
         case .atari: return "Atari games"
         case .nintendo: return "Nintendo games"
+        case .ubuntu: return "Ubuntu install images"
         default:
             return "\(gameSystem?.title ?? "console") games"
         }
@@ -38,6 +40,7 @@ enum OfficeFilesPage: String, CaseIterable {
     case atari2600Games, atari5200Games, atari7800Games, atariLynxGames, colecoVisionGames
     case gameBoyGames, gameBoyAdvanceGames, intellivisionGames
     case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
+    case ubuntu
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -61,6 +64,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .segaGenesis: self = .segaGenesisGames
         case .playStation: self = .playStationGames
         case .superNintendo: self = .superNintendoGames
+        case .ubuntu: self = .ubuntu
         }
     }
 
@@ -86,6 +90,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .segaGenesisGames: return .segaGenesis
         case .playStationGames: return .playStation
         case .superNintendoGames: return .superNintendo
+        case .ubuntu: return .ubuntu
         }
     }
 
@@ -126,7 +131,7 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads, .imageDownloads: return nil
+        case .audioDownloads, .videoDownloads, .imageDownloads, .ubuntu: return nil
         default:
             return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }
@@ -187,6 +192,7 @@ extension OfficeFilesKind {
         case .video: return Self.mediaExtensions.contains(ext) || ext == VideoProjectFile.projectExtension
         case .audio: return Self.mediaExtensions.contains(ext) || ext == AudioProjectFile.projectExtension
         case .pdf: return ext == "pdf"
+        case .ubuntu: return ext == "iso" || ext == "img"
         default: return false
         }
     }
@@ -200,6 +206,7 @@ extension OfficeFilesKind {
             let type = UTType(filenameExtension: url.pathExtension.lowercased())
             return type?.conforms(to: .audio) == true ? "waveform" : "film"
         case .pdf: return "doc.richtext"
+        case .ubuntu: return "opticaldiscdrive"
         case .atari, .nintendo: return "gamecontroller"
         default: return isGameLibrary ? "gamecontroller" : "doc"
         }
@@ -521,6 +528,8 @@ struct WorkspaceFilesLayout<Content: View>: View {
         case .audio: AudioProjectStore.shared.openOrImport(url)
         case .pdf: PDFTabStore.shared.open(url: url)
         case .documents: OfficeOpening.open(url)
+        case .ubuntu:
+            NotificationCenter.default.post(name: .ubuntuInstallImageChosen, object: url)
         default: break
         }
     }
