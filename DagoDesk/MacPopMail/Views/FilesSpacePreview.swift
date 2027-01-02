@@ -298,7 +298,7 @@ final class FilesSpacePreview: NSResponder, QLPreviewPanelDataSource, QLPreviewP
         case "Documents":
             return [shownDocumentsEditor == OfficeEditor.spreadsheet.rawValue ? .dagodigits : .dagodocs]
         case "Photo":
-            return [.photo]
+            return [.photo, .imageDownloads]
         case "PDF":
             return [.pdf]
         case "Video":

@@ -473,7 +473,7 @@ final class OfficeFileLibrary: ObservableObject {
         return nil
     }
 
-    /// Opens the remembered download folder for Audio Downloads or Video Downloads.
+    /// Opens the remembered download folder for Audio Downloads, Video Downloads, or Image Downloads.
     func restoreDownloadFolder() {
         guard let downloadKind = page.downloadKind else {
             restoreFolder()
