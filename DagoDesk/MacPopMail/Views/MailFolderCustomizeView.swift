@@ -129,7 +129,13 @@ enum MailFolderArtwork {
 
         var drawn = base
         if let color {
-            drawn = MailFolderRecolor.recolor(base, to: color) ?? base
+            let style: MailFolderRecolorStyle
+            if baseName.contains("Favorite") {
+                style = isOpen ? .favoriteOpen : .favoriteClosed
+            } else {
+                style = isOpen ? .localOpen : .localClosed
+            }
+            drawn = MailFolderRecolor.recolor(base, to: color, style: style) ?? base
         }
         if let symbol, hasIcon {
             drawn = stamp(symbol, onto: drawn) ?? drawn
@@ -216,9 +222,16 @@ enum MailFavoriteFolderArtwork {
     }
 }
 
+enum MailFolderRecolorStyle {
+    case localClosed
+    case localOpen
+    case favoriteClosed
+    case favoriteOpen
+}
+
 /// Keeps darker tab / back regions visible for any chosen folder color.
 enum MailFolderRecolor {
-    static func recolor(_ image: NSImage, to color: NSColor) -> NSImage? {
+    static func recolor(_ image: NSImage, to color: NSColor, style: MailFolderRecolorStyle = .localClosed) -> NSImage? {
         guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let width = source.width
         let height = source.height
@@ -247,51 +260,93 @@ enum MailFolderRecolor {
         samples.reserveCapacity(width * height / 4)
         for index in stride(from: 0, to: pixels.count, by: bytesPerPixel) {
             let alpha = pixels[index + 3]
-            guard alpha > 8 else { continue }
+            guard alpha > 12 else { continue }
             let scale = CGFloat(alpha) / 255
-            let red = min(1, CGFloat(pixels[index]) / 255 / scale)
-            let green = min(1, CGFloat(pixels[index + 1]) / 255 / scale)
-            let blue = min(1, CGFloat(pixels[index + 2]) / 255 / scale)
+            let red = min(1, CGFloat(pixels[index]) / 255 / max(scale, 0.01))
+            let green = min(1, CGFloat(pixels[index + 1]) / 255 / max(scale, 0.01))
+            let blue = min(1, CGFloat(pixels[index + 2]) / 255 / max(scale, 0.01))
+            if red > 0.72, green > 0.72, blue > 0.72, max(red, green, blue) - min(red, green, blue) < 0.12 {
+                continue
+            }
             samples.append(max(red, green, blue))
         }
         guard !samples.isEmpty else { return nil }
         samples.sort()
         let low = samples[max(0, samples.count / 8)]
         let high = samples[min(samples.count - 1, samples.count * 7 / 8)]
-        let spread = max(high - low, 0.12)
+        let spread = max(high - low, 0.10)
 
-        let lightAnchor = min(1, max(targetBrightness, 0.55))
-        let darkAnchor = max(
-            0.06,
-            min(lightAnchor - 0.24, targetBrightness * 0.62, lightAnchor - spread * 0.85)
-        )
-        let outputSpread = max(lightAnchor - darkAnchor, 0.22)
+        let bodyOut = min(1, max(targetBrightness, targetBrightness < 0.38 ? 0.58 : max(targetBrightness, 0.74)))
+        let accentOut = max(0.22, bodyOut - 0.30)
+        let shadeSpread = max(bodyOut - accentOut, 0.30)
+        let achromatic = targetSaturation < 0.12
 
-        for index in stride(from: 0, to: pixels.count, by: bytesPerPixel) {
-            let alpha = pixels[index + 3]
-            guard alpha > 0 else { continue }
-            let scale = CGFloat(alpha) / 255
-            let red = min(1, CGFloat(pixels[index]) / 255 / scale)
-            let green = min(1, CGFloat(pixels[index + 1]) / 255 / scale)
-            let blue = min(1, CGFloat(pixels[index + 2]) / 255 / scale)
-            let brightness = max(red, green, blue)
-            let normalized = max(0, min(1, (brightness - low) / spread))
-            let outBrightness = darkAnchor + normalized * outputSpread
-            let recolored = NSColor(
-                hue: targetHue,
-                saturation: targetSaturation,
-                brightness: outBrightness,
-                alpha: scale
-            )
-            var outRed: CGFloat = 0
-            var outGreen: CGFloat = 0
-            var outBlue: CGFloat = 0
-            var outAlpha: CGFloat = 0
-            recolored.getRed(&outRed, green: &outGreen, blue: &outBlue, alpha: &outAlpha)
-            pixels[index] = UInt8((outRed * outAlpha * 255).rounded())
-            pixels[index + 1] = UInt8((outGreen * outAlpha * 255).rounded())
-            pixels[index + 2] = UInt8((outBlue * outAlpha * 255).rounded())
-            pixels[index + 3] = alpha
+        for y in 0 ..< height {
+            for x in 0 ..< width {
+                let index = (y * width + x) * bytesPerPixel
+                let alpha = pixels[index + 3]
+                guard alpha > 12 else {
+                    pixels[index] = 0
+                    pixels[index + 1] = 0
+                    pixels[index + 2] = 0
+                    pixels[index + 3] = 0
+                    continue
+                }
+                let scale = CGFloat(alpha) / 255
+                let red = min(1, CGFloat(pixels[index]) / 255 / max(scale, 0.01))
+                let green = min(1, CGFloat(pixels[index + 1]) / 255 / max(scale, 0.01))
+                let blue = min(1, CGFloat(pixels[index + 2]) / 255 / max(scale, 0.01))
+                if red > 0.72, green > 0.72, blue > 0.72, max(red, green, blue) - min(red, green, blue) < 0.12 {
+                    pixels[index] = 0
+                    pixels[index + 1] = 0
+                    pixels[index + 2] = 0
+                    pixels[index + 3] = 0
+                    continue
+                }
+                let brightness = max(red, green, blue)
+                let xFrac = CGFloat(x) / CGFloat(max(width - 1, 1))
+                let yFrac = CGFloat(y) / CGFloat(max(height - 1, 1))
+                let isAccent: Bool
+                switch style {
+                case .favoriteClosed:
+                    isAccent = yFrac < 0.52 && xFrac < 0.58
+                case .favoriteOpen:
+                    isAccent = xFrac < 0.40
+                case .localClosed, .localOpen:
+                    isAccent = false
+                }
+                let outBrightness: CGFloat
+                if style == .localClosed || style == .localOpen {
+                    let normalized = max(0, min(1, (brightness - low) / spread))
+                    outBrightness = isAccent
+                        ? accentOut
+                        : accentOut + normalized * shadeSpread
+                } else {
+                    outBrightness = isAccent ? accentOut : bodyOut
+                }
+                let recolored: NSColor
+                if achromatic {
+                    recolored = NSColor(srgbRed: outBrightness, green: outBrightness, blue: outBrightness, alpha: scale)
+                } else {
+                    let saturation = max(targetSaturation, targetBrightness < 0.22 ? 0.46 : targetSaturation)
+                    recolored = NSColor(
+                        hue: targetHue,
+                        saturation: saturation,
+                        brightness: outBrightness,
+                        alpha: scale
+                    )
+                }
+                var outRed: CGFloat = 0
+                var outGreen: CGFloat = 0
+                var outBlue: CGFloat = 0
+                var outAlpha: CGFloat = 0
+                guard let channel = recolored.usingColorSpace(.sRGB) else { continue }
+                channel.getRed(&outRed, green: &outGreen, blue: &outBlue, alpha: &outAlpha)
+                pixels[index] = UInt8((outRed * outAlpha * 255).rounded())
+                pixels[index + 1] = UInt8((outGreen * outAlpha * 255).rounded())
+                pixels[index + 2] = UInt8((outBlue * outAlpha * 255).rounded())
+                pixels[index + 3] = alpha
+            }
         }
 
         guard let output = context.makeImage() else { return nil }

@@ -40,6 +40,11 @@ struct SidebarView: View {
                         if expandedAccountIDs.contains(account.id) {
                             ForEach(MailFolder.systemCases.map { MailFolder.accountMailbox(account.id, $0) }) { mailbox in
                                 folderRow(mailbox, depth: 2)
+                                if case .accountBox(let accountID, let box) = mailbox {
+                                    ForEach(store.favoriteFolders(mailboxAccountID: accountID, mailboxBox: box)) { favorite in
+                                        favoriteFolderRow(favorite, depth: 3, inSection: false, underMailbox: true)
+                                    }
+                                }
                             }
                         }
                     }
@@ -306,7 +311,12 @@ struct SidebarView: View {
     }
 
     @ViewBuilder
-    private func favoriteFolderRow(_ favorite: FavoriteMailFolder, depth: Int, inSection: Bool) -> some View {
+    private func favoriteFolderRow(
+        _ favorite: FavoriteMailFolder,
+        depth: Int,
+        inSection: Bool,
+        underMailbox: Bool = false
+    ) -> some View {
         let folder = favorite.asFolder
         let isExpanded = expandedFavoriteIDs.contains(favorite.id)
         HStack(spacing: 6) {
@@ -347,6 +357,7 @@ struct SidebarView: View {
         .favoriteFolderReorderDrop(
             favorite.id,
             inSection: inSection,
+            underMailbox: underMailbox,
             store: store,
             highlight: $favoriteReorderHighlight
         ) { movedID in
@@ -551,7 +562,10 @@ struct SidebarView: View {
             onFavoriteDrop: { favoriteID in
                 _ = store.assignFavoriteFolder(favoriteID, to: folder)
                 selection = .favorite(favoriteID)
-                favoriteFoldersExpanded = true
+                mailboxesExpanded = true
+                if case .accountBox(let accountID, _) = folder {
+                    expandedAccountIDs.insert(accountID)
+                }
             }
         )
         .contextMenu {
@@ -865,6 +879,7 @@ private extension View {
     func favoriteFolderReorderDrop(
         _ favoriteID: UUID,
         inSection: Bool,
+        underMailbox: Bool,
         store: MailStore,
         highlight: Binding<FavoriteMailFolderReorderHighlight?>,
         onMoved: @escaping (UUID) -> Void
@@ -900,7 +915,7 @@ private extension View {
                     case .before, .into: placement = .before(favoriteID)
                     case .after: placement = .after(favoriteID)
                     }
-                    if inSection {
+                    if inSection || underMailbox {
                         guard store.moveFavoriteFolder(dragged, to: placement) else { return false }
                     } else {
                         store.pinFavoriteInSection(dragged)

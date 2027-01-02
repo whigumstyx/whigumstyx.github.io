@@ -559,7 +559,8 @@ final class MailStore: ObservableObject {
     @discardableResult
     func moveFavoriteFolder(_ id: UUID, to placement: FavoriteMailFolderPlacement) -> Bool {
         guard let movingIndex = favoriteFolders.firstIndex(where: { $0.id == id }) else { return false }
-        var siblings = sortedFavoriteFolders().filter { $0.id != id }
+        let moving = favoriteFolders[movingIndex]
+        var siblings = sortedFavoriteSiblings(excluding: id, like: moving)
         var insertAt: Int
         switch placement {
         case .before(let targetID):
@@ -572,7 +573,9 @@ final class MailStore: ObservableObject {
             insertAt = index + 1
         }
         insertAt = min(max(insertAt, 0), siblings.count)
-        favoriteFolders[movingIndex].pinnedInFavoriteSection = true
+        if moving.mailboxAccountID == nil {
+            favoriteFolders[movingIndex].pinnedInFavoriteSection = true
+        }
         siblings.insert(favoriteFolders[movingIndex], at: insertAt)
         reindexFavoriteFolders(siblings)
         do {
@@ -614,14 +617,24 @@ final class MailStore: ObservableObject {
     /// Favorite aliases that should appear directly under a local folder row.
     func inlineFavoriteFolders(after folderID: UUID) -> [FavoriteMailFolder] {
         sortedFavoriteFolders().filter { favorite in
-            !favorite.isPinnedInFavoriteSection && favorite.mailboxAccountID == nil
+            favorite.mailboxAccountID == nil
+                && favorite.pinnedInFavoriteSection != true
                 && favorite.targetFolderID == folderID
         }
     }
 
-    /// Favorites in the section below custom folders.
+    /// Favorites in the section below custom folders (not assigned to a mailbox).
     func favoriteSectionFolders() -> [FavoriteMailFolder] {
-        sortedFavoriteFolders().filter(\.isPinnedInFavoriteSection)
+        sortedFavoriteFolders().filter { favorite in
+            favorite.pinnedInFavoriteSection == true && favorite.mailboxAccountID == nil
+        }
+    }
+
+    /// Favorite aliases shown under one account mailbox row.
+    func favoriteFolders(mailboxAccountID: UUID, mailboxBox: String) -> [FavoriteMailFolder] {
+        sortedFavoriteFolders().filter { favorite in
+            favorite.mailboxAccountID == mailboxAccountID && favorite.mailboxBox == mailboxBox
+        }
     }
 
     func pinFavoriteInSection(_ id: UUID) {
@@ -1243,11 +1256,17 @@ final class MailStore: ObservableObject {
         if left != right { return left < right }
         return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
     }
-}
 
-extension FavoriteMailFolder {
-    var isPinnedInFavoriteSection: Bool {
-        pinnedInFavoriteSection == true || mailboxAccountID != nil
+    private func sortedFavoriteSiblings(excluding excludedID: UUID, like favorite: FavoriteMailFolder) -> [FavoriteMailFolder] {
+        let pool: [FavoriteMailFolder]
+        if let accountID = favorite.mailboxAccountID, let box = favorite.mailboxBox {
+            pool = favoriteFolders(mailboxAccountID: accountID, mailboxBox: box)
+        } else if favorite.pinnedInFavoriteSection == true {
+            pool = favoriteSectionFolders()
+        } else {
+            pool = sortedFavoriteFolders()
+        }
+        return pool.filter { $0.id != excludedID }
     }
 }
 
