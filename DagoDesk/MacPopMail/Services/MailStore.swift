@@ -1003,8 +1003,10 @@ final class MailStore: ObservableObject {
     func move(_ id: UUID, to folder: MailFolder) throws {
         guard !folder.isAccountMailbox else { return }
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        messages[index].folder = folder.storageFolder
-        if let accountID = folder.scopedAccountID {
+        // A favorite is an alias: dropped mail stays in the target folder.
+        let destination = resolvedMailFolder(folder)
+        messages[index].folder = destination.storageFolder
+        if let accountID = destination.scopedAccountID ?? folder.scopedAccountID {
             messages[index].accountID = accountID
         }
         try persistMessages()
