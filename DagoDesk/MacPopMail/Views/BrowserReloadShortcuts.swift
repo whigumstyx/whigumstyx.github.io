@@ -58,17 +58,19 @@ enum BrowserReloadShortcuts {
     private static func installMonitorIfNeeded() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { handle(event) ? nil : event }
+            let key = BrowserReloadKey(event)
+            let consumed = MainActor.assumeIsolated { handle(key) }
+            return consumed ? nil : event
         }
     }
 
     /// Handles F5, and Command-R / Command-Shift-R while Browser is showing.
     /// Consuming Command-Shift-R keeps Mailbox → Get New Mail from also firing.
-    private static func handle(_ event: NSEvent) -> Bool {
+    private static func handle(_ event: BrowserReloadKey) -> Bool {
         guard BrowserWorkspaceFocus.shared.isActive, !event.isARepeat else { return false }
-        guard NSApp.modalWindow == nil, event.window?.attachedSheet == nil else { return false }
-        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        guard NSApp.modalWindow == nil, !event.hasAttachedSheet else { return false }
+        let flags = event.flags
+        let key = event.characters
         if flags.isEmpty, Int(event.keyCode) == kVK_F5 {
             guard canReload else { return false }
             reloadPage()
@@ -105,6 +107,23 @@ enum BrowserReloadShortcuts {
         if flags.contains(.command) { return false }
         if Int(event.keyCode) == kVK_F5 { return false }
         return true
+    }
+}
+
+/// Key fields copied off `NSEvent` so the monitor can hop to the main actor.
+private struct BrowserReloadKey: Sendable {
+    var isARepeat: Bool
+    var hasAttachedSheet: Bool
+    var flags: NSEvent.ModifierFlags
+    var characters: String
+    var keyCode: UInt16
+
+    init(_ event: NSEvent) {
+        isARepeat = event.isARepeat
+        hasAttachedSheet = event.window?.attachedSheet != nil
+        flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        characters = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        keyCode = event.keyCode
     }
 }
 

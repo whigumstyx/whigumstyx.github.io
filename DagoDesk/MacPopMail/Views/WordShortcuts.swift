@@ -17,19 +17,21 @@ enum WordShortcuts {
         }
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { handle(event) ? nil : event }
+            let key = WordShortcutKey(event)
+            let consumed = MainActor.assumeIsolated { handle(key) }
+            return consumed ? nil : event
         }
     }
 
-    private static func handle(_ event: NSEvent) -> Bool {
+    private static func handle(_ event: WordShortcutKey) -> Bool {
         guard isActive, let session, let textView = session.textView, let window = textView.window,
-              event.window === window, !textView.isHiddenOrHasHiddenAncestor,
+              event.windowID == ObjectIdentifier(window), !textView.isHiddenOrHasHiddenAncestor,
               NSApp.modalWindow == nil, window.attachedSheet == nil, session.extras.dialog == nil else { return false }
         let extras = session.extras
         // Leave typing in the find bar and other fields alone.
         if let other = window.firstResponder as? NSTextView, other !== textView { return false }
-        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let flags = event.flags
+        let key = event.characters
         let code = Int(event.keyCode)
         if flags.isEmpty, code == kVK_F9, extras.preview == nil {
             session.updateFields()
@@ -117,5 +119,22 @@ enum WordShortcuts {
             }
         }
         return false
+    }
+}
+
+/// Key fields copied off `NSEvent` so the monitor can hop to the main actor.
+private struct WordShortcutKey: Sendable {
+    var windowID: ObjectIdentifier?
+    var flags: NSEvent.ModifierFlags
+    var characters: String
+    var keyCode: UInt16
+    var isARepeat: Bool
+
+    init(_ event: NSEvent) {
+        windowID = event.window.map { ObjectIdentifier($0) }
+        flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        characters = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        keyCode = event.keyCode
+        isARepeat = event.isARepeat
     }
 }

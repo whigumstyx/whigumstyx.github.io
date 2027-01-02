@@ -21,7 +21,10 @@ final class VideoInspectorInstruction: NSObject, AVVideoCompositionInstructionPr
     let timeRange: CMTimeRange
     let enablePostProcessing = false
     let containsTweening = true
-    let requiredSourceTrackIDs: [NSValue]?
+    private let sourceTrackIDs: [CMPersistentTrackID]
+    var requiredSourceTrackIDs: [NSValue]? {
+        sourceTrackIDs.map { NSNumber(value: $0) }
+    }
     let passthroughTrackID = kCMPersistentTrackID_Invalid
     let layers: [VideoInspectorLayer]
     let renderSize: CGSize
@@ -32,7 +35,7 @@ final class VideoInspectorInstruction: NSObject, AVVideoCompositionInstructionPr
         self.layers = layers
         self.renderSize = renderSize
         self.previewGradeOnly = previewGradeOnly
-        self.requiredSourceTrackIDs = layers.map { NSNumber(value: $0.trackID) }
+        self.sourceTrackIDs = layers.map(\.trackID)
         super.init()
     }
 }

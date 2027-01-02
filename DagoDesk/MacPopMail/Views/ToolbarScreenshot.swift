@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 
 /// Window-toolbar Screenshot controls. Sit next to Search: capture, then the save folder.
@@ -221,7 +222,7 @@ final class ToolbarScreenshotController: ObservableObject {
         try? await Task.sleep(nanoseconds: 80_000_000)
         let image: NSImage?
         if CGPreflightScreenCaptureAccess() {
-            image = ScreenRegionCapture.image(appKitRect: appKitRect)
+            image = await ScreenRegionCapture.image(appKitRect: appKitRect)
                 ?? ScreenRegionCapture.windowImage(appKitRect: appKitRect, window: captureWindow)
         } else {
             image = ScreenRegionCapture.windowImage(appKitRect: appKitRect, window: captureWindow)
@@ -507,19 +508,80 @@ enum ScreenRegionCapture {
     }
 
     /// Captures the on-screen pixels inside an AppKit screen rectangle.
-    static func image(appKitRect: CGRect) -> NSImage? {
-        let quartz = quartzRect(fromAppKit: appKitRect)
-        guard quartz.width >= 1, quartz.height >= 1 else { return nil }
-        guard let cgImage = CGWindowListCreateImage(
-            quartz,
-            .optionOnScreenOnly,
-            kCGNullWindowID,
-            [.bestResolution, .boundsIgnoreFraming]
-        ) else {
+    static func image(appKitRect: CGRect) async -> NSImage? {
+        let rect = appKitRect.standardized
+        guard rect.width >= 1, rect.height >= 1 else { return nil }
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
             return nil
         }
-        let size = NSSize(width: appKitRect.width, height: appKitRect.height)
-        return NSImage(cgImage: cgImage, size: size)
+        let pieces = NSScreen.screens.compactMap { screen -> (NSScreen, CGRect)? in
+            let clip = rect.intersection(screen.frame)
+            guard clip.width >= 1, clip.height >= 1 else { return nil }
+            return (screen, clip)
+        }
+        guard !pieces.isEmpty else { return nil }
+        var captures: [(CGRect, CGImage)] = []
+        for (screen, clip) in pieces {
+            guard let cgImage = await captureDisplayRegion(clip, on: screen, content: content) else { return nil }
+            captures.append((clip, cgImage))
+        }
+        guard let composed = compose(captures, in: rect) else { return nil }
+        return NSImage(cgImage: composed, size: rect.size)
+    }
+
+    /// ScreenCaptureKit display-local source rects use a top-left origin.
+    private static func captureDisplayRegion(_ clip: CGRect, on screen: NSScreen, content: SCShareableContent) async -> CGImage? {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+        let displayID = CGDirectDisplayID(number.uint32Value)
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return nil }
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let scale = max(screen.backingScaleFactor, 1)
+        let source = CGRect(
+            x: clip.minX - screen.frame.minX,
+            y: screen.frame.maxY - clip.maxY,
+            width: clip.width,
+            height: clip.height
+        )
+        let configuration = SCStreamConfiguration()
+        configuration.sourceRect = source
+        configuration.width = max(1, Int((source.width * scale).rounded()))
+        configuration.height = max(1, Int((source.height * scale).rounded()))
+        configuration.showsCursor = true
+        configuration.captureResolution = .best
+        configuration.ignoreShadowsDisplay = true
+        return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    }
+
+    private static func compose(_ captures: [(CGRect, CGImage)], in rect: CGRect) -> CGImage? {
+        if captures.count == 1, let only = captures.first, only.0.equalTo(rect) {
+            return only.1
+        }
+        let scale = NSScreen.screens
+            .filter { rect.intersects($0.frame) }
+            .map(\.backingScaleFactor)
+            .max() ?? 1
+        let pixelWidth = max(1, Int((rect.width * scale).rounded()))
+        let pixelHeight = max(1, Int((rect.height * scale).rounded()))
+        guard let context = CGContext(
+            data: nil,
+            width: pixelWidth,
+            height: pixelHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .none
+        for (clip, image) in captures {
+            let destination = CGRect(
+                x: (clip.minX - rect.minX) * scale,
+                y: (clip.minY - rect.minY) * scale,
+                width: clip.width * scale,
+                height: clip.height * scale
+            )
+            context.draw(image, in: destination)
+        }
+        return context.makeImage()
     }
 
     static func pngData(from image: NSImage) -> Data? {
@@ -544,17 +606,5 @@ enum ScreenRegionCapture {
         pasteboard.clearContents()
         pasteboard.writeObjects([image])
         pasteboard.setData(png, forType: .png)
-    }
-
-    /// AppKit screen space uses a bottom-left origin. Quartz capture uses a top-left origin on the main display.
-    static func quartzRect(fromAppKit rect: CGRect) -> CGRect {
-        let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main
-        let primaryHeight = primary?.frame.height ?? 0
-        return CGRect(
-            x: rect.origin.x,
-            y: primaryHeight - rect.maxY,
-            width: rect.width,
-            height: rect.height
-        )
     }
 }
