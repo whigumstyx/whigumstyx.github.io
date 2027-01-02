@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Console</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #111;
+      color: #ddd;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+    #stage, #game, #game canvas {
+      width: 100%;
+      height: 100%;
+    }
+    #game canvas {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    #prompt {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      font-size: 18px;
+      line-height: 1.4;
+      pointer-events: none;
+      z-index: 2;
+    }
+    #prompt.hidden { display: none; }
+    .ejs_virtualGamepad_open, .ejs_menu_bar, .ejs_settings_main_bar { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="game"></div>
+    <div id="prompt">Drop a game onto the screen, or upload one above.</div>
+  </div>
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const system = params.get("system") || "";
+    const core = params.get("core") || "";
+    const title = params.get("title") || "Console";
+    const biosRequired = params.get("bios") === "1";
+    const prompt = document.getElementById("prompt");
+    let blastem = null;
+    let paused = false;
+    let gameName = "";
+    let romPath = "/rom";
+    let biosPath = params.get("biosPath") || "/bios";
+
+    function showPrompt(text) {
+      prompt.textContent = text;
+      prompt.classList.remove("hidden");
+    }
+
+    function hidePrompt() {
+      prompt.classList.add("hidden");
+    }
+
+    function idleText() {
+      if (biosRequired && params.get("biosReady") !== "1") {
+        return params.get("biosPrompt") || ("Choose a BIOS file for " + title + ".");
+      }
+      return "Drop a " + title + " game onto the screen, or upload one above.";
+    }
+
+    showPrompt(idleText());
+
+    function keyEvent(type, code, key) {
+      window.dispatchEvent(new KeyboardEvent(type, { code: code, key: key, bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent(type, { code: code, key: key, bubbles: true }));
+    }
+
+    const keyMap = {
+      up: ["ArrowUp", "ArrowUp"],
+      down: ["ArrowDown", "ArrowDown"],
+      left: ["ArrowLeft", "ArrowLeft"],
+      right: ["ArrowRight", "ArrowRight"],
+      a: ["KeyX", "x"],
+      b: ["KeyZ", "z"],
+      start: ["Enter", "Enter"],
+      select: system === "playStation" ? ["KeyV", "v"] : ["ShiftRight", "Shift"],
+      fire: ["Space", " "],
+      pause: ["KeyP", "p"]
+    };
+
+    window.dagoDeskConsoleStatus = function () {
+      return idleText();
+    };
+
+    window.dagoDeskOpenConsole = async function (name, nextRomPath, nextBiosPath) {
+      try {
+        gameName = name || "game";
+        if (nextRomPath) romPath = nextRomPath;
+        if (nextBiosPath) biosPath = nextBiosPath;
+        if (biosRequired && params.get("biosReady") !== "1") {
+          showPrompt(idleText());
+          return idleText();
+        }
+        if (core === "blastem") {
+          return await openBlastEm(gameName);
+        }
+        return await openEmulatorJS(gameName);
+      } catch (error) {
+        const message = error && error.message ? error.message : "Could not open that game.";
+        showPrompt(message);
+        return "Could not open " + name + ". " + message;
+      }
+    };
+
+    async function openBlastEm(name) {
+      if (blastem) {
+        await blastem.destroy();
+        blastem = null;
+      }
+      const module = await import("./blastem/blastem.sdk.js");
+      const BlastemSDK = module.default;
+      const rom = await fetch(romPath).then(function (response) {
+        if (!response.ok) throw new Error("The game file is missing.");
+        return response.arrayBuffer();
+      });
+      blastem = await new BlastemSDK()
+        .config({ region: "auto", renderFilter: "pixelated" })
+        .assets({ rom: rom })
+        .storage({ namespace: "dagodesk", persist: null })
+        .mount(document.getElementById("game"))
+        .start();
+      paused = false;
+      hidePrompt();
+      return "Opened " + name;
+    }
+
+    function openEmulatorJS(name) {
+      return new Promise(function (resolve) {
+        window.EJS_player = "#game";
+        window.EJS_core = core;
+        window.EJS_gameUrl = romPath;
+        window.EJS_gameName = name;
+        window.EJS_pathtodata = "data/";
+        window.EJS_startOnLoaded = true;
+        window.EJS_threads = false;
+        window.EJS_cacheConfig = { enabled: false };
+        window.EJS_volume = 1;
+        window.EJS_disableAutoLang = false;
+        window.EJS_threads = false;
+        if (system === "playStation") {
+          window.EJS_controlScheme = "psx";
+          window.EJS_retroarchOpts = [{ name: "system_directory", value: "/", default: "/" }];
+        }
+        if (biosRequired && biosPath && biosPath !== "/bios") window.EJS_biosUrl = biosPath;
+        window.EJS_onGameStart = function () {
+          hidePrompt();
+          resolve("Opened " + name);
+        };
+        window.EJS_ready = function () {};
+        if (window.EJS_emulator) {
+          hidePrompt();
+          resolve("Opened " + name);
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = "data/loader.js";
+        script.onerror = function () {
+          showPrompt("The " + title + " emulator could not load.");
+          resolve("Could not open " + name + ".");
+        };
+        document.body.appendChild(script);
+        setTimeout(function () {
+          if (!prompt.classList.contains("hidden") && window.EJS_emulator) {
+            hidePrompt();
+            resolve("Opened " + name);
+          }
+        }, 8000);
+      });
+    }
+
+    window.dagoDeskCloseConsole = async function () {
+      if (blastem) {
+        await blastem.destroy();
+        blastem = null;
+      }
+      paused = false;
+      showPrompt(idleText());
+      return "Closed";
+    };
+
+    window.dagoDeskSetConsolePaused = async function (shouldPause) {
+      paused = !!shouldPause;
+      if (blastem) {
+        if (paused) blastem.pause("dagodesk");
+        else blastem.resume("dagodesk");
+      } else if (window.EJS_emulator) {
+        if (paused && window.EJS_emulator.pause) window.EJS_emulator.pause();
+        if (!paused && window.EJS_emulator.play) window.EJS_emulator.play();
+      }
+      return paused ? "paused" : "running";
+    };
+
+    window.dagoDeskGamepad = function (action, down) {
+      if (action === "pause") {
+        if (down) window.dagoDeskSetConsolePaused(!paused);
+        return;
+      }
+      const mapped = keyMap[action];
+      if (!mapped) return;
+      keyEvent(down ? "keydown" : "keyup", mapped[0], mapped[1]);
+    };
+
+    document.addEventListener("keydown", function (event) {
+      if (event.code !== "KeyP" || event.metaKey || event.ctrlKey || event.altKey) return;
+      event.preventDefault();
+      window.dagoDeskSetConsolePaused(!paused);
+    }, true);
+  </script>
+</body>
+</html>

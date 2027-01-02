@@ -1,0 +1,19 @@
+AltirraSDL 4.50.32 WebAssembly build, bundled for the DagoDesk Altirra tab.
+
+This is the unofficial AltirraSDL port of Altirra, the 8-bit Atari emulator by Avery Lee.
+AltirraSDL is not an official Altirra release.
+
+Source commit: b28ae115d51a63c39194afd808eb4d0d1938b3dd
+Project: https://github.com/ilmenit/AltirraSDL
+Official Altirra: https://www.virtualdub.org/altirra.html
+
+License: GNU General Public License, version 2. See LICENSE in this folder.
+
+Corresponding source for this build:
+https://github.com/ilmenit/AltirraSDL/tree/b28ae115d51a63c39194afd808eb4d0d1938b3dd
+
+The bundled files are the unmodified WebAssembly runtime from that commit:
+index.html, AltirraSDL.js, AltirraSDL.wasm, wasm_lib_deeplink.js, and config.json.
+
+DagoDesk serves these files from a local loopback address and shows them in the Altirra tab.
+The emulator boots an Atari 800XL. Original Atari ROM images are not included.

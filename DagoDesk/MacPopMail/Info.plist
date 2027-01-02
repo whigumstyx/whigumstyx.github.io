@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.whigumstyx.MacPopMail.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>macpopmail</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>DagoDesk sends your replies through Messages.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>DagoDesk uses the microphone to dictate a note.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>DagoDesk captures the screen area you drag for Screenshot.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>DagoDesk uses speech recognition to write a dictated note.</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.dagodesk.right-rail-tab</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Sidebar Tab Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.dagodesk.emulator-tab</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Game Tab Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.MacPopMail.message-drag</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Message Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.MacPopMail.attachment-drag</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Attachment Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.dagodesk.mail-folder-drag</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Mail Folder Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.dagodesk.mail-favorite-folder-drag</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Mail Favorite Folder Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.MacPopMail.photo-project</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Photo Project</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ddphoto</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.MacPopMail.video-project</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Video Project</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ddvideo</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.MacPopMail.audio-project</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Audio Project</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ddaudio</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+</dict>
+</plist>
