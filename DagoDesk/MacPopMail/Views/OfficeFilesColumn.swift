@@ -450,7 +450,16 @@ enum OfficeFilesDrag {
 extension View {
     /// A clip's fade drop target, which also imports files dropped onto the clip.
     func fadeOrFileDrop(fade: @escaping @MainActor (String) -> Void, files: @escaping @MainActor ([URL]) -> Void) -> some View {
-        onDrop(of: [.fileURL, .plainText, .utf8PlainText, .text], isTargeted: nil) { providers in
+        fadeOrFileDrop(isTargeted: nil, fade: fade, files: files)
+    }
+
+    /// Same clip drop target, with a highlight binding while a drag is over the clip.
+    func fadeOrFileDrop(
+        isTargeted: Binding<Bool>?,
+        fade: @escaping @MainActor (String) -> Void,
+        files: @escaping @MainActor ([URL]) -> Void
+    ) -> some View {
+        onDrop(of: [.fileURL, .plainText, .utf8PlainText, .text], isTargeted: isTargeted) { providers in
             if OfficeFilesDrag.loadFiles(providers, then: files) { return true }
             guard let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
             _ = provider.loadObject(ofClass: NSString.self) { payload, _ in
