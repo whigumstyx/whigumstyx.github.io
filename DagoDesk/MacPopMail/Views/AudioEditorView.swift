@@ -23,6 +23,8 @@ struct AudioEditorPane: View {
     @ObservedObject var session: AudioEditorSession
     var isWorkspaceVisible: Bool = true
     @State private var isFileDropTargeted = false
+    @State private var isBinClipDropTargeted = false
+    private static let binClipDragPrefix = "dagomail-audio-bin:"
     @State private var rowFrames: [UUID: CGRect] = [:]
     @State private var dropInsertIndex: Int?
     @State private var draggingClipID: UUID?
@@ -45,14 +47,38 @@ struct AudioEditorPane: View {
     var body: some View {
         VStack(spacing: 0) {
             chromeBar
-            transportBar
-            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-            if session.tracks.isEmpty {
-                clipToolsBar
-                emptyState
-            } else {
-                trackLaneScroll
+            HSplitView {
+                projectBin
+                    .frame(minWidth: 180, idealWidth: 220, maxWidth: 300)
+                VStack(spacing: 0) {
+                    transportBar
+                    Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
+                    if session.tracks.isEmpty {
+                        clipToolsBar
+                        emptyState
+                    } else {
+                        trackLaneScroll
+                    }
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .overlay {
+                    if isBinClipDropTargeted {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                            .padding(4)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onDrop(
+                    of: [.fileURL, .plainText, .text, .utf8PlainText],
+                    isTargeted: $isBinClipDropTargeted
+                ) { providers in
+                    if OfficeFilesDrag.loadFiles(providers, then: { _ = AudioProjectStore.shared.openDropped($0) }) { return true }
+                    return handleBinClipTimelineDrop(providers)
+                }
+                .layoutPriority(1)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         }
         .background(appearance.windowBackground)
         .overlay {
@@ -65,7 +91,7 @@ struct AudioEditorPane: View {
                     )
                     .padding(10)
                     .overlay {
-                        Label("Drop audio or video files to import", systemImage: "square.and.arrow.down")
+                        Label("Drop audio or video onto the bin and timeline", systemImage: "square.and.arrow.down")
                             .font(appearance.uiFontHeadline)
                             .padding(12)
                             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -209,7 +235,7 @@ struct AudioEditorPane: View {
     ]
 
     private var audioHasContent: Bool {
-        !session.tracks.isEmpty || session.projectURL != nil
+        !session.tracks.isEmpty || !session.bin.isEmpty || session.projectURL != nil
     }
 
     private static let audioTransportEntries = [
@@ -234,7 +260,7 @@ struct AudioEditorPane: View {
                 .help("Open an audio project, or import audio or video")
         case "import":
             Button("Import…") { session.importAudio() }
-                .help("Add audio files, or the audio track from a video, as tracks")
+                .help("Add audio files, or the audio track from a video, to the Project Bin")
         case "save":
             Button("Save") { session.save() }
                 .disabled(!audioHasContent)
@@ -374,6 +400,156 @@ struct AudioEditorPane: View {
         .customizableButtonBar("audio.transport", title: "Audio Playback Buttons", entries: Self.audioTransportEntries)
     }
 
+    private var projectBin: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Project Bin")
+                    .font(appearance.sidebarTitleFont(.audioProjectBin, weight: .semibold))
+                Spacer(minLength: 0)
+                Text("\(session.bin.count)")
+                    .font(appearance.sidebarListFont(.audioProjectBin, delta: -2))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
+
+            if session.bin.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "waveform.stack")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("Import or drop audio files, then drag a bin file onto the timeline.")
+                        .font(appearance.sidebarListFont(.audioProjectBin, delta: -2))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Import Media…") { session.importAudio() }
+                        .buttonStyle(EmulatorBarButtonStyle())
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(16)
+            } else {
+                List(selection: $session.selectedBinID) {
+                    ForEach(session.bin) { clip in
+                        HStack(spacing: 8) {
+                            Image(systemName: clip.isVideo ? "film" : "waveform")
+                                .foregroundStyle(appearance.mailboxIconColor)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(clip.displayName)
+                                    .font(appearance.sidebarListFont(.audioProjectBin))
+                                    .lineLimit(1)
+                                Text(AudioEditorSession.formatTime(clip.duration))
+                                    .font(appearance.sidebarListFont(.audioProjectBin, delta: -2))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .tag(clip.id)
+                        .contentShape(Rectangle())
+                        .sidebarRowHover()
+                        .help("Drag onto the timeline, or double-click to add")
+                        .onDrag {
+                            makeBinClipDragProvider(clip)
+                        }
+                        .contextMenu {
+                            Button("Add to Timeline") {
+                                session.addBinClipToTimeline(clip.id)
+                            }
+                            Button("Remove from Bin", role: .destructive) {
+                                session.removeFromBin(clip.id)
+                            }
+                        }
+                        .onTapGesture(count: 2) {
+                            session.addBinClipToTimeline(clip.id)
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+
+                HStack {
+                    Button {
+                        session.addSelectedBinToTimeline()
+                    } label: {
+                        Label("Add to Timeline", systemImage: "plus.rectangle.on.rectangle")
+                    }
+                    .buttonStyle(EmulatorBarButtonStyle())
+                    .disabled(session.selectedBinID == nil)
+
+                    Spacer(minLength: 0)
+
+                    Button(role: .destructive) {
+                        if let id = session.selectedBinID {
+                            session.removeFromBin(id)
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(EmulatorBarButtonStyle())
+                    .disabled(session.selectedBinID == nil)
+                }
+                .padding(10)
+            }
+
+            SidebarColumnFontControls(appearance: appearance, column: .audioProjectBin)
+        }
+        .background(appearance.themeTemplate.listBackground)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(width: 1)
+        }
+    }
+
+    private func makeBinClipDragProvider(_ clip: AudioBinClip) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let payload = Self.binClipDragPrefix + clip.id.uuidString
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.plainText.identifier,
+            visibility: .all
+        ) { completion in
+            completion(payload.data(using: .utf8), nil)
+            return nil
+        }
+        provider.suggestedName = clip.displayName
+        return provider
+    }
+
+    private func handleBinClipTimelineDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.utf8PlainText.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.text.identifier)
+        }) else {
+            return false
+        }
+        let type = [
+            UTType.plainText.identifier,
+            UTType.utf8PlainText.identifier,
+            UTType.text.identifier,
+        ].first { provider.hasItemConformingToTypeIdentifier($0) } ?? UTType.plainText.identifier
+        provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
+            let raw: String?
+            if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let text = item as? String {
+                raw = text
+            } else if let text = item as? NSString {
+                raw = text as String
+            } else {
+                raw = nil
+            }
+            guard let raw,
+                  raw.hasPrefix(Self.binClipDragPrefix),
+                  let id = UUID(uuidString: String(raw.dropFirst(Self.binClipDragPrefix.count)))
+            else { return }
+            Task { @MainActor in
+                session.addBinClipToTimeline(id)
+            }
+        }
+        return true
+    }
+
     private func fadeEffectChip(title: String, payload: String) -> some View {
         Text(title)
             .font(appearance.uiFontCaption)
@@ -394,7 +570,7 @@ struct AudioEditorPane: View {
                 .foregroundStyle(.secondary)
             Text("Audio Editor")
                 .font(appearance.uiFontHeadline)
-            Text("Import or drop audio files, or a video, to create waveform tracks. A video uses its audio track only.")
+            Text("Drag a Project Bin file here, or drop audio or a video, to add a track. A video uses its audio track only.")
                 .font(appearance.uiFontCaption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -1141,7 +1317,14 @@ private struct AudioTrackRow: View {
         .contentShape(Rectangle())
         .allowsHitTesting(clipTool.clipsAcceptHits)
         .fadeOrFileDrop(
-            fade: { _ = onApplyFade(clip.id, $0) },
+            fade: { payload in
+                if payload.hasPrefix("dagomail-audio-bin:"),
+                   let id = UUID(uuidString: String(payload.dropFirst("dagomail-audio-bin:".count))) {
+                    AudioProjectStore.shared.active.addBinClipToTimeline(id)
+                } else {
+                    _ = onApplyFade(clip.id, payload)
+                }
+            },
             files: { _ = AudioProjectStore.shared.openDropped($0) }
         )
         .gesture(
@@ -1460,6 +1643,8 @@ struct AudioTrack: Identifiable, Hashable {
     var speakerMutedGain: Float?
     var isMuted: Bool
     var isSolo: Bool
+    /// Project Bin file this track came from. Nil on older projects until they are opened.
+    var binClipID: UUID?
 
     var isSpeakerMuted: Bool { speakerMutedGain != nil }
     /// When true for the current mix, the track contributes to playback.
@@ -1477,7 +1662,8 @@ struct AudioTrack: Identifiable, Hashable {
         speakerMutedGain: Float? = nil,
         isMuted: Bool = false,
         isSolo: Bool = false,
-        isAudible: Bool = true
+        isAudible: Bool = true,
+        binClipID: UUID? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -1487,6 +1673,38 @@ struct AudioTrack: Identifiable, Hashable {
         self.isMuted = isMuted
         self.isSolo = isSolo
         self.isAudible = isAudible
+        self.binClipID = binClipID
+    }
+}
+
+/// A file sitting in the Audio Project Bin. Timeline tracks point back to this file.
+struct AudioBinClip: Identifiable, Hashable {
+    let id: UUID
+    let url: URL
+    let displayName: String
+    let duration: TimeInterval
+    /// True when the source is a video used for its audio track.
+    let isVideo: Bool
+    /// Security-scoped bookmark so sandbox can reopen the file.
+    let bookmark: Data?
+    var peaks: [Float]
+
+    init(
+        id: UUID = UUID(),
+        url: URL,
+        displayName: String,
+        duration: TimeInterval,
+        isVideo: Bool,
+        bookmark: Data?,
+        peaks: [Float] = []
+    ) {
+        self.id = id
+        self.url = url
+        self.displayName = displayName
+        self.duration = duration
+        self.isVideo = isVideo
+        self.bookmark = bookmark
+        self.peaks = peaks
     }
 }
 
@@ -1496,6 +1714,9 @@ struct AudioTrack: Identifiable, Hashable {
 final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
     static var shared: AudioEditorSession { AudioProjectStore.shared.active }
 
+    @Published private(set) var bin: [AudioBinClip] = [] {
+        didSet { refreshDirty() }
+    }
     @Published private(set) var tracks: [AudioTrack] = [] {
         didSet { refreshDirty() }
     }
@@ -1503,6 +1724,7 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
     @Published private(set) var masterGain: Float = 1 {
         didSet { refreshDirty() }
     }
+    @Published var selectedBinID: UUID?
     @Published var selectedTrackID: UUID?
     @Published var selectedClipID: UUID?
     @Published var clipTool: VideoClipTool = .select
@@ -1568,10 +1790,11 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         panel.message = "Choose audio files, or video files to use their audio track"
         panel.prompt = "Import"
         guard panel.runModal() == .OK else { return }
-        Task { await importURLs(panel.urls) }
+        Task { await importURLs(panel.urls, placeOnTimeline: false) }
     }
 
     /// Finder / app drag-and-drop into the Audio Editor.
+    /// Timeline-capable files land in the Project Bin and on the timeline together.
     @discardableResult
     func importDroppedURLs(_ urls: [URL]) -> Bool {
         let media = urls.filter(Self.isImportableAudioURL)
@@ -1579,7 +1802,7 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             statusMessage = "Drop audio files, or a video with an audio track"
             return false
         }
-        Task { await importURLs(media) }
+        Task { await importURLs(media, placeOnTimeline: true) }
         return true
     }
 
@@ -1599,9 +1822,10 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         return false
     }
 
-    private func importURLs(_ urls: [URL]) async {
+    private func importURLs(_ urls: [URL], placeOnTimeline: Bool) async {
         lastError = nil
         var added = 0
+        var placed = 0
         var strippedVideo = 0
         let showBar = TransferStatusController.showsImport(fileCount: urls.count, noticeable: true)
         if showBar {
@@ -1636,7 +1860,8 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                     continue
                 }
                 // Video files contribute only their audio track.
-                if !videoTracks.isEmpty {
+                let isVideo = !videoTracks.isEmpty
+                if isVideo {
                     strippedVideo += 1
                 }
                 let bookmark = try? url.bookmarkData(
@@ -1646,39 +1871,107 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                 )
                 let sampleCount = min(8192, max(2048, Int(duration * 80)))
                 let peaks = await Self.loadPeaks(url: url, duration: duration, sampleCount: sampleCount)
-                let clip = AudioClip(
-                    sourceURL: url,
-                    outPoint: duration,
-                    sourceDuration: duration,
-                    peaks: peaks,
-                    bookmark: bookmark
-                )
-                let track = AudioTrack(
+                let clip = AudioBinClip(
+                    url: url,
                     displayName: url.deletingPathExtension().lastPathComponent,
-                    clips: [clip]
+                    duration: duration,
+                    isVideo: isVideo,
+                    bookmark: bookmark,
+                    peaks: peaks
                 )
-                tracks.append(track)
-                refreshAudibleFlags()
-                selectedTrackID = track.id
-                selectedClipID = clip.id
+                bin.append(clip)
+                selectedBinID = clip.id
                 added += 1
+                if placeOnTimeline {
+                    placeBinClipOnTimeline(clip)
+                    placed += 1
+                }
             } catch {
                 lastError = error.localizedDescription
                 statusMessage = "Could not import \(url.lastPathComponent)"
             }
         }
         if added > 0 {
-            if strippedVideo > 0 {
-                statusMessage = "Imported \(added) track\(added == 1 ? "" : "s") — used the audio track from \(strippedVideo) video\(strippedVideo == 1 ? "" : "s")"
+            if placed > 0 {
+                if strippedVideo > 0 {
+                    statusMessage = "Imported \(added) file\(added == 1 ? "" : "s") to the bin and timeline — used the audio track from \(strippedVideo) video\(strippedVideo == 1 ? "" : "s")"
+                } else {
+                    statusMessage = "Imported \(added) file\(added == 1 ? "" : "s") to the bin and timeline"
+                }
+            } else if strippedVideo > 0 {
+                statusMessage = "Imported \(added) file\(added == 1 ? "" : "s") to the Project Bin — used the audio track from \(strippedVideo) video\(strippedVideo == 1 ? "" : "s")"
             } else {
-                statusMessage = "Imported \(added) track\(added == 1 ? "" : "s")"
+                statusMessage = "Imported \(added) file\(added == 1 ? "" : "s") to the Project Bin"
             }
             lastError = nil
-            rebuildPlayer()
-            if showBar { TransferStatus.succeed(statusMessage ?? "Imported tracks") }
+            if placed > 0 { rebuildPlayer() }
+            if showBar { TransferStatus.succeed(statusMessage ?? "Imported audio") }
         } else if showBar {
-            TransferStatus.fail("Couldn’t import audio", detail: lastError ?? statusMessage ?? "No tracks were added.")
+            TransferStatus.fail("Couldn’t import audio", detail: lastError ?? statusMessage ?? "No files were added.")
         }
+    }
+
+    func removeFromBin(_ id: UUID) {
+        bin.removeAll { $0.id == id }
+        tracks.removeAll { $0.binClipID == id }
+        if selectedBinID == id { selectedBinID = nil }
+        if let selected = selectedTrackID, !tracks.contains(where: { $0.id == selected }) {
+            selectedTrackID = tracks.first?.id
+            selectedClipID = tracks.first?.clips.first?.id
+        }
+        playhead = min(playhead, projectDuration)
+        refreshAudibleFlags()
+        rebuildPlayer()
+        statusMessage = "Removed from Project Bin"
+    }
+
+    func addSelectedBinToTimeline() {
+        guard let id = selectedBinID else { return }
+        addBinClipToTimeline(id)
+    }
+
+    func addBinClipToTimeline(_ binID: UUID) {
+        guard let clip = bin.first(where: { $0.id == binID }) else { return }
+        Task { await placeBinClipEnsuringPeaks(clip) }
+    }
+
+    private func placeBinClipEnsuringPeaks(_ clip: AudioBinClip) async {
+        var ready = clip
+        if ready.peaks.isEmpty {
+            let sampleCount = min(8192, max(2048, Int(clip.duration * 80)))
+            ready.peaks = await Self.loadPeaks(url: clip.url, duration: clip.duration, sampleCount: sampleCount)
+            if let index = bin.firstIndex(where: { $0.id == clip.id }) {
+                bin[index].peaks = ready.peaks
+            }
+        }
+        placeBinClipOnTimeline(ready)
+        rebuildPlayer()
+    }
+
+    /// A bin file starts at time 0 on its own track. Adding the same file again adds another track.
+    @discardableResult
+    private func placeBinClipOnTimeline(_ clip: AudioBinClip) -> AudioTrack {
+        _ = resolveAccess(url: clip.url, bookmark: clip.bookmark)
+        let audioClip = AudioClip(
+            sourceURL: clip.url,
+            outPoint: clip.duration,
+            sourceDuration: clip.duration,
+            peaks: clip.peaks,
+            bookmark: clip.bookmark
+        )
+        let track = AudioTrack(
+            displayName: clip.displayName,
+            clips: [audioClip],
+            binClipID: clip.id
+        )
+        tracks.append(track)
+        refreshAudibleFlags()
+        selectedTrackID = track.id
+        selectedClipID = audioClip.id
+        selectedBinID = clip.id
+        statusMessage = "Added “\(clip.displayName)” to the timeline"
+        lastError = nil
+        return track
     }
 
     func deleteSelectedTrack() {
@@ -1930,7 +2223,8 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             gain: source.gain,
             speakerMutedGain: source.speakerMutedGain,
             isMuted: source.isMuted,
-            isSolo: source.isSolo
+            isSolo: source.isSolo,
+            binClipID: source.binClipID
         )
         tracks.insert(newTrack, at: insertAt)
         selectedTrackID = newTrack.id
@@ -2333,13 +2627,18 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
 
     @discardableResult
     private func resolveAccess(for clip: AudioClip) -> Bool {
-        if clip.sourceURL.startAccessingSecurityScopedResource() {
-            if !accessedURLs.contains(clip.sourceURL) {
-                accessedURLs.append(clip.sourceURL)
+        resolveAccess(url: clip.sourceURL, bookmark: clip.bookmark)
+    }
+
+    @discardableResult
+    private func resolveAccess(url: URL, bookmark: Data?) -> Bool {
+        if url.startAccessingSecurityScopedResource() {
+            if !accessedURLs.contains(url) {
+                accessedURLs.append(url)
             }
             return true
         }
-        if let data = clip.bookmark {
+        if let data = bookmark {
             var isStale = false
             if let url = try? URL(
                 resolvingBookmarkData: data,
@@ -2401,74 +2700,56 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             let t = Float(i) / Float(max(sampleCount - 1, 1))
             return 0.12 + 0.2 * abs(sin(t * 18))
         }
-        let asset = AVURLAsset(url: url)
-        let track: AVAssetTrack?
-        do {
-            track = try await asset.loadTracks(withMediaType: .audio).first
-        } catch {
-            return placeholder
-        }
-        guard let track else { return placeholder }
-        let box = PeakLoadBox(asset: asset, track: track)
         _ = duration
 
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                guard let reader = try? AVAssetReader(asset: box.asset) else {
+                // AVAudioFile reads PCM without the converting AVAssetReader path.
+                guard let file = try? AVAudioFile(forReading: url) else {
                     continuation.resume(returning: placeholder)
                     return
                 }
-
-                let settings: [String: Any] = [
-                    AVFormatIDKey: kAudioFormatLinearPCM,
-                    AVLinearPCMIsFloatKey: true,
-                    AVLinearPCMBitDepthKey: 32,
-                    AVLinearPCMIsNonInterleaved: false,
-                ]
-                let output = AVAssetReaderTrackOutput(track: box.track, outputSettings: settings)
-                output.alwaysCopiesSampleData = false
-                guard reader.canAdd(output) else {
+                let format = file.processingFormat
+                let channelCount = Int(format.channelCount)
+                guard file.length > 0, channelCount > 0 else {
                     continuation.resume(returning: placeholder)
                     return
                 }
-                reader.add(output)
-                guard reader.startReading() else {
+                let chunk: AVAudioFrameCount = 4096
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else {
                     continuation.resume(returning: placeholder)
                     return
                 }
 
                 var peaks = [Float](repeating: 0, count: sampleCount)
                 var sampleIndex = 0
-                // Stereo float PCM is typical; bucket by running sample count and rebucket if needed.
                 var collectedMaxima: [Float] = []
                 collectedMaxima.reserveCapacity(sampleCount * 4)
+                var localMax: Float = 0
 
-                while let sampleBuffer = output.copyNextSampleBuffer() {
-                    guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { continue }
-                    let length = CMBlockBufferGetDataLength(block)
-                    var data = Data(count: length)
-                    data.withUnsafeMutableBytes { raw in
-                        if let base = raw.baseAddress {
-                            _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: base)
-                        }
+                while file.framePosition < file.length {
+                    do {
+                        try file.read(into: buffer)
+                    } catch {
+                        break
                     }
-                    let floatCount = length / MemoryLayout<Float>.size
-                    data.withUnsafeBytes { raw in
-                        let buffer = raw.bindMemory(to: Float.self)
-                        var localMax: Float = 0
-                        for i in 0..<floatCount {
-                            localMax = max(localMax, abs(buffer[i]))
-                            sampleIndex += 1
-                            // Keep a dense envelope, then fold into the display buckets.
-                            if sampleIndex % 32 == 0 {
-                                collectedMaxima.append(localMax)
-                                localMax = 0
-                            }
+                    let frames = Int(buffer.frameLength)
+                    guard frames > 0, let channels = buffer.floatChannelData else { break }
+                    for frame in 0..<frames {
+                        var frameMax: Float = 0
+                        for channel in 0..<channelCount {
+                            frameMax = max(frameMax, abs(channels[channel][frame]))
                         }
-                        if localMax > 0 {
+                        localMax = max(localMax, frameMax)
+                        sampleIndex += 1
+                        if sampleIndex % 32 == 0 {
                             collectedMaxima.append(localMax)
+                            localMax = 0
                         }
                     }
+                }
+                if localMax > 0 {
+                    collectedMaxima.append(localMax)
                 }
 
                 guard !collectedMaxima.isEmpty else {
@@ -2505,14 +2786,16 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
     }
 
     var hasProjectContent: Bool {
-        !tracks.isEmpty || projectURL != nil
+        !bin.isEmpty || !tracks.isEmpty || projectURL != nil
     }
 
     func newEmptyProject() {
         loadingProject = true
         pause()
+        bin = []
         tracks = []
         masterGain = 1
+        selectedBinID = nil
         selectedTrackID = nil
         selectedClipID = nil
         playhead = 0
@@ -2738,6 +3021,16 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         AudioProjectFile(
             masterGain: masterGain,
             playhead: playhead,
+            bin: bin.map {
+                AudioProjectFile.BinClip(
+                    id: $0.id,
+                    path: $0.url.path,
+                    displayName: $0.displayName,
+                    duration: $0.duration,
+                    isVideo: $0.isVideo,
+                    bookmark: $0.bookmark
+                )
+            },
             tracks: tracks.map { track in
                 AudioProjectFile.Track(
                     id: track.id,
@@ -2746,6 +3039,7 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                     speakerMutedGain: track.speakerMutedGain,
                     isMuted: track.isMuted,
                     isSolo: track.isSolo,
+                    binClipID: track.binClipID,
                     clips: track.clips.map { clip in
                         AudioProjectFile.Clip(
                             id: clip.id,
@@ -2767,6 +3061,17 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
     private func apply(_ file: AudioProjectFile) async {
         loadingProject = true
         pause()
+        var restoredBin: [AudioBinClip] = (file.bin ?? []).map { clip in
+            let url = resolvedMediaURL(path: clip.path, bookmark: clip.bookmark)
+            return AudioBinClip(
+                id: clip.id,
+                url: url,
+                displayName: clip.displayName,
+                duration: clip.duration,
+                isVideo: clip.isVideo,
+                bookmark: clip.bookmark
+            )
+        }
         var restored: [AudioTrack] = []
         for track in file.tracks {
             var clips: [AudioClip] = []
@@ -2788,6 +3093,28 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                 restoredClip.fadeOut = clip.fadeOut
                 clips.append(restoredClip)
             }
+            var binClipID = track.binClipID
+            if binClipID == nil || !restoredBin.contains(where: { $0.id == binClipID }) {
+                if let first = clips.first {
+                    if let existing = restoredBin.first(where: { $0.url.path == first.sourceURL.path }) {
+                        binClipID = existing.id
+                    } else {
+                        let item = AudioBinClip(
+                            url: first.sourceURL,
+                            displayName: track.displayName,
+                            duration: first.sourceDuration,
+                            isVideo: false,
+                            bookmark: first.bookmark,
+                            peaks: first.peaks
+                        )
+                        restoredBin.append(item)
+                        binClipID = item.id
+                    }
+                }
+            } else if let binClipID, let index = restoredBin.firstIndex(where: { $0.id == binClipID }),
+                      restoredBin[index].peaks.isEmpty, let first = clips.first {
+                restoredBin[index].peaks = first.peaks
+            }
             restored.append(
                 AudioTrack(
                     id: track.id,
@@ -2796,12 +3123,15 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
                     gain: track.gain,
                     speakerMutedGain: track.speakerMutedGain,
                     isMuted: track.isMuted,
-                    isSolo: track.isSolo
+                    isSolo: track.isSolo,
+                    binClipID: binClipID
                 )
             )
         }
+        bin = restoredBin
         tracks = restored
         masterGain = file.masterGain
+        selectedBinID = bin.first?.id
         selectedTrackID = tracks.first?.id
         selectedClipID = tracks.first?.clips.first?.id
         playhead = min(max(0, file.playhead), projectDuration)
@@ -2899,15 +3229,6 @@ private final class ExportSessionBox: @unchecked Sendable {
     }
 }
 
-private final class PeakLoadBox: @unchecked Sendable {
-    let asset: AVURLAsset
-    let track: AVAssetTrack
-    init(asset: AVURLAsset, track: AVAssetTrack) {
-        self.asset = asset
-        self.track = track
-    }
-}
-
 /// Saved audio project. Media stays in its original files.
 struct AudioProjectFile: Codable {
     static let projectExtension = "ddaudio"
@@ -2915,7 +3236,18 @@ struct AudioProjectFile: Codable {
 
     var masterGain: Float
     var playhead: TimeInterval
+    /// Missing on projects saved before the Audio Project Bin existed.
+    var bin: [BinClip]?
     var tracks: [Track]
+
+    struct BinClip: Codable {
+        var id: UUID
+        var path: String
+        var displayName: String
+        var duration: TimeInterval
+        var isVideo: Bool
+        var bookmark: Data?
+    }
 
     struct Track: Codable {
         var id: UUID
@@ -2924,6 +3256,7 @@ struct AudioProjectFile: Codable {
         var speakerMutedGain: Float?
         var isMuted: Bool
         var isSolo: Bool
+        var binClipID: UUID?
         var clips: [Clip]
     }
 
