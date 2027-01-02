@@ -107,6 +107,12 @@
 		2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC36 /* MapView.swift */; };
 		2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */; };
 		2C2A683A04E04111AF31E6DB /* NESView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5B /* NESView.swift */; };
+		B98F1C400000000000000001 /* Windows98EmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C400000000000000002 /* Windows98EmulatorView.swift */; };
+		B98F1C400000000000000003 /* Windows98ScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C400000000000000004 /* Windows98ScreenView.swift */; };
+		B98F1C400000000000000005 /* Windows98QEMU.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C400000000000000006 /* Windows98QEMU.swift */; };
+		B98F1C400000000000000007 /* Windows98DiskStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C400000000000000008 /* Windows98DiskStore.swift */; };
+		B98F1C400000000000000009 /* Windows98VNCClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C40000000000000000A /* Windows98VNCClient.swift */; };
+		B98F1C40000000000000000B /* Windows98EmulatorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98F1C40000000000000000C /* Windows98EmulatorSession.swift */; };
 		C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000002 /* ConsoleCatalog.swift */; };
 		C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */; };
 		2C2A683A04E04111AF31E6DC /* EmulatorWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */; };
@@ -272,6 +278,12 @@
 		A2B3C4D5E6F74899AABBCC36 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AltirraView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5B /* NESView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NESView.swift; sourceTree = "<group>"; };
+		B98F1C400000000000000002 /* Windows98EmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98EmulatorView.swift; sourceTree = "<group>"; };
+		B98F1C400000000000000004 /* Windows98ScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98ScreenView.swift; sourceTree = "<group>"; };
+		B98F1C400000000000000006 /* Windows98QEMU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98QEMU.swift; sourceTree = "<group>"; };
+		B98F1C400000000000000008 /* Windows98DiskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98DiskStore.swift; sourceTree = "<group>"; };
+		B98F1C40000000000000000A /* Windows98VNCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98VNCClient.swift; sourceTree = "<group>"; };
+		B98F1C40000000000000000C /* Windows98EmulatorSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows98EmulatorSession.swift; sourceTree = "<group>"; };
 		C0A5E1E00000000000000002 /* ConsoleCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleCatalog.swift; sourceTree = "<group>"; };
 		C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleEmulatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorWorkspaceView.swift; sourceTree = "<group>"; };
@@ -478,6 +490,10 @@
 				A11D0D10AD00000000000002 /* MediaDownloadEngine.swift */,
 				A11D0D10AD00000000000007 /* MediaDownloadHelpers.swift */,
 				A11D0D10AD00000000000003 /* MediaDownloadSession.swift */,
+				B98F1C400000000000000006 /* Windows98QEMU.swift */,
+				B98F1C400000000000000008 /* Windows98DiskStore.swift */,
+				B98F1C40000000000000000A /* Windows98VNCClient.swift */,
+				B98F1C40000000000000000C /* Windows98EmulatorSession.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -530,6 +546,8 @@
 				A2B3C4D5E6F74899AABBCC36 /* MapView.swift */,
 				A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */,
 				A2B3C4D5E6F74899AABBCC5B /* NESView.swift */,
+				B98F1C400000000000000002 /* Windows98EmulatorView.swift */,
+				B98F1C400000000000000004 /* Windows98ScreenView.swift */,
 				C0A5E1E00000000000000002 /* ConsoleCatalog.swift */,
 				C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */,
 				A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */,
@@ -804,6 +822,12 @@
 				2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */,
 				2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */,
 				2C2A683A04E04111AF31E6DB /* NESView.swift in Sources */,
+				B98F1C400000000000000001 /* Windows98EmulatorView.swift in Sources */,
+				B98F1C400000000000000003 /* Windows98ScreenView.swift in Sources */,
+				B98F1C400000000000000005 /* Windows98QEMU.swift in Sources */,
+				B98F1C400000000000000007 /* Windows98DiskStore.swift in Sources */,
+				B98F1C400000000000000009 /* Windows98VNCClient.swift in Sources */,
+				B98F1C40000000000000000B /* Windows98EmulatorSession.swift in Sources */,
 				C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */,
 				C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6DC /* EmulatorWorkspaceView.swift in Sources */,
