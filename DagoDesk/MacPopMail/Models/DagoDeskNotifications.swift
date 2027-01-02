@@ -44,6 +44,8 @@ extension Notification.Name {
     static let dagoDeskMediaDownloadsChanged = Notification.Name("com.whigumstyx.DagoDesk.mediaDownloadsChanged")
     /// A Files column opened a Windows XP disk image. `object` is the file URL.
     static let windowsXPInstallImageChosen = Notification.Name("com.whigumstyx.DagoDesk.windowsXPInstallImageChosen")
+    /// A Files column opened an Ubuntu install image. `object` is the file URL.
+    static let ubuntuInstallImageChosen = Notification.Name("com.whigumstyx.DagoDesk.ubuntuInstallImageChosen")
     /// MailStore finished loading or persisting messages. `userInfo["unreadInbox"]` is an `Int`.
     static let dagoMailUnreadInboxCountDidChange = Notification.Name(
         "com.whigumstyx.MacPopMail.unreadInboxCountDidChange"

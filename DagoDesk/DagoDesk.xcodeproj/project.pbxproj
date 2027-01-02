@@ -92,6 +92,12 @@
 		F1C4B0020000000000000002 /* VideoInspectorProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4B0020000000000000001 /* VideoInspectorProcessing.swift */; };
 		F1C4B0030000000000000002 /* VideoInspectorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4B0030000000000000001 /* VideoInspectorPanel.swift */; };
 		F1C4D0010000000000000002 /* VideoClipTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4D0010000000000000001 /* VideoClipTools.swift */; };
+		F1C4U0010000000000000002 /* UbuntuEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0010000000000000001 /* UbuntuEmulatorView.swift */; };
+		F1C4U0020000000000000002 /* UbuntuVNCDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0020000000000000001 /* UbuntuVNCDisplay.swift */; };
+		F1C4U0030000000000000002 /* UbuntuQEMURuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0030000000000000001 /* UbuntuQEMURuntime.swift */; };
+		F1C4U0040000000000000002 /* UbuntuISOStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0040000000000000001 /* UbuntuISOStore.swift */; };
+		F1C4U0050000000000000002 /* UbuntuVNCClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0050000000000000001 /* UbuntuVNCClient.swift */; };
+		F1C4U0060000000000000002 /* UbuntuEmulatorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4U0060000000000000001 /* UbuntuEmulatorSession.swift */; };
 		2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */; };
 		2C2A683A04E04111AF31E6C9 /* EditorDigitalTimeText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */; };
 		2C2A683A04E04111AF31E6C7 /* DagoDeskLinkOpening.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC3F /* DagoDeskLinkOpening.swift */; };
@@ -393,6 +399,12 @@
 		F1C4B0020000000000000001 /* VideoInspectorProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoInspectorProcessing.swift; sourceTree = "<group>"; };
 		F1C4B0030000000000000001 /* VideoInspectorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoInspectorPanel.swift; sourceTree = "<group>"; };
 		F1C4D0010000000000000001 /* VideoClipTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoClipTools.swift; sourceTree = "<group>"; };
+		F1C4U0010000000000000001 /* UbuntuEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuEmulatorView.swift; sourceTree = "<group>"; };
+		F1C4U0020000000000000001 /* UbuntuVNCDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuVNCDisplay.swift; sourceTree = "<group>"; };
+		F1C4U0030000000000000001 /* UbuntuQEMURuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuQEMURuntime.swift; sourceTree = "<group>"; };
+		F1C4U0040000000000000001 /* UbuntuISOStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuISOStore.swift; sourceTree = "<group>"; };
+		F1C4U0050000000000000001 /* UbuntuVNCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuVNCClient.swift; sourceTree = "<group>"; };
+		F1C4U0060000000000000001 /* UbuntuEmulatorSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbuntuEmulatorSession.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEditorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC41 /* EditorDigitalTimeText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorDigitalTimeText.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC3F /* DagoDeskLinkOpening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DagoDeskLinkOpening.swift; sourceTree = "<group>"; };
@@ -520,6 +532,10 @@
 				F1C4E0040000000000000001 /* WindowsXPEmulatorStore.swift */,
 				F1C4E0050000000000000001 /* WindowsXPToolLocator.swift */,
 				F1C4E0060000000000000001 /* WindowsXPVncClient.swift */,
+				F1C4U0030000000000000001 /* UbuntuQEMURuntime.swift */,
+				F1C4U0040000000000000001 /* UbuntuISOStore.swift */,
+				F1C4U0050000000000000001 /* UbuntuVNCClient.swift */,
+				F1C4U0060000000000000001 /* UbuntuEmulatorSession.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -628,6 +644,8 @@
 				F1C4B0020000000000000001 /* VideoInspectorProcessing.swift */,
 				F1C4B0030000000000000001 /* VideoInspectorPanel.swift */,
 				F1C4D0010000000000000001 /* VideoClipTools.swift */,
+				F1C4U0010000000000000001 /* UbuntuEmulatorView.swift */,
+				F1C4U0020000000000000001 /* UbuntuVNCDisplay.swift */,
 				A2B3C4D5E6F74899AABBCC40 /* AudioEditorView.swift */,
 				A11D0D10AD00000000000004 /* MediaDownloadView.swift */,
 				A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */,
@@ -921,6 +939,12 @@
 				F1C4B0020000000000000002 /* VideoInspectorProcessing.swift in Sources */,
 				F1C4B0030000000000000002 /* VideoInspectorPanel.swift in Sources */,
 				F1C4D0010000000000000002 /* VideoClipTools.swift in Sources */,
+				F1C4U0010000000000000002 /* UbuntuEmulatorView.swift in Sources */,
+				F1C4U0020000000000000002 /* UbuntuVNCDisplay.swift in Sources */,
+				F1C4U0030000000000000002 /* UbuntuQEMURuntime.swift in Sources */,
+				F1C4U0040000000000000002 /* UbuntuISOStore.swift in Sources */,
+				F1C4U0050000000000000002 /* UbuntuVNCClient.swift in Sources */,
+				F1C4U0060000000000000002 /* UbuntuEmulatorSession.swift in Sources */,
 				2C2A683A04E04111AF31E6C8 /* AudioEditorView.swift in Sources */,
 				2C2A683A04E04111AF31E6C9 /* EditorDigitalTimeText.swift in Sources */,
 				2C2A683A04E04111AF31E6C7 /* DagoDeskLinkOpening.swift in Sources */,

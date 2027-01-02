@@ -13,6 +13,7 @@ enum OfficeFilesKind: String {
     case windows31
     case windows98
     case windowsXP
+    case ubuntu
 
     var noun: String {
         switch self {
@@ -26,6 +27,7 @@ enum OfficeFilesKind: String {
         case .windows31: return "Windows 3.1 disk images"
         case .windows98: return "Windows 98 disk images"
         case .windowsXP: return "Windows XP disk images"
+        case .ubuntu: return "Ubuntu install images"
         default:
             return "\(gameSystem?.title ?? "console") games"
         }
@@ -47,6 +49,7 @@ enum OfficeFilesPage: String, CaseIterable {
     case windows31Files
     case windows98
     case windowsXP
+    case ubuntu
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -73,6 +76,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .windows31: self = .windows31Files
         case .windows98: self = .windows98
         case .windowsXP: self = .windowsXP
+        case .ubuntu: self = .ubuntu
         }
     }
 
@@ -101,6 +105,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .windows31Files: return .windows31
         case .windows98: return .windows98
         case .windowsXP: return .windowsXP
+        case .ubuntu: return .ubuntu
         }
     }
 
@@ -141,7 +146,7 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads, .imageDownloads, .windows31Files, .windows98, .windowsXP: return nil
+        case .audioDownloads, .videoDownloads, .imageDownloads, .windows31Files, .windows98, .windowsXP, .ubuntu: return nil
         default:
             return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }
@@ -205,6 +210,7 @@ extension OfficeFilesKind {
         case .windows31: return Self.windows31Extensions.contains(ext)
         case .windows98: return Windows98DiskStore.mediaExtensions.contains(ext)
         case .windowsXP: return WindowsXPEmulatorStore.mediaExtensions.contains(ext)
+        case .ubuntu: return ext == "iso" || ext == "img"
         default: return false
         }
     }
@@ -218,6 +224,7 @@ extension OfficeFilesKind {
             let type = UTType(filenameExtension: url.pathExtension.lowercased())
             return type?.conforms(to: .audio) == true ? "waveform" : "film"
         case .pdf: return "doc.richtext"
+        case .ubuntu: return "opticaldiscdrive"
         case .atari, .nintendo: return "gamecontroller"
         case .windows31:
             let ext = url.pathExtension.lowercased()
@@ -562,6 +569,8 @@ struct WorkspaceFilesLayout<Content: View>: View {
         case .windows98: Windows98EmulatorSession.shared.selectMedia(at: url)
         case .windowsXP:
             NotificationCenter.default.post(name: .windowsXPInstallImageChosen, object: url)
+        case .ubuntu:
+            NotificationCenter.default.post(name: .ubuntuInstallImageChosen, object: url)
         default: break
         }
     }
