@@ -981,6 +981,13 @@ private struct AudioTrackRow: View {
                 .fill(appearance.themeTemplate.hairline)
                 .frame(width: 1)
         }
+        .overlay(alignment: .topTrailing) {
+            DocumentTabSaveDot(tabID: track.id, kind: .audioTrack)
+                .frame(width: 14, height: 14)
+                .padding(.top, 2)
+                .padding(.trailing, 1)
+                .help("Drag to save this track, or drop it on the Video tab")
+        }
         .lineShadow(.right)
     }
 
@@ -2152,6 +2159,42 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         item.audioMix = makeAudioMix(lanes: mixLanes)
     }
 
+    /// Mix for one bounced track: clip fades and the track’s current volume, without mute, solo, or master.
+    private func makeTrackAudioMix(lanes: [AudioMixLane], trackID: UUID) -> AVMutableAudioMix {
+        let mix = AVMutableAudioMix()
+        guard let track = tracks.first(where: { $0.id == trackID }) else { return mix }
+        let volume = track.isSpeakerMuted ? 0 : track.gain
+        var inputs: [AVAudioMixInputParameters] = []
+        for lane in lanes where lane.trackID == trackID {
+            let params = AVMutableAudioMixInputParameters()
+            params.trackID = lane.compositionTrackID
+            params.setVolume(0, at: .zero)
+            let peers = track.clips.map { ($0.id, $0.timelineStart, $0.duration) }
+            for clipID in lane.clipIDs {
+                guard let clip = track.clips.first(where: { $0.id == clipID }) else { continue }
+                let fades = Self.fadeDurations(
+                    start: clip.timelineStart,
+                    duration: clip.duration,
+                    fadeIn: clip.fadeIn,
+                    fadeOut: clip.fadeOut,
+                    peers: peers,
+                    id: clip.id
+                )
+                applyVolumeFades(
+                    params,
+                    start: clip.timelineStart,
+                    duration: clip.duration,
+                    fadeIn: fades.fadeIn,
+                    fadeOut: fades.fadeOut,
+                    volume: volume
+                )
+            }
+            inputs.append(params)
+        }
+        mix.inputParameters = inputs
+        return mix
+    }
+
     private func makeAudioMix(lanes: [AudioMixLane]) -> AVMutableAudioMix {
         let mix = AVMutableAudioMix()
         let anySolo = tracks.contains(where: \.isSolo)
@@ -2242,11 +2285,12 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         let lanes: [AudioMixLane]
     }
 
-    private func buildComposition() async throws -> BuiltComposition {
+    private func buildComposition(onlyTrackID: UUID? = nil) async throws -> BuiltComposition {
         let composition = AVMutableComposition()
         var lanes: [AudioMixLane] = []
         var inserted = false
         for track in tracks {
+            if let onlyTrackID, track.id != onlyTrackID { continue }
             guard !track.clips.isEmpty else { continue }
             let groups = Self.compositionLanes(track.clips)
             for group in groups {
@@ -2367,94 +2411,49 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             let t = Float(i) / Float(max(sampleCount - 1, 1))
             return 0.12 + 0.2 * abs(sin(t * 18))
         }
-        let asset = AVURLAsset(url: url)
-        let track: AVAssetTrack?
-        do {
-            track = try await asset.loadTracks(withMediaType: .audio).first
-        } catch {
-            return placeholder
-        }
-        guard let track else { return placeholder }
-        let box = PeakLoadBox(asset: asset, track: track)
         _ = duration
-
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                guard let reader = try? AVAssetReader(asset: box.asset) else {
-                    continuation.resume(returning: placeholder)
-                    return
-                }
-
-                let settings: [String: Any] = [
-                    AVFormatIDKey: kAudioFormatLinearPCM,
-                    AVLinearPCMIsFloatKey: true,
-                    AVLinearPCMBitDepthKey: 32,
-                    AVLinearPCMIsNonInterleaved: false,
-                ]
-                let output = AVAssetReaderTrackOutput(track: box.track, outputSettings: settings)
-                output.alwaysCopiesSampleData = false
-                guard reader.canAdd(output) else {
-                    continuation.resume(returning: placeholder)
-                    return
-                }
-                reader.add(output)
-                guard reader.startReading() else {
-                    continuation.resume(returning: placeholder)
-                    return
-                }
-
-                var peaks = [Float](repeating: 0, count: sampleCount)
-                var sampleIndex = 0
-                // Stereo float PCM is typical; bucket by running sample count and rebucket if needed.
-                var collectedMaxima: [Float] = []
-                collectedMaxima.reserveCapacity(sampleCount * 4)
-
-                while let sampleBuffer = output.copyNextSampleBuffer() {
-                    guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { continue }
-                    let length = CMBlockBufferGetDataLength(block)
-                    var data = Data(count: length)
-                    data.withUnsafeMutableBytes { raw in
-                        if let base = raw.baseAddress {
-                            _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: base)
-                        }
-                    }
-                    let floatCount = length / MemoryLayout<Float>.size
-                    data.withUnsafeBytes { raw in
-                        let buffer = raw.bindMemory(to: Float.self)
-                        var localMax: Float = 0
-                        for i in 0..<floatCount {
-                            localMax = max(localMax, abs(buffer[i]))
-                            sampleIndex += 1
-                            // Keep a dense envelope, then fold into the display buckets.
-                            if sampleIndex % 32 == 0 {
-                                collectedMaxima.append(localMax)
-                                localMax = 0
-                            }
-                        }
-                        if localMax > 0 {
-                            collectedMaxima.append(localMax)
-                        }
-                    }
-                }
-
-                guard !collectedMaxima.isEmpty else {
-                    continuation.resume(returning: placeholder)
-                    return
-                }
-                let bucket = max(collectedMaxima.count / sampleCount, 1)
-                for i in 0..<sampleCount {
-                    let start = i * bucket
-                    let end = min(start + bucket, collectedMaxima.count)
-                    guard start < end else { continue }
-                    var maxVal: Float = 0
-                    for j in start..<end {
-                        maxVal = max(maxVal, collectedMaxima[j])
-                    }
-                    peaks[i] = min(maxVal * 1.8, 1)
-                }
-                continuation.resume(returning: peaks)
+                continuation.resume(returning: audioFilePeaks(url: url, sampleCount: sampleCount) ?? placeholder)
             }
         }
+    }
+
+    /// Read waveform peaks with AVAudioFile so import does not stall in AVAssetReader.
+    private static func audioFilePeaks(url: URL, sampleCount: Int) -> [Float]? {
+        guard sampleCount > 0, let file = try? AVAudioFile(forReading: url) else { return nil }
+        let format = file.processingFormat
+        let total = Int(file.length)
+        guard total > 0 else { return nil }
+        let framesPerBucket = max(1, total / sampleCount)
+        var peaks = [Float](repeating: 0, count: sampleCount)
+        let chunk: AVAudioFrameCount = 4096
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else { return nil }
+        var frameIndex = 0
+        while file.framePosition < file.length {
+            do {
+                try file.read(into: buffer)
+            } catch {
+                break
+            }
+            let frames = Int(buffer.frameLength)
+            guard frames > 0, let channels = buffer.floatChannelData else { break }
+            let channelCount = Int(format.channelCount)
+            for i in 0..<frames {
+                var maxVal: Float = 0
+                for channel in 0..<channelCount {
+                    maxVal = max(maxVal, abs(channels[channel][i]))
+                }
+                let bucket = min(sampleCount - 1, frameIndex / framesPerBucket)
+                peaks[bucket] = max(peaks[bucket], maxVal)
+                frameIndex += 1
+            }
+        }
+        guard frameIndex > 0 else { return nil }
+        for i in 0..<sampleCount {
+            peaks[i] = min(peaks[i] * 1.8, 1)
+        }
+        return peaks
     }
 
     var closePromptName: String { projectName }
@@ -2522,6 +2521,99 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             return
         }
         writeProject(to: destination)
+    }
+
+    /// Bounce this track as it currently sounds and write that file into a Files folder.
+    func saveTrackIntoFolder(_ trackID: UUID, folder: URL) {
+        guard let track = tracks.first(where: { $0.id == trackID }) else { return }
+        let destination = folder.appendingPathComponent(Self.trackAudioFileName(track.displayName))
+        statusMessage = "Saving \(track.displayName)…"
+        lastError = nil
+        Task {
+            do {
+                try await renderTrackAudio(trackID, to: destination)
+                await MainActor.run {
+                    self.lastError = nil
+                    self.statusMessage = "Saved \(destination.lastPathComponent)."
+                    NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
+                }
+            } catch {
+                await MainActor.run {
+                    self.lastError = error.localizedDescription
+                    self.statusMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Bounce this track and put that file in the current Video Project Bin.
+    func placeTrackInVideoBin(_ trackID: UUID) {
+        guard let track = tracks.first(where: { $0.id == trackID }) else { return }
+        statusMessage = "Adding \(track.displayName) to the Video bin…"
+        lastError = nil
+        Task {
+            do {
+                let url = try await writeTrackAudioCopy(trackID)
+                let added = await VideoEditorSession.shared.addAudioFileToBin(url)
+                await MainActor.run {
+                    if added {
+                        self.lastError = nil
+                        self.statusMessage = "Added \(track.displayName) to the Video Project Bin"
+                    } else {
+                        self.lastError = "The Video Editor could not read that track"
+                        self.statusMessage = self.lastError
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.lastError = error.localizedDescription
+                    self.statusMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private static func trackAudioFileName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = trimmed.isEmpty ? "Audio Track" : trimmed
+        let invalid = CharacterSet(charactersIn: "/:\\?%*|\"<>")
+        let cleaned = base.components(separatedBy: invalid).joined(separator: "-")
+        return cleaned + ".m4a"
+    }
+
+    private func writeTrackAudioCopy(_ trackID: UUID) async throws -> URL {
+        guard let track = tracks.first(where: { $0.id == trackID }) else {
+            throw AudioExportError.empty
+        }
+        let folder = DagoDeskStorage.applicationSupportRoot()
+            .appendingPathComponent("VideoAudio", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fileName = Self.trackAudioFileName(track.displayName)
+        let stem = (fileName as NSString).deletingPathExtension
+        var destination = folder.appendingPathComponent(fileName)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            destination = folder.appendingPathComponent("\(stem)-\(UUID().uuidString.prefix(8)).m4a")
+        }
+        try await renderTrackAudio(trackID, to: destination)
+        return destination
+    }
+
+    /// Render one track with its current clips, fades, and volume.
+    private func renderTrackAudio(_ trackID: UUID, to url: URL) async throws {
+        let built = try await buildComposition(onlyTrackID: trackID)
+        guard let export = AVAssetExportSession(
+            asset: built.composition,
+            presetName: AVAssetExportPresetAppleM4A
+        ) else {
+            throw AudioExportError.sessionUnavailable
+        }
+        export.outputURL = url
+        export.outputFileType = .m4a
+        export.audioMix = makeTrackAudioMix(lanes: built.lanes, trackID: trackID)
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+        try await Self.runExport(export)
     }
 
     func openProject(at url: URL) async -> Bool {
@@ -2750,15 +2842,6 @@ private final class ExportSessionBox: @unchecked Sendable {
     }
 }
 
-private final class PeakLoadBox: @unchecked Sendable {
-    let asset: AVURLAsset
-    let track: AVAssetTrack
-    init(asset: AVURLAsset, track: AVAssetTrack) {
-        self.asset = asset
-        self.track = track
-    }
-}
-
 /// Saved audio project. Media stays in its original files.
 struct AudioProjectFile: Codable {
     static let projectExtension = "ddaudio"
@@ -2815,6 +2898,11 @@ final class AudioProjectStore: ObservableObject {
 
     var active: AudioEditorSession {
         tabs.first(where: { $0.id == selectedID })?.session ?? tabs[0].session
+    }
+
+    func session(containingTrack trackID: UUID) -> AudioEditorSession? {
+        if active.tracks.contains(where: { $0.id == trackID }) { return active }
+        return tabs.first(where: { $0.session.tracks.contains(where: { $0.id == trackID }) })?.session
     }
 
     private init() {

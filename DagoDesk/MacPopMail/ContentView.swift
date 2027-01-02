@@ -167,6 +167,7 @@ struct ContentView: View {
     @AppStorage(ColumnLayoutStorage.messageListWidthKey) private var messageListColumnWidthStorage = ColumnLayoutStorage.messageListDefault
 
     @ObservedObject private var websiteWorkspaces = WebsiteWorkspaceStore.shared
+    @ObservedObject private var saveDrag = DocumentTabSaveDrag.shared
 
     private static let workspaceTabDragPrefix = "dagomail.workspace-tab:"
     /// One-shot recovery after the Calendar-only blank window (tabs missing / columns crushed).
@@ -962,8 +963,9 @@ struct ContentView: View {
         let title = chromeTabTitle(tab)
         let darkChrome = TabReorderChrome.darkChrome(appearance)
         let hovering = hoveredWorkspaceTabID == tab.id
+        let videoAudioDrop = tab == .builtin(.video) && saveDrag.hoveredVideoTab
         let fillColor: Color = {
-            if active {
+            if active || videoAudioDrop {
                 if let custom = appearance.workspaceTabActiveFill(for: tab.storageToken) {
                     return custom
                 }
@@ -1024,6 +1026,24 @@ struct ContentView: View {
         .overlay {
             if workspaceTabShowsInsertionLine(tab) {
                 TabReorderWhiteLine(edge: .leading)
+            }
+        }
+        .overlay {
+            if videoAudioDrop {
+                ZStack {
+                    Circle()
+                        .fill(Color(red: 0.12, green: 0.72, blue: 0.28))
+                        .frame(width: 18, height: 18)
+                    Image(systemName: "plus")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .background {
+            if tab == .builtin(.video) {
+                VideoWorkspaceTabDropTarget()
             }
         }
         .onHover { hovering in

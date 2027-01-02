@@ -8,6 +8,8 @@ enum DocumentTabSaveKind {
     case pdf
     case video
     case audio
+    /// One Audio timeline track. `tabID` is that track’s id.
+    case audioTrack
 }
 
 /// White crosshair: a circle crossed by a vertical line and a horizontal line.
@@ -42,6 +44,8 @@ final class DocumentTabSaveDrag: ObservableObject {
     @Published private(set) var currentInWindow = CGPoint.zero
     /// Folder row under the pointer while a save drag is hovering. Nil once the pointer leaves every folder.
     @Published private(set) var hoveredFolderPath: String?
+    /// True while an Audio track drag is over the top Video workspace tab.
+    @Published private(set) var hoveredVideoTab = false
 
     private var tabID: UUID?
     private var kind: DocumentTabSaveKind?
@@ -66,6 +70,7 @@ final class DocumentTabSaveDrag: ObservableObject {
         self.tabID = tabID
         self.kind = kind
         hoveredFolderPath = nil
+        hoveredVideoTab = false
         handlingSave = false
         self.startInWindow = startInWindow
         self.currentInWindow = startInWindow
@@ -77,6 +82,7 @@ final class DocumentTabSaveDrag: ObservableObject {
         DocumentTabSaveCursor.crosshair.set()
         DocumentTabSaveDotRegistry.refresh()
         updateHoveredFolder(atScreen: NSEvent.mouseLocation)
+        updateHoveredVideoTab(atScreen: NSEvent.mouseLocation)
     }
 
     func move(toWindow point: CGPoint) {
@@ -85,11 +91,14 @@ final class DocumentTabSaveDrag: ObservableObject {
         DocumentTabSaveCursor.crosshair.set()
         refreshLine()
         updateHoveredFolder(atScreen: NSEvent.mouseLocation)
+        updateHoveredVideoTab(atScreen: NSEvent.mouseLocation)
     }
 
     func end() {
         guard isDragging || tabID != nil else { return }
-        let dropFolder = (isDragging && !handlingSave)
+        let dropVideoTab = isDragging && !handlingSave && kind == .audioTrack
+            && VideoWorkspaceTabDropRegistry.contains(atScreen: NSEvent.mouseLocation)
+        let dropFolder = (isDragging && !handlingSave && !dropVideoTab)
             ? FilesFolderSaveRegistry.folder(atScreen: NSEvent.mouseLocation)
             : nil
         let savedTabID = tabID
@@ -98,12 +107,15 @@ final class DocumentTabSaveDrag: ObservableObject {
         tabID = nil
         kind = nil
         hoveredFolderPath = nil
+        hoveredVideoTab = false
         handlingSave = false
         removeMonitor()
         hideLine()
         DocumentTabSaveDotRegistry.refresh()
         NSCursor.arrow.set()
-        if let dropFolder, let savedTabID, let savedKind {
+        if dropVideoTab, let savedTabID {
+            placeTrackInVideoBin(trackID: savedTabID)
+        } else if let dropFolder, let savedTabID, let savedKind {
             save(into: dropFolder, tabID: savedTabID, kind: savedKind)
         }
     }
@@ -121,6 +133,8 @@ final class DocumentTabSaveDrag: ObservableObject {
             VideoProjectStore.shared.select(tabID)
         case .audio:
             AudioProjectStore.shared.select(tabID)
+        case .audioTrack:
+            break
         }
     }
 
@@ -215,6 +229,20 @@ final class DocumentTabSaveDrag: ObservableObject {
         }
     }
 
+    private func updateHoveredVideoTab(atScreen screen: NSPoint) {
+        let hovering = isDragging && kind == .audioTrack && VideoWorkspaceTabDropRegistry.contains(atScreen: screen)
+        if hoveredVideoTab != hovering {
+            hoveredVideoTab = hovering
+        }
+    }
+
+    private func placeTrackInVideoBin(trackID: UUID) {
+        handlingSave = true
+        defer { handlingSave = false }
+        guard let session = AudioProjectStore.shared.session(containingTrack: trackID) else { return }
+        session.placeTrackInVideoBin(trackID)
+    }
+
     private func save(into folder: URL, tabID: UUID, kind: DocumentTabSaveKind) {
         handlingSave = true
         defer { handlingSave = false }
@@ -239,6 +267,59 @@ final class DocumentTabSaveDrag: ObservableObject {
             let store = AudioProjectStore.shared
             store.select(tabID)
             store.tabs.first(where: { $0.id == tabID })?.session.saveIntoFolder(folder)
+        case .audioTrack:
+            AudioProjectStore.shared.session(containingTrack: tabID)?.saveTrackIntoFolder(tabID, folder: folder)
+        }
+    }
+}
+
+/// Top Video workspace tab, so an Audio track drag can land in the Video bin.
+@MainActor
+enum VideoWorkspaceTabDropRegistry {
+    private static let views = NSHashTable<VideoWorkspaceTabDropTargetView>.weakObjects()
+
+    static func register(_ view: VideoWorkspaceTabDropTargetView) {
+        views.add(view)
+    }
+
+    static func unregister(_ view: VideoWorkspaceTabDropTargetView) {
+        views.remove(view)
+    }
+
+    static func contains(atScreen screen: NSPoint) -> Bool {
+        for view in views.allObjects {
+            guard let window = view.window,
+                  window.isVisible,
+                  !view.isHiddenOrHasHiddenAncestor else { continue }
+            let windowPoint = window.convertPoint(fromScreen: screen)
+            let local = view.convert(windowPoint, from: nil)
+            if view.bounds.contains(local) { return true }
+        }
+        return false
+    }
+}
+
+struct VideoWorkspaceTabDropTarget: NSViewRepresentable {
+    func makeNSView(context: Context) -> VideoWorkspaceTabDropTargetView {
+        VideoWorkspaceTabDropTargetView()
+    }
+
+    func updateNSView(_ nsView: VideoWorkspaceTabDropTargetView, context: Context) {}
+
+    static func dismantleNSView(_ nsView: VideoWorkspaceTabDropTargetView, coordinator: ()) {
+        VideoWorkspaceTabDropRegistry.unregister(nsView)
+    }
+}
+
+final class VideoWorkspaceTabDropTargetView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            VideoWorkspaceTabDropRegistry.register(self)
+        } else {
+            VideoWorkspaceTabDropRegistry.unregister(self)
         }
     }
 }
