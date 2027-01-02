@@ -772,13 +772,28 @@ private struct SwipeableMessageRow: View {
         .textSelection(.disabled)
     }
 
+    /// Mac Mail’s selected-row blue is solid; ease the top so the list shows through a little.
+    /// Italian and TRON selections are already translucent, so they keep their current top strength.
+    private var selectedRowTopOpacity: Double {
+        appearance.themeTemplate == .macMail ? 0.78 : 1
+    }
+
     private var rowChrome: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(revealsActions ? appearance.themeTemplate.listBackground : Color.clear)
             if isSelected {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(appearance.themeTemplate.listRowSelection)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                appearance.themeTemplate.listRowSelection.opacity(selectedRowTopOpacity),
+                                appearance.themeTemplate.listRowSelection.opacity(0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
             } else if hovering {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(
