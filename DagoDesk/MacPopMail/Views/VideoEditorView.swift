@@ -53,6 +53,9 @@ struct VideoEditorPane: View {
     @State private var lastTimelineTrackWidth: CGFloat = 1
     @State private var lastTimelinePixelsPerSecond: CGFloat = 1
     @State private var lastTimelineMaxScroll: CGFloat = 0
+    @State private var previewEffectTargeted = false
+    @State private var binEffectTarget: UUID?
+    @State private var clipEffectTarget: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -275,6 +278,20 @@ struct VideoEditorPane: View {
                         .onDrag {
                             makeBinClipDragProvider(clip)
                         }
+                        .overlay {
+                            if binEffectTarget == clip.id {
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                            }
+                        }
+                        .onDrop(of: [.plainText, .utf8PlainText, .text], isTargeted: Binding(
+                            get: { binEffectTarget == clip.id },
+                            set: { binEffectTarget = $0 ? clip.id : (binEffectTarget == clip.id ? nil : binEffectTarget) }
+                        )) { providers in
+                            loadVideoEffectPayload(providers) { payload in
+                                session.applyEffectPayload(payload, toBin: clip.id)
+                            }
+                        }
                         .contextMenu {
                             Button("Add to Timeline") {
                                 session.addBinClipToTimeline(clip.id)
@@ -347,7 +364,13 @@ struct VideoEditorPane: View {
                                 selected: session.selectedChannelID == channelID,
                                 accent: appearance.mailboxIconColor,
                                 onSelect: { session.selectChannel(channelID) },
-                                onChange: { session.updateLayout($0) }
+                                onChange: { session.updateLayout($0) },
+                                onMaskChange: { center, size in
+                                    session.updateSelectedShapeMask(center: center, size: size)
+                                },
+                                onMaskPoint: { index, point in
+                                    session.moveShapeMaskPoint(index, to: point)
+                                }
                             )
                             .opacity(active ? 1 : 0.5)
                         }
@@ -356,8 +379,29 @@ struct VideoEditorPane: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
+            .overlay {
+                if previewEffectTargeted {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(appearance.mailboxIconColor, lineWidth: 3)
+                        .padding(4)
+                }
+            }
+            .onDrop(of: [.plainText, .utf8PlainText, .text], isTargeted: $previewEffectTargeted) { providers in
+                loadVideoEffectPayload(providers) { payload in
+                    session.applyEffectPayloadToPreview(payload)
+                }
+            }
         }
         .clipShape(Rectangle())
+    }
+
+    private func loadVideoEffectPayload(_ providers: [NSItemProvider], then handle: @escaping @MainActor (String) -> Void) -> Bool {
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { payload, _ in
+            guard let payload = payload as? String, VideoEffectDrag.parse(payload) != nil else { return }
+            Task { @MainActor in handle(payload) }
+        }
+        return true
     }
 
     private func previewPlaceholder(_ title: String) -> some View {
@@ -1251,8 +1295,23 @@ struct VideoEditorPane: View {
             session.seek(to: session.startTime(of: item.id) ?? session.playhead)
         }
         .overlay { fadeMarks(item, width: width, height: height, pixelsPerSecond: pixelsPerSecond) }
+        .overlay {
+            if clipEffectTarget == item.id {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+            }
+        }
+        .onDrop(of: [.plainText, .utf8PlainText, .text], isTargeted: Binding(
+            get: { clipEffectTarget == item.id },
+            set: { clipEffectTarget = $0 ? item.id : (clipEffectTarget == item.id ? nil : clipEffectTarget) }
+        )) { providers in
+            loadVideoEffectPayload(providers) { payload in
+                session.applyEffectPayload(payload, toTimeline: item.id)
+            }
+        }
         .fadeOrFileDrop(
             fade: { payload in
+                if session.applyEffectPayload(payload, toTimeline: item.id) { return }
                 if payload.hasPrefix(Self.binClipDragPrefix),
                    let id = UUID(uuidString: String(payload.dropFirst(Self.binClipDragPrefix.count))) {
                     session.addBinClipToTimeline(id)
@@ -1685,6 +1744,8 @@ struct VideoBinClip: Identifiable, Equatable {
     let hasAudio: Bool
     /// Security-scoped bookmark so sandbox can reopen the file.
     let bookmark: Data?
+    /// Effect stored on a bin file before it is placed, or kept with the file.
+    var pendingEffects: VideoClipEffects? = nil
 
     init(
         id: UUID = UUID(),
@@ -2480,7 +2541,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             .filter { $0.channelID == channelID }
             .map { $0.timelineStart + $0.trimmedDuration }
             .max() ?? 0
-        let item = VideoTimelineItem(
+        var item = VideoTimelineItem(
             binClipID: clip.id,
             displayName: clip.displayName,
             sourceURL: clip.url,
@@ -2490,7 +2551,11 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             channelID: channelID,
             bookmark: clip.bookmark
         )
+        if let pending = clip.pendingEffects {
+            item.effects = pending
+        }
         timeline.append(item)
+        VideoClipEffectStore.shared.set(item.id, item.effects)
         return item
     }
 
@@ -2542,13 +2607,162 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
     func updateSelectedEffects(_ mutate: (inout VideoClipEffects) -> Void) {
         guard let id = selectedTimelineID, let index = timeline.firstIndex(where: { $0.id == id }) else { return }
         let previousRate = timeline[index].playbackRate
+        let previousMask = timeline[index].effects.usesMask
+        let before = timeline[index].effects
         mutate(&timeline[index].effects)
+        if timeline[index].effects.shapeUsePoints,
+           timeline[index].effects.shapePoints == before.shapePoints,
+           VideoMaskRender.shapeGeometryChanged(before, timeline[index].effects) {
+            timeline[index].effects.shapePoints = VideoMaskRender.defaultShapePoints(effects: timeline[index].effects)
+            timeline[index].effects.shapeUsePoints = timeline[index].effects.shapePoints.count >= 3
+        }
+        VideoClipEffectStore.shared.set(id, timeline[index].effects)
         audioEffectBox.update(timeline[index].effects)
         applyLiveAudioMix()
-        if abs(timeline[index].playbackRate - previousRate) > 0.001 {
+        if abs(timeline[index].playbackRate - previousRate) > 0.001 || timeline[index].effects.usesMask != previousMask {
             playhead = min(playhead, timelineDuration)
             rebuildPlayerComposition()
             refreshInspectorMetadata()
+        } else if (timeline[index].effects.usesMask || previousMask), !isPlaying {
+            refreshPausedMaskPreview()
+        }
+    }
+
+    /// AVPlayer often ignores a seek to the current time, so a paused mask edit would keep the old frame.
+    private func refreshPausedMaskPreview() {
+        let current = playhead
+        let step = 1.0 / 60.0
+        let nudged = current + step <= timelineDuration ? current + step : max(current - step, 0)
+        if abs(nudged - current) > 0.0001 {
+            seek(to: nudged)
+        }
+        seek(to: current)
+    }
+
+    func applyVideoEffect(kind: String, id: String) {
+        guard selectedTimelineID != nil else {
+            statusMessage = "Select a clip to apply an effect"
+            return
+        }
+        updateSelectedEffects { effects in
+            if kind == "mask" {
+                VideoEffectCatalog.applyMask(id, to: &effects)
+            } else {
+                VideoEffectCatalog.applyAudio(id, to: &effects)
+            }
+        }
+        statusMessage = kind == "mask" ? "Applied mask" : "Applied audio effect"
+        if kind == "mask", id == "Image" {
+            chooseMaskImage()
+        }
+    }
+
+    @discardableResult
+    func applyEffectPayload(_ payload: String, toTimeline id: UUID) -> Bool {
+        guard let parsed = VideoEffectDrag.parse(payload),
+              let index = timeline.firstIndex(where: { $0.id == id }) else { return false }
+        selectedTimelineID = id
+        selectedChannelID = timeline[index].channelID
+        if parsed.kind == "mask" {
+            VideoEffectCatalog.applyMask(parsed.id, to: &timeline[index].effects)
+        } else {
+            VideoEffectCatalog.applyAudio(parsed.id, to: &timeline[index].effects)
+        }
+        VideoClipEffectStore.shared.set(id, timeline[index].effects)
+        audioEffectBox.update(timeline[index].effects)
+        applyLiveAudioMix()
+        rebuildPlayerComposition()
+        statusMessage = parsed.kind == "mask" ? "Applied mask" : "Applied audio effect"
+        if parsed.kind == "mask", parsed.id == "Image" {
+            chooseMaskImage()
+        }
+        return true
+    }
+
+    @discardableResult
+    func applyEffectPayload(_ payload: String, toBin id: UUID) -> Bool {
+        guard let parsed = VideoEffectDrag.parse(payload),
+              let binIndex = bin.firstIndex(where: { $0.id == id }) else { return false }
+        var effects = bin[binIndex].pendingEffects ?? VideoClipEffects()
+        if parsed.kind == "mask" {
+            VideoEffectCatalog.applyMask(parsed.id, to: &effects)
+        } else {
+            VideoEffectCatalog.applyAudio(parsed.id, to: &effects)
+        }
+        bin[binIndex].pendingEffects = effects
+        let matches = timeline.indices.filter { timeline[$0].binClipID == id }
+        if matches.isEmpty {
+            statusMessage = "Effect will apply when this file is added"
+        } else {
+            for index in matches {
+                timeline[index].effects = effects
+                VideoClipEffectStore.shared.set(timeline[index].id, effects)
+            }
+            selectedTimelineID = timeline[matches[0]].id
+            audioEffectBox.update(effects)
+            applyLiveAudioMix()
+            rebuildPlayerComposition()
+            statusMessage = parsed.kind == "mask" ? "Applied mask" : "Applied audio effect"
+        }
+        return true
+    }
+
+    func applyEffectPayloadToPreview(_ payload: String) {
+        if let id = selectedTimelineID {
+            _ = applyEffectPayload(payload, toTimeline: id)
+            return
+        }
+        if let item = timeline.first(where: {
+            playhead >= $0.timelineStart && playhead < $0.timelineStart + $0.trimmedDuration
+        }) {
+            _ = applyEffectPayload(payload, toTimeline: item.id)
+        }
+    }
+
+    func chooseMaskImage() {
+        guard let picked = VideoMaskRender.chooseImage() else { return }
+        updateSelectedEffects { effects in
+            effects.maskImagePath = picked.path
+            effects.maskImageBookmark = picked.bookmark
+            if effects.maskKind != "Image" {
+                VideoEffectCatalog.applyMask("Image", to: &effects)
+            }
+        }
+    }
+
+    func clearSelectedAudioEffect() {
+        updateSelectedEffects { effects in
+            effects.audioEffect = "None"
+        }
+    }
+
+    func updateSelectedShapeMask(center: CGPoint, size: CGSize) {
+        let design = VideoMaskRender.shapeDesignSize
+        updateSelectedEffects { effects in
+            effects.shapeX = min(max(Double(center.x), 0), 1) * Double(design.width)
+            effects.shapeY = min(max(Double(center.y), 0), 1) * Double(design.height)
+            effects.shapeRadius = max(Double(size.width) * Double(design.width) / 2, 10)
+            effects.maskCenterX = min(max(Double(center.x), 0), 1)
+            effects.maskCenterY = min(max(Double(center.y), 0), 1)
+            effects.maskWidth = min(max(Double(size.width), 0.08), 1)
+            effects.maskHeight = min(max(Double(size.height), 0.08), 1)
+        }
+    }
+
+    func convertShapeMaskToPoints() {
+        updateSelectedEffects { effects in
+            effects.shapePoints = VideoMaskRender.defaultShapePoints(effects: effects)
+            effects.shapeUsePoints = effects.shapePoints.count >= 3
+        }
+    }
+
+    func moveShapeMaskPoint(_ index: Int, to point: CGPoint) {
+        updateSelectedEffects { effects in
+            guard effects.shapePoints.indices.contains(index) else { return }
+            effects.shapePoints[index] = VideoMaskPoint(
+                x: min(max(Double(point.x), 0), 1),
+                y: min(max(Double(point.y), 0), 1)
+            )
         }
     }
 
@@ -2562,6 +2776,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
     func applyEffectsPreset() {
         guard let preset = VideoClipEffects.loadPreset() else { return }
         updateSelectedEffects { $0 = preset }
+        rebuildPlayerComposition()
         statusMessage = "Applied effects preset"
     }
 
@@ -2954,6 +3169,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         var renderSize = CGSize(width: 1280, height: 720)
         var inserted = false
         var pending: [(AVMutableVideoCompositionLayerInstruction, CMTime, CGAffineTransform, CGSize)] = []
+        var maskLayers: [VideoInspectorLayer] = []
 
         for lane in lanes {
             guard let videoTrack = composition.addMutableTrack(
@@ -2982,6 +3198,20 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                     renderSize = upright
                 }
                 pending.append((layer, at, preferred, natural))
+                maskLayers.append(VideoInspectorLayer(
+                    trackID: videoTrack.trackID,
+                    clipID: item.id,
+                    start: item.timelineStart,
+                    duration: item.trimmedDuration,
+                    fadeIn: item.fadeIn,
+                    fadeOut: item.fadeOut,
+                    effects: item.effects,
+                    preferredTransform: preferred,
+                    naturalSize: natural,
+                    destination: .zero,
+                    appliesClipTransform: false
+                ))
+                VideoClipEffectStore.shared.set(item.id, item.effects)
                 inserted = true
                 laneInserted = true
             }
@@ -3014,6 +3244,26 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         vc.instructions = [instruction]
         vc.renderSize = safeRender
         vc.frameDuration = CMTime(value: 1, timescale: 30)
+        if items.contains(where: { $0.effects.usesMask }) {
+            let masked = AVMutableVideoComposition()
+            masked.customVideoCompositorClass = VideoInspectorCompositor.self
+            masked.renderSize = safeRender
+            masked.frameDuration = CMTime(value: 1, timescale: 30)
+            let placed = maskLayers.map { layer -> VideoInspectorLayer in
+                var next = layer
+                next.destination = CGRect(origin: .zero, size: safeRender)
+                return next
+            }
+            masked.instructions = [
+                VideoInspectorInstruction(
+                    timeRange: CMTimeRange(start: .zero, duration: composition.duration),
+                    layers: placed,
+                    renderSize: safeRender,
+                    previewGradeOnly: true
+                )
+            ]
+            return ChannelVideoComposition(asset: composition, videoComposition: masked)
+        }
         return ChannelVideoComposition(asset: composition, videoComposition: vc)
     }
 
@@ -3175,6 +3425,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         var layerInstructions: [AVMutableVideoCompositionLayerInstruction] = []
         var pendingTransforms: [(AVMutableVideoCompositionLayerInstruction, UUID, CMTime, CGAffineTransform, CGSize)] = []
         var audioParams: [AVMutableAudioMixInputParameters] = []
+        var maskLayers: [VideoInspectorLayer] = []
 
         // V1 is the bottom layer; later channels composite on top while they have a clip.
         // Overlapping clips on one channel use extra tracks so both can play through the overlap.
@@ -3227,6 +3478,20 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                             )
                         }
                         pendingTransforms.append((layer, channelID, at, preferred, natural))
+                        maskLayers.append(VideoInspectorLayer(
+                            trackID: videoTrack.trackID,
+                            clipID: item.id,
+                            start: item.timelineStart,
+                            duration: item.trimmedDuration,
+                            fadeIn: item.fadeIn,
+                            fadeOut: item.fadeOut,
+                            effects: item.effects,
+                            preferredTransform: preferred,
+                            naturalSize: natural,
+                            destination: .zero,
+                            appliesClipTransform: true
+                        ))
+                        VideoClipEffectStore.shared.set(item.id, item.effects)
                         hasVideo = true
                         insertedMedia = true
                         laneVideo.append(item)
@@ -3322,6 +3587,36 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             vc.renderSize = safeRender
             vc.frameDuration = CMTime(value: 1, timescale: 30)
             videoComposition = vc
+            if timeline.contains(where: { $0.effects.usesMask }) {
+                let masked = AVMutableVideoComposition()
+                masked.customVideoCompositorClass = VideoInspectorCompositor.self
+                masked.renderSize = safeRender
+                masked.frameDuration = CMTime(value: 1, timescale: 30)
+                let placed = maskLayers.map { layer -> VideoInspectorLayer in
+                    var next = layer
+                    if let channelID = timeline.first(where: { $0.id == layer.clipID })?.channelID {
+                        let layout = layout(for: channelID)
+                        next.destination = CGRect(
+                            x: layout.x * safeRender.width,
+                            y: layout.y * safeRender.height,
+                            width: layout.width * safeRender.width,
+                            height: layout.height * safeRender.height
+                        )
+                    } else {
+                        next.destination = CGRect(origin: .zero, size: safeRender)
+                    }
+                    return next
+                }
+                masked.instructions = [
+                    VideoInspectorInstruction(
+                        timeRange: instruction.timeRange,
+                        layers: placed,
+                        renderSize: safeRender,
+                        previewGradeOnly: false
+                    )
+                ]
+                videoComposition = masked
+            }
         }
 
         let audioMix: AVMutableAudioMix?
@@ -3730,7 +4025,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                     duration: $0.duration,
                     isAudioOnly: $0.isAudioOnly,
                     hasAudio: $0.hasAudio,
-                    bookmark: $0.bookmark
+                    bookmark: $0.bookmark,
+                    pendingEffects: $0.pendingEffects
                 )
             },
             timeline: timeline.map {
@@ -3773,7 +4069,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         tearDownPlayer()
         bin = file.bin.map { clip in
             let url = resolvedMediaURL(path: clip.path, bookmark: clip.bookmark)
-            return VideoBinClip(
+            var restored = VideoBinClip(
                 id: clip.id,
                 url: url,
                 displayName: clip.displayName,
@@ -3782,6 +4078,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 hasAudio: clip.hasAudio ?? true,
                 bookmark: clip.bookmark
             )
+            restored.pendingEffects = clip.pendingEffects
+            return restored
         }
         timeline = file.timeline.map { item in
             var clip = VideoTimelineItem(
@@ -3860,9 +4158,13 @@ private struct PreviewChannelLayer: View {
     let accent: Color
     let onSelect: () -> Void
     let onChange: (VideoChannelLayout) -> Void
+    var onMaskChange: (CGPoint, CGSize) -> Void = { _, _ in }
+    var onMaskPoint: (Int, CGPoint) -> Void = { _, _ in }
 
     @State private var moveOrigin: VideoChannelLayout?
     @State private var resizeOrigin: VideoChannelLayout?
+    @State private var maskMoveOrigin: CGPoint?
+    @State private var maskResizeOrigin: CGSize?
 
     var body: some View {
         let width = max(layout.width * canvas.width, 48)
@@ -3907,13 +4209,98 @@ private struct PreviewChannelLayer: View {
                     )
                     .help("Drag to resize this channel’s video")
             }
+            if selected, effects.usesMask, effects.maskKind == "Shape" {
+                if effects.shapeUsePoints {
+                    shapePointHandles(width: width, height: height)
+                } else {
+                    shapeMaskHandle(width: width, height: height)
+                }
+            }
         }
         .frame(width: width, height: height)
         .overlay(
             RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .strokeBorder(selected ? accent : Color.white.opacity(0.35), lineWidth: selected ? 2 : 1)
+                .allowsHitTesting(false)
         )
         .offset(x: layout.x * canvas.width, y: layout.y * canvas.height)
+    }
+
+    private func shapePointHandles(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            ForEach(Array(effects.shapePoints.enumerated()), id: \.offset) { _, point in
+                Circle()
+                    .fill(accent)
+                    .frame(width: 14, height: 14)
+                    .position(x: CGFloat(point.x) * width, y: CGFloat(point.y) * height)
+                    .allowsHitTesting(false)
+            }
+            ShapeMaskPointDragView(points: effects.shapePoints, onMove: onMaskPoint)
+                .frame(width: width, height: height)
+        }
+        .frame(width: width, height: height)
+        .help("Drag a control point to edit the Shape Mask")
+    }
+
+    private func shapeMaskHandle(width: CGFloat, height: CGFloat) -> some View {
+        let scale = CGFloat(max(effects.shapeScale / 100, 0.05))
+        let maskW = max(CGFloat(effects.shapeRadius) * scale * CGFloat(effects.shapeScaleX / 100) * 2 / 1200 * width, 24)
+        let maskH = max(CGFloat(effects.shapeRadius) * scale * CGFloat(effects.shapeScaleY / 100) * 2 / 750 * height, 24)
+        let x = CGFloat((effects.shapeX + effects.shapePosX) / 1200) * width - maskW / 2
+        let y = CGFloat((effects.shapeY + effects.shapePosY) / 750) * height - maskH / 2
+        return ZStack(alignment: .bottomTrailing) {
+            RoundedRectangle(cornerRadius: max(CGFloat(effects.shapeCurvature) / 100 * min(maskW, maskH) / 2, 2), style: .continuous)
+                .strokeBorder(accent, lineWidth: 2)
+                .rotationEffect(.degrees(effects.shapeRotation))
+            .frame(width: maskW, height: maskH)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        let origin = maskMoveOrigin ?? CGPoint(
+                            x: (effects.shapeX + effects.shapePosX) / 1200,
+                            y: (effects.shapeY + effects.shapePosY) / 750
+                        )
+                        if maskMoveOrigin == nil { maskMoveOrigin = origin }
+                        onMaskChange(
+                            CGPoint(
+                                x: origin.x + value.translation.width / max(width, 1),
+                                y: origin.y + value.translation.height / max(height, 1)
+                            ),
+                            CGSize(
+                                width: maskW / max(width, 1),
+                                height: maskH / max(height, 1)
+                            )
+                        )
+                    }
+                    .onEnded { _ in maskMoveOrigin = nil }
+            )
+            Circle()
+                .fill(accent)
+                .frame(width: 12, height: 12)
+                .gesture(
+                    DragGesture(minimumDistance: 1)
+                        .onChanged { value in
+                            let origin = maskResizeOrigin ?? CGSize(width: maskW / max(width, 1), height: maskH / max(height, 1))
+                            if maskResizeOrigin == nil { maskResizeOrigin = origin }
+                            onMaskChange(
+                                CGPoint(
+                                    x: (effects.shapeX + effects.shapePosX) / 1200,
+                                    y: (effects.shapeY + effects.shapePosY) / 750
+                                ),
+                                CGSize(
+                                    width: origin.width + value.translation.width / max(width, 1),
+                                    height: origin.height + value.translation.height / max(height, 1)
+                                )
+                            )
+                        }
+                        .onEnded { _ in maskResizeOrigin = nil }
+                )
+        }
+        .frame(width: maskW, height: maskH)
+        .offset(x: x, y: y)
+        .frame(width: width, height: height, alignment: .topLeading)
+        .help("Drag to move the shape mask. Drag the corner to resize it.")
     }
 }
 
@@ -4000,12 +4387,128 @@ private struct VideoDistortPreviewModifier: ViewModifier {
     }
 }
 
+private final class PreviewPlayerNSView: AVPlayerView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// AppKit mouse handling for Shape Mask points. AVPlayerView otherwise keeps preview drags.
+private struct ShapeMaskPointDragView: NSViewRepresentable {
+    var points: [VideoMaskPoint]
+    var onMove: (Int, CGPoint) -> Void
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.points = points
+        view.onMove = onMove
+        return view
+    }
+
+    func updateNSView(_ nsView: CatcherView, context: Context) {
+        nsView.points = points
+        nsView.onMove = onMove
+    }
+
+    final class CatcherView: NSView {
+        var points: [VideoMaskPoint] = []
+        var onMove: ((Int, CGPoint) -> Void)?
+        private var dragIndex: Int?
+        private var monitor: Any?
+
+        override var isFlipped: Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                removeMonitor()
+            } else if monitor == nil {
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+                    self?.handle(event) ?? event
+                }
+            }
+        }
+
+        deinit {
+            removeMonitor()
+        }
+
+        private func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            guard event.window === window, bounds.width > 2, bounds.height > 2 else { return event }
+            let local = convert(event.locationInWindow, from: nil)
+            switch event.type {
+            case .leftMouseDown:
+                guard bounds.contains(local), let index = nearestPoint(to: local) else {
+                    dragIndex = nil
+                    return event
+                }
+                dragIndex = index
+                return nil
+            case .leftMouseDragged:
+                guard let dragIndex else { return event }
+                onMove?(
+                    dragIndex,
+                    CGPoint(
+                        x: min(max(local.x / bounds.width, 0), 1),
+                        y: min(max(local.y / bounds.height, 0), 1)
+                    )
+                )
+                return nil
+            case .leftMouseUp:
+                let wasDragging = dragIndex != nil
+                dragIndex = nil
+                return wasDragging ? nil : event
+            default:
+                return event
+            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let dragIndex else { return }
+            let local = convert(event.locationInWindow, from: nil)
+            onMove?(
+                dragIndex,
+                CGPoint(
+                    x: local.x / max(bounds.width, 1),
+                    y: local.y / max(bounds.height, 1)
+                )
+            )
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            dragIndex = nil
+        }
+
+        private func nearestPoint(to point: CGPoint) -> Int? {
+            var best: Int?
+            var bestDistance = CGFloat(22)
+            for (index, item) in points.enumerated() {
+                let dx = CGFloat(item.x) * bounds.width - point.x
+                let dy = CGFloat(item.y) * bounds.height - point.y
+                let distance = hypot(dx, dy)
+                if distance < bestDistance {
+                    bestDistance = distance
+                    best = index
+                }
+            }
+            return best
+        }
+    }
+}
+
 private struct VideoEditorPlayerView: NSViewRepresentable {
     let player: AVPlayer
     var fill: Bool = false
 
     func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
+        let view = PreviewPlayerNSView()
         view.controlsStyle = .none
         view.videoGravity = fill ? .resizeAspectFill : .resizeAspect
         view.player = player
@@ -4111,6 +4614,7 @@ struct VideoProjectFile: Codable {
         var isAudioOnly: Bool
         var hasAudio: Bool?
         var bookmark: Data?
+        var pendingEffects: VideoClipEffects?
     }
 
     struct TimelineClip: Codable {
