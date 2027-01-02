@@ -55,13 +55,13 @@ final class WindowsXPEmulatorSession: ObservableObject {
         if tools == nil {
             status = WindowsXPToolLocator.missingMessage
         } else if !diskReady {
-            status = "Create a virtual disk, then choose a Windows XP install ISO."
+            status = "Create a virtual disk, then choose a Windows XP install image."
         } else if diskInstalled {
             status = "Installed Windows XP disk is ready."
         } else if isoName == nil {
-            status = "Choose a Windows XP install ISO. DagoDesk does not download Windows."
+            status = "Choose a Windows XP install image. DagoDesk does not download Windows."
         } else {
-            status = "Ready to install Windows XP from \(isoName ?? "the chosen ISO")."
+            status = "Ready to install Windows XP from \(isoName ?? "the chosen image")."
         }
     }
 
@@ -69,11 +69,15 @@ final class WindowsXPEmulatorSession: ObservableObject {
         prompt = nil
         let panel = NSOpenPanelBridge.chooseISO()
         guard let url = panel else { return }
+        guard WindowsXPEmulatorStore.isSupportedMedia(url) else {
+            prompt = "Choose a .iso, .img, .cdr, or .toast image. DagoDesk does not download Windows."
+            return
+        }
         do {
             try WindowsXPEmulatorStore.rememberISO(url)
             refresh()
         } catch {
-            prompt = "Could not keep that ISO: \(error.localizedDescription)"
+            prompt = "Could not keep that install image: \(error.localizedDescription)"
         }
     }
 
@@ -103,7 +107,7 @@ final class WindowsXPEmulatorSession: ObservableObject {
         let installed = WindowsXPEmulatorStore.diskLooksInstalled()
         let iso = WindowsXPEmulatorStore.isoForLaunch()
         if !installed, iso == nil {
-            prompt = "Choose a Windows XP install ISO. DagoDesk does not download Windows, disks, or product keys."
+            prompt = "Choose a Windows XP install image (.iso, .img, .cdr, or .toast). DagoDesk does not download Windows, disks, or product keys."
             status = prompt ?? status
             return
         }
@@ -333,11 +337,14 @@ private enum NSOpenPanelBridge {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.iso, .diskImage]
-        panel.message = "Choose your Windows XP install ISO. DagoDesk does not download Windows."
-        panel.prompt = "Choose ISO"
-        guard panel.runModal() == .OK else { return nil }
-        return panel.url
+        panel.allowedContentTypes = WindowsXPEmulatorStore.mediaExtensions.compactMap {
+            UTType(filenameExtension: $0)
+        }
+        panel.allowsOtherFileTypes = false
+        panel.message = "Choose a Windows XP install image you already have (.iso, .img, .cdr, or .toast). DagoDesk does not download Windows."
+        panel.prompt = "Choose Image"
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return url
     }
 }
 
@@ -365,7 +372,3 @@ private enum WindowsXPMonitor {
     }
 }
 
-extension UTType {
-    static var iso: UTType { UTType(filenameExtension: "iso") ?? .data }
-    static var diskImage: UTType { UTType(filenameExtension: "img") ?? .data }
-}

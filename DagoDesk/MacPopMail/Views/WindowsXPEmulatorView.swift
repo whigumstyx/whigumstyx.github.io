@@ -54,10 +54,10 @@ struct WindowsXPEmulatorView: View {
             }
 
             HStack(spacing: 10) {
-                Button("Choose ISO…") { session.chooseISO() }
+                Button("Choose Image…") { session.chooseISO() }
                     .buttonStyle(EmulatorBarButtonStyle())
                     .disabled(session.isRunning)
-                    .help("Choose a Windows XP install ISO you already have")
+                    .help("Choose a Windows XP install image you already have (.iso, .img, .cdr, or .toast)")
 
                 Button("Create Disk") { session.createDisk() }
                     .buttonStyle(EmulatorBarButtonStyle())
@@ -121,7 +121,7 @@ struct WindowsXPEmulatorView: View {
                 Text("No Windows XP install media")
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.white)
-                Text("Choose a Windows XP install ISO you already have. DagoDesk does not download Windows, install disks, or product keys.")
+                Text("Choose a Windows XP install image you already have (.iso, .img, .cdr, or .toast). DagoDesk does not download Windows, install disks, or product keys.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.85))
                     .frame(maxWidth: 520)
@@ -163,7 +163,7 @@ struct WindowsXPEmulatorView: View {
     }
 
     private var mediaSummary: String {
-        let iso = session.isoName.map { "ISO: \($0)" } ?? "ISO: none"
+        let iso = session.isoName.map { "Image: \($0)" } ?? "Image: none"
         let disk: String
         if session.diskInstalled {
             disk = "Disk: installed"
