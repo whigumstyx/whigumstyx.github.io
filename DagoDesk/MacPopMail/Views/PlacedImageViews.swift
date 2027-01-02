@@ -420,6 +420,9 @@ private struct PlacedImageEditor: View {
         if isFileExportable {
             Button("Open") { openPhotoEditor() }
             Button("Open in Photo Editor…") { openPhotoEditor() }
+            Button("Save to Folder") {
+                MessagesAttachmentFolder.shared.saveImage(item: image)
+            }
             Divider()
         }
         Button("Cut", action: onCut)
