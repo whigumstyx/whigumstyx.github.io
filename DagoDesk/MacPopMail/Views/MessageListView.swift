@@ -209,7 +209,7 @@ struct MessageListView: View {
         .listRowInsets(EdgeInsets(
             top: 1,
             leading: isThreadChild ? 18 : 2,
-            bottom: 1,
+            bottom: 8,
             trailing: 2
         ))
         .listRowBackground(
@@ -765,7 +765,8 @@ private struct SwipeableMessageRow: View {
             onSelectRow: onSelectRow
         )
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Subject / preview must not start macOS text selection while swiping.
         .textSelection(.disabled)
