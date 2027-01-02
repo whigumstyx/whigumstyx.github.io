@@ -3838,13 +3838,15 @@ struct AudioProjectTabBar: View {
     var body: some View {
         let _ = active.projectName
         let _ = active.isDirty
+        let _ = active.projectURL
         DocumentTabBar(
             items: store.tabs.map { tab in
                 DocumentTabItem(
                     id: tab.id,
                     title: tab.session.projectName,
                     systemImage: "waveform",
-                    dirty: tab.session.isDirty
+                    dirty: tab.session.isDirty,
+                    saved: tab.session.projectURL != nil && !tab.session.isDirty
                 )
             },
             selectedID: store.selectedID,
