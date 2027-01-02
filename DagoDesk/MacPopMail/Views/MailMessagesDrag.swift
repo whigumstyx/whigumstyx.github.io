@@ -178,6 +178,64 @@ enum MailFolderDrag {
     }
 }
 
+/// Carries a favorite-folder alias while it is dragged in the sidebar.
+@MainActor
+enum MailFavoriteFolderDrag {
+    static let payloadType = NSPasteboard.PasteboardType(UTType.dagomailFavoriteFolder.identifier)
+    static let markerType = NSPasteboard.PasteboardType("com.whigumstyx.dagodesk.mail-favorite-folder")
+    static let draggedTypes: [NSPasteboard.PasteboardType] = [payloadType, markerType]
+
+    private(set) static var activeFavoriteID: UUID?
+
+    static func begin(favoriteID: UUID) -> NSItemProvider {
+        activeFavoriteID = favoriteID
+        let provider = NSItemProvider()
+        let data = Data(favoriteID.uuidString.utf8)
+        provider.registerDataRepresentation(
+            forTypeIdentifier: payloadType.rawValue,
+            visibility: .ownProcess
+        ) { completion in
+            completion(data, nil)
+            return nil
+        }
+        provider.registerDataRepresentation(
+            forTypeIdentifier: markerType.rawValue,
+            visibility: .ownProcess
+        ) { completion in
+            completion(data, nil)
+            return nil
+        }
+        return provider
+    }
+
+    static func isFavoriteDrag(_ pasteboard: NSPasteboard) -> Bool {
+        guard !MailMessagesDrag.isMailDrag(pasteboard) else { return false }
+        if let types = pasteboard.types, draggedTypes.contains(where: { types.contains($0) }) {
+            return true
+        }
+        return activeFavoriteID != nil && NSEvent.pressedMouseButtons & 1 != 0
+    }
+
+    static func favoriteID(from pasteboard: NSPasteboard) -> UUID? {
+        guard isFavoriteDrag(pasteboard) else { return nil }
+        for type in [markerType, payloadType] {
+            if let raw = pasteboard.string(forType: type), let id = UUID(uuidString: raw) {
+                return id
+            }
+            if let data = pasteboard.data(forType: type),
+               let raw = String(data: data, encoding: .utf8),
+               let id = UUID(uuidString: raw.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return id
+            }
+        }
+        return activeFavoriteID
+    }
+
+    static func noteFinished() {
+        activeFavoriteID = nil
+    }
+}
+
 /// Where the pointer is over a folder row while a folder is dragged.
 enum MailFolderDropZone {
     case before
@@ -202,7 +260,7 @@ struct MailFolderDropCatcher: NSViewRepresentable {
 
     func makeNSView(context: Context) -> MailFolderDropView {
         let view = MailFolderDropView()
-        view.registerForDraggedTypes(MailFolderDrag.draggedTypes)
+        view.registerForDraggedTypes(MailFolderDrag.draggedTypes + MailFavoriteFolderDrag.draggedTypes)
         updateNSView(view, context: context)
         return view
     }
@@ -357,6 +415,7 @@ private struct MailboxDropTarget: ViewModifier {
     let store: MailStore
     @Binding var targetedFolder: MailFolder?
     let onMove: ([UUID], MailFolder) -> Bool
+    var onFavoriteDrop: ((UUID) -> Void)? = nil
 
     func body(content: Content) -> some View {
         content.overlay {
@@ -380,9 +439,32 @@ private struct MailboxDropTarget: ViewModifier {
                     return onMove(payload.messageIDs, folder)
                 }
             )
-            // Reach into the list row's insets so the whole mailbox row takes the drop.
             .padding(.vertical, -4)
             .padding(.horizontal, -8)
+        }
+        .overlay {
+            if let onFavoriteDrop {
+                MailMessagesDropCatcher(
+                    accepts: { MailFavoriteFolderDrag.isFavoriteDrag($0) },
+                    types: MailFavoriteFolderDrag.draggedTypes,
+                    onTargeted: { isOver in
+                        if isOver {
+                            targetedFolder = folder
+                        } else if targetedFolder == folder {
+                            targetedFolder = nil
+                        }
+                    },
+                    onDrop: { pasteboard in
+                        guard let favoriteID = MailFavoriteFolderDrag.favoriteID(from: pasteboard) else {
+                            return false
+                        }
+                        onFavoriteDrop(favoriteID)
+                        return true
+                    }
+                )
+                .padding(.vertical, -4)
+                .padding(.horizontal, -8)
+            }
         }
     }
 }
@@ -404,9 +486,18 @@ extension View {
         _ folder: MailFolder,
         store: MailStore,
         targeted: Binding<MailFolder?>,
-        onMove: @escaping ([UUID], MailFolder) -> Bool
+        onMove: @escaping ([UUID], MailFolder) -> Bool,
+        onFavoriteDrop: ((UUID) -> Void)? = nil
     ) -> some View {
-        modifier(MailboxDropTarget(folder: folder, store: store, targetedFolder: targeted, onMove: onMove))
+        modifier(
+            MailboxDropTarget(
+                folder: folder,
+                store: store,
+                targetedFolder: targeted,
+                onMove: onMove,
+                onFavoriteDrop: onFavoriteDrop
+            )
+        )
     }
 }
 

@@ -9,6 +9,7 @@ final class MailStore: ObservableObject {
     private var folderMessageCache: [MailFolder: [MailMessage]] = [:]
     private var cachedUnreadCounts: [MailFolder: Int]?
     @Published private(set) var customFolders: [CustomMailFolder] = []
+    @Published private(set) var favoriteFolders: [FavoriteMailFolder] = []
     /// All configured mail accounts. Get Mail checks every configured account.
     @Published private(set) var accounts: [AccountSettings] = [] {
         didSet { clearFolderCaches() }
@@ -94,12 +95,16 @@ final class MailStore: ObservableObject {
         rootURL.appendingPathComponent("custom-folders.json")
     }
 
+    private var favoriteFoldersURL: URL {
+        rootURL.appendingPathComponent("favorite-folders.json")
+    }
+
     /// Each account’s mailboxes, plus every user folder — for Move menus and counts.
     var allFolders: [MailFolder] {
         let boxes = accounts.filter(\.isConfigured).flatMap { account in
             MailFolder.systemCases.map { MailFolder.accountMailbox(account.id, $0) }
         }
-        return boxes + customFolders.map(\.asFolder)
+        return boxes + customFolders.map(\.asFolder) + favoriteFolders.map(\.asFolder)
     }
 
     /// Inbox row for the default account, or the shared Inbox when no account is configured.
@@ -148,6 +153,12 @@ final class MailStore: ObservableObject {
            let decoded = try? decoder.decode([CustomMailFolder].self, from: data) {
             customFolders = decoded
             normalizeCustomFolderOrder()
+        }
+        if let data = try? Data(contentsOf: favoriteFoldersURL),
+           let decoded = try? decoder.decode([FavoriteMailFolder].self, from: data) {
+            favoriteFolders = decoded
+            normalizeFavoriteFolderOrder()
+            pruneBrokenFavoriteFolders()
         }
         pruneOrphanCustomFolderSelection()
         if selectedFolder.scopedAccountID == nil, MailFolder.systemCases.contains(selectedFolder) {
@@ -221,7 +232,7 @@ final class MailStore: ObservableObject {
 
     func messages(in folder: MailFolder) -> [MailMessage] {
         if let cached = folderMessageCache[folder] { return cached }
-        let resolved = accountScopedFolder(folder)
+        let resolved = accountScopedFolder(resolvedMailFolder(folder))
         let box = resolved.storageFolder
         let matched: [MailMessage]
         if let accountID = resolved.scopedAccountID {
@@ -238,7 +249,7 @@ final class MailStore: ObservableObject {
 
     func hasMessages(in folder: MailFolder) -> Bool {
         if let cached = folderMessageCache[folder] { return !cached.isEmpty }
-        let resolved = accountScopedFolder(folder)
+        let resolved = accountScopedFolder(resolvedMailFolder(folder))
         let box = resolved.storageFolder
         let accountID = resolved.scopedAccountID
         return messages.contains { message in
@@ -249,7 +260,7 @@ final class MailStore: ObservableObject {
     /// Whether every one of these messages already lives in this mailbox.
     func holdsAll(_ ids: [UUID], in folder: MailFolder) -> Bool {
         let wanted = Set(ids)
-        let resolved = accountScopedFolder(folder)
+        let resolved = accountScopedFolder(resolvedMailFolder(folder))
         let box = resolved.storageFolder
         let accountID = resolved.scopedAccountID
         return !messages.contains { message in
@@ -319,6 +330,12 @@ final class MailStore: ObservableObject {
                 counts[.account(owner), default: 0] += 1
             }
         }
+        for favorite in favoriteFolders where customFolders.contains(where: { $0.id == favorite.targetFolderID }) {
+            let target = MailFolder.custom(favorite.targetFolderID)
+            if let count = counts[target] {
+                counts[favorite.asFolder, default: 0] += count
+            }
+        }
         cachedUnreadCounts = counts
         return counts
     }
@@ -332,7 +349,31 @@ final class MailStore: ObservableObject {
             let boxName = MailFolder.systemFolder(named: box).displayName(customFolders: customFolders)
             return "\(accountName) — \(boxName)"
         }
+        if case .favorite(let favoriteID) = folder {
+            return favoriteFolders.first(where: { $0.id == favoriteID })?.name ?? "Favorite Folder"
+        }
         return folder.displayName(customFolders: customFolders)
+    }
+
+    func resolvedMailFolder(_ folder: MailFolder) -> MailFolder {
+        if case .favorite(let favoriteID) = folder,
+           let targetID = favoriteFolders.first(where: { $0.id == favoriteID })?.targetFolderID,
+           customFolders.contains(where: { $0.id == targetID }) {
+            return .custom(targetID)
+        }
+        if case .favorite = folder {
+            return .inbox
+        }
+        return folder
+    }
+
+    func targetCustomFolder(for favoriteID: UUID) -> CustomMailFolder? {
+        guard let favorite = favoriteFolders.first(where: { $0.id == favoriteID }) else { return nil }
+        return customFolders.first(where: { $0.id == favorite.targetFolderID })
+    }
+
+    func sortedFavoriteFolders() -> [FavoriteMailFolder] {
+        favoriteFolders.sorted(by: Self.favoriteDisplayOrder)
     }
 
     func childFolders(of parentID: UUID?) -> [CustomMailFolder] {
@@ -460,13 +501,146 @@ final class MailStore: ObservableObject {
             }
         }
 
+        favoriteFolders.removeAll { favorite in
+            doomed.contains(favorite.targetFolderID)
+        }
         customFolders.removeAll { doomed.contains($0.id) }
+        try persistFavoriteFolders()
         try persistCustomFolders()
         try persistMessages()
 
         if case .custom(let selectedID) = selectedFolder, doomed.contains(selectedID) {
             selectedFolder = defaultInboxFolder
         }
+        pruneOrphanCustomFolderSelection()
+    }
+
+    @discardableResult
+    func createFavoriteFolder(for targetFolderID: UUID) throws -> FavoriteMailFolder {
+        guard let target = customFolders.first(where: { $0.id == targetFolderID }) else {
+            throw MailStoreError.missingParentFolder
+        }
+        let nextIndex = (favoriteFolders.compactMap(\.sortIndex).max() ?? -1) + 1
+        let favorite = FavoriteMailFolder(
+            name: target.name,
+            targetFolderID: targetFolderID,
+            sortIndex: nextIndex
+        )
+        favoriteFolders.append(favorite)
+        try persistFavoriteFolders()
+        return favorite
+    }
+
+    func renameFavoriteFolder(_ id: UUID, to name: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw MailStoreError.emptyFolderName }
+        guard let index = favoriteFolders.firstIndex(where: { $0.id == id }) else { return }
+        favoriteFolders[index].name = trimmed
+        try persistFavoriteFolders()
+    }
+
+    func customizeFavoriteFolder(_ id: UUID, iconName: String?, folderColor: String?) throws {
+        guard let index = favoriteFolders.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedIcon = iconName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        favoriteFolders[index].iconName = (trimmedIcon?.isEmpty == false) ? trimmedIcon : nil
+        let trimmedColor = folderColor?.trimmingCharacters(in: .whitespacesAndNewlines)
+        favoriteFolders[index].folderColor = (trimmedColor?.isEmpty == false) ? trimmedColor : nil
+        try persistFavoriteFolders()
+    }
+
+    func deleteFavoriteFolder(_ id: UUID) throws {
+        favoriteFolders.removeAll { $0.id == id }
+        try persistFavoriteFolders()
+        if case .favorite(let selectedID) = selectedFolder, selectedID == id {
+            selectedFolder = defaultInboxFolder
+        }
+    }
+
+    @discardableResult
+    func moveFavoriteFolder(_ id: UUID, to placement: FavoriteMailFolderPlacement) -> Bool {
+        guard let movingIndex = favoriteFolders.firstIndex(where: { $0.id == id }) else { return false }
+        let moving = favoriteFolders[movingIndex]
+        var siblings = sortedFavoriteSiblings(excluding: id, like: moving)
+        var insertAt: Int
+        switch placement {
+        case .before(let targetID):
+            guard targetID != id,
+                  let index = siblings.firstIndex(where: { $0.id == targetID }) else { return false }
+            insertAt = index
+        case .after(let targetID):
+            guard targetID != id,
+                  let index = siblings.firstIndex(where: { $0.id == targetID }) else { return false }
+            insertAt = index + 1
+        }
+        insertAt = min(max(insertAt, 0), siblings.count)
+        if moving.mailboxAccountID == nil {
+            favoriteFolders[movingIndex].pinnedInFavoriteSection = true
+        }
+        siblings.insert(favoriteFolders[movingIndex], at: insertAt)
+        reindexFavoriteFolders(siblings)
+        do {
+            try persistFavoriteFolders()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    @discardableResult
+    func assignFavoriteFolder(_ id: UUID, to mailbox: MailFolder) -> Bool {
+        guard let index = favoriteFolders.firstIndex(where: { $0.id == id }) else { return false }
+        favoriteFolders[index].pinnedInFavoriteSection = true
+        switch mailbox {
+        case .accountBox(let accountID, let box):
+            favoriteFolders[index].mailboxAccountID = accountID
+            favoriteFolders[index].mailboxBox = box
+        case .inbox, .sent, .drafts, .spam, .trash:
+            if let accountID = defaultAccountID ?? accounts.first(where: \.isConfigured)?.id {
+                favoriteFolders[index].mailboxAccountID = accountID
+                favoriteFolders[index].mailboxBox = mailbox.id
+            } else {
+                favoriteFolders[index].mailboxAccountID = nil
+                favoriteFolders[index].mailboxBox = nil
+            }
+        default:
+            favoriteFolders[index].mailboxAccountID = nil
+            favoriteFolders[index].mailboxBox = nil
+        }
+        do {
+            try persistFavoriteFolders()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Favorite aliases that should appear directly under a local folder row.
+    func inlineFavoriteFolders(after folderID: UUID) -> [FavoriteMailFolder] {
+        sortedFavoriteFolders().filter { favorite in
+            favorite.mailboxAccountID == nil
+                && favorite.pinnedInFavoriteSection != true
+                && favorite.targetFolderID == folderID
+        }
+    }
+
+    /// Favorites in the section below custom folders (not assigned to a mailbox).
+    func favoriteSectionFolders() -> [FavoriteMailFolder] {
+        sortedFavoriteFolders().filter { favorite in
+            favorite.pinnedInFavoriteSection == true && favorite.mailboxAccountID == nil
+        }
+    }
+
+    /// Favorite aliases shown under one account mailbox row.
+    func favoriteFolders(mailboxAccountID: UUID, mailboxBox: String) -> [FavoriteMailFolder] {
+        sortedFavoriteFolders().filter { favorite in
+            favorite.mailboxAccountID == mailboxAccountID && favorite.mailboxBox == mailboxBox
+        }
+    }
+
+    func pinFavoriteInSection(_ id: UUID) {
+        guard let index = favoriteFolders.firstIndex(where: { $0.id == id }) else { return }
+        favoriteFolders[index].pinnedInFavoriteSection = true
+        try? persistFavoriteFolders()
     }
 
     func knownPOPUIDLs() -> Set<String> {
@@ -1036,10 +1210,63 @@ final class MailStore: ObservableObject {
            !customFolders.contains(where: { $0.id == id }) {
             selectedFolder = defaultInboxFolder
         }
+        if case .favorite(let id) = selectedFolder {
+            if favoriteFolders.first(where: { $0.id == id }) == nil
+                || targetCustomFolder(for: id) == nil {
+                selectedFolder = defaultInboxFolder
+            }
+        }
         if let accountID = selectedFolder.scopedAccountID,
            !accounts.contains(where: { $0.id == accountID }) {
             selectedFolder = defaultInboxFolder
         }
+    }
+
+    private func pruneBrokenFavoriteFolders() {
+        let validTargets = Set(customFolders.map(\.id))
+        let trimmed = favoriteFolders.filter { validTargets.contains($0.targetFolderID) }
+        if trimmed.count != favoriteFolders.count {
+            favoriteFolders = trimmed
+            try? persistFavoriteFolders()
+        }
+    }
+
+    private func normalizeFavoriteFolderOrder() {
+        guard favoriteFolders.contains(where: { $0.sortIndex == nil }) else { return }
+        let ordered = sortedFavoriteFolders()
+        reindexFavoriteFolders(ordered)
+    }
+
+    private func reindexFavoriteFolders(_ siblings: [FavoriteMailFolder]) {
+        for (index, folder) in siblings.enumerated() {
+            guard let stored = favoriteFolders.firstIndex(where: { $0.id == folder.id }) else { continue }
+            favoriteFolders[stored].sortIndex = index
+        }
+    }
+
+    private func persistFavoriteFolders() throws {
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let data = try encoder.encode(favoriteFolders)
+        try data.write(to: favoriteFoldersURL, options: Data.WritingOptions.atomic)
+    }
+
+    private static func favoriteDisplayOrder(_ lhs: FavoriteMailFolder, _ rhs: FavoriteMailFolder) -> Bool {
+        let left = lhs.sortIndex ?? Int.max
+        let right = rhs.sortIndex ?? Int.max
+        if left != right { return left < right }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+
+    private func sortedFavoriteSiblings(excluding excludedID: UUID, like favorite: FavoriteMailFolder) -> [FavoriteMailFolder] {
+        let pool: [FavoriteMailFolder]
+        if let accountID = favorite.mailboxAccountID, let box = favorite.mailboxBox {
+            pool = favoriteFolders(mailboxAccountID: accountID, mailboxBox: box)
+        } else if favorite.pinnedInFavoriteSection == true {
+            pool = favoriteSectionFolders()
+        } else {
+            pool = sortedFavoriteFolders()
+        }
+        return pool.filter { $0.id != excludedID }
     }
 }
 
