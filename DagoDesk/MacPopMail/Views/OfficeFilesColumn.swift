@@ -11,6 +11,7 @@ enum OfficeFilesKind: String {
     case gameBoy, gameBoyAdvance, intellivision
     case nintendo64, nintendoDS, segaGenesis, playStation, superNintendo
     case windows31
+    case windows98
 
     var noun: String {
         switch self {
@@ -22,6 +23,7 @@ enum OfficeFilesKind: String {
         case .atari: return "Atari games"
         case .nintendo: return "Nintendo games"
         case .windows31: return "Windows 3.1 disk images"
+        case .windows98: return "Windows 98 disk images"
         default:
             return "\(gameSystem?.title ?? "console") games"
         }
@@ -41,6 +43,7 @@ enum OfficeFilesPage: String, CaseIterable {
     case gameBoyGames, gameBoyAdvanceGames, intellivisionGames
     case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
     case windows31Files
+    case windows98
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -65,6 +68,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .playStation: self = .playStationGames
         case .superNintendo: self = .superNintendoGames
         case .windows31: self = .windows31Files
+        case .windows98: self = .windows98
         }
     }
 
@@ -91,6 +95,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .playStationGames: return .playStation
         case .superNintendoGames: return .superNintendo
         case .windows31Files: return .windows31
+        case .windows98: return .windows98
         }
     }
 
@@ -131,7 +136,7 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads, .imageDownloads, .windows31Files: return nil
+        case .audioDownloads, .videoDownloads, .imageDownloads, .windows31Files, .windows98: return nil
         default:
             return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }
@@ -193,6 +198,7 @@ extension OfficeFilesKind {
         case .audio: return Self.mediaExtensions.contains(ext) || ext == AudioProjectFile.projectExtension
         case .pdf: return ext == "pdf"
         case .windows31: return Self.windows31Extensions.contains(ext)
+        case .windows98: return Windows98DiskStore.mediaExtensions.contains(ext)
         default: return false
         }
     }
@@ -210,6 +216,7 @@ extension OfficeFilesKind {
         case .windows31:
             let ext = url.pathExtension.lowercased()
             return ["iso", "cdr", "toast", "cue", "bin"].contains(ext) ? "opticaldisc" : "externaldrive"
+        case .windows98: return "opticaldisc"
         default: return isGameLibrary ? "gamecontroller" : "doc"
         }
     }
@@ -545,6 +552,7 @@ struct WorkspaceFilesLayout<Content: View>: View {
         case .audio: AudioProjectStore.shared.openOrImport(url)
         case .pdf: PDFTabStore.shared.open(url: url)
         case .documents: OfficeOpening.open(url)
+        case .windows98: Windows98EmulatorSession.shared.selectMedia(at: url)
         default: break
         }
     }
