@@ -370,6 +370,26 @@ final class PhotoSession: ObservableObject, OfficeClosableDocument {
         _ = writeProject(document, to: destination)
     }
 
+    /// PNG of the image as it currently looks. Does not write or flatten the `.ddphoto` project.
+    func pngFileAsShown() -> (url: URL, displayName: String)? {
+        guard let document = current else { return nil }
+        let raster = document.flattenedImage()
+        guard let data = PhotoImageIO.encode(raster, type: .png) else { return nil }
+        let displayName = MessagesImageCodec.fileName(document.name, extension: "png")
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DagoDesk/VideoBinStills", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("\(UUID().uuidString.prefix(8))-\(displayName)")
+            try data.write(to: url, options: .atomic)
+            return (url, displayName)
+        } catch {
+            status = error.localizedDescription
+            statusIsError = true
+            return nil
+        }
+    }
+
     @discardableResult
     func export(_ document: PhotoDocument? = nil) -> Bool {
         guard let document = document ?? current else { return false }

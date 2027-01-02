@@ -43,6 +43,8 @@ final class DocumentTabSaveDrag: ObservableObject {
     @Published private(set) var currentInWindow = CGPoint.zero
     /// Folder row under the pointer while a save drag is hovering. Nil once the pointer leaves every folder.
     @Published private(set) var hoveredFolderPath: String?
+    /// True while a Photo green-dot drag is over the top Video workspace tab.
+    @Published private(set) var hoveredVideoTab = false
 
     private var tabID: UUID?
     private var kind: DocumentTabSaveKind?
@@ -67,6 +69,7 @@ final class DocumentTabSaveDrag: ObservableObject {
         self.tabID = tabID
         self.kind = kind
         hoveredFolderPath = nil
+        hoveredVideoTab = false
         handlingSave = false
         self.startInWindow = startInWindow
         self.currentInWindow = startInWindow
@@ -77,7 +80,7 @@ final class DocumentTabSaveDrag: ObservableObject {
         showLine()
         DocumentTabSaveCursor.crosshair.set()
         DocumentTabSaveDotRegistry.refresh()
-        updateHoveredFolder(atScreen: NSEvent.mouseLocation)
+        updateHoverTargets(atScreen: NSEvent.mouseLocation)
     }
 
     func move(toWindow point: CGPoint) {
@@ -85,13 +88,16 @@ final class DocumentTabSaveDrag: ObservableObject {
         currentInWindow = point
         DocumentTabSaveCursor.crosshair.set()
         refreshLine()
-        updateHoveredFolder(atScreen: NSEvent.mouseLocation)
+        updateHoverTargets(atScreen: NSEvent.mouseLocation)
     }
 
     func end() {
         guard isDragging || tabID != nil else { return }
-        let dropFolder = (isDragging && !handlingSave)
-            ? FilesFolderSaveRegistry.folder(atScreen: NSEvent.mouseLocation)
+        let screen = NSEvent.mouseLocation
+        let dropOnVideo = isDragging && !handlingSave && kind == .photo
+            && VideoWorkspaceTabDropRegistry.contains(screen)
+        let dropFolder = (isDragging && !handlingSave && !dropOnVideo)
+            ? FilesFolderSaveRegistry.folder(atScreen: screen)
             : nil
         let savedTabID = tabID
         let savedKind = kind
@@ -99,12 +105,15 @@ final class DocumentTabSaveDrag: ObservableObject {
         tabID = nil
         kind = nil
         hoveredFolderPath = nil
+        hoveredVideoTab = false
         handlingSave = false
         removeMonitor()
         hideLine()
         DocumentTabSaveDotRegistry.refresh()
         NSCursor.arrow.set()
-        if let dropFolder, let savedTabID, let savedKind {
+        if dropOnVideo, let savedTabID {
+            addPhotoPNGToVideoBin(tabID: savedTabID)
+        } else if let dropFolder, let savedTabID, let savedKind {
             save(into: dropFolder, tabID: savedTabID, kind: savedKind)
         }
     }
@@ -207,15 +216,37 @@ final class DocumentTabSaveDrag: ObservableObject {
         hostWindow = nil
     }
 
-    private func updateHoveredFolder(atScreen screen: NSPoint) {
+    private func updateHoverTargets(atScreen screen: NSPoint) {
         guard isDragging else {
             if hoveredFolderPath != nil { hoveredFolderPath = nil }
+            if hoveredVideoTab { hoveredVideoTab = false }
             return
         }
-        let path = FilesFolderSaveRegistry.folder(atScreen: screen)?.standardizedFileURL.path
+        let overVideo = kind == .photo && VideoWorkspaceTabDropRegistry.contains(screen)
+        if hoveredVideoTab != overVideo {
+            hoveredVideoTab = overVideo
+        }
+        let path = overVideo ? nil : FilesFolderSaveRegistry.folder(atScreen: screen)?.standardizedFileURL.path
         if hoveredFolderPath != path {
             hoveredFolderPath = path
         }
+    }
+
+    /// Writes the photo as it currently looks and puts that PNG in the Video Project Bin.
+    private func addPhotoPNGToVideoBin(tabID: UUID) {
+        handlingSave = true
+        defer { handlingSave = false }
+        let store = PhotoProjectStore.shared
+        store.select(tabID)
+        guard let tab = store.tabs.first(where: { $0.id == tabID }) else { return }
+        guard let png = tab.session.pngFileAsShown() else {
+            tab.session.status = "Open an image before adding it to the Video bin."
+            tab.session.statusIsError = true
+            return
+        }
+        VideoProjectStore.shared.active.addPhotoPNG(png.url, displayName: png.displayName)
+        tab.session.status = "Added \(png.url.lastPathComponent) to the Video Project Bin."
+        tab.session.statusIsError = false
     }
 
     private func save(into folder: URL, tabID: UUID, kind: DocumentTabSaveKind) {
@@ -306,6 +337,57 @@ enum DocumentTabSaveDotRegistry {
     static func refresh() {
         for view in views.allObjects {
             view.needsDisplay = true
+        }
+    }
+}
+
+/// The top Video workspace tab, so a Photo green-dot drag can land there.
+@MainActor
+enum VideoWorkspaceTabDropRegistry {
+    private static let views = NSHashTable<VideoWorkspaceTabDropTargetView>.weakObjects()
+
+    static func register(_ view: VideoWorkspaceTabDropTargetView) {
+        views.add(view)
+    }
+
+    static func unregister(_ view: VideoWorkspaceTabDropTargetView) {
+        views.remove(view)
+    }
+
+    static func contains(_ screen: NSPoint) -> Bool {
+        views.allObjects.contains { view in
+            guard let window = view.window,
+                  window.isVisible,
+                  !view.isHiddenOrHasHiddenAncestor else { return false }
+            let windowPoint = window.convertPoint(fromScreen: screen)
+            let local = view.convert(windowPoint, from: nil)
+            return view.bounds.contains(local)
+        }
+    }
+}
+
+/// Invisible AppKit target that records the Video top tab’s frame.
+struct VideoWorkspaceTabDropTarget: NSViewRepresentable {
+    func makeNSView(context: Context) -> VideoWorkspaceTabDropTargetView {
+        VideoWorkspaceTabDropTargetView()
+    }
+
+    func updateNSView(_ nsView: VideoWorkspaceTabDropTargetView, context: Context) {}
+
+    static func dismantleNSView(_ nsView: VideoWorkspaceTabDropTargetView, coordinator: ()) {
+        VideoWorkspaceTabDropRegistry.unregister(nsView)
+    }
+}
+
+final class VideoWorkspaceTabDropTargetView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            VideoWorkspaceTabDropRegistry.register(self)
+        } else {
+            VideoWorkspaceTabDropRegistry.unregister(self)
         }
     }
 }
