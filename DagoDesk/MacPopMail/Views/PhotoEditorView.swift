@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -16,10 +17,8 @@ enum PhotoEditor {
     }
 
     static func open(data: Data, name: String, onApply: ((Data) -> Void)? = nil) {
-        guard let raster = PhotoImageIO.decode(data) else { return }
-        let document = PhotoDocument(name: name, raster: raster)
-        document.onApply = onApply
-        PhotoSession.shared.add(document)
+        guard PhotoImageIO.decode(data) != nil else { return }
+        PhotoProjectStore.shared.open(data: data, name: name, onApply: onApply)
         NotificationCenter.default.post(name: .dagoDeskOpenPhotoEditor, object: nil)
     }
 }
@@ -73,12 +72,15 @@ enum PhotoExportFormat: String, CaseIterable, Identifiable {
 // MARK: - Session
 
 @MainActor
-final class PhotoSession: ObservableObject {
-    static let shared = PhotoSession()
+final class PhotoSession: ObservableObject, OfficeClosableDocument {
+    static var shared: PhotoSession { PhotoProjectStore.shared.active }
     static let workspaceToken = "Photo"
 
     @Published private(set) var documents: [PhotoDocument] = []
     @Published private(set) var currentID: UUID?
+    var editorWasShown = false
+    var statusIsError = false
+    private var documentObservers: [UUID: AnyCancellable] = [:]
     @Published var tool = PhotoTool.brush {
         didSet {
             guard tool != oldValue else { return }
@@ -122,13 +124,42 @@ final class PhotoSession: ObservableObject {
 
     var current: PhotoDocument? { documents.first { $0.id == currentID } }
 
+    var isDirty: Bool { documents.contains { $0.isDirty } }
+    var hasUnsavedChanges: Bool { isDirty }
+    var hasProjectContent: Bool { !documents.isEmpty }
+    var closePromptName: String { current?.name ?? "Untitled Project" }
+    var closeSaveError: String? { status.isEmpty ? nil : status }
+    var projectTabTitle: String { current?.name ?? "Untitled Project" }
+
+    func prepareForClose() {
+        current?.finishText()
+        current?.applyTransientTransform()
+    }
+
+    func discardUnsavedChanges() {
+        for document in documents { document.markSaved() }
+    }
+
+    /// Saves the current image. Used by the close prompt and the Save button.
+    func save() {
+        guard let current else { return }
+        _ = save(current)
+    }
+
     func add(_ document: PhotoDocument) {
         current?.finishText()
         current?.closeDialog()
         showsNewImage = false
         documents.append(document)
+        observe(document)
         currentID = document.id
         status = ""
+    }
+
+    private func observe(_ document: PhotoDocument) {
+        documentObservers[document.id] = document.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
 
     func select(_ document: PhotoDocument) {
@@ -170,6 +201,14 @@ final class PhotoSession: ObservableObject {
     }
 
     func openMany(_ urls: [URL], asLayer: Bool) {
+        if asLayer {
+            openManyLocal(urls, asLayer: true)
+            return
+        }
+        PhotoProjectStore.shared.openDropped(urls)
+    }
+
+    private func openManyLocal(_ urls: [URL], asLayer: Bool) {
         let showBar = TransferStatusController.showsImport(fileCount: urls.count, noticeable: urls.count > 1)
         if showBar {
             TransferStatus.beginImport(
@@ -203,9 +242,9 @@ final class PhotoSession: ObservableObject {
                 continue
             }
             if url.pathExtension.lowercased() == PhotoImageIO.projectExtension {
-                open(url, asLayer: asLayer)
+                openLocal(url, asLayer: asLayer)
                 opened += 1
-            } else if open(data: data, name: url.lastPathComponent, asLayer: asLayer) {
+            } else if openLocal(data: data, name: url.lastPathComponent, asLayer: asLayer) {
                 opened += 1
             } else {
                 failed.append(url.lastPathComponent)
@@ -224,6 +263,22 @@ final class PhotoSession: ObservableObject {
     }
 
     func open(_ url: URL, asLayer: Bool = false) {
+        if asLayer {
+            openLocal(url, asLayer: true)
+            return
+        }
+        PhotoProjectStore.shared.openOrImport(url)
+    }
+
+    @discardableResult
+    func open(data: Data, name: String, asLayer: Bool = false) -> Bool {
+        if asLayer {
+            return openLocal(data: data, name: name, asLayer: true)
+        }
+        return PhotoProjectStore.shared.open(data: data, name: name)
+    }
+
+    func openLocal(_ url: URL, asLayer: Bool = false) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
@@ -240,11 +295,11 @@ final class PhotoSession: ObservableObject {
             add(document)
             return
         }
-        open(data: data, name: url.lastPathComponent, asLayer: asLayer)
+        _ = openLocal(data: data, name: url.lastPathComponent, asLayer: asLayer)
     }
 
     @discardableResult
-    func open(data: Data, name: String, asLayer: Bool = false) -> Bool {
+    func openLocal(data: Data, name: String, asLayer: Bool = false, onApply: ((Data) -> Void)? = nil) -> Bool {
         guard let raster = PhotoImageIO.decode(data) else {
             status = "\(name) is not a picture that can be opened."
             return false
@@ -252,7 +307,9 @@ final class PhotoSession: ObservableObject {
         if asLayer, let document = current {
             document.insertLayer(raster, name: name)
         } else {
-            add(PhotoDocument(name: name, raster: raster))
+            let document = PhotoDocument(name: name, raster: raster)
+            document.onApply = onApply
+            add(document)
             let lower = name.lowercased()
             if lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || lower.hasSuffix(".heic") { exportFormat = .jpeg }
         }
@@ -262,8 +319,7 @@ final class PhotoSession: ObservableObject {
     // MARK: Saving
 
     @discardableResult
-    func save(_ document: PhotoDocument? = nil) -> Bool {
-        guard let document = document ?? current else { return false }
+    func save(_ document: PhotoDocument) -> Bool {
         document.closeDialog()
         document.applyTransientTransform()
         if let url = document.projectURL, writeProject(document, to: url) { return true }
@@ -285,19 +341,33 @@ final class PhotoSession: ObservableObject {
     }
 
     private func writeProject(_ document: PhotoDocument, to url: URL) -> Bool {
-        guard let data = document.projectData() else { status = "The image could not be saved."; return false }
+        guard let data = document.projectData() else {
+            status = "The image could not be saved."
+            statusIsError = true
+            return false
+        }
         do {
             try data.write(to: url, options: .atomic)
             document.projectURL = url
             document.name = url.lastPathComponent
             document.markSaved()
             status = "Saved \(url.lastPathComponent)."
+            statusIsError = false
             NotificationCenter.default.post(name: .dagoMailOfficeFilesChanged, object: nil)
             return true
         } catch {
             status = error.localizedDescription
+            statusIsError = true
             return false
         }
+    }
+
+    func saveIntoFolder(_ folder: URL) {
+        DocumentTabSaveDrag.shared.end()
+        guard let document = current else { return }
+        let name = MessagesImageCodec.fileName(document.name, extension: PhotoImageIO.projectExtension)
+        let destination = folder.appendingPathComponent(name)
+        _ = writeProject(document, to: destination)
     }
 
     @discardableResult
@@ -423,6 +493,7 @@ final class PhotoSession: ObservableObject {
             }
         }
         guard let index = documents.firstIndex(where: { $0 === document }) else { return }
+        documentObservers[document.id] = nil
         documents.remove(at: index)
         if currentID == document.id {
             currentID = documents.isEmpty ? nil : documents[min(index, documents.count - 1)].id
@@ -571,7 +642,21 @@ enum PhotoTheme {
 
 struct PhotoWorkspaceView: View {
     var isWorkspaceVisible: Bool
-    @ObservedObject private var session = PhotoSession.shared
+    @ObservedObject private var projects = PhotoProjectStore.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PhotoProjectTabBar(store: projects)
+            PhotoWorkspacePane(isWorkspaceVisible: isWorkspaceVisible, session: projects.active)
+                .id(projects.selectedID)
+        }
+    }
+}
+
+/// Photo editor for the selected project tab.
+private struct PhotoWorkspacePane: View {
+    var isWorkspaceVisible: Bool
+    @ObservedObject var session: PhotoSession
     @EnvironmentObject private var appearance: AppearanceSettings
     @State private var dropTargeted = false
 
@@ -583,7 +668,10 @@ struct PhotoWorkspaceView: View {
         }
         .background(appearance.windowBackground)
         .overlay { dropLayer }
-        .onAppear { PhotoKeyMonitor.setVisible(isWorkspaceVisible) }
+        .onAppear {
+            session.editorWasShown = true
+            PhotoKeyMonitor.setVisible(isWorkspaceVisible)
+        }
         .onChange(of: isWorkspaceVisible) { _, visible in PhotoKeyMonitor.setVisible(visible) }
     }
 
@@ -842,4 +930,154 @@ private struct PhotoStatusBar: View {
     }
 
     private var message: String { session.status.isEmpty ? session.tool.hint : session.status }
+}
+
+struct PhotoProjectTab: Identifiable {
+    let id: UUID
+    let session: PhotoSession
+}
+
+/// Open photo projects. Each tab keeps its own image and edits.
+@MainActor
+final class PhotoProjectStore: ObservableObject {
+    private static var instance: PhotoProjectStore?
+
+    static var shared: PhotoProjectStore {
+        if let instance { return instance }
+        let store = PhotoProjectStore()
+        instance = store
+        return store
+    }
+
+    static var existing: PhotoProjectStore? { instance }
+
+    @Published private(set) var tabs: [PhotoProjectTab]
+    @Published var selectedID: UUID
+
+    var active: PhotoSession {
+        tabs.first(where: { $0.id == selectedID })?.session ?? tabs[0].session
+    }
+
+    private init() {
+        let session = PhotoSession()
+        let tab = PhotoProjectTab(id: UUID(), session: session)
+        tabs = [tab]
+        selectedID = tab.id
+    }
+
+    func select(_ id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        guard id != selectedID else { return }
+        active.prepareForClose()
+        selectedID = id
+    }
+
+    /// Always opens a new empty photo project and leaves the current project open.
+    func addProject() {
+        active.prepareForClose()
+        let session = PhotoSession()
+        let tab = PhotoProjectTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+    }
+
+    func close(_ id: UUID) {
+        guard let closing = tabs.first(where: { $0.id == id })?.session else { return }
+        guard OfficeClosePrompt.confirmClose(closing, reveal: { select(id) }) else { return }
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        tabs.remove(at: index)
+        if tabs.isEmpty {
+            let session = PhotoSession()
+            let tab = PhotoProjectTab(id: UUID(), session: session)
+            tabs = [tab]
+            selectedID = tab.id
+        } else if selectedID == id {
+            selectedID = tabs[min(index, tabs.count - 1)].id
+        }
+    }
+
+    @discardableResult
+    func openOrImport(_ url: URL) -> Bool {
+        openDropped([url])
+    }
+
+    @discardableResult
+    func openDropped(_ urls: [URL]) -> Bool {
+        var opened = false
+        for url in urls {
+            opened = openOne(url) || opened
+        }
+        return opened
+    }
+
+    @discardableResult
+    func open(data: Data, name: String, onApply: ((Data) -> Void)? = nil) -> Bool {
+        if !active.hasProjectContent {
+            return active.openLocal(data: data, name: name, onApply: onApply)
+        }
+        let session = PhotoSession()
+        guard session.openLocal(data: data, name: name, onApply: onApply) else { return false }
+        let tab = PhotoProjectTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+        return true
+    }
+
+    @discardableResult
+    private func openOne(_ url: URL) -> Bool {
+        if let existing = tab(containing: url) {
+            selectedID = existing.id
+            return true
+        }
+        if !active.hasProjectContent {
+            active.openLocal(url)
+            return active.hasProjectContent
+        }
+        let session = PhotoSession()
+        session.openLocal(url)
+        guard session.hasProjectContent else { return false }
+        let tab = PhotoProjectTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+        return true
+    }
+
+    private func tab(containing url: URL) -> PhotoProjectTab? {
+        let path = url.standardizedFileURL
+        return tabs.first { tab in
+            tab.session.documents.contains { $0.projectURL?.standardizedFileURL == path }
+        }
+    }
+}
+
+/// Blue folder tabs for open photo projects.
+struct PhotoProjectTabBar: View {
+    @ObservedObject var store: PhotoProjectStore
+    @ObservedObject private var active: PhotoSession
+
+    init(store: PhotoProjectStore) {
+        self.store = store
+        _active = ObservedObject(wrappedValue: store.active)
+    }
+
+    var body: some View {
+        let _ = active.projectTabTitle
+        let _ = active.isDirty
+        DocumentTabBar(
+            items: store.tabs.map { tab in
+                DocumentTabItem(
+                    id: tab.id,
+                    title: tab.session.projectTabTitle,
+                    systemImage: "photo",
+                    dirty: tab.session.isDirty
+                )
+            },
+            selectedID: store.selectedID,
+            onSelect: { store.select($0) },
+            onClose: { store.close($0) },
+            onAdd: { store.addProject() },
+            addTitle: "Add New Project",
+            saveDrag: .photo
+        )
+    }
 }

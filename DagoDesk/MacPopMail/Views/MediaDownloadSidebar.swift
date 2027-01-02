@@ -282,12 +282,7 @@ struct MediaDownloadSidebarLayout<Content: View>: View {
         case .video:
             VideoProjectStore.shared.openOrImport(url)
         case .image:
-            let session = PhotoSession.shared
-            if let open = session.documents.first(where: { $0.projectURL?.standardizedFileURL == url.standardizedFileURL }) {
-                session.select(open)
-            } else {
-                session.open(url)
-            }
+            PhotoProjectStore.shared.openOrImport(url)
         }
     }
 }

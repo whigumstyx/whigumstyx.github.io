@@ -80,9 +80,7 @@ enum DagoDeskFileOpening {
             NotificationCenter.default.post(name: .dagoMailOpenAudioEditor, object: nil)
             return true
         case .photo:
-            let before = Set(PhotoSession.shared.documents.map(\.id))
-            PhotoSession.shared.open(url)
-            guard PhotoSession.shared.documents.contains(where: { !before.contains($0.id) }) else { return false }
+            guard PhotoProjectStore.shared.openOrImport(url) else { return false }
             NotificationCenter.default.post(name: .dagoDeskOpenPhotoEditor, object: nil)
             return true
         case .pdf:

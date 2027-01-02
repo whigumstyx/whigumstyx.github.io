@@ -511,12 +511,7 @@ struct WorkspaceFilesLayout<Content: View>: View {
     private func open(_ url: URL) {
         switch kind {
         case .photo:
-            let session = PhotoSession.shared
-            if let open = session.documents.first(where: { $0.projectURL?.standardizedFileURL == url.standardizedFileURL }) {
-                session.select(open)
-            } else {
-                session.open(url)
-            }
+            PhotoProjectStore.shared.openOrImport(url)
         case .video: VideoProjectStore.shared.openOrImport(url)
         case .audio: AudioProjectStore.shared.openOrImport(url)
         case .pdf: PDFTabStore.shared.open(url: url)
