@@ -88,7 +88,7 @@
       a: ["KeyX", "x"],
       b: ["KeyZ", "z"],
       start: ["Enter", "Enter"],
-      select: ["ShiftRight", "Shift"],
+      select: system === "playStation" ? ["KeyV", "v"] : ["ShiftRight", "Shift"],
       fire: ["Space", " "],
       pause: ["KeyP", "p"]
     };
@@ -151,7 +151,12 @@
         window.EJS_cacheConfig = { enabled: false };
         window.EJS_volume = 1;
         window.EJS_disableAutoLang = false;
-        if (biosRequired) window.EJS_biosUrl = biosPath;
+        window.EJS_threads = false;
+        if (system === "playStation") {
+          window.EJS_controlScheme = "psx";
+          window.EJS_retroarchOpts = [{ name: "system_directory", value: "/", default: "/" }];
+        }
+        if (biosRequired && biosPath && biosPath !== "/bios") window.EJS_biosUrl = biosPath;
         window.EJS_onGameStart = function () {
           hidePrompt();
           resolve("Opened " + name);

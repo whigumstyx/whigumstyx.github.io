@@ -35,7 +35,7 @@ enum EmulatorSystem: String, CaseIterable, Identifiable {
         case .nintendo64: return "Nintendo 64"
         case .nintendoDS: return "Nintendo DS"
         case .segaGenesis: return "Sega Genesis"
-        case .playStation: return "Sony PlayStation"
+        case .playStation: return "PlayStation"
         case .superNintendo: return "Super Nintendo"
         }
     }
@@ -102,7 +102,7 @@ enum EmulatorSystem: String, CaseIterable, Identifiable {
         case .nintendo64: return "mupen64plus_next"
         case .nintendoDS: return "melonds"
         case .segaGenesis: return "blastem"
-        case .playStation: return "pcsx_rearmed"
+        case .playStation: return "psx"
         case .superNintendo: return "bsnes"
         case .atari, .nintendo: return ""
         }
@@ -153,11 +153,16 @@ enum EmulatorSystem: String, CaseIterable, Identifiable {
     /// True when a game cannot start until the user supplies a BIOS they already have.
     var requiresBIOS: Bool {
         switch self {
-        case .atariLynx, .colecoVision, .intellivision, .playStation:
+        case .atariLynx, .colecoVision, .intellivision:
             return true
         default:
             return false
         }
+    }
+
+    /// PlayStation can boot with the core's built-in BIOS. A BIOS the user already has is optional and is remembered.
+    var acceptsBIOS: Bool {
+        requiresBIOS || self == .playStation
     }
 
     var biosPrompt: String {
@@ -169,7 +174,7 @@ enum EmulatorSystem: String, CaseIterable, Identifiable {
         case .intellivision:
             return "Choose the Intellivision BIOS files you already have (exec.bin and grom.bin), or a zip that holds both."
         case .playStation:
-            return "Choose the PlayStation BIOS you already have."
+            return "Optional: choose a PlayStation BIOS you already have. Games can start without one."
         default:
             return ""
         }
@@ -225,7 +230,7 @@ enum ConsoleBIOSStore {
         case .colecoVision:
             return names.contains("colecovision.rom") || names.contains("coleco.rom") || !names.isEmpty
         case .playStation:
-            return !names.isEmpty
+            return true
         default:
             return true
         }
@@ -246,6 +251,9 @@ enum ConsoleBIOSStore {
                 try FileManager.default.removeItem(at: destination)
             }
             try FileManager.default.copyItem(at: url, to: destination)
+        }
+        if system == .playStation {
+            try rememberPlayStationBIOS(in: folder)
         }
         if system == .intellivision {
             try packIntellivisionIfNeeded(in: folder)
@@ -279,8 +287,119 @@ enum ConsoleBIOSStore {
                 return zip
             }
         }
+        if system == .playStation {
+            if let named = files.first(where: { $0.lastPathComponent.lowercased() == "scph5501.bin" }) {
+                return named
+            }
+        }
         return files.first
     }
+
+    /// PCSX ReARMed looks for a BIOS named like scph5501.bin. Keep the user's file, and also store that name.
+    private static func rememberPlayStationBIOS(in folder: URL) throws {
+        let files = storedFiles(in: folder).filter { !$0.lastPathComponent.hasPrefix(".") }
+        guard let source = files.first else { return }
+        let destination = folder.appendingPathComponent("scph5501.bin")
+        if source.standardizedFileURL == destination.standardizedFileURL { return }
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.copyItem(at: source, to: destination)
+    }
+}
+
+/// Packs a PlayStation cue sheet with the disc files it names, so the emulator can open both.
+enum PlayStationDisc {
+    static func packedGame(from url: URL, into folder: URL, maxBytes: Int) throws -> (serveName: String, file: URL) {
+        let members = try discFiles(for: url)
+        let total = members.reduce(0) { sum, file in
+            sum + ((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        guard total > 0, total <= maxBytes else {
+            throw PlayStationDiscError.tooLarge
+        }
+        if members.count == 1, members[0].pathExtension.lowercased() != "cue" {
+            let name = serveName(for: members[0])
+            let destination = folder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: members[0], to: destination)
+            return (name, destination)
+        }
+        var packed: [(String, Data)] = []
+        for file in members {
+            packed.append((file.lastPathComponent, try Data(contentsOf: file)))
+        }
+        let destination = folder.appendingPathComponent("game.zip")
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try StoredZip.write(files: packed, to: destination)
+        return ("game.zip", destination)
+    }
+
+    private static func discFiles(for url: URL) throws -> [URL] {
+        let ext = url.pathExtension.lowercased()
+        if ext == "cue" {
+            return try filesNamedByCue(url)
+        }
+        if ["bin", "img", "iso"].contains(ext) {
+            let cue = url.deletingPathExtension().appendingPathExtension("cue")
+            if FileManager.default.isReadableFile(atPath: cue.path),
+               let packed = try? filesNamedByCue(cue) {
+                return packed
+            }
+        }
+        return [url]
+    }
+
+    private static func filesNamedByCue(_ cue: URL) throws -> [URL] {
+        let text = try String(contentsOf: cue, encoding: .utf8)
+        let folder = cue.deletingLastPathComponent()
+        var files = [cue]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.uppercased().hasPrefix("FILE ") else { continue }
+            guard let name = cueFileName(in: trimmed) else { continue }
+            if name.contains("..") || name.contains("/") || name.contains("\\") {
+                throw PlayStationDiscError.missingTrack
+            }
+            let track = folder.appendingPathComponent(name)
+            guard FileManager.default.isReadableFile(atPath: track.path) else {
+                throw PlayStationDiscError.missingTrack
+            }
+            if !files.contains(track) {
+                files.append(track)
+            }
+        }
+        if files.count < 2 {
+            throw PlayStationDiscError.missingTrack
+        }
+        return files
+    }
+
+    private static func cueFileName(in line: String) -> String? {
+        if let start = line.firstIndex(of: "\""), let end = line[line.index(after: start)...].firstIndex(of: "\"") {
+            return String(line[line.index(after: start)..<end])
+        }
+        let parts = line.split(separator: " ")
+        guard parts.count >= 2 else { return nil }
+        return String(parts[1])
+    }
+
+    private static func serveName(for url: URL) -> String {
+        let raw = url.lastPathComponent
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
+        let cleaned = String(raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+        let trimmed = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "._"))
+        return trimmed.isEmpty ? "game.bin" : trimmed
+    }
+}
+
+enum PlayStationDiscError: Error {
+    case tooLarge
+    case missingTrack
 }
 
 /// Uncompressed ZIP writer for the two Intellivision BIOS files.
