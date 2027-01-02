@@ -46,6 +46,9 @@ struct BrowserFavoritesManagerView: View {
                         HStack {
                             Button("Add") { addFavorite() }
                                 .disabled(newURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            Button("Import Favorites…") {
+                                BrowserFavoritesImport.chooseAndImport()
+                            }
                             if let formError {
                                 Text(formError)
                                     .font(.caption)

@@ -220,6 +220,10 @@ private struct DagoDeskBrowserCommands: Commands {
             Button("Clear Cache…") {
                 BrowserPrivacy.confirmClearCacheFromMenu()
             }
+            Divider()
+            Button("Import Favorites…") {
+                BrowserFavoritesImport.chooseAndImport()
+            }
         }
     }
 }

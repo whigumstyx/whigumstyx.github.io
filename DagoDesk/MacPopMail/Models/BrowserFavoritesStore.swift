@@ -112,6 +112,50 @@ final class BrowserFavoritesStore: ObservableObject {
         return favorites.first { Self.urlsMatch($0.urlString, url) }
     }
 
+    /// Adds imported bookmarks. Existing favorites stay. Duplicate, empty, and javascript: URLs are skipped.
+    @discardableResult
+    func importBookmarks(_ bookmarks: [BrowserFavoritesImport.Bookmark]) -> (added: Int, skipped: Int) {
+        var items = favorites
+        var added = 0
+        var skipped = 0
+        for bookmark in bookmarks {
+            let raw = bookmark.urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+            if raw.isEmpty || Self.isSkippedImportURL(raw) {
+                skipped += 1
+                continue
+            }
+            let url = Self.normalizedURLString(raw)
+            if url.isEmpty || Self.isSkippedImportURL(url) {
+                skipped += 1
+                continue
+            }
+            if items.contains(where: { Self.urlsMatch($0.urlString, url) }) {
+                skipped += 1
+                continue
+            }
+            items.append(
+                BrowserFavorite(
+                    title: Self.preferredTitle(bookmark.title, urlString: url),
+                    urlString: url
+                )
+            )
+            added += 1
+        }
+        if added > 0 {
+            favorites = items
+        }
+        return (added, skipped)
+    }
+
+    nonisolated static func isSkippedImportURL(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return true }
+        let lowered = trimmed.lowercased()
+        if lowered.hasPrefix("javascript:") { return true }
+        if URL(string: trimmed)?.scheme?.lowercased() == "javascript" { return true }
+        return false
+    }
+
     private func persist() {
         if let data = try? JSONEncoder().encode(favorites) {
             UserDefaults.standard.set(data, forKey: Keys.favorites)
