@@ -41,21 +41,26 @@ struct VideoEditorPane: View {
     var body: some View {
         VStack(spacing: 0) {
             chromeBar
-            HSplitView {
-                projectBin
-                    .frame(minWidth: 180, idealWidth: 220, maxWidth: 300)
-                VStack(spacing: 0) {
-                    previewPane
-                        .frame(minHeight: 180)
-                    Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-                    transportBar
-                    Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
-                    timelinePane
-                        .frame(minHeight: 220)
+            HStack(spacing: 0) {
+                HSplitView {
+                    projectBin
+                        .frame(minWidth: 180, idealWidth: 220, maxWidth: 300)
+                    VStack(spacing: 0) {
+                        previewPane
+                            .frame(minHeight: 180)
+                        Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
+                        transportBar
+                        Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
+                        timelinePane
+                            .frame(minHeight: 220)
+                    }
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                    .innerLineShadow(.right, inset: 0)
+                    .layoutPriority(1)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                .innerLineShadow(.right, inset: 0)
-                .layoutPriority(1)
+
+                VideoInspectorPanel(session: session)
             }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         }
@@ -269,6 +274,7 @@ struct VideoEditorPane: View {
                                 player: player,
                                 canvas: geo.size,
                                 layout: session.layout(for: channelID),
+                                effects: session.previewEffects(for: channelID),
                                 selected: session.selectedChannelID == channelID,
                                 accent: appearance.mailboxIconColor,
                                 onSelect: { session.selectChannel(channelID) },
@@ -1263,8 +1269,16 @@ struct VideoTimelineItem: Identifiable, Equatable {
     let bookmark: Data?
     var fadeIn: TimeInterval = 0
     var fadeOut: TimeInterval = 0
+    var effects = VideoClipEffects()
 
-    var trimmedDuration: TimeInterval { max(0, outPoint - inPoint) }
+    var sourceDuration: TimeInterval { max(0, outPoint - inPoint) }
+    var playbackRate: Double { effects.playbackRate }
+    /// Length of this clip on the timeline after rate conform.
+    var trimmedDuration: TimeInterval { sourceDuration / playbackRate }
+
+    func sourceTime(atTimelineOffset local: TimeInterval) -> TimeInterval {
+        inPoint + max(0, local) * playbackRate
+    }
 
     init(
         id: UUID = UUID(),
@@ -1417,6 +1431,11 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
     @Published private(set) var lastError: String?
     /// Mixed timeline audio and clock. Video layers use `channelPlayers`.
     @Published private(set) var player: AVPlayer?
+    @Published private(set) var inspectorMetadata = VideoClipMetadata()
+    @Published private(set) var inspectorWaveform: [Float] = []
+    @Published private(set) var hasEffectsPreset = VideoClipEffects.loadPreset() != nil
+    private let audioEffectBox = VideoAudioEffectBox()
+    private var metadataGeneration = 0
 
     private var timeObserver: Any?
     /// Player that owns `timeObserver` (must match for removeTimeObserver).
@@ -1633,16 +1652,18 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             item.timelineStart = max(0, original.timelineStart + deltaSeconds)
         case .trimStart:
             // Right edge stays put. Dragging left reveals earlier source; dragging right hides the head.
-            let earliestStart = max(0, original.timelineStart - original.inPoint)
+            let rate = original.playbackRate
+            let earliestStart = max(0, original.timelineStart - original.inPoint / rate)
             let latestStart = original.timelineStart + original.trimmedDuration - minDuration
             let start = min(max(original.timelineStart + deltaSeconds, earliestStart), latestStart)
             let shift = start - original.timelineStart
             item.timelineStart = start
-            item.inPoint = original.inPoint + shift
+            item.inPoint = original.inPoint + shift * rate
         case .trimEnd:
-            // Left edge stays put. Length is limited by the source file, not by speeding the clip up.
-            let minOut = original.inPoint + minDuration
-            item.outPoint = min(max(original.outPoint + deltaSeconds, minOut), max(minOut, sourceDuration))
+            // Left edge stays put. Timeline drag maps back to source time through the clip rate.
+            let rate = original.playbackRate
+            let minOut = original.inPoint + minDuration * rate
+            item.outPoint = min(max(original.outPoint + deltaSeconds * rate, minOut), max(minOut, sourceDuration))
         }
         clampFades(&item)
         timeline[index] = item
@@ -1848,7 +1869,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             statusMessage = "Playhead is too close to a clip edge"
             return
         }
-        let splitSource = item.inPoint + local
+        let splitSource = item.sourceTime(atTimelineOffset: local)
         var left = item
         left.outPoint = splitSource
         left.fadeOut = 0
@@ -1864,6 +1885,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             bookmark: item.bookmark
         )
         right.fadeOut = item.fadeOut
+        right.effects = item.effects
         clampFades(&right)
         timeline.remove(at: index)
         timeline.insert(contentsOf: [left, right], at: index)
@@ -1937,6 +1959,80 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
 
     func setChannelName(_ name: String, for channelID: UUID) {
         channelNames[channelID] = name
+    }
+
+    var selectedTimelineItem: VideoTimelineItem? {
+        guard let selectedTimelineID else { return nil }
+        return timeline.first { $0.id == selectedTimelineID }
+    }
+
+    func previewEffects(for channelID: UUID) -> VideoClipEffects {
+        if let selected = selectedTimelineItem, selected.channelID == channelID {
+            return selected.effects
+        }
+        if let item = timeline.first(where: {
+            $0.channelID == channelID
+                && playhead >= $0.timelineStart
+                && playhead < $0.timelineStart + $0.trimmedDuration
+        }) {
+            return item.effects
+        }
+        return VideoClipEffects()
+    }
+
+    func updateSelectedEffects(_ mutate: (inout VideoClipEffects) -> Void) {
+        guard let id = selectedTimelineID, let index = timeline.firstIndex(where: { $0.id == id }) else { return }
+        let previousRate = timeline[index].playbackRate
+        mutate(&timeline[index].effects)
+        audioEffectBox.update(timeline[index].effects)
+        applyLiveAudioMix()
+        if abs(timeline[index].playbackRate - previousRate) > 0.001 {
+            playhead = min(playhead, timelineDuration)
+            rebuildPlayerComposition()
+            refreshInspectorMetadata()
+        }
+    }
+
+    func saveEffectsPreset() {
+        guard let effects = selectedTimelineItem?.effects else { return }
+        effects.savePreset()
+        hasEffectsPreset = true
+        statusMessage = "Saved effects preset"
+    }
+
+    func applyEffectsPreset() {
+        guard let preset = VideoClipEffects.loadPreset() else { return }
+        updateSelectedEffects { $0 = preset }
+        statusMessage = "Applied effects preset"
+    }
+
+    func refreshInspectorMetadata() {
+        metadataGeneration += 1
+        let generation = metadataGeneration
+        guard let item = selectedTimelineItem else {
+            inspectorMetadata = VideoClipMetadata()
+            inspectorWaveform = []
+            return
+        }
+        let url = resolveAccessibleURL(for: item) ?? item.sourceURL
+        Task {
+            let meta = await VideoClipProbe.metadata(for: item, url: url)
+            let peaks = await VideoClipProbe.waveform(url: url)
+            guard generation == metadataGeneration else { return }
+            inspectorMetadata = meta
+            inspectorWaveform = peaks
+        }
+    }
+
+    /// Updates volume on the playing item without tearing the preview down.
+    private func applyLiveAudioMix() {
+        guard let item = player?.currentItem else { return }
+        Task {
+            if let built = try? await buildComposition() {
+                guard player?.currentItem === item else { return }
+                item.audioMix = built.audioMix
+            }
+        }
     }
 
     func layout(for channelID: UUID) -> VideoChannelLayout {
@@ -2317,6 +2413,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 guard range.duration.seconds > 0 else { continue }
                 let at = CMTime(seconds: item.timelineStart, preferredTimescale: 600)
                 try videoTrack.insertTimeRange(range, of: sourceVideo, at: at)
+                Self.scaleInsertedRange(videoTrack, at: at, sourceDuration: range.duration, item: item)
                 let preferred = try await sourceVideo.load(.preferredTransform)
                 let natural = try await sourceVideo.load(.naturalSize)
                 let upright = Self.uprightRenderSize(naturalSize: natural, preferredTransform: preferred)
@@ -2380,7 +2477,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 start: item.timelineStart,
                 duration: item.trimmedDuration,
                 fadeIn: fades.fadeIn,
-                fadeOut: fades.fadeOut
+                fadeOut: fades.fadeOut,
+                opacity: Float(min(max(item.effects.opacity / 100, 0), 1))
             )
         }
     }
@@ -2390,27 +2488,41 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         start: TimeInterval,
         duration: TimeInterval,
         fadeIn: TimeInterval,
-        fadeOut: TimeInterval
+        fadeOut: TimeInterval,
+        opacity: Float = 1
     ) {
         let end = start + duration
+        let full = min(max(opacity, 0), 1)
         if fadeIn > 0.02 {
             layer.setOpacityRamp(
                 fromStartOpacity: 0,
-                toEndOpacity: 1,
+                toEndOpacity: full,
                 timeRange: timeRange(start, start + fadeIn)
             )
         } else {
-            layer.setOpacity(1, at: cmTime(start))
+            layer.setOpacity(full, at: cmTime(start))
         }
         if fadeOut > 0.02 {
             layer.setOpacityRamp(
-                fromStartOpacity: 1,
+                fromStartOpacity: full,
                 toEndOpacity: 0,
                 timeRange: timeRange(end - fadeOut, end)
             )
         } else {
             layer.setOpacity(0, at: cmTime(end))
         }
+    }
+
+    private static func scaleInsertedRange(
+        _ track: AVMutableCompositionTrack,
+        at: CMTime,
+        sourceDuration: CMTime,
+        item: VideoTimelineItem
+    ) {
+        guard abs(item.playbackRate - 1) > 0.001, sourceDuration.seconds > 0 else { return }
+        let inserted = CMTimeRange(start: at, duration: sourceDuration)
+        let scaled = CMTime(seconds: item.trimmedDuration, preferredTimescale: 600)
+        track.scaleTimeRange(inserted, toDuration: scaled)
     }
 
     private static func applyVolumeFades(
@@ -2473,7 +2585,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 let generator = AVAssetImageGenerator(asset: asset)
                 generator.appliesPreferredTrackTransform = true
                 generator.maximumSize = CGSize(width: 480, height: 270)
-                let sourceTime = item.inPoint + max(0, now - item.timelineStart)
+                let sourceTime = item.sourceTime(atTimelineOffset: now - item.timelineStart)
                 let cm = CMTime(seconds: min(sourceTime, max(item.outPoint - 0.04, item.inPoint)), preferredTimescale: 600)
                 if let cg = try? await generator.image(at: cm).image {
                     images[channelID] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
@@ -2539,6 +2651,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                         }
                         guard let videoTrack, let layer else { continue }
                         try videoTrack.insertTimeRange(range, of: sourceVideo, at: at)
+                        Self.scaleInsertedRange(videoTrack, at: at, sourceDuration: range.duration, item: item)
 
                         let preferred = try await sourceVideo.load(.preferredTransform)
                         let natural = try await sourceVideo.load(.naturalSize)
@@ -2565,6 +2678,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                         }
                         if let audioTrack {
                             try audioTrack.insertTimeRange(range, of: sourceAudio, at: at)
+                            Self.scaleInsertedRange(audioTrack, at: at, sourceDuration: range.duration, item: item)
                             insertedMedia = true
                             laneAudio.append(item)
                         }
@@ -2594,9 +2708,11 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                             duration: item.trimmedDuration,
                             fadeIn: fades.fadeIn,
                             fadeOut: fades.fadeOut,
-                            volume: 1
+                            volume: item.effects.linearVolume
                         )
                     }
+                    audioEffectBox.update(laneAudio.last?.effects ?? VideoClipEffects())
+                    VideoAudioTap.attach(audioEffectBox, to: params)
                     audioParams.append(params)
                 }
             }
@@ -2621,12 +2737,18 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                     width: layout.width * safeRender.width,
                     height: layout.height * safeRender.height
                 )
-                let fixup = Self.uprightTransform(
+                let clip = timeline.first {
+                    $0.channelID == channelID && abs($0.timelineStart - at.seconds) < 0.02
+                }
+                let effects = clip?.effects ?? VideoClipEffects()
+                var fixup = Self.uprightTransform(
                     naturalSize: natural,
                     preferredTransform: preferred,
                     renderSize: safeRender,
-                    destination: destination
+                    destination: destination,
+                    fill: effects.spatialConform == "Fill"
                 )
+                fixup = Self.inspectorTransform(fixup, effects: effects, destination: destination)
                 layer.setTransform(fixup, at: at)
             }
             let instruction = AVMutableVideoCompositionInstruction()
@@ -2668,7 +2790,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         naturalSize: CGSize,
         preferredTransform: CGAffineTransform,
         renderSize: CGSize,
-        destination: CGRect
+        destination: CGRect,
+        fill: Bool = false
     ) -> CGAffineTransform {
         let oriented = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
         var transform = preferredTransform
@@ -2681,7 +2804,9 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             ? destination
             : CGRect(origin: .zero, size: renderSize)
         if upright.width > 0.1, upright.height > 0.1 {
-            let scale = min(box.width / upright.width, box.height / upright.height)
+            let scale = fill
+                ? max(box.width / upright.width, box.height / upright.height)
+                : min(box.width / upright.width, box.height / upright.height)
             let scaledW = upright.width * scale
             let scaledH = upright.height * scale
             let tx = box.minX + (box.width - scaledW) / 2
@@ -2691,6 +2816,31 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 .concatenating(CGAffineTransform(translationX: tx, y: ty))
         }
         return transform
+    }
+
+    /// Applies inspector position, scale, and rotation around the clip anchor.
+    private static func inspectorTransform(
+        _ base: CGAffineTransform,
+        effects: VideoClipEffects,
+        destination: CGRect
+    ) -> CGAffineTransform {
+        guard effects.transformEnabled else { return base }
+        let scaleX = CGFloat(effects.scaleAll / 100 * effects.scaleX / 100)
+        let scaleY = CGFloat(effects.scaleAll / 100 * effects.scaleY / 100)
+        if abs(effects.positionX) < 0.01, abs(effects.positionY) < 0.01,
+           abs(effects.rotation) < 0.01, abs(scaleX - 1) < 0.001, abs(scaleY - 1) < 0.001 {
+            return base
+        }
+        let anchor = CGPoint(
+            x: destination.midX + CGFloat(effects.anchorX),
+            y: destination.midY + CGFloat(effects.anchorY)
+        )
+        var extra = CGAffineTransform.identity
+        extra = extra.translatedBy(x: anchor.x + CGFloat(effects.positionX), y: anchor.y + CGFloat(effects.positionY))
+        extra = extra.rotated(by: CGFloat(effects.rotation * .pi / 180))
+        extra = extra.scaledBy(x: scaleX, y: scaleY)
+        extra = extra.translatedBy(x: -anchor.x, y: -anchor.y)
+        return base.concatenating(extra)
     }
 
     /// Security-scoped URL to read for a timeline clip (bookmark preferred).
@@ -3135,6 +3285,7 @@ private struct PreviewChannelLayer: View {
     let player: AVPlayer
     let canvas: CGSize
     let layout: VideoChannelLayout
+    let effects: VideoClipEffects
     let selected: Bool
     let accent: Color
     let onSelect: () -> Void
@@ -3147,8 +3298,9 @@ private struct PreviewChannelLayer: View {
         let width = max(layout.width * canvas.width, 48)
         let height = max(layout.height * canvas.height, 36)
         ZStack(alignment: .bottomTrailing) {
-            VideoEditorPlayerView(player: player)
+            VideoEditorPlayerView(player: player, fill: effects.spatialConform == "Fill")
                 .allowsHitTesting(false)
+                .modifier(VideoInspectorPreviewModifier(effects: effects, size: CGSize(width: width, height: height)))
             Color.clear
                 .contentShape(Rectangle())
                 .gesture(
@@ -3196,13 +3348,96 @@ private struct PreviewChannelLayer: View {
 }
 
 /// Thin AVPlayerView wrapper so composition previews actually paint frames on macOS.
+/// Live preview of inspector settings that should show before the next export.
+private struct VideoInspectorPreviewModifier: ViewModifier {
+    let effects: VideoClipEffects
+    let size: CGSize
+
+    func body(content: Content) -> some View {
+        let scaleX = effects.transformEnabled ? effects.scaleAll / 100 * effects.scaleX / 100 : 1
+        let scaleY = effects.transformEnabled ? effects.scaleAll / 100 * effects.scaleY / 100 : 1
+        let opacity = min(max(effects.opacity / 100, 0), 1)
+        let hue = effects.colorGlobal.hue + effects.colorGlobal.colorAmount * 0.4
+            + effects.colorMidtones.hue * 0.25
+        let saturation = max(0, 1 + (effects.colorGlobal.saturation + effects.colorShadows.saturation * 0.35
+            + effects.colorMidtones.saturation * 0.5 + effects.colorHighlights.saturation * 0.35) / 100)
+        let exposure = (effects.colorGlobal.exposure + effects.colorShadows.exposure * 0.4
+            + effects.colorMidtones.exposure * 0.6 + effects.colorHighlights.exposure * 0.4) / 140
+        let crop = effects.cropEnabled
+        content
+            .scaleEffect(x: scaleX, y: scaleY, anchor: UnitPoint(
+                x: 0.5 + effects.anchorX / max(size.width, 1),
+                y: 0.5 + effects.anchorY / max(size.height, 1)
+            ))
+            .rotationEffect(.degrees(effects.transformEnabled ? effects.rotation : 0))
+            .offset(
+                x: effects.transformEnabled ? effects.positionX : 0,
+                y: effects.transformEnabled ? effects.positionY : 0
+            )
+            .hueRotation(.degrees(hue))
+            .saturation(saturation)
+            .brightness(exposure)
+            .contrast(effects.colorConformEnabled ? 1.04 : 1)
+            .opacity(opacity)
+            .modifier(VideoCropPreviewModifier(effects: effects, enabled: crop))
+            .modifier(VideoDistortPreviewModifier(effects: effects))
+            .scaleEffect(effects.stabilizeEnabled ? 1 + min(max(effects.stabilizeSmoothing, 0), 4) * 0.02 : 1)
+            .blendMode(swiftBlend(effects.blendMode))
+    }
+
+    private func swiftBlend(_ mode: String) -> BlendMode {
+        switch mode {
+        case "Multiply": return .multiply
+        case "Screen": return .screen
+        case "Overlay": return .overlay
+        case "Darken": return .darken
+        case "Lighten": return .lighten
+        case "Add": return .plusLighter
+        default: return .normal
+        }
+    }
+}
+
+private struct VideoCropPreviewModifier: ViewModifier {
+    let effects: VideoClipEffects
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .padding(.leading, effects.cropLeft * 0.15)
+                .padding(.trailing, effects.cropRight * 0.15)
+                .padding(.top, effects.cropTop * 0.15)
+                .padding(.bottom, effects.cropBottom * 0.15)
+                .clipped()
+        } else {
+            content
+        }
+    }
+}
+
+private struct VideoDistortPreviewModifier: ViewModifier {
+    let effects: VideoClipEffects
+
+    func body(content: Content) -> some View {
+        if effects.distortEnabled {
+            content.transformEffect(
+                CGAffineTransform(a: 1, b: CGFloat(effects.distortY) / 220, c: CGFloat(effects.distortX) / 220, d: 1, tx: 0, ty: 0)
+            )
+        } else {
+            content
+        }
+    }
+}
+
 private struct VideoEditorPlayerView: NSViewRepresentable {
     let player: AVPlayer
+    var fill: Bool = false
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.controlsStyle = .none
-        view.videoGravity = .resizeAspect
+        view.videoGravity = fill ? .resizeAspectFill : .resizeAspect
         view.player = player
         return view
     }
@@ -3211,6 +3446,7 @@ private struct VideoEditorPlayerView: NSViewRepresentable {
         if nsView.player !== player {
             nsView.player = player
         }
+        nsView.videoGravity = fill ? .resizeAspectFill : .resizeAspect
     }
 
     static func dismantleNSView(_ nsView: AVPlayerView, coordinator: ()) {
