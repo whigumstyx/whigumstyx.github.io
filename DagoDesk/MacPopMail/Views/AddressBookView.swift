@@ -2,6 +2,21 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// How the address book roster and A–Z index are ordered.
+enum AddressBookRosterSort: String, CaseIterable, Identifiable {
+    case lastName
+    case firstName
+
+    var id: String { rawValue }
+
+    var menuTitle: String {
+        switch self {
+        case .lastName: return "Last Name"
+        case .firstName: return "First Name"
+        }
+    }
+}
+
 /// Apple Contacts–style address book: lists sidebar, alphabetical roster, detail card.
 struct AddressBookView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
@@ -49,6 +64,21 @@ struct AddressBookView: View {
 
     @AppStorage(ColumnLayoutStorage.addressListsWidthKey) private var listsColumnWidthStorage = ColumnLayoutStorage.addressListsDefault
     @AppStorage(ColumnLayoutStorage.addressRosterWidthKey) private var rosterColumnWidthStorage = ColumnLayoutStorage.addressRosterDefault
+    @AppStorage(Self.rosterSortKey) private var rosterSortRaw = AddressBookRosterSort.lastName.rawValue
+
+    private static let rosterSortKey = "addressBook.rosterSort"
+
+    private var rosterSort: AddressBookRosterSort {
+        get { AddressBookRosterSort(rawValue: rosterSortRaw) ?? .lastName }
+        nonmutating set { rosterSortRaw = newValue.rawValue }
+    }
+
+    private var rosterSortBinding: Binding<AddressBookRosterSort> {
+        Binding(
+            get: { AddressBookRosterSort(rawValue: rosterSortRaw) ?? .lastName },
+            set: { rosterSortRaw = $0.rawValue }
+        )
+    }
 
     private var listsColumnWidth: CGFloat {
         get { CGFloat(listsColumnWidthStorage) }
@@ -117,21 +147,19 @@ struct AddressBookView: View {
                 $0.sortName.lowercased().contains(needle) || $0.searchableBlob.contains(needle)
             }
         }
+        let order = rosterSort
         return list.sorted {
-            $0.sortName.localizedCaseInsensitiveCompare($1.sortName) == .orderedAscending
+            $0.rosterSortKey(order: order).localizedCaseInsensitiveCompare($1.rosterSortKey(order: order)) == .orderedAscending
         }
     }
 
     private var sections: [(letter: String, contacts: [SavedContact])] {
-        let grouped = Dictionary(grouping: filteredContacts) { contact -> String in
-            let first = contact.sortName.first.map { String($0).uppercased() } ?? "#"
-            if first.rangeOfCharacter(from: .letters) != nil { return first }
-            return "#"
-        }
+        let order = rosterSort
+        let grouped = Dictionary(grouping: filteredContacts) { $0.rosterSectionLetter(order: order) }
         return grouped.keys.sorted().compactMap { key in
             guard let contacts = grouped[key] else { return nil }
             return (key, contacts.sorted {
-                $0.sortName.localizedCaseInsensitiveCompare($1.sortName) == .orderedAscending
+                $0.rosterSortKey(order: order).localizedCaseInsensitiveCompare($1.rosterSortKey(order: order)) == .orderedAscending
             })
         }
     }
@@ -354,6 +382,19 @@ struct AddressBookView: View {
                 Text("Contacts")
                     .font(appearance.sidebarTitleFont(.addressBookContacts, weight: .semibold))
                 Spacer(minLength: 0)
+                Menu {
+                    Picker("Sort", selection: rosterSortBinding) {
+                        ForEach(AddressBookRosterSort.allCases) { order in
+                            Text(order.menuTitle).tag(order)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down.circle")
+                        .font(appearance.uiFont.weight(.semibold))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Sort by last name or first name")
                 Button {
                     beginAdd()
                 } label: {
@@ -921,8 +962,33 @@ struct AddressBookView: View {
 }
 
 private extension SavedContact {
-    /// Display name if set, otherwise the email or phone number.
+    /// Display name if set, otherwise the email or phone number (unchanged for search).
     var sortName: String { rosterName }
+
+    /// Sort key for roster ordering and A–Z sections (not the displayed name).
+    func rosterSortKey(order: AddressBookRosterSort) -> String {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return rosterName }
+        let words = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard words.count > 1 else { return trimmed }
+        switch order {
+        case .lastName:
+            let last = words[words.count - 1]
+            let rest = words.dropLast().joined(separator: " ")
+            return "\(last) \(rest)"
+        case .firstName:
+            let first = words[0]
+            let rest = words.dropFirst().joined(separator: " ")
+            return "\(first) \(rest)"
+        }
+    }
+
+    func rosterSectionLetter(order: AddressBookRosterSort) -> String {
+        let key = rosterSortKey(order: order)
+        let first = key.first.map { String($0).uppercased() } ?? "#"
+        if first.rangeOfCharacter(from: .letters) != nil { return first }
+        return "#"
+    }
 }
 
 private struct ContactMessageDialog: Identifiable {
