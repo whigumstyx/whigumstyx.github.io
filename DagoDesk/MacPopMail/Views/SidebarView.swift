@@ -21,6 +21,8 @@ struct SidebarView: View {
     @State private var renameFavoriteTarget: FavoriteMailFolder?
     @State private var favoriteFoldersExpanded = true
     @State private var expandedFavoriteIDs: Set<UUID> = []
+    /// Expansion of a target subfolder as shown under one favorite alias.
+    @State private var expandedMirroredFolderKeys: Set<String> = []
     @State private var favoriteReorderHighlight: FavoriteMailFolderReorderHighlight?
     @State private var folderError: String?
     @State private var dropTargetedFolder: MailFolder?
@@ -43,6 +45,7 @@ struct SidebarView: View {
                                 if case .accountBox(let accountID, let box) = mailbox {
                                     ForEach(store.favoriteFolders(mailboxAccountID: accountID, mailboxBox: box)) { favorite in
                                         favoriteFolderRow(favorite, depth: 3, inSection: false, underMailbox: true)
+                                        favoriteMirroredRows(favorite, startingDepth: 4)
                                     }
                                 }
                             }
@@ -64,6 +67,8 @@ struct SidebarView: View {
                             customFolderRow(customRow)
                         case .inlineFavorite(let favorite, let depth):
                             favoriteFolderRow(favorite, depth: depth, inSection: false)
+                        case .mirrored(let mirrored):
+                            mirroredFolderRow(mirrored)
                         }
                     }
 
@@ -71,6 +76,7 @@ struct SidebarView: View {
                     if favoriteFoldersExpanded {
                         ForEach(store.favoriteSectionFolders()) { favorite in
                             favoriteFolderRow(favorite, depth: 1, inSection: true)
+                            favoriteMirroredRows(favorite, startingDepth: 2)
                         }
                     }
 
@@ -218,6 +224,7 @@ struct SidebarView: View {
             )
             for favorite in store.inlineFavoriteFolders(after: folder.id) {
                 rows.append(.inlineFavorite(favorite, depth: depth + 1))
+                rows.append(contentsOf: mirroredSidebarRows(for: favorite, startingDepth: depth + 2))
             }
             if isExpanded {
                 for child in children {
@@ -366,6 +373,98 @@ struct SidebarView: View {
         .contextMenu { favoriteFolderMenu(favorite) }
     }
 
+    /// Subfolders of the favorite’s target, shown only while that alias is expanded.
+    @ViewBuilder
+    private func favoriteMirroredRows(
+        _ favorite: FavoriteMailFolder,
+        startingDepth: Int
+    ) -> some View {
+        ForEach(mirroredFolderRows(for: favorite, startingDepth: startingDepth)) { row in
+            mirroredFolderRow(row)
+        }
+    }
+
+    private func mirroredSidebarRows(for favorite: FavoriteMailFolder, startingDepth: Int) -> [SidebarFolderRow] {
+        mirroredFolderRows(for: favorite, startingDepth: startingDepth).map { .mirrored($0) }
+    }
+
+    private func mirroredFolderRows(for favorite: FavoriteMailFolder, startingDepth: Int) -> [MirroredFolderRow] {
+        guard expandedFavoriteIDs.contains(favorite.id),
+              let target = store.targetCustomFolder(for: favorite.id) else { return [] }
+        var rows: [MirroredFolderRow] = []
+        func walk(_ folder: CustomMailFolder, depth: Int) {
+            let children = store.childFolders(of: folder.id)
+            let key = mirroredFolderKey(favoriteID: favorite.id, folderID: folder.id)
+            let isExpanded = expandedMirroredFolderKeys.contains(key)
+            rows.append(
+                MirroredFolderRow(
+                    favoriteID: favorite.id,
+                    folder: folder,
+                    depth: depth,
+                    hasChildren: !children.isEmpty,
+                    isExpanded: isExpanded
+                )
+            )
+            if isExpanded {
+                for child in children {
+                    walk(child, depth: depth + 1)
+                }
+            }
+        }
+        for child in store.childFolders(of: target.id) {
+            walk(child, depth: startingDepth)
+        }
+        return rows
+    }
+
+    private func mirroredFolderKey(favoriteID: UUID, folderID: UUID) -> String {
+        "\(favoriteID.uuidString):\(folderID.uuidString)"
+    }
+
+    /// A target subfolder drawn under its favorite alias. Selecting it opens the real folder.
+    @ViewBuilder
+    private func mirroredFolderRow(_ row: MirroredFolderRow) -> some View {
+        let folder = row.folder.asFolder
+        HStack(spacing: 6) {
+            if row.hasChildren {
+                Button {
+                    toggleMirroredFolderExpanded(favoriteID: row.favoriteID, folderID: row.folder.id)
+                } label: {
+                    mailFolderStateIcon(row.folder, isOpen: row.isExpanded, showsDisclosure: true)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(row.isExpanded ? "Collapse" : "Expand")
+            } else {
+                mailFolderStateIcon(row.folder, isOpen: false, showsDisclosure: false)
+            }
+
+            HStack(spacing: 0) {
+                Text(sidebarTitle(for: folder))
+                    .font(appearance.sidebarListFont(.mail))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                unreadCountLabel(for: folder)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                openMirroredFolder(row)
+            }
+            .onTapGesture(count: 1) {
+                selection = folder
+            }
+        }
+        .padding(.leading, CGFloat(row.depth) * 10)
+        .onHover { setFolderHovered(folder, $0) }
+        .listRowBackground(folderRowBackground(for: folder))
+        .mailboxDropTarget(folder, store: store, targeted: $dropTargetedFolder, onMove: onDropMessage)
+        .contextMenu { customFolderMenu(row.folder) }
+        // Keep List selection on the original folder rows; this alias copy still selects the same folder.
+        .selectionDisabled()
+        .accessibilityHint("Shown from a favorite folder alias")
+    }
+
     private func toggleFavoriteExpanded(_ id: UUID) {
         withAnimation(.easeInOut(duration: 0.15)) {
             if expandedFavoriteIDs.contains(id) {
@@ -412,6 +511,25 @@ struct SidebarView: View {
                 _ = expandedCustomIDs.remove(id)
             } else {
                 _ = expandedCustomIDs.insert(id)
+            }
+        }
+    }
+
+    private func openMirroredFolder(_ row: MirroredFolderRow) {
+        selection = row.folder.asFolder
+        guard row.hasChildren else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            _ = expandedMirroredFolderKeys.insert(mirroredFolderKey(favoriteID: row.favoriteID, folderID: row.folder.id))
+        }
+    }
+
+    private func toggleMirroredFolderExpanded(favoriteID: UUID, folderID: UUID) {
+        let key = mirroredFolderKey(favoriteID: favoriteID, folderID: folderID)
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if expandedMirroredFolderKeys.contains(key) {
+                _ = expandedMirroredFolderKeys.remove(key)
+            } else {
+                _ = expandedMirroredFolderKeys.insert(key)
             }
         }
     }
@@ -810,9 +928,20 @@ private enum FavoriteMailFolderReorderHighlight: Equatable {
     case after(UUID)
 }
 
+private struct MirroredFolderRow: Identifiable {
+    let favoriteID: UUID
+    let folder: CustomMailFolder
+    let depth: Int
+    let hasChildren: Bool
+    let isExpanded: Bool
+
+    var id: String { "mirror-\(favoriteID.uuidString)-\(folder.id.uuidString)" }
+}
+
 private enum SidebarFolderRow: Identifiable {
     case custom(CustomFolderRow)
     case inlineFavorite(FavoriteMailFolder, depth: Int)
+    case mirrored(MirroredFolderRow)
 
     var id: String {
         switch self {
@@ -820,6 +949,8 @@ private enum SidebarFolderRow: Identifiable {
             return row.id.uuidString
         case .inlineFavorite(let favorite, _):
             return "inline-favorite-\(favorite.id.uuidString)"
+        case .mirrored(let row):
+            return row.id
         }
     }
 }

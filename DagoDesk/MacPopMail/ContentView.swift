@@ -1969,7 +1969,7 @@ struct ContentView: View {
         do {
             for id in unique {
                 guard let message = store.messages.first(where: { $0.id == id }) else { continue }
-                guard message.folder != destination else { continue }
+                guard message.folder != store.resolvedMailFolder(destination).storageFolder else { continue }
                 try mailService.move(id, to: destination)
                 moved.insert(id)
             }
