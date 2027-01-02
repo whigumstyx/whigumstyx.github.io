@@ -14,10 +14,20 @@ private struct HostedComposeOpenKey: EnvironmentKey {
     static let defaultValue: ((UUID) -> Void)? = nil
 }
 
+/// Opens a message reader window from a page hosted outside the main SwiftUI tree.
+private struct HostedMessageOpenKey: EnvironmentKey {
+    static let defaultValue: ((UUID) -> Void)? = nil
+}
+
 extension EnvironmentValues {
     var hostedComposeOpen: ((UUID) -> Void)? {
         get { self[HostedComposeOpenKey.self] }
         set { self[HostedComposeOpenKey.self] = newValue }
+    }
+
+    var hostedMessageOpen: ((UUID) -> Void)? {
+        get { self[HostedMessageOpenKey.self] }
+        set { self[HostedMessageOpenKey.self] = newValue }
     }
 }
 
@@ -61,6 +71,12 @@ struct KeptAliveWorkspaceCanvas: NSViewRepresentable {
                 .environment(\.openURL, openURL)
                 .environment(\.hostedComposeOpen) { sessionID in
                     openWindow(id: "compose", value: sessionID)
+                }
+                .environment(\.hostedMessageOpen) { messageID in
+                    if MessageReaderWindows.bringExistingToFront(messageID: messageID) {
+                        return
+                    }
+                    openWindow(id: "message-reader", value: messageID)
                 }
                 .environment(\.windowContentWidth, windowContentWidth)
                 .preferredColorScheme(appearance.preferredColorScheme)

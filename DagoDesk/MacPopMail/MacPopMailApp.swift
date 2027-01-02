@@ -166,6 +166,29 @@ struct MacPopMailApp: App {
         .defaultSize(width: 740, height: 640)
         .windowResizability(.contentMinSize)
 
+        // Separate reader windows: double-click a mailbox row. Same UUID brings the
+        // existing window forward instead of opening a duplicate.
+        WindowGroup(id: "message-reader", for: UUID.self) { $messageID in
+            MessageReaderWindowRoot(messageID: messageID)
+                .environmentObject(store)
+                .environmentObject(mailService)
+                .environmentObject(AppearanceSettings.shared)
+                .environmentObject(SignatureStore.shared)
+                .environmentObject(SavedAddressStore.shared)
+                .environmentObject(MailBlacklistStore.shared)
+                .environmentObject(BrowserFavoritesStore.shared)
+                .environmentObject(BrowserVisitHistoryStore.shared)
+                .environmentObject(CalendarStore.shared)
+                .environment(\.openURL, OpenURLAction { url in
+                    _ = DagoDeskLinkOpening.open(url)
+                    return .handled
+                })
+                .preferredColorScheme(AppearanceSettings.shared.preferredColorScheme)
+                .tint(AppearanceSettings.shared.accentColor)
+        }
+        .defaultSize(width: 720, height: 640)
+        .windowResizability(.contentMinSize)
+
         Settings {
             SettingsView(
                 accounts: store.accounts,
