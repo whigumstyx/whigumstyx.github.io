@@ -759,7 +759,7 @@ struct ContentView: View {
         workspaceLayer(.video) {
             WorkspaceFilesLayout(kind: .video, isVisible: isShowingBuiltin(.video)) {
                 MediaDownloadSidebarLayout(kind: .video, isVisible: isShowingBuiltin(.video)) {
-                    VideoEditorView()
+                    VideoEditorView(isWorkspaceVisible: isShowingBuiltin(.video))
                 }
             }
         }
@@ -769,7 +769,7 @@ struct ContentView: View {
         workspaceLayer(.audio) {
             WorkspaceFilesLayout(kind: .audio, isVisible: isShowingBuiltin(.audio)) {
                 MediaDownloadSidebarLayout(kind: .audio, isVisible: isShowingBuiltin(.audio)) {
-                    AudioEditorView()
+                    AudioEditorView(isWorkspaceVisible: isShowingBuiltin(.audio))
                 }
             }
         }

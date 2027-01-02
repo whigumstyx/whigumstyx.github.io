@@ -7,11 +7,12 @@ import UniformTypeIdentifiers
 /// Video workspace with a project tab for each open video project.
 struct VideoEditorView: View {
     @ObservedObject private var projects = VideoProjectStore.shared
+    var isWorkspaceVisible: Bool = true
 
     var body: some View {
         VStack(spacing: 0) {
             VideoProjectTabBar(store: projects)
-            VideoEditorPane(session: projects.active)
+            VideoEditorPane(session: projects.active, isWorkspaceVisible: isWorkspaceVisible)
                 .id(projects.selectedID)
         }
     }
@@ -21,6 +22,7 @@ struct VideoEditorView: View {
 struct VideoEditorPane: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject var session: VideoEditorSession
+    var isWorkspaceVisible: Bool = true
     @State private var isFileDropTargeted = false
     @State private var isBinClipDropTargeted = false
     private static let binClipDragPrefix = "dagomail-video-bin:"
@@ -37,6 +39,20 @@ struct VideoEditorPane: View {
     @State private var playheadEdgeDirection: CGFloat = 0
     @State private var fadeHandleDrag: FadeHandleDrag?
     @State private var overlapDrag: OverlapDrag?
+    @State private var timelineRangeStart: TimeInterval?
+    @State private var timelineRangeEnd: TimeInterval?
+    @State private var rangeDragAnchor: TimeInterval?
+    @State private var handPanStartScroll: CGFloat?
+    @State private var timelineHovering = false
+    @State private var optionZoomOut = false
+    @State private var handDragging = false
+    @State private var clipSnapHold: ClipEdgeSnapHold?
+    @State private var clipDragMouseOriginX: CGFloat?
+    @State private var clipDragFinishMonitor: Any?
+    @State private var lastTimelineLabelWidth: CGFloat = 168
+    @State private var lastTimelineTrackWidth: CGFloat = 1
+    @State private var lastTimelinePixelsPerSecond: CGFloat = 1
+    @State private var lastTimelineMaxScroll: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -90,9 +106,62 @@ struct VideoEditorPane: View {
         }
         .onAppear {
             session.editorWasShown = true
+            VideoClipToolShortcuts.setVisible(isWorkspaceVisible)
+            VideoClipToolShortcuts.closeMenu = { session.clipToolMenuOpen = false }
+            startClipDragFinishMonitor()
+        }
+        .onChange(of: isWorkspaceVisible) { _, visible in
+            VideoClipToolShortcuts.setVisible(visible)
+            if !visible {
+                session.clipToolMenuOpen = false
+            }
+        }
+        .onChange(of: session.clipToolMenuOpen) { _, open in
+            VideoClipToolShortcuts.menuOpen = open
+        }
+        .onChange(of: session.clipTool) { _, _ in
+            clipEdit = nil
+            clipChannelDrop = nil
+            frozenTimelineDuration = nil
+            ClipMoveDragMemory.video.clear()
+            session.clipToolMenuOpen = false
+            handDragging = false
+            refreshTimelineCursor()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .videoClipToolFlagsChanged)) { _ in
+            optionZoomOut = NSEvent.modifierFlags.contains(.option)
+            refreshTimelineCursor()
         }
         .onDisappear {
             session.pause()
+            VideoClipToolShortcuts.setVisible(false)
+            VideoClipToolShortcuts.closeMenu = nil
+            session.clipToolMenuOpen = false
+            stopClipDragFinishMonitor()
+            ClipMoveDragMemory.video.clear()
+        }
+        .overlayPreferenceValue(VideoClipToolButtonAnchor.self) { anchor in
+            GeometryReader { geo in
+                if session.clipToolMenuOpen, let anchor {
+                    let button = geo[anchor]
+                    let menuWidth: CGFloat = 228
+                    let menuHeight: CGFloat = 232
+                    let openUp = button.maxY + 6 + menuHeight > geo.size.height - 8
+                    let x = min(max(8, button.maxX - menuWidth), geo.size.width - menuWidth - 8)
+                    let y = openUp ? max(8, button.minY - menuHeight - 4) : button.maxY + 4
+                    ZStack(alignment: .topLeading) {
+                        Color.black.opacity(0.001)
+                            .contentShape(Rectangle())
+                            .onTapGesture { session.clipToolMenuOpen = false }
+                        VideoClipToolMenu(current: session.clipTool, accent: appearance.mailboxIconColor) { tool in
+                            session.clipTool = tool
+                            session.clipToolMenuOpen = false
+                        }
+                        .offset(x: x, y: y)
+                    }
+                }
+            }
+            .allowsHitTesting(session.clipToolMenuOpen)
         }
     }
 
@@ -489,6 +558,8 @@ struct VideoEditorPane: View {
 
                 Spacer(minLength: 0)
 
+                clipToolControl
+
                 Button {
                     contractTimeline()
                 } label: {
@@ -514,6 +585,7 @@ struct VideoEditorPane: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+            .zIndex(session.clipToolMenuOpen ? 4 : 0)
 
             GeometryReader { geo in
                 let labelWidth = max(168, CGFloat(appearance.timelineFontSize) * 12)
@@ -579,6 +651,21 @@ struct VideoEditorPane: View {
                         .padding(.bottom, 10)
                         .padding(.horizontal, 8)
 
+                        if let rangeStart = timelineRangeStart, let rangeEnd = timelineRangeEnd {
+                            let lo = min(rangeStart, rangeEnd)
+                            let hi = max(rangeStart, rangeEnd)
+                            Rectangle()
+                                .fill(Color.yellow.opacity(0.2))
+                                .overlay(
+                                    Rectangle()
+                                        .stroke(Color.yellow.opacity(0.75), lineWidth: 1)
+                                )
+                                .frame(width: max(CGFloat(hi - lo) * pixelsPerSecond, 2))
+                                .frame(maxHeight: .infinity)
+                                .offset(x: labelWidth + 12 + CGFloat(lo) * pixelsPerSecond)
+                                .allowsHitTesting(false)
+                        }
+
                         Rectangle()
                             .fill(Color.red.opacity(0.9))
                             .frame(width: 2)
@@ -590,27 +677,23 @@ struct VideoEditorPane: View {
                     .frame(minHeight: max(geo.size.height, 28 + max(rowsHeight, 64) + 16))
                     .contentShape(Rectangle())
                     .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                guard clipEdit == nil else { return }
-                                // Leave the channel name field free to take clicks.
-                                guard value.startLocation.x > labelWidth + 16 else { return }
-                                playheadDragActive = true
-                                let viewportX = value.location.x - timelineScrollX
-                                playheadDragViewportX = viewportX
-                                updatePlayheadEdgeDirection(
-                                    viewportX: viewportX,
-                                    viewportWidth: geo.size.width,
-                                    maxScroll: maxScroll
-                                )
-                                let x = min(max(value.location.x - labelWidth - 12, 0), trackWidth)
-                                session.seek(to: TimeInterval(x / pixelsPerSecond))
-                            }
-                            .onEnded { _ in
-                                playheadDragActive = false
-                                playheadEdgeDirection = 0
-                            }
+                        timelineToolGesture(
+                            labelWidth: labelWidth,
+                            trackWidth: trackWidth,
+                            pixelsPerSecond: pixelsPerSecond,
+                            maxScroll: maxScroll,
+                            viewportWidth: geo.size.width
+                        )
                     )
+                    .onHover { hovering in
+                        timelineHovering = hovering
+                        optionZoomOut = NSEvent.modifierFlags.contains(.option)
+                        if hovering {
+                            refreshTimelineCursor()
+                        } else {
+                            NSCursor.arrow.set()
+                        }
+                    }
                     .offset(x: -min(timelineScrollX, maxScroll))
                     .frame(width: geo.size.width, alignment: .leading)
                     .clipped()
@@ -624,15 +707,33 @@ struct VideoEditorPane: View {
                 .onAppear {
                     timelineViewportWidth = geo.size.width
                     timelineScrollX = min(timelineScrollX, maxScroll)
+                    rememberTimelineLayout(
+                        labelWidth: labelWidth,
+                        trackWidth: trackWidth,
+                        pixelsPerSecond: pixelsPerSecond,
+                        maxScroll: maxScroll
+                    )
                 }
                 .onChange(of: geo.size.width) { _, newWidth in
                     timelineViewportWidth = newWidth
                     let nextTrack = max(newWidth - labelWidth - 24, 1) * timelineZoom
                     let nextMax = max(0, labelWidth + 24 + nextTrack - newWidth)
                     timelineScrollX = min(timelineScrollX, nextMax)
+                    rememberTimelineLayout(
+                        labelWidth: labelWidth,
+                        trackWidth: nextTrack,
+                        pixelsPerSecond: nextTrack / duration,
+                        maxScroll: nextMax
+                    )
                 }
                 .onChange(of: timelineZoom) { _, _ in
                     timelineScrollX = min(timelineScrollX, maxScroll)
+                    rememberTimelineLayout(
+                        labelWidth: labelWidth,
+                        trackWidth: trackWidth,
+                        pixelsPerSecond: pixelsPerSecond,
+                        maxScroll: maxScroll
+                    )
                 }
                 .background {
                     if playheadDragActive && playheadEdgeDirection != 0 {
@@ -668,6 +769,181 @@ struct VideoEditorPane: View {
             if OfficeFilesDrag.loadFiles(providers, then: { _ = VideoProjectStore.shared.openDropped($0) }) { return true }
             return handleBinClipTimelineDrop(providers)
         }
+    }
+
+    private var clipToolHelp: String {
+        switch session.clipTool {
+        case .select:
+            return "Click to select this clip. Drag sideways to move it. Drag onto another channel to place it there, or onto the line between channels to make a new channel. Drag either edge to shorten or lengthen it."
+        case .trim:
+            return "Click to select this clip. Drag either edge to shorten or lengthen it."
+        case .position:
+            return "Drag this clip to a new time or channel. A gap stays where the clip was."
+        case .blade:
+            return "Click this clip to split it at the click point."
+        case .range, .zoom, .hand:
+            return session.clipTool.title
+        }
+    }
+
+    private var clipToolControl: some View {
+        Button {
+            session.clipToolMenuOpen.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: session.clipTool.symbol)
+                Text(session.clipTool.title)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+            }
+        }
+        .buttonStyle(EmulatorBarButtonStyle())
+        .fixedSize()
+        .help("Timeline clip tools (\(session.clipTool.shortcut))")
+        .accessibilityLabel("Timeline clip tools, \(session.clipTool.title)")
+        .anchorPreference(key: VideoClipToolButtonAnchor.self, value: .bounds) { $0 }
+    }
+
+    private func refreshTimelineCursor() {
+        guard timelineHovering else { return }
+        VideoClipToolCursor.apply(session.clipTool, optionZoomOut: optionZoomOut, dragging: handDragging)
+    }
+
+    private func rememberTimelineLayout(
+        labelWidth: CGFloat,
+        trackWidth: CGFloat,
+        pixelsPerSecond: CGFloat,
+        maxScroll: CGFloat
+    ) {
+        lastTimelineLabelWidth = labelWidth
+        lastTimelineTrackWidth = trackWidth
+        lastTimelinePixelsPerSecond = pixelsPerSecond
+        lastTimelineMaxScroll = maxScroll
+    }
+
+    private func timelineTime(at contentX: CGFloat, labelWidth: CGFloat, trackWidth: CGFloat, pixelsPerSecond: CGFloat) -> TimeInterval {
+        let x = min(max(contentX - labelWidth - 12, 0), trackWidth)
+        return TimeInterval(x / max(pixelsPerSecond, 0.001))
+    }
+
+    private func timelineToolGesture(
+        labelWidth: CGFloat,
+        trackWidth: CGFloat,
+        pixelsPerSecond: CGFloat,
+        maxScroll: CGFloat,
+        viewportWidth: CGFloat
+    ) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                guard clipEdit == nil else { return }
+                switch session.clipTool {
+                case .select, .trim, .position, .blade:
+                    guard value.startLocation.x > labelWidth + 16 else { return }
+                    playheadDragActive = true
+                    let viewportX = value.location.x - timelineScrollX
+                    playheadDragViewportX = viewportX
+                    updatePlayheadEdgeDirection(
+                        viewportX: viewportX,
+                        viewportWidth: viewportWidth,
+                        maxScroll: maxScroll
+                    )
+                    session.seek(to: timelineTime(
+                        at: value.location.x,
+                        labelWidth: labelWidth,
+                        trackWidth: trackWidth,
+                        pixelsPerSecond: pixelsPerSecond
+                    ))
+                case .range:
+                    guard value.startLocation.x > labelWidth + 16 else { return }
+                    let time = timelineTime(
+                        at: value.location.x,
+                        labelWidth: labelWidth,
+                        trackWidth: trackWidth,
+                        pixelsPerSecond: pixelsPerSecond
+                    )
+                    if rangeDragAnchor == nil {
+                        rangeDragAnchor = timelineTime(
+                            at: value.startLocation.x,
+                            labelWidth: labelWidth,
+                            trackWidth: trackWidth,
+                            pixelsPerSecond: pixelsPerSecond
+                        )
+                        timelineRangeStart = rangeDragAnchor
+                    }
+                    timelineRangeEnd = time
+                case .hand:
+                    if handPanStartScroll == nil {
+                        handPanStartScroll = timelineScrollX
+                        handDragging = true
+                        refreshTimelineCursor()
+                    }
+                    let start = handPanStartScroll ?? timelineScrollX
+                    timelineScrollX = min(max(start - value.translation.width, 0), maxScroll)
+                case .zoom:
+                    break
+                }
+            }
+            .onEnded { value in
+                switch session.clipTool {
+                case .select, .trim, .position, .blade:
+                    playheadDragActive = false
+                    playheadEdgeDirection = 0
+                case .range:
+                    if rangeDragAnchor == nil, value.startLocation.x > labelWidth + 16 {
+                        let time = timelineTime(
+                            at: value.location.x,
+                            labelWidth: labelWidth,
+                            trackWidth: trackWidth,
+                            pixelsPerSecond: pixelsPerSecond
+                        )
+                        timelineRangeStart = time
+                        timelineRangeEnd = time
+                    }
+                    rangeDragAnchor = nil
+                case .hand:
+                    handPanStartScroll = nil
+                    handDragging = false
+                    refreshTimelineCursor()
+                case .zoom:
+                    let moved = abs(value.translation.width) >= 3 || abs(value.translation.height) >= 3
+                    guard !moved, value.startLocation.x > labelWidth + 16 else { return }
+                    let zoomOut = NSEvent.modifierFlags.contains(.option)
+                    zoomTimeline(
+                        around: value.location.x,
+                        zoomIn: !zoomOut,
+                        labelWidth: labelWidth,
+                        viewportWidth: viewportWidth
+                    )
+                }
+            }
+    }
+
+    private func zoomTimeline(around contentX: CGFloat, zoomIn: Bool, labelWidth: CGFloat, viewportWidth: CGFloat) {
+        let duration = max(frozenTimelineDuration ?? session.timelineDuration, 0.001)
+        let oldZoom = timelineZoom
+        var next = zoomIn ? min(32, oldZoom * 1.5) : max(1, oldZoom / 1.5)
+        if next <= 1.001 { next = 1 }
+        let viewportTrack = max(viewportWidth - labelWidth - 24, 1)
+        let oldTrack = viewportTrack * oldZoom
+        let newTrack = viewportTrack * next
+        let oldPPS = oldTrack / CGFloat(duration)
+        let time = timelineTime(
+            at: contentX,
+            labelWidth: labelWidth,
+            trackWidth: oldTrack,
+            pixelsPerSecond: oldPPS
+        )
+        let viewportX = contentX - timelineScrollX
+        timelineZoom = next
+        if next <= 1.001 {
+            timelineScrollX = 0
+            return
+        }
+        let newPPS = newTrack / CGFloat(duration)
+        let newContentX = labelWidth + 12 + CGFloat(time) * newPPS
+        let newMax = max(0, labelWidth + 24 + newTrack - viewportWidth)
+        timelineScrollX = min(max(newContentX - viewportX, 0), newMax)
     }
 
     private func makeBinClipDragProvider(_ clip: VideoBinClip) -> NSItemProvider {
@@ -816,8 +1092,10 @@ struct VideoEditorPane: View {
                         )
                         .offset(x: CGFloat(item.timelineStart) * pixelsPerSecond)
                     }
-                    ForEach(overlapPairs(in: items)) { pair in
-                        overlapWidthHandle(pair, pixelsPerSecond: pixelsPerSecond, rowHeight: rowHeight)
+                    if session.clipTool.allowsFadeAndOverlap {
+                        ForEach(overlapPairs(in: items)) { pair in
+                            overlapWidthHandle(pair, pixelsPerSecond: pixelsPerSecond, rowHeight: rowHeight)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -953,17 +1231,21 @@ struct VideoEditorPane: View {
                     )
             )
             .contentShape(Rectangle())
-            .highPriorityGesture(clipDragGesture(item, mode: .move, pixelsPerSecond: pixelsPerSecond))
+            .highPriorityGesture(clipBodyGesture(item, pixelsPerSecond: pixelsPerSecond))
 
-            HStack(spacing: 0) {
-                clipEdgeHandle(item, mode: .trimStart, width: handleWidth, height: height, pixelsPerSecond: pixelsPerSecond)
-                Spacer(minLength: 0)
-                clipEdgeHandle(item, mode: .trimEnd, width: handleWidth, height: height, pixelsPerSecond: pixelsPerSecond)
+            if session.clipTool.allowsClipTrim {
+                HStack(spacing: 0) {
+                    clipEdgeHandle(item, mode: .trimStart, width: handleWidth, height: height, pixelsPerSecond: pixelsPerSecond)
+                    Spacer(minLength: 0)
+                    clipEdgeHandle(item, mode: .trimEnd, width: handleWidth, height: height, pixelsPerSecond: pixelsPerSecond)
+                }
+                .frame(width: width, height: height)
             }
-            .frame(width: width, height: height)
         }
         .frame(width: width, height: height)
+        .allowsHitTesting(session.clipTool.clipsAcceptHits)
         .onTapGesture {
+            guard session.clipTool.allowsClipSelectTap else { return }
             session.selectedTimelineID = item.id
             session.selectChannel(item.channelID)
             session.seek(to: session.startTime(of: item.id) ?? session.playhead)
@@ -980,7 +1262,7 @@ struct VideoEditorPane: View {
             },
             files: { _ = VideoProjectStore.shared.openDropped($0) }
         )
-        .help("Drag sideways to move this clip. Drag onto another channel to place it there, or onto the line between channels to make a new channel. Drag either edge to shorten or lengthen it. Drop Fade In or Fade Out onto the clip.")
+        .help(clipToolHelp)
         .contextMenu {
             Button("Split at Playhead") { session.splitAtPlayhead() }
             Button("Delete", role: .destructive) {
@@ -1032,7 +1314,7 @@ struct VideoEditorPane: View {
             }
         }
         .frame(width: width, height: height, alignment: .leading)
-        .allowsHitTesting(fadeInWidth > 2 || fadeOutWidth > 2)
+        .allowsHitTesting((fadeInWidth > 2 || fadeOutWidth > 2) && session.clipTool.allowsFadeAndOverlap)
     }
 
     private func fadeHandle(
@@ -1150,6 +1432,33 @@ struct VideoEditorPane: View {
             .help(mode == .trimStart ? "Drag to shorten or lengthen the start" : "Drag to shorten or lengthen the end")
     }
 
+    private func clipBodyGesture(
+        _ item: VideoTimelineItem,
+        pixelsPerSecond: CGFloat
+    ) -> some Gesture {
+        DragGesture(minimumDistance: session.clipTool == .blade ? 0 : 2)
+            .onChanged { value in
+                guard session.clipTool.allowsClipMove else { return }
+                clipDragChanged(item, mode: .move, pixelsPerSecond: pixelsPerSecond, value: value)
+            }
+            .onEnded { value in
+                if session.clipTool == .blade {
+                    let local = min(max(value.location.x, 0), max(CGFloat(item.trimmedDuration) * pixelsPerSecond, 28))
+                    let time = item.timelineStart + TimeInterval(local / max(pixelsPerSecond, 0.001))
+                    session.splitClip(item.id, at: time)
+                    return
+                }
+                guard session.clipTool.allowsClipMove else {
+                    if session.clipTool.allowsClipSelectTap {
+                        session.selectedTimelineID = item.id
+                        session.selectChannel(item.channelID)
+                    }
+                    return
+                }
+                clipDragEnded(item, mode: .move, pixelsPerSecond: pixelsPerSecond, value: value)
+            }
+    }
+
     private func clipDragGesture(
         _ item: VideoTimelineItem,
         mode: TimelineClipEdit.Mode,
@@ -1157,39 +1466,165 @@ struct VideoEditorPane: View {
     ) -> some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { value in
-                if clipEdit?.id != item.id || clipEdit?.mode != mode {
-                    clipEdit = TimelineClipEdit(id: item.id, mode: mode, original: item)
-                    frozenTimelineDuration = max(session.timelineDuration, 0.001)
-                    session.selectedTimelineID = item.id
-                    session.selectChannel(item.channelID)
-                }
-                guard let edit = clipEdit else { return }
-                let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
-                session.previewClipEdit(edit, deltaSeconds: delta)
-                if mode == .move {
-                    clipChannelDrop = channelDrop(for: item, translationY: value.translation.height)
-                }
+                clipDragChanged(item, mode: mode, pixelsPerSecond: pixelsPerSecond, value: value)
             }
             .onEnded { value in
-                let moved = abs(value.translation.width) >= 2 || (mode == .move && abs(value.translation.height) >= 8)
-                if moved, let edit = clipEdit {
-                    let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
-                    session.previewClipEdit(edit, deltaSeconds: delta)
-                    if mode == .move {
-                        let drop = channelDrop(for: item, translationY: value.translation.height)
-                        session.finishClipMove(edit, drop: drop)
-                    } else {
-                        session.commitClipEdit()
-                    }
-                } else {
-                    session.selectedTimelineID = item.id
-                    session.selectChannel(item.channelID)
-                    session.seek(to: session.startTime(of: item.id) ?? session.playhead)
-                }
-                clipEdit = nil
-                clipChannelDrop = nil
-                frozenTimelineDuration = nil
+                clipDragEnded(item, mode: mode, pixelsPerSecond: pixelsPerSecond, value: value)
             }
+    }
+
+    private func clipDragChanged(
+        _ item: VideoTimelineItem,
+        mode: TimelineClipEdit.Mode,
+        pixelsPerSecond: CGFloat,
+        value: DragGesture.Value
+    ) {
+        let memory = ClipMoveDragMemory.video
+        if memory.videoEdit?.id == item.id, memory.videoEdit?.mode == mode, let saved = memory.videoEdit {
+            clipEdit = saved
+            clipDragMouseOriginX = memory.mouseOriginX
+            clipSnapHold = memory.hold
+        } else if clipEdit?.id != item.id || clipEdit?.mode != mode {
+            let edit = TimelineClipEdit(id: item.id, mode: mode, original: item)
+            clipEdit = edit
+            frozenTimelineDuration = max(session.timelineDuration, 0.001)
+            session.selectedTimelineID = item.id
+            session.selectChannel(item.channelID)
+            clipSnapHold = nil
+            clipDragMouseOriginX = NSEvent.mouseLocation.x
+            memory.videoEdit = edit
+            memory.mouseOriginX = clipDragMouseOriginX
+            memory.hold = nil
+        }
+        guard let edit = clipEdit else { return }
+        let rawDelta = clipDragDelta(value, pixelsPerSecond: pixelsPerSecond, mode: mode)
+        let delta = snappedMoveDelta(edit, rawDelta: rawDelta, pixelsPerSecond: pixelsPerSecond)
+        session.previewClipEdit(edit, deltaSeconds: delta)
+        memory.hold = clipSnapHold
+        memory.lastTranslationY = value.translation.height
+        if mode == .move {
+            clipChannelDrop = channelDrop(for: item, translationY: value.translation.height)
+        }
+    }
+
+    private func clipDragEnded(
+        _ item: VideoTimelineItem,
+        mode: TimelineClipEdit.Mode,
+        pixelsPerSecond: CGFloat,
+        value: DragGesture.Value
+    ) {
+        if NSEvent.pressedMouseButtons & 0x1 != 0 {
+            return
+        }
+        guard clipEdit != nil || ClipMoveDragMemory.video.videoEdit != nil else { return }
+        let rawDelta = clipDragDelta(value, pixelsPerSecond: pixelsPerSecond, mode: mode)
+        let moved = abs(rawDelta * TimeInterval(pixelsPerSecond)) >= 2 || (mode == .move && abs(value.translation.height) >= 8)
+        if moved, let edit = clipEdit {
+            let delta = snappedMoveDelta(edit, rawDelta: rawDelta, pixelsPerSecond: pixelsPerSecond)
+            session.previewClipEdit(edit, deltaSeconds: delta)
+            if mode == .move {
+                let drop = channelDrop(for: item, translationY: value.translation.height)
+                session.finishClipMove(edit, drop: drop)
+            } else {
+                session.commitClipEdit()
+            }
+        } else {
+            session.selectedTimelineID = item.id
+            session.selectChannel(item.channelID)
+            session.seek(to: session.startTime(of: item.id) ?? session.playhead)
+        }
+        clipEdit = nil
+        clipChannelDrop = nil
+        frozenTimelineDuration = nil
+        clipSnapHold = nil
+        clipDragMouseOriginX = nil
+        ClipMoveDragMemory.video.clear()
+    }
+
+    private func startClipDragFinishMonitor() {
+        guard clipDragFinishMonitor == nil else { return }
+        clipDragFinishMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+            if ClipMoveDragMemory.video.videoEdit != nil {
+                DispatchQueue.main.async {
+                    finishClipDragFromMouseUp()
+                }
+            }
+            return event
+        }
+    }
+
+    private func stopClipDragFinishMonitor() {
+        if let clipDragFinishMonitor {
+            NSEvent.removeMonitor(clipDragFinishMonitor)
+            self.clipDragFinishMonitor = nil
+        }
+    }
+
+    private func finishClipDragFromMouseUp() {
+        guard let edit = ClipMoveDragMemory.video.videoEdit ?? clipEdit else { return }
+        let item = edit.original
+        let pps = lastTimelinePixelsPerSecond
+        let rawDelta = moveDeltaFromMouse(edit.mode, pixelsPerSecond: pps, translationWidth: 0)
+        let height = ClipMoveDragMemory.video.lastTranslationY
+        let moved = abs(rawDelta * TimeInterval(pps)) >= 2 || (edit.mode == .move && abs(height) >= 8)
+        if moved {
+            let delta = snappedMoveDelta(edit, rawDelta: rawDelta, pixelsPerSecond: pps)
+            session.previewClipEdit(edit, deltaSeconds: delta)
+            if edit.mode == .move {
+                session.finishClipMove(edit, drop: clipChannelDrop ?? channelDrop(for: item, translationY: height))
+            } else {
+                session.commitClipEdit()
+            }
+        }
+        clipEdit = nil
+        clipChannelDrop = nil
+        frozenTimelineDuration = nil
+        clipSnapHold = nil
+        clipDragMouseOriginX = nil
+        ClipMoveDragMemory.video.clear()
+    }
+
+    private func clipDragDelta(
+        _ value: DragGesture.Value,
+        pixelsPerSecond: CGFloat,
+        mode: TimelineClipEdit.Mode
+    ) -> TimeInterval {
+        moveDeltaFromMouse(mode, pixelsPerSecond: pixelsPerSecond, translationWidth: value.translation.width)
+    }
+
+    private func moveDeltaFromMouse(
+        _ mode: TimelineClipEdit.Mode,
+        pixelsPerSecond: CGFloat,
+        translationWidth: CGFloat
+    ) -> TimeInterval {
+        let origin = clipDragMouseOriginX ?? ClipMoveDragMemory.video.mouseOriginX
+        if mode == .move, let origin {
+            return TimeInterval((NSEvent.mouseLocation.x - origin) / max(pixelsPerSecond, 0.001))
+        }
+        return TimeInterval(translationWidth / max(pixelsPerSecond, 0.001))
+    }
+
+    private func snappedMoveDelta(
+        _ edit: TimelineClipEdit,
+        rawDelta: TimeInterval,
+        pixelsPerSecond: CGFloat
+    ) -> TimeInterval {
+        guard edit.mode == .move else { return rawDelta }
+        let rawStart = max(0, edit.original.timelineStart + rawDelta)
+        let others = session.timeline.map {
+            (id: $0.id, layer: $0.channelID, start: $0.timelineStart, duration: $0.trimmedDuration)
+        }
+        let snapped = ClipEdgeSnap.snappedStart(
+            rawStart: rawStart,
+            duration: edit.original.trimmedDuration,
+            movingID: edit.id,
+            movingLayer: edit.original.channelID,
+            others: others,
+            threshold: ClipEdgeSnap.threshold(pixelsPerSecond: pixelsPerSecond),
+            release: ClipEdgeSnap.release(pixelsPerSecond: pixelsPerSecond),
+            hold: &clipSnapHold
+        )
+        return snapped - edit.original.timelineStart
     }
 
     private func channelDrop(for item: VideoTimelineItem, translationY: CGFloat) -> ClipChannelDrop {
@@ -1424,6 +1859,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
     @Published var selectedBinID: UUID?
     @Published var selectedTimelineID: UUID?
     @Published var selectedChannelID: UUID?
+    @Published var clipTool: VideoClipTool = .select
+    @Published var clipToolMenuOpen = false
     @Published private(set) var playhead: TimeInterval = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var isExporting = false
@@ -1858,15 +2295,21 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
     }
 
     func splitAtPlayhead() {
-        guard let item = timelineClip(at: playhead),
-              let index = timeline.firstIndex(where: { $0.id == item.id }) else {
+        guard let item = timelineClip(at: playhead) else {
             statusMessage = "Move the playhead onto a clip to split"
             return
         }
+        splitClip(item.id, at: playhead, edgeMessage: "Playhead is too close to a clip edge")
+    }
+
+    /// Split one clip at a timeline time. Used by the Blade tool and by Split at the playhead.
+    func splitClip(_ id: UUID, at time: TimeInterval, edgeMessage: String = "Click farther from a clip edge to split") {
+        guard let item = timeline.first(where: { $0.id == id }),
+              let index = timeline.firstIndex(where: { $0.id == id }) else { return }
         let start = item.timelineStart
-        let local = playhead - start
+        let local = time - start
         guard local > 0.05, local < item.trimmedDuration - 0.05 else {
-            statusMessage = "Playhead is too close to a clip edge"
+            statusMessage = edgeMessage
             return
         }
         let splitSource = item.sourceTime(atTimelineOffset: local)
@@ -1890,7 +2333,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         timeline.remove(at: index)
         timeline.insert(contentsOf: [left, right], at: index)
         selectedTimelineID = right.id
-        statusMessage = "Split at \(Self.formatTime(playhead))"
+        statusMessage = "Split at \(Self.formatTime(time))"
         rebuildPlayerComposition()
     }
 

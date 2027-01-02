@@ -6,11 +6,12 @@ import UniformTypeIdentifiers
 /// Audio workspace with a project tab for each open audio project.
 struct AudioEditorView: View {
     @ObservedObject private var projects = AudioProjectStore.shared
+    var isWorkspaceVisible: Bool = true
 
     var body: some View {
         VStack(spacing: 0) {
             AudioProjectTabBar(store: projects)
-            AudioEditorPane(session: projects.active)
+            AudioEditorPane(session: projects.active, isWorkspaceVisible: isWorkspaceVisible)
                 .id(projects.selectedID)
         }
     }
@@ -20,11 +21,26 @@ struct AudioEditorView: View {
 struct AudioEditorPane: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @ObservedObject var session: AudioEditorSession
+    var isWorkspaceVisible: Bool = true
     @State private var isFileDropTargeted = false
     @State private var rowFrames: [UUID: CGRect] = [:]
     @State private var dropInsertIndex: Int?
     @State private var draggingClipID: UUID?
     @State private var isDraggingClip = false
+    /// 1 fits the whole timeline in the window. Larger values expand it past the window.
+    @State private var timelineZoom: CGFloat = 1
+    @State private var timelineScrollX: CGFloat = 0
+    @State private var timelineViewportWidth: CGFloat = 1
+    @State private var rangeStart: TimeInterval?
+    @State private var rangeEnd: TimeInterval?
+    @State private var rangeAnchor: TimeInterval?
+    @State private var handPanStartScroll: CGFloat?
+    @State private var timelineHovering = false
+    @State private var optionZoomOut = false
+    @State private var handDragging = false
+    @State private var clipSnapHold: ClipEdgeSnapHold?
+    @State private var audioClipDragMonitor: Any?
+    @State private var audioLaneWidth: CGFloat = 1
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,6 +48,7 @@ struct AudioEditorPane: View {
             transportBar
             Divider().overlay(appearance.themeTemplate.hairline).lineShadow()
             if session.tracks.isEmpty {
+                clipToolsBar
                 emptyState
             } else {
                 trackLaneScroll
@@ -63,9 +80,64 @@ struct AudioEditorPane: View {
         }
         .onAppear {
             session.editorWasShown = true
+            VideoClipToolShortcuts.setVisible(isWorkspaceVisible)
+            VideoClipToolShortcuts.closeMenu = { session.clipToolMenuOpen = false }
+            startAudioClipDragMonitor()
+        }
+        .onChange(of: isWorkspaceVisible) { _, visible in
+            VideoClipToolShortcuts.setVisible(visible)
+            if !visible {
+                session.clipToolMenuOpen = false
+            } else {
+                VideoClipToolShortcuts.closeMenu = { session.clipToolMenuOpen = false }
+            }
+        }
+        .onChange(of: session.clipToolMenuOpen) { _, open in
+            if isWorkspaceVisible {
+                VideoClipToolShortcuts.menuOpen = open
+            }
+        }
+        .onChange(of: session.clipTool) { _, _ in
+            session.clipToolMenuOpen = false
+            handDragging = false
+            refreshTimelineCursor()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .videoClipToolFlagsChanged)) { _ in
+            optionZoomOut = NSEvent.modifierFlags.contains(.option)
+            refreshTimelineCursor()
         }
         .onDisappear {
             session.pause()
+            if isWorkspaceVisible {
+                VideoClipToolShortcuts.setVisible(false)
+                VideoClipToolShortcuts.closeMenu = nil
+            }
+            session.clipToolMenuOpen = false
+            stopAudioClipDragMonitor()
+            ClipMoveDragMemory.audio.clear()
+        }
+        .overlayPreferenceValue(VideoClipToolButtonAnchor.self) { anchor in
+            GeometryReader { geo in
+                if session.clipToolMenuOpen, let anchor {
+                    let button = geo[anchor]
+                    let menuWidth: CGFloat = 228
+                    let menuHeight: CGFloat = 232
+                    let openUp = button.maxY + 6 + menuHeight > geo.size.height - 8
+                    let x = min(max(8, button.maxX - menuWidth), geo.size.width - menuWidth - 8)
+                    let y = openUp ? max(8, button.minY - menuHeight - 4) : button.maxY + 4
+                    ZStack(alignment: .topLeading) {
+                        Color.black.opacity(0.001)
+                            .contentShape(Rectangle())
+                            .onTapGesture { session.clipToolMenuOpen = false }
+                        VideoClipToolMenu(current: session.clipTool, accent: appearance.mailboxIconColor) { tool in
+                            session.clipTool = tool
+                            session.clipToolMenuOpen = false
+                        }
+                        .offset(x: x, y: y)
+                    }
+                }
+            }
+            .allowsHitTesting(session.clipToolMenuOpen)
         }
     }
 
@@ -299,33 +371,108 @@ struct AudioEditorPane: View {
         .padding(24)
     }
 
+    private var clipToolsBar: some View {
+        HStack(spacing: 8) {
+            Text("Timeline")
+                .font(appearance.uiFontHeadline)
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 0)
+            clipToolControl
+            Button {
+                contractTimeline()
+            } label: {
+                Image(systemName: "minus.magnifyingglass")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(timelineZoom <= 1.001)
+            .help("Contract the timeline")
+            Button {
+                expandTimeline()
+            } label: {
+                Image(systemName: "plus.magnifyingglass")
+            }
+            .buttonStyle(EmulatorBarButtonStyle())
+            .disabled(timelineZoom >= 32)
+            .help("Expand the timeline")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(appearance.themeTemplate.chromeBackground.opacity(0.55))
+    }
+
+    private var clipToolControl: some View {
+        Button {
+            session.clipToolMenuOpen.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: session.clipTool.symbol)
+                Text(session.clipTool.title)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+            }
+        }
+        .buttonStyle(EmulatorBarButtonStyle())
+        .fixedSize()
+        .help("Timeline clip tools (\(session.clipTool.shortcut))")
+        .accessibilityLabel("Timeline clip tools, \(session.clipTool.title)")
+        .anchorPreference(key: VideoClipToolButtonAnchor.self, value: .bounds) { $0 }
+    }
+
     private var trackLaneScroll: some View {
         VStack(spacing: 0) {
-            timeRuler
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(session.tracks) { track in
-                        trackRow(track)
-                            .background(
-                                GeometryReader { geo in
-                                    Color.clear.preference(
-                                        key: AudioRowFrameKey.self,
-                                        value: [track.id: geo.frame(in: .named("audioTrackList"))]
+            clipToolsBar
+            GeometryReader { geo in
+                let sidebar = AudioTrackRow.sidebarWidth
+                let viewport = max(geo.size.width - sidebar, 1)
+                let laneWidth = viewport * timelineZoom
+                let maxScroll = max(0, laneWidth - viewport)
+                VStack(spacing: 0) {
+                    timeRuler(laneWidth: laneWidth, viewport: viewport, maxScroll: maxScroll)
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(session.tracks) { track in
+                                trackRow(track, laneWidth: laneWidth, viewport: viewport, maxScroll: maxScroll)
+                                    .background(
+                                        GeometryReader { rowGeo in
+                                            Color.clear.preference(
+                                                key: AudioRowFrameKey.self,
+                                                value: [track.id: rowGeo.frame(in: .named("audioTrackList"))]
+                                            )
+                                        }
                                     )
-                                }
-                            )
+                            }
+                        }
+                        .coordinateSpace(name: "audioTrackList")
+                        .onPreferenceChange(AudioRowFrameKey.self) { rowFrames = $0 }
+                        .overlay(alignment: .topLeading) {
+                            if let y = dropLineY {
+                                dropInsertionLine
+                                    .offset(y: y - 1.5)
+                            }
+                        }
                     }
+                    .scrollDisabled(isDraggingClip)
                 }
-                .coordinateSpace(name: "audioTrackList")
-                .onPreferenceChange(AudioRowFrameKey.self) { rowFrames = $0 }
-                .overlay(alignment: .topLeading) {
-                    if let y = dropLineY {
-                        dropInsertionLine
-                            .offset(y: y - 1.5)
+                .background(
+                    AudioTimelineScrollCatcher { delta in
+                        guard timelineZoom > 1.001 else { return }
+                        timelineScrollX = min(max(timelineScrollX + delta, 0), maxScroll)
                     }
+                )
+                .onAppear {
+                    timelineViewportWidth = viewport
+                    timelineScrollX = min(timelineScrollX, maxScroll)
+                }
+                .onChange(of: geo.size.width) { _, _ in
+                    timelineViewportWidth = viewport
+                    timelineScrollX = min(timelineScrollX, maxScroll)
+                }
+                .onChange(of: timelineZoom) { _, _ in
+                    timelineScrollX = min(timelineScrollX, maxScroll)
                 }
             }
-            .scrollDisabled(isDraggingClip)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -354,40 +501,38 @@ struct AudioEditorPane: View {
         return (ordered[index - 1].1.maxY + ordered[index].1.minY) / 2
     }
 
-    private var timeRuler: some View {
-        GeometryReader { geo in
-            let width = max(geo.size.width - AudioTrackRow.sidebarWidth, 1)
-            let duration = max(session.projectDuration, 0.1)
-            ZStack(alignment: .leading) {
-                appearance.themeTemplate.chromeBackground
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: AudioTrackRow.sidebarWidth)
-                    ZStack(alignment: .leading) {
-                        ForEach(0..<max(1, Int(duration) + 1), id: \.self) { second in
-                            let x = CGFloat(second) / CGFloat(duration) * width
-                            Path { path in
-                                path.move(to: CGPoint(x: x, y: 4))
-                                path.addLine(to: CGPoint(x: x, y: 18))
-                            }
-                            .stroke(appearance.themeTemplate.hairline, lineWidth: 1)
-                            Text("\(second)s")
-                                .font(.system(size: 9, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .position(x: x + 14, y: 10)
+    private func timeRuler(laneWidth: CGFloat, viewport: CGFloat, maxScroll: CGFloat) -> some View {
+        let duration = max(session.projectDuration, 0.1)
+        let visibleSeconds = duration / max(Double(timelineZoom), 1)
+        let tickStep = max(1, Int((visibleSeconds / 12).rounded(.up)))
+        return ZStack(alignment: .leading) {
+            appearance.themeTemplate.chromeBackground
+            HStack(spacing: 0) {
+                Color.clear.frame(width: AudioTrackRow.sidebarWidth)
+                ZStack(alignment: .leading) {
+                    ForEach(Array(stride(from: 0, through: Int(duration.rounded(.up)), by: tickStep)), id: \.self) { second in
+                        let x = CGFloat(second) / CGFloat(duration) * laneWidth
+                        Path { path in
+                            path.move(to: CGPoint(x: x, y: 4))
+                            path.addLine(to: CGPoint(x: x, y: 18))
                         }
-                        playheadLine(height: 22)
-                            .offset(x: AudioTrackRow.sidebarWidth)
+                        .stroke(appearance.themeTemplate.hairline, lineWidth: 1)
+                        Text("\(second)s")
+                            .font(.system(size: 9, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .position(x: x + 14, y: 10)
                     }
-                    .frame(width: width, height: 22)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                let ratio = min(max(0, value.location.x / width), 1)
-                                session.seek(to: Double(ratio) * duration)
-                            }
-                    )
+                    if let rangeStart, let rangeEnd {
+                        rangeBand(start: rangeStart, end: rangeEnd, laneWidth: laneWidth, duration: duration, height: 22)
+                    }
+                    playheadLine(height: 22, laneWidth: laneWidth)
                 }
+                .frame(width: laneWidth, height: 22, alignment: .leading)
+                .offset(x: -min(timelineScrollX, maxScroll))
+                .frame(width: viewport, height: 22, alignment: .leading)
+                .clipped()
+                .contentShape(Rectangle())
+                .gesture(timelineLaneGesture(laneWidth: laneWidth, maxScroll: maxScroll, duration: duration, viewport: viewport))
             }
         }
         .frame(height: 22)
@@ -399,11 +544,17 @@ struct AudioEditorPane: View {
         .lineShadow()
     }
 
-    private func trackRow(_ track: AudioTrack) -> some View {
+    private func trackRow(_ track: AudioTrack, laneWidth: CGFloat, viewport: CGFloat, maxScroll: CGFloat) -> some View {
         AudioTrackRow(
             track: track,
             playhead: session.playhead,
             projectDuration: max(session.projectDuration, 0.1),
+            laneWidth: laneWidth,
+            viewportWidth: viewport,
+            scrollX: min(timelineScrollX, maxScroll),
+            clipTool: session.clipTool,
+            rangeStart: rangeStart,
+            rangeEnd: rangeEnd,
             selectedTrack: session.selectedTrackID == track.id,
             selectedClipID: session.selectedClipID,
             draggingClipID: draggingClipID,
@@ -434,9 +585,31 @@ struct AudioEditorPane: View {
                 isDraggingClip = false
             },
             onMoveClip: { clipID, start in
-                session.previewClipStart(clipID, start: start)
+                session.previewClipStart(clipID, start: snappedAudioStart(clipID, rawStart: start, laneWidth: laneWidth))
             },
-            onCommitClipEdit: { session.commitClipEdit() },
+            onMoveBegan: { clipID, start in
+                let memory = ClipMoveDragMemory.audio
+                if memory.clipID != clipID {
+                    clipSnapHold = nil
+                    memory.clear()
+                    memory.clipID = clipID
+                    memory.originStart = start
+                    memory.mouseOriginX = NSEvent.mouseLocation.x
+                }
+            },
+            onTrimClip: { clipID, edge, delta, original in
+                session.previewClipTrim(clipID, edge: edge, delta: delta, original: original)
+            },
+            onSplitClip: { clipID, time in
+                session.splitClip(clipID, at: time)
+            },
+            onLaneDrag: { value, ended in
+                handleLaneTool(value, ended: ended, laneWidth: laneWidth, maxScroll: maxScroll, viewport: viewport)
+            },
+            onCommitClipEdit: {
+                session.commitClipEdit()
+                clipSnapHold = nil
+            },
             onApplyFade: { clipID, payload in
                 session.applyFadePayload(payload, to: clipID)
             },
@@ -456,15 +629,207 @@ struct AudioEditorPane: View {
         return ordered.count
     }
 
-    private func playheadLine(height: CGFloat) -> some View {
+    private func playheadLine(height: CGFloat, laneWidth: CGFloat) -> some View {
         let duration = max(session.projectDuration, 0.1)
-        return GeometryReader { geo in
-            let x = CGFloat(session.playhead / duration) * geo.size.width
-            Rectangle()
-                .fill(Color.red)
-                .frame(width: 1.5, height: height)
-                .offset(x: x)
+        let x = CGFloat(session.playhead / duration) * laneWidth
+        return Rectangle()
+            .fill(Color.red)
+            .frame(width: 1.5, height: height)
+            .offset(x: x)
+    }
+
+    private func rangeBand(start: TimeInterval, end: TimeInterval, laneWidth: CGFloat, duration: TimeInterval, height: CGFloat) -> some View {
+        let lo = min(start, end)
+        let hi = max(start, end)
+        let x = CGFloat(lo / max(duration, 0.001)) * laneWidth
+        let width = max(CGFloat((hi - lo) / max(duration, 0.001)) * laneWidth, 2)
+        return Rectangle()
+            .fill(Color.yellow.opacity(0.2))
+            .overlay(Rectangle().stroke(Color.yellow.opacity(0.75), lineWidth: 1))
+            .frame(width: width, height: height)
+            .offset(x: x)
+            .allowsHitTesting(false)
+    }
+
+    private func refreshTimelineCursor() {
+        guard timelineHovering else { return }
+        VideoClipToolCursor.apply(session.clipTool, optionZoomOut: optionZoomOut, dragging: handDragging)
+    }
+
+    private func snappedAudioStart(_ clipID: UUID, rawStart: TimeInterval, laneWidth: CGFloat) -> TimeInterval {
+        audioLaneWidth = laneWidth
+        let duration = max(session.projectDuration, 0.1)
+        let pixelsPerSecond = laneWidth / CGFloat(duration)
+        guard let moving = session.tracks.flatMap({ track in track.clips.map { (track.id, $0) } }).first(where: { $0.1.id == clipID }) else {
+            return rawStart
         }
+        let others = session.tracks.flatMap { track in
+            track.clips.map { (id: $0.id, layer: track.id, start: $0.timelineStart, duration: $0.duration) }
+        }
+        let memory = ClipMoveDragMemory.audio
+        let mouseStart: TimeInterval
+        if memory.clipID == clipID, let originX = memory.mouseOriginX, pixelsPerSecond > 0 {
+            clipSnapHold = memory.hold
+            let delta = TimeInterval((NSEvent.mouseLocation.x - originX) / pixelsPerSecond)
+            mouseStart = max(0, memory.originStart + delta)
+        } else {
+            mouseStart = rawStart
+        }
+        var hold = clipSnapHold
+        let snapped = ClipEdgeSnap.snappedStart(
+            rawStart: mouseStart,
+            duration: moving.1.duration,
+            movingID: clipID,
+            movingLayer: moving.0,
+            others: others,
+            threshold: ClipEdgeSnap.threshold(pixelsPerSecond: pixelsPerSecond),
+            release: ClipEdgeSnap.release(pixelsPerSecond: pixelsPerSecond),
+            hold: &hold
+        )
+        clipSnapHold = hold
+        if memory.clipID == clipID {
+            memory.hold = hold
+        }
+        return snapped
+    }
+
+    private func startAudioClipDragMonitor() {
+        guard audioClipDragMonitor == nil else { return }
+        audioClipDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+            if ClipMoveDragMemory.audio.clipID != nil {
+                DispatchQueue.main.async {
+                    finishAudioClipDragFromMouseUp()
+                }
+            }
+            return event
+        }
+    }
+
+    private func stopAudioClipDragMonitor() {
+        if let audioClipDragMonitor {
+            NSEvent.removeMonitor(audioClipDragMonitor)
+            self.audioClipDragMonitor = nil
+        }
+    }
+
+    private func finishAudioClipDragFromMouseUp() {
+        guard let clipID = ClipMoveDragMemory.audio.clipID else { return }
+        let rawStart = ClipMoveDragMemory.audio.originStart
+        session.previewClipStart(clipID, start: snappedAudioStart(clipID, rawStart: rawStart, laneWidth: audioLaneWidth))
+        session.commitClipEdit()
+        clipSnapHold = nil
+        ClipMoveDragMemory.audio.clear()
+    }
+
+    private func expandTimeline() {
+        timelineZoom = min(32, timelineZoom * 1.5)
+    }
+
+    private func contractTimeline() {
+        timelineZoom = max(1, timelineZoom / 1.5)
+        if timelineZoom <= 1.001 {
+            timelineZoom = 1
+            timelineScrollX = 0
+        }
+    }
+
+    private func timelineTime(at x: CGFloat, laneWidth: CGFloat, duration: TimeInterval) -> TimeInterval {
+        let ratio = min(max(0, x / max(laneWidth, 1)), 1)
+        return TimeInterval(ratio) * duration
+    }
+
+    private func timelineLaneGesture(laneWidth: CGFloat, maxScroll: CGFloat, duration: TimeInterval, viewport: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                handleLaneTool(value, ended: false, laneWidth: laneWidth, maxScroll: maxScroll, viewport: viewport, duration: duration)
+            }
+            .onEnded { value in
+                handleLaneTool(value, ended: true, laneWidth: laneWidth, maxScroll: maxScroll, viewport: viewport, duration: duration)
+            }
+    }
+
+    private func handleLaneTool(
+        _ value: DragGesture.Value,
+        ended: Bool,
+        laneWidth: CGFloat,
+        maxScroll: CGFloat,
+        viewport: CGFloat,
+        duration: TimeInterval? = nil
+    ) {
+        let duration = duration ?? max(session.projectDuration, 0.1)
+        let contentX = value.location.x + min(timelineScrollX, maxScroll)
+        switch session.clipTool {
+        case .select, .trim, .position, .blade:
+            if !ended {
+                session.seek(to: timelineTime(at: contentX, laneWidth: laneWidth, duration: duration))
+            }
+        case .range:
+            let time = timelineTime(at: contentX, laneWidth: laneWidth, duration: duration)
+            if !ended {
+                if rangeAnchor == nil {
+                    rangeAnchor = timelineTime(at: value.startLocation.x + min(timelineScrollX, maxScroll), laneWidth: laneWidth, duration: duration)
+                    rangeStart = rangeAnchor
+                }
+                rangeEnd = time
+            } else {
+                if rangeAnchor == nil {
+                    rangeStart = time
+                    rangeEnd = time
+                }
+                rangeAnchor = nil
+            }
+        case .hand:
+            if !ended {
+                if handPanStartScroll == nil {
+                    handPanStartScroll = timelineScrollX
+                    handDragging = true
+                    refreshTimelineCursor()
+                }
+                let start = handPanStartScroll ?? timelineScrollX
+                timelineScrollX = min(max(start - value.translation.width, 0), maxScroll)
+            } else {
+                handPanStartScroll = nil
+                handDragging = false
+                refreshTimelineCursor()
+            }
+        case .zoom:
+            guard ended else { return }
+            let moved = abs(value.translation.width) >= 3 || abs(value.translation.height) >= 3
+            guard !moved else { return }
+            zoomTimeline(
+                around: contentX,
+                zoomIn: !NSEvent.modifierFlags.contains(.option),
+                laneWidth: laneWidth,
+                viewport: viewport,
+                duration: duration,
+                maxScroll: maxScroll
+            )
+        }
+    }
+
+    private func zoomTimeline(
+        around contentX: CGFloat,
+        zoomIn: Bool,
+        laneWidth: CGFloat,
+        viewport: CGFloat,
+        duration: TimeInterval,
+        maxScroll: CGFloat
+    ) {
+        let oldZoom = timelineZoom
+        var next = zoomIn ? min(32, oldZoom * 1.5) : max(1, oldZoom / 1.5)
+        if next <= 1.001 { next = 1 }
+        let time = timelineTime(at: contentX, laneWidth: laneWidth, duration: duration)
+        let viewportX = contentX - timelineScrollX
+        timelineZoom = next
+        if next <= 1.001 {
+            timelineScrollX = 0
+            return
+        }
+        let newLane = viewport * next
+        let newContentX = CGFloat(time / max(duration, 0.001)) * newLane
+        let newMax = max(0, newLane - viewport)
+        timelineScrollX = min(max(newContentX - viewportX, 0), newMax)
+        _ = maxScroll
     }
 }
 
@@ -484,6 +849,12 @@ private struct AudioTrackRow: View {
     let track: AudioTrack
     let playhead: TimeInterval
     let projectDuration: TimeInterval
+    let laneWidth: CGFloat
+    let viewportWidth: CGFloat
+    let scrollX: CGFloat
+    let clipTool: VideoClipTool
+    let rangeStart: TimeInterval?
+    let rangeEnd: TimeInterval?
     let selectedTrack: Bool
     let selectedClipID: UUID?
     let draggingClipID: UUID?
@@ -498,11 +869,16 @@ private struct AudioTrackRow: View {
     var onClipDragChanged: (UUID, CGFloat) -> Void
     var onClipDragEnded: () -> Void
     var onMoveClip: (UUID, TimeInterval) -> Void
+    var onMoveBegan: (UUID, TimeInterval) -> Void
+    var onTrimClip: (UUID, AudioClipTrimEdge, TimeInterval, AudioClip) -> Void
+    var onSplitClip: (UUID, TimeInterval) -> Void
+    var onLaneDrag: (DragGesture.Value, Bool) -> Void
     var onCommitClipEdit: () -> Void
     var onApplyFade: (UUID, String) -> Bool
     var onPreviewFade: (UUID, Bool, TimeInterval) -> Void
     @State private var horizontalClipDrag = false
     @State private var clipDragOrigin: TimeInterval = 0
+    @State private var trimDrag: (id: UUID, edge: AudioClipTrimEdge, original: AudioClip)?
     @State private var fadeDrag: (id: UUID, fadeIn: Bool, original: TimeInterval)?
     @State private var overlapDrag: (laterID: UUID, originalStart: TimeInterval)?
 
@@ -517,7 +893,8 @@ private struct AudioTrackRow: View {
             sidebar
                 .frame(width: Self.sidebarWidth)
             waveform
-                .frame(maxWidth: .infinity)
+                .frame(width: viewportWidth, alignment: .leading)
+                .clipped()
         }
         .frame(height: Self.rowHeight)
         .background(
@@ -609,7 +986,7 @@ private struct AudioTrackRow: View {
 
     private var waveform: some View {
         GeometryReader { geo in
-            let width = max(geo.size.width, 1)
+            let width = max(laneWidth, 1)
             let height = geo.size.height
             ZStack(alignment: .leading) {
                 Color(nsColor: .controlBackgroundColor).opacity(
@@ -620,8 +997,10 @@ private struct AudioTrackRow: View {
                     clipView(clip, laneWidth: width, laneHeight: height)
                 }
 
-                ForEach(overlapPairs()) { pair in
-                    overlapWidthHandle(pair, laneWidth: width, laneHeight: height)
+                if clipTool.allowsFadeAndOverlap {
+                    ForEach(overlapPairs()) { pair in
+                        overlapWidthHandle(pair, laneWidth: width, laneHeight: height)
+                    }
                 }
 
                 ForEach(splitLineXs(laneWidth: width), id: \.self) { x in
@@ -632,12 +1011,51 @@ private struct AudioTrackRow: View {
                         .allowsHitTesting(false)
                 }
 
+                if let rangeStart, let rangeEnd {
+                    let lo = min(rangeStart, rangeEnd)
+                    let hi = max(rangeStart, rangeEnd)
+                    Rectangle()
+                        .fill(Color.yellow.opacity(0.2))
+                        .overlay(Rectangle().stroke(Color.yellow.opacity(0.75), lineWidth: 1))
+                        .frame(width: max(CGFloat((hi - lo) / max(projectDuration, 0.001)) * width, 2), height: height)
+                        .offset(x: CGFloat(lo / max(projectDuration, 0.001)) * width)
+                        .allowsHitTesting(false)
+                }
+
                 let x = CGFloat(playhead / projectDuration) * width
                 Rectangle()
                     .fill(Color.red)
                     .frame(width: 1.5, height: height)
                     .offset(x: x)
                     .allowsHitTesting(false)
+            }
+            .frame(width: width, height: height, alignment: .leading)
+            .offset(x: -scrollX)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard !clipTool.clipsAcceptHits || clipTool == .blade else {
+                            if clipTool.usesPlayheadScrub {
+                                let contentX = value.location.x + scrollX
+                                let ratio = min(max(0, contentX / width), 1)
+                                onSeek(TimeInterval(ratio) * projectDuration)
+                            }
+                            return
+                        }
+                        onLaneDrag(value, false)
+                    }
+                    .onEnded { value in
+                        guard !clipTool.clipsAcceptHits else { return }
+                        onLaneDrag(value, true)
+                    }
+            )
+            .onHover { hovering in
+                if hovering {
+                    VideoClipToolCursor.apply(clipTool, optionZoomOut: NSEvent.modifierFlags.contains(.option))
+                } else {
+                    NSCursor.arrow.set()
+                }
             }
         }
     }
@@ -676,8 +1094,18 @@ private struct AudioTrackRow: View {
         .padding(.vertical, 2)
         .opacity(draggingClipID == clip.id ? 0.45 : 1)
         .overlay { audioFadeMarks(clip, clipWidth: clipWidth, laneHeight: laneHeight) }
+        .overlay {
+            if clipTool.allowsClipTrim {
+                HStack(spacing: 0) {
+                    clipEdgeHandle(clip, edge: .start, clipWidth: clipWidth, laneHeight: laneHeight, laneWidth: laneWidth)
+                    Spacer(minLength: 0)
+                    clipEdgeHandle(clip, edge: .end, clipWidth: clipWidth, laneHeight: laneHeight, laneWidth: laneWidth)
+                }
+            }
+        }
         .offset(x: startX)
         .contentShape(Rectangle())
+        .allowsHitTesting(clipTool.clipsAcceptHits)
         .fadeOrFileDrop(
             fade: { _ = onApplyFade(clip.id, $0) },
             files: { _ = AudioProjectStore.shared.openDropped($0) }
@@ -685,6 +1113,12 @@ private struct AudioTrackRow: View {
         .gesture(
             SpatialTapGesture()
                 .onEnded { event in
+                    if clipTool == .blade {
+                        let ratio = min(max(0, event.location.x / max(clipWidth, 1)), 1)
+                        onSplitClip(clip.id, clip.timelineStart + Double(ratio) * clip.duration)
+                        return
+                    }
+                    guard clipTool.allowsClipSelectTap else { return }
                     onSelectClip(clip.id)
                     let ratio = min(max(0, event.location.x / max(clipWidth, 1)), 1)
                     onSeek(clip.timelineStart + Double(ratio) * clip.duration)
@@ -693,28 +1127,67 @@ private struct AudioTrackRow: View {
         .gesture(
             DragGesture(minimumDistance: 6, coordinateSpace: .named("audioTrackList"))
                 .onChanged { value in
+                    guard clipTool.allowsClipMove else { return }
                     let sideways = abs(value.translation.width) >= abs(value.translation.height)
                     if !horizontalClipDrag, sideways, abs(value.translation.height) < 12 {
                         horizontalClipDrag = true
                         clipDragOrigin = clip.timelineStart
                         onSelectClip(clip.id)
+                        onMoveBegan(clip.id, clip.timelineStart)
                     }
-                    if horizontalClipDrag {
+                    if horizontalClipDrag || ClipMoveDragMemory.audio.clipID == clip.id {
+                        horizontalClipDrag = true
+                        let origin = ClipMoveDragMemory.audio.clipID == clip.id ? ClipMoveDragMemory.audio.originStart : clipDragOrigin
                         let delta = TimeInterval(value.translation.width / max(laneWidth, 1)) * projectDuration
-                        onMoveClip(clip.id, max(0, clipDragOrigin + delta))
+                        onMoveClip(clip.id, max(0, origin + delta))
                     } else if abs(value.translation.height) >= 10 {
                         onClipDragChanged(clip.id, value.location.y)
                     }
                 }
                 .onEnded { _ in
-                    if horizontalClipDrag {
+                    guard clipTool.allowsClipMove else { return }
+                    if NSEvent.pressedMouseButtons & 0x1 != 0 {
+                        return
+                    }
+                    if horizontalClipDrag || ClipMoveDragMemory.audio.clipID == clip.id {
                         onCommitClipEdit()
+                        ClipMoveDragMemory.audio.clear()
                     } else {
                         onClipDragEnded()
                     }
                     horizontalClipDrag = false
                 }
         )
+    }
+
+    private func clipEdgeHandle(
+        _ clip: AudioClip,
+        edge: AudioClipTrimEdge,
+        clipWidth: CGFloat,
+        laneHeight: CGFloat,
+        laneWidth: CGFloat
+    ) -> some View {
+        Rectangle()
+            .fill(waveBlue.opacity(selectedClipID == clip.id ? 0.95 : 0.55))
+            .frame(width: 8, height: max(laneHeight - 16, 16))
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        if trimDrag?.id != clip.id || trimDrag?.edge != edge {
+                            trimDrag = (clip.id, edge, clip)
+                            onSelectClip(clip.id)
+                        }
+                        guard let drag = trimDrag else { return }
+                        let delta = TimeInterval(value.translation.width / max(laneWidth, 1)) * projectDuration
+                        onTrimClip(clip.id, edge, delta, drag.original)
+                    }
+                    .onEnded { _ in
+                        if trimDrag != nil { onCommitClipEdit() }
+                        trimDrag = nil
+                    }
+            )
+            .help(edge == .start ? "Drag to shorten or lengthen the start" : "Drag to shorten or lengthen the end")
     }
 
     private func audioFadeMarks(_ clip: AudioClip, clipWidth: CGFloat, laneHeight: CGFloat) -> some View {
@@ -737,7 +1210,7 @@ private struct AudioTrackRow: View {
             }
         }
         .frame(width: clipWidth, height: laneHeight, alignment: .leading)
-        .allowsHitTesting(fadeInWidth > 2 || fadeOutWidth > 2)
+        .allowsHitTesting((fadeInWidth > 2 || fadeOutWidth > 2) && clipTool.allowsFadeAndOverlap)
     }
 
     private func audioFadeHandle(
@@ -868,6 +1341,11 @@ enum AudioFadeDrag {
     static let fadeOut = "dagomail-fade:out"
 }
 
+enum AudioClipTrimEdge {
+    case start
+    case end
+}
+
 struct AudioClipOverlap: Identifiable {
     var earlierID: UUID
     var laterID: UUID
@@ -993,6 +1471,8 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
     }
     @Published var selectedTrackID: UUID?
     @Published var selectedClipID: UUID?
+    @Published var clipTool: VideoClipTool = .select
+    @Published var clipToolMenuOpen = false
     @Published private(set) var playhead: TimeInterval = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var isExporting = false
@@ -1221,6 +1701,26 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
         tracks[location.track].clips[location.clip].timelineStart = max(0, start)
     }
 
+    func previewClipTrim(_ clipID: UUID, edge: AudioClipTrimEdge, delta: TimeInterval, original: AudioClip) {
+        guard let location = clipLocation(clipID) else { return }
+        let minDuration: TimeInterval = 0.1
+        var clip = original
+        switch edge {
+        case .start:
+            let earliestStart = max(0, original.timelineStart - original.inPoint)
+            let latestStart = original.timelineStart + original.duration - minDuration
+            let start = min(max(original.timelineStart + delta, earliestStart), latestStart)
+            let shift = start - original.timelineStart
+            clip.timelineStart = start
+            clip.inPoint = original.inPoint + shift
+        case .end:
+            let minOut = original.inPoint + minDuration
+            clip.outPoint = min(max(original.outPoint + delta, minOut), max(minOut, original.sourceDuration))
+        }
+        tracks[location.track].clips[location.clip] = clip
+        clampFades(track: location.track, clip: location.clip)
+    }
+
     func commitClipEdit() {
         rebuildPlayer()
     }
@@ -1331,9 +1831,18 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             statusMessage = "Playhead is outside the selected waveform"
             return
         }
-        let clip = clips[clipIndex]
-        let local = playhead - clip.timelineStart
-        let splitSource = min(max(clip.inPoint + local, clip.inPoint + 0.05), clip.outPoint - 0.05)
+        splitClip(clips[clipIndex].id, at: playhead, edgeMessage: "Playhead is too close to a clip edge")
+    }
+
+    func splitClip(_ clipID: UUID, at time: TimeInterval, edgeMessage: String = "Click farther from a clip edge to split") {
+        guard let location = clipLocation(clipID) else { return }
+        let clip = tracks[location.track].clips[location.clip]
+        let local = time - clip.timelineStart
+        guard local > 0.05, local < clip.duration - 0.05 else {
+            statusMessage = edgeMessage
+            return
+        }
+        let splitSource = clip.inPoint + local
         var left = AudioClip(
             sourceURL: clip.sourceURL,
             inPoint: clip.inPoint,
@@ -1348,17 +1857,18 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             sourceURL: clip.sourceURL,
             inPoint: splitSource,
             outPoint: clip.outPoint,
-            timelineStart: clip.timelineStart + (splitSource - clip.inPoint),
+            timelineStart: clip.timelineStart + local,
             sourceDuration: clip.sourceDuration,
             peaks: clip.peaks,
             bookmark: clip.bookmark
         )
         right.fadeOut = min(clip.fadeOut, right.duration)
-        tracks[trackIndex].clips.remove(at: clipIndex)
-        tracks[trackIndex].clips.insert(contentsOf: [left, right], at: clipIndex)
+        tracks[location.track].clips.remove(at: location.clip)
+        tracks[location.track].clips.insert(contentsOf: [left, right], at: location.clip)
         selectedClipID = right.id
+        selectedTrackID = tracks[location.track].id
         rebuildPlayer()
-        statusMessage = "Split at \(Self.formatTime(playhead))"
+        statusMessage = "Split at \(Self.formatTime(time))"
     }
 
     func moveClip(_ clipID: UUID, insertRowAt rawIndex: Int) {
@@ -2171,6 +2681,64 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
             accessedURLs.append(url)
         }
         return url
+    }
+}
+
+/// Horizontal trackpad swipes pan an audio timeline that extends past its window.
+private struct AudioTimelineScrollCatcher: NSViewRepresentable {
+    var onScroll: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.onScroll = onScroll
+        return view
+    }
+
+    func updateNSView(_ nsView: CatcherView, context: Context) {
+        nsView.onScroll = onScroll
+    }
+
+    static func dismantleNSView(_ nsView: CatcherView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class CatcherView: NSView {
+        var onScroll: ((CGFloat) -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                removeMonitor()
+            } else {
+                installMonitor()
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func installMonitor() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, self.window != nil else { return event }
+                let point = self.convert(event.locationInWindow, from: nil)
+                guard self.bounds.contains(point) else { return event }
+                let dx = event.scrollingDeltaX
+                let dy = event.scrollingDeltaY
+                guard abs(dx) > abs(dy), abs(dx) > 0.1 else { return event }
+                self.onScroll?(-dx)
+                return nil
+            }
+        }
+
+        deinit {
+            removeMonitor()
+        }
     }
 }
 
