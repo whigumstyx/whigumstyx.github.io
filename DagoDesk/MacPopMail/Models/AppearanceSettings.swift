@@ -277,16 +277,16 @@ final class AppearanceSettings: ObservableObject {
     ]
 
     static let bodySizes: [Double] = [12, 13, 14, 15, 16, 18, 20, 22, 24]
-    static let uiSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18]
+    nonisolated static let uiSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18]
     static let headerSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18, 20]
     /// Default 17 = previous fixed 15pt label + two sizes.
     static let workspaceTabSizes: [Double] = [13, 14, 15, 16, 17, 18, 19, 20, 22, 24]
     static let calendarSelectedDateSizes: [Double] = [14, 15, 16, 17, 18, 20, 22, 24, 26, 28]
     static let timelineSizes: [Double] = [9, 10, 11, 12, 13, 14, 16, 18, 20, 22]
     static let browserSizes: [Double] = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22]
-    static let rightSidebarSizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 18]
+    nonisolated static let rightSidebarSizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 18]
     /// Large flag-colored DagoDesk wordmark above the mailbox folders.
-    static let brandSizes: [Double] = [24, 28, 32, 36, 40, 44, 48, 52]
+    nonisolated static let brandSizes: [Double] = [24, 28, 32, 36, 40, 44, 48, 52]
     /// Photo menu bar. Default 12 keeps the previous fixed system size.
     static let photoMenuSizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22]
     static let photoMenuDefaultSize: Double = 12

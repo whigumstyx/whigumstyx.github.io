@@ -2932,8 +2932,11 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
         boxMenuActions.removeAll()
         var added: [NSMenuItem] = []
         func add(_ title: String, _ run: @escaping () -> Void) {
+            let boxed = PDFImageMenuRun(run)
             let action = PDFImageMenuAction {
-                DispatchQueue.main.async(execute: run)
+                DispatchQueue.main.async {
+                    boxed.run()
+                }
             }
             boxMenuActions.append(action)
             let item = NSMenuItem(title: title, action: #selector(PDFImageMenuAction.invoke), keyEquivalent: "")
@@ -3777,6 +3780,14 @@ private final class EditingPDFView: PDFView, PDFBoxEditorHost {
         alert.informativeText = "Width \(Int(item.width)), height \(Int(item.height)), rotation \(Int(item.rotation))°. Wrap: \(item.wrap). Anchor: \(item.anchor)."
         alert.addButton(withTitle: "OK")
         alert.runModal()
+    }
+}
+
+/// Menu callbacks are not Sendable. The delayed main-queue hop can still run the action it started from.
+private final class PDFImageMenuRun: @unchecked Sendable {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) {
+        self.run = run
     }
 }
 

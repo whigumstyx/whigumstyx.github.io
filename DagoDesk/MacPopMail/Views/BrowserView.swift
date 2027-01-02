@@ -142,39 +142,18 @@ struct BrowserView: View {
     }
 
     private var browserColumns: some View {
+        browserColumnsWithStatus
+    }
+
+    /// Page, favorites, tabs, and the saved-websites column. Split so the compiler can type-check each piece.
+    private var browserColumnStack: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 navigationBar
                     .zIndex(showAddressSuggestions ? 30 : 0)
-                if findBarVisible {
-                    BrowserFindBar(
-                        query: $findQuery,
-                        focused: $findFocused,
-                        canSearch: canFindOnCurrentPage,
-                        statusText: findStatusText,
-                        onQueryChange: { scheduleFind(fromStart: true) },
-                        onNext: { runFind(backwards: false, fromStart: false) },
-                        onPrevious: { runFind(backwards: true, fromStart: false) },
-                        onClose: { closeFindBar() }
-                    )
-                }
-                if favoritesBarVisible {
-                    favoritesBar
-                }
-                HStack(alignment: .top, spacing: 0) {
-                    pageTabBar
-                        .frame(maxWidth: .infinity)
-                    if !favoritesBarVisible {
-                        favoritesBarButton(systemImage: "arrow.down", title: "Expand", help: "Expand favorites") {
-                            favoritesBarVisible = true
-                        }
-                        .fixedSize()
-                        .padding(.leading, 6)
-                        .padding(.trailing, 8)
-                        .frame(height: localPageTabs.isEmpty ? regularPageTabBarHeight : greenPageTabBarHeight)
-                    }
-                }
-                .background(appearance.themeTemplate.chromeBackground)
+                browserFindBar
+                browserFavoritesRow
+                browserPageTabRow
                 webStack
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -184,227 +163,283 @@ struct BrowserView: View {
                 .overlappingRightSidebar(stackOrder: 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: $showSavedBarRename) {
-            RightSidebarRenameSheet(
-                title: "Rename Bar",
-                text: $savedBarRenameText,
-                onCancel: { showSavedBarRename = false },
-                onSave: {
-                    let trimmed = savedBarRenameText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
-                    savedWebsitesBarTitle = (trimmed == "Saved" || trimmed == "Saved websites") ? "" : trimmed
-                    showSavedBarRename = false
-                }
+    }
+
+    @ViewBuilder
+    private var browserFindBar: some View {
+        if findBarVisible {
+            BrowserFindBar(
+                query: $findQuery,
+                focused: $findFocused,
+                canSearch: canFindOnCurrentPage,
+                statusText: findStatusText,
+                onQueryChange: { scheduleFind(fromStart: true) },
+                onNext: { runFind(backwards: false, fromStart: false) },
+                onPrevious: { runFind(backwards: true, fromStart: false) },
+                onClose: { closeFindBar() }
             )
         }
-        .onAppear {
-            syncAddressFromActiveTab()
-            trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
-            Task { await BrowserPrivacy.ensureTrackingRuleList() }
-            BrowserAddressBarMenu.shared.start(
-                frame: { addressFieldWindowFrame },
-                onRightClick: {
-                    holdAddressSuggestionsClosed = true
-                    dismissAddressSuggestions()
+    }
+
+    @ViewBuilder
+    private var browserFavoritesRow: some View {
+        if favoritesBarVisible {
+            favoritesBar
+        }
+    }
+
+    private var browserPageTabRow: some View {
+        HStack(alignment: .top, spacing: 0) {
+            pageTabBar
+                .frame(maxWidth: .infinity)
+            if !favoritesBarVisible {
+                favoritesBarButton(systemImage: "arrow.down", title: "Expand", help: "Expand favorites") {
+                    favoritesBarVisible = true
                 }
-            )
-            BrowserReloadShortcuts.update(active: isWorkspaceVisible)
-            BrowserFindBarFocus.shared.isOpen = findBarVisible
-            pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
-        }
-        .onChange(of: isWorkspaceVisible) { _, visible in
-            BrowserReloadShortcuts.update(active: visible)
-            BrowserFindBarFocus.shared.isOpen = visible && findBarVisible
-            if visible {
-                pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
+                .fixedSize()
+                .padding(.leading, 6)
+                .padding(.trailing, 8)
+                .frame(height: localPageTabs.isEmpty ? regularPageTabBarHeight : greenPageTabBarHeight)
             }
         }
-        .onChange(of: findBarVisible) { _, visible in
-            BrowserFindBarFocus.shared.isOpen = isWorkspaceVisible && visible
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .dagoDeskBrowserFind)) { _ in
-            openFindBar()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .dagoDeskBrowserFindClose)) { _ in
-            closeFindBar()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .dagoDeskShowBrowserFavorites)) { _ in
-            favoritesBarVisible = true
-        }
-        .task {
-            await session.preloadRemainingTabs()
-        }
-        .onDisappear {
-            addressSuggestionKeys.stop()
-            relatedSearchTask?.cancel()
-            findSearchTask?.cancel()
-            BrowserAddressBarMenu.shared.stop()
-            BrowserReloadShortcuts.update(active: false)
-            BrowserFindBarFocus.shared.isOpen = false
-        }
-        .onChange(of: savedWebsites.siteSaveProgress == nil) { _, finished in
-            if finished, let status = savedWebsites.lastStatusMessage {
-                showPrivacyStatus(status)
+        .background(appearance.themeTemplate.chromeBackground)
+    }
+
+    private var browserColumnsWithLifecycle: some View {
+        browserColumnStack
+            .sheet(isPresented: $showSavedBarRename) {
+                RightSidebarRenameSheet(
+                    title: "Rename Bar",
+                    text: $savedBarRenameText,
+                    onCancel: { showSavedBarRename = false },
+                    onSave: {
+                        let trimmed = savedBarRenameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        savedWebsitesBarTitle = (trimmed == "Saved" || trimmed == "Saved websites") ? "" : trimmed
+                        showSavedBarRename = false
+                    }
+                )
             }
-        }
-        .onChange(of: session.selectedTabID) { oldID, _ in
-            syncAddressFromActiveTab()
-            let tabID = session.selectedTabID
-            clearFindHighlights(on: oldID)
-            // Let the selected tab and its page paint before reading the web view.
-            DispatchQueue.main.async {
-                guard session.selectedTabID == tabID else { return }
-                activeBridge.refreshNavigationState()
+            .onAppear {
+                syncAddressFromActiveTab()
+                trackingProtectionOn = BrowserPrivacy.trackingProtectionEnabled
+                Task { await BrowserPrivacy.ensureTrackingRuleList() }
+                BrowserAddressBarMenu.shared.start(
+                    frame: { addressFieldWindowFrame },
+                    onRightClick: {
+                        holdAddressSuggestionsClosed = true
+                        dismissAddressSuggestions()
+                    }
+                )
+                BrowserReloadShortcuts.update(active: isWorkspaceVisible)
+                BrowserFindBarFocus.shared.isOpen = findBarVisible
                 pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
-                if pendingAddressBarSelectAll || isActiveTabBlank {
+            }
+            .onChange(of: isWorkspaceVisible) { _, visible in
+                BrowserReloadShortcuts.update(active: visible)
+                BrowserFindBarFocus.shared.isOpen = visible && findBarVisible
+                if visible {
+                    pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
+                }
+            }
+            .onChange(of: findBarVisible) { _, visible in
+                BrowserFindBarFocus.shared.isOpen = isWorkspaceVisible && visible
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoDeskBrowserFind)) { _ in
+                openFindBar()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoDeskBrowserFindClose)) { _ in
+                closeFindBar()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoDeskShowBrowserFavorites)) { _ in
+                favoritesBarVisible = true
+            }
+            .task {
+                await session.preloadRemainingTabs()
+            }
+            .onDisappear {
+                addressSuggestionKeys.stop()
+                relatedSearchTask?.cancel()
+                findSearchTask?.cancel()
+                BrowserAddressBarMenu.shared.stop()
+                BrowserReloadShortcuts.update(active: false)
+                BrowserFindBarFocus.shared.isOpen = false
+            }
+            .onChange(of: savedWebsites.siteSaveProgress == nil) { _, finished in
+                if finished, let status = savedWebsites.lastStatusMessage {
+                    showPrivacyStatus(status)
+                }
+            }
+    }
+
+    private var browserColumnsWithNavigation: some View {
+        browserColumnsWithLifecycle
+            .onChange(of: session.selectedTabID) { oldID, _ in
+                syncAddressFromActiveTab()
+                let tabID = session.selectedTabID
+                clearFindHighlights(on: oldID)
+                // Let the selected tab and its page paint before reading the web view.
+                DispatchQueue.main.async {
+                    guard session.selectedTabID == tabID else { return }
+                    activeBridge.refreshNavigationState()
+                    pageMedia.scan(webView: activeBridge.webView, pageURL: activeBridge.pageURL)
+                    if pendingAddressBarSelectAll || isActiveTabBlank {
+                        focusAddressBarSelectingAll()
+                    }
+                    if findBarVisible, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        scheduleFind(fromStart: true)
+                    } else {
+                        findMatchIndex = 0
+                        findMatchCount = 0
+                        findHasMatch = false
+                        findDidSearch = false
+                    }
+                }
+            }
+            .onChange(of: activeBridge.pageURL) { _, url in
+                guard let url else { return }
+                if Self.isBlankURL(url.absoluteString) {
+                    pageMedia.clear()
+                    setAddressText("")
+                    session.updateActiveTab(url: BrowserSessionController.blankURL, title: activeBridge.pageTitle)
+                    if pendingAddressBarSelectAll {
+                        focusAddressBarSelectingAll()
+                    }
+                    return
+                }
+                setAddressText(url.absoluteString)
+                session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
+                visitHistory.record(urlString: url.absoluteString, title: activeBridge.pageTitle)
+                pageMedia.scan(webView: activeBridge.webView, pageURL: url)
+                // Homepage (and other loads) often steal first responder — re-select if requested.
+                if pendingAddressBarSelectAll {
                     focusAddressBarSelectingAll()
                 }
                 if findBarVisible, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     scheduleFind(fromStart: true)
-                } else {
-                    findMatchIndex = 0
-                    findMatchCount = 0
-                    findHasMatch = false
-                    findDidSearch = false
                 }
             }
-        }
-        .onChange(of: activeBridge.pageURL) { _, url in
-            guard let url else { return }
-            if Self.isBlankURL(url.absoluteString) {
-                pageMedia.clear()
-                setAddressText("")
-                session.updateActiveTab(url: BrowserSessionController.blankURL, title: activeBridge.pageTitle)
-                if pendingAddressBarSelectAll {
-                    focusAddressBarSelectingAll()
+            .onChange(of: activeBridge.isLoading) { _, loading in
+                if !loading, findBarVisible, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    scheduleFind(fromStart: true)
                 }
-                return
             }
-            setAddressText(url.absoluteString)
-            session.updateActiveTab(url: url.absoluteString, title: activeBridge.pageTitle)
-            visitHistory.record(urlString: url.absoluteString, title: activeBridge.pageTitle)
-            pageMedia.scan(webView: activeBridge.webView, pageURL: url)
-            // Homepage (and other loads) often steal first responder — re-select if requested.
-            if pendingAddressBarSelectAll {
-                focusAddressBarSelectingAll()
-            }
-            if findBarVisible, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                scheduleFind(fromStart: true)
-            }
-        }
-        .onChange(of: activeBridge.isLoading) { _, loading in
-            if !loading, findBarVisible, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                scheduleFind(fromStart: true)
-            }
-        }
-        .onChange(of: activeBridge.pageTitle) { _, title in
-            session.updateActiveTab(url: activeBridge.pageURL?.absoluteString, title: title)
-            if let url = activeBridge.pageURL?.absoluteString {
-                visitHistory.record(urlString: url, title: title)
-            }
-        }
-        .sheet(isPresented: $showFavoritesManager) {
-            BrowserFavoritesManagerView(favorites: favorites, showsDoneButton: true)
-                .environmentObject(appearance)
-        }
-        .alert(
-            "Rename Tab Group",
-            isPresented: Binding(
-                get: { renamingTabGroupID != nil },
-                set: { if !$0 { renamingTabGroupID = nil } }
-            )
-        ) {
-            TextField("Group name", text: $tabGroupNameDraft)
-            Button("Cancel", role: .cancel) {
-                renamingTabGroupID = nil
-            }
-            Button("Save") {
-                if let id = renamingTabGroupID {
-                    session.renameTabGroup(id, name: tabGroupNameDraft)
+            .onChange(of: activeBridge.pageTitle) { _, title in
+                session.updateActiveTab(url: activeBridge.pageURL?.absoluteString, title: title)
+                if let url = activeBridge.pageURL?.absoluteString {
+                    visitHistory.record(urlString: url, title: title)
                 }
-                renamingTabGroupID = nil
             }
-        }
-        .confirmationDialog(
-            "Clear browsing history?",
-            isPresented: $confirmClearHistory,
-            titleVisibility: .visible
-        ) {
-            Button("Clear History", role: .destructive) {
-                performClearHistory()
+    }
+
+    private var browserColumnsWithDialogs: some View {
+        browserColumnsWithNavigation
+            .sheet(isPresented: $showFavoritesManager) {
+                BrowserFavoritesManagerView(favorites: favorites, showsDoneButton: true)
+                    .environmentObject(appearance)
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Removes Back/Forward history, address autofill visits, and recent searches. Open tabs and favorites stay. Cookies are kept.")
-        }
-        .confirmationDialog(
-            "Clear browser cache?",
-            isPresented: $confirmClearCache,
-            titleVisibility: .visible
-        ) {
-            Button("Clear Cache", role: .destructive) {
-                Task { await performClearCache() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Clears temporary website files (disk and memory cache). Open tabs and favorites stay.")
-        }
-        .confirmationDialog(
-            "Clear cookies and site data?",
-            isPresented: $confirmClearSiteData,
-            titleVisibility: .visible
-        ) {
-            Button("Clear Site Data", role: .destructive) {
-                Task { await performClearSiteData() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            if let host = currentPageHost {
-                Text("Removes cookies and stored data for \(host). You may need to sign in again.")
-            } else {
-                Text("Removes cookies and stored data for this site. You may need to sign in again.")
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserHistory)) { note in
-            if note.object as? String == "done" {
-                showPrivacyStatus("Browsing history cleared")
-                syncAddressFromActiveTab()
-            } else {
-                confirmClearHistory = true
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserCache)) { note in
-            if note.object as? String == "done" {
-                showPrivacyStatus("Browser cache cleared")
-            } else {
-                confirmClearCache = true
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if let progress = savedWebsites.siteSaveProgress {
-                HStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(progress)
-                        .font(.callout)
-                    Button("Stop") {
-                        savedWebsites.stopSavingEntireWebsite()
+            .alert(
+                "Rename Tab Group",
+                isPresented: Binding(
+                    get: { renamingTabGroupID != nil },
+                    set: { if !$0 { renamingTabGroupID = nil } }
+                )
+            ) {
+                TextField("Group name", text: $tabGroupNameDraft)
+                Button("Cancel", role: .cancel) {
+                    renamingTabGroupID = nil
+                }
+                Button("Save") {
+                    if let id = renamingTabGroupID {
+                        session.renameTabGroup(id, name: tabGroupNameDraft)
                     }
+                    renamingTabGroupID = nil
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .padding(12)
-            } else if let privacyStatus {
-                Text(privacyStatus)
-                    .font(.caption)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(12)
-                    .transition(.opacity)
             }
-        }
+            .confirmationDialog(
+                "Clear browsing history?",
+                isPresented: $confirmClearHistory,
+                titleVisibility: .visible
+            ) {
+                Button("Clear History", role: .destructive) {
+                    performClearHistory()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Removes Back/Forward history, address autofill visits, and recent searches. Open tabs and favorites stay. Cookies are kept.")
+            }
+            .confirmationDialog(
+                "Clear browser cache?",
+                isPresented: $confirmClearCache,
+                titleVisibility: .visible
+            ) {
+                Button("Clear Cache", role: .destructive) {
+                    Task { await performClearCache() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Clears temporary website files (disk and memory cache). Open tabs and favorites stay.")
+            }
+            .confirmationDialog(
+                "Clear cookies and site data?",
+                isPresented: $confirmClearSiteData,
+                titleVisibility: .visible
+            ) {
+                Button("Clear Site Data", role: .destructive) {
+                    Task { await performClearSiteData() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if let host = currentPageHost {
+                    Text("Removes cookies and stored data for \(host). You may need to sign in again.")
+                } else {
+                    Text("Removes cookies and stored data for this site. You may need to sign in again.")
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserHistory)) { note in
+                if note.object as? String == "done" {
+                    showPrivacyStatus("Browsing history cleared")
+                    syncAddressFromActiveTab()
+                } else {
+                    confirmClearHistory = true
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailClearBrowserCache)) { note in
+                if note.object as? String == "done" {
+                    showPrivacyStatus("Browser cache cleared")
+                } else {
+                    confirmClearCache = true
+                }
+            }
+    }
+
+    private var browserColumnsWithStatus: some View {
+        browserColumnsWithDialogs
+            .overlay(alignment: .bottom) {
+                if let progress = savedWebsites.siteSaveProgress {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(progress)
+                            .font(.callout)
+                        Button("Stop") {
+                            savedWebsites.stopSavingEntireWebsite()
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(12)
+                } else if let privacyStatus {
+                    Text(privacyStatus)
+                        .font(.caption)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(12)
+                        .transition(.opacity)
+                }
+            }
     }
 
     private func performClearHistory() {

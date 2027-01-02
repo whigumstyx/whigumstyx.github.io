@@ -289,12 +289,12 @@ enum VideoClipProbe {
             if let rate = try? await video.load(.nominalFrameRate), rate > 0 {
                 info.frameRate = String(format: "%.2f", rate)
             }
-            if let codec = codecName(track: video) {
+            if let codec = await codecName(track: video) {
                 codecs.append(codec)
             }
         }
         if let audio = try? await asset.loadTracks(withMediaType: .audio).first {
-            if let codec = codecName(track: audio) {
+            if let codec = await codecName(track: audio) {
                 codecs.append(codec)
             }
             if let format = try? await audio.load(.formatDescriptions).first {
@@ -374,9 +374,8 @@ enum VideoClipProbe {
         return String(format: "%d:%02d", m, s)
     }
 
-    private static func codecName(track: AVAssetTrack) -> String? {
-        guard let format = track.formatDescriptions.first else { return nil }
-        let desc = format as! CMFormatDescription
+    private static func codecName(track: AVAssetTrack) async -> String? {
+        guard let desc = try? await track.load(.formatDescriptions).first else { return nil }
         let code = CMFormatDescriptionGetMediaSubType(desc)
         let chars: [UInt8] = [
             UInt8((code >> 24) & 0xff),
