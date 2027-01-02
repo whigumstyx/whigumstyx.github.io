@@ -1770,6 +1770,9 @@ struct ContentView: View {
                 },
                 onForward: { message in
                     presentCompose(.forward(message))
+                },
+                onOpenMessage: { message in
+                    openMessageFromList(message)
                 }
             )
             .id(folder.id)
@@ -1831,6 +1834,23 @@ struct ContentView: View {
     private func presentCompose(_ mode: ComposeMode) {
         let sessionID = ComposeSessionStore.shared.register(mode)
         openWindow(id: "compose", value: sessionID)
+    }
+
+    /// Single click still shows the reading pane. Double-click opens a separate window,
+    /// or compose when the row is a draft.
+    private func openMessageFromList(_ message: MailMessage) {
+        if message.folder == .drafts {
+            presentCompose(.draft(message))
+            return
+        }
+        presentMessageReader(message.id)
+    }
+
+    private func presentMessageReader(_ messageID: UUID) {
+        if MessageReaderWindows.bringExistingToFront(messageID: messageID) {
+            return
+        }
+        openWindow(id: "message-reader", value: messageID)
     }
 
     /// Open-panel import for `.ics` / `.ical` / `.vcs` calendar files.

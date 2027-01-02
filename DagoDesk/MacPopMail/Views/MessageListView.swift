@@ -19,6 +19,7 @@ struct MessageListView: View {
     var onReply: (MailMessage) -> Void
     var onReplyAll: (MailMessage) -> Void
     var onForward: (MailMessage) -> Void
+    var onOpenMessage: (MailMessage) -> Void = { _ in }
 
     @State private var openSwipeID: UUID?
     /// The one row currently being swiped. Its finger-follow offset lives in the row.
@@ -182,6 +183,12 @@ struct MessageListView: View {
                 // Rewriting the same selection still republishes the mail store.
                 guard selectedIDs != [message.id] else { return }
                 selectedIDs = [message.id]
+            },
+            onOpenMessage: {
+                if selectedIDs != [message.id] {
+                    selectedIDs = [message.id]
+                }
+                onOpenMessage(message)
             },
             onDelete: {
                 let ids = isThreadChild ? [message.id] : actionIDs(containing: message.id)
@@ -598,6 +605,7 @@ private struct SwipeableMessageRow: View {
     var onLiveSwipe: () -> Void
     var onOpenChange: (Bool) -> Void
     var onSelectRow: () -> Void
+    var onOpenMessage: () -> Void
     var onDelete: () -> Void
     var onReply: () -> Void
     var onReplyAll: () -> Void
@@ -693,6 +701,10 @@ private struct SwipeableMessageRow: View {
                         let count = dragPayload.copyIDs.count
                         let title = count > 1 ? "\(count) messages" : message.displaySubject
                         return MailMessagesDrag.begin(from: view, event: event, payload: dragPayload, title: title)
+                    },
+                    onDoubleClick: {
+                        onSelectRow()
+                        onOpenMessage()
                     }
                 )
                 .frame(width: proxy.size.width, height: proxy.size.height)

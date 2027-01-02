@@ -33,6 +33,7 @@
 		2C2A683A04E04111AF31E671 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F831D733500148B3BADE362A /* SidebarView.swift */; };
 		2C2A683A04E04111AF31E672 /* MessageListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716FEBE65AC24862B495F112 /* MessageListView.swift */; };
 		2C2A683A04E04111AF31E673 /* MessageDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BDD644BDBE64670B24B53FB /* MessageDetailView.swift */; };
+		F1C4ED010000000000000001 /* MessageReaderWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4ED010000000000000002 /* MessageReaderWindow.swift */; };
 		2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A5D73032F33461C9D002AF7 /* MailComposeView.swift */; };
 		2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */; };
 		2C2A683A04E04111AF31E679 /* HTMLMailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B4C5D6E7F84900BBCCDDEE /* HTMLMailView.swift */; };
@@ -245,6 +246,7 @@
 		F831D733500148B3BADE362A /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		716FEBE65AC24862B495F112 /* MessageListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageListView.swift; sourceTree = "<group>"; };
 		7BDD644BDBE64670B24B53FB /* MessageDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageDetailView.swift; sourceTree = "<group>"; };
+		F1C4ED010000000000000002 /* MessageReaderWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageReaderWindow.swift; sourceTree = "<group>"; };
 		3A5D73032F33461C9D002AF7 /* MailComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailComposeView.swift; sourceTree = "<group>"; };
 		34C549D3E0A8412B86ACC7A8 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		F3B4C5D6E7F84900BBCCDDEE /* HTMLMailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLMailView.swift; sourceTree = "<group>"; };
@@ -560,6 +562,7 @@
 				9C4F2A11B7E04D6A8C31F902 /* MailFolderCustomizeView.swift */,
 				716FEBE65AC24862B495F112 /* MessageListView.swift */,
 				7BDD644BDBE64670B24B53FB /* MessageDetailView.swift */,
+				F1C4ED010000000000000002 /* MessageReaderWindow.swift */,
 				F3B4C5D6E7F84900BBCCDDEE /* HTMLMailView.swift */,
 				B7C91E10F1C4000000000002 /* PagePrint.swift */,
 				A2B3C4D5E6F74899AABBCC03 /* FlagMenuContent.swift */,
@@ -832,6 +835,7 @@
 				2C2A683A04E04111AF31E671 /* SidebarView.swift in Sources */,
 				2C2A683A04E04111AF31E672 /* MessageListView.swift in Sources */,
 				2C2A683A04E04111AF31E673 /* MessageDetailView.swift in Sources */,
+				F1C4ED010000000000000001 /* MessageReaderWindow.swift in Sources */,
 				2C2A683A04E04111AF31E679 /* HTMLMailView.swift in Sources */,
 				B7C91E10F1C4000000000001 /* PagePrint.swift in Sources */,
 				2C2A683A04E04111AF31E67C /* FlagMenuContent.swift in Sources */,

@@ -28,6 +28,8 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
     var onCancelled: (() -> Void)?
     /// Starts a message drag from a closed row. Returns whether it started.
     var onDragOut: ((NSView, NSEvent) -> Bool)?
+    /// Double-click on the row. Must not start a swipe or a drag.
+    var onDoubleClick: (() -> Void)?
 
     func makeNSView(context: Context) -> SwipeMonitorView {
         let view = SwipeMonitorView()
@@ -40,6 +42,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         view.onDismiss = onDismiss
         view.onCancelled = onCancelled
         view.onDragOut = onDragOut
+        view.onDoubleClick = onDoubleClick
         return view
     }
 
@@ -53,6 +56,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         nsView.onDismiss = onDismiss
         nsView.onCancelled = onCancelled
         nsView.onDragOut = onDragOut
+        nsView.onDoubleClick = onDoubleClick
         nsView.fitToSuperviewIfNeeded()
         if nsView.window != nil {
             SwipeMonitorHub.shared.register(nsView)
@@ -302,6 +306,17 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
                     candidate = nil
                     active?.settleFromHub()
                     active = nil
+                    return false
+                }
+
+                // Double-click opens the message. Do not arm swipe or drag on the second click.
+                if event.clickCount >= 2 {
+                    dismissOpenRows(except: hit)
+                    candidate?.settleFromHub()
+                    candidate = nil
+                    active?.settleFromHub()
+                    active = nil
+                    hit.onDoubleClick?()
                     return false
                 }
 
@@ -579,6 +594,7 @@ struct PassThroughSwipeMonitor: NSViewRepresentable {
         var onDismiss: (() -> Void)?
         var onCancelled: (() -> Void)?
         var onDragOut: ((NSView, NSEvent) -> Bool)?
+        var onDoubleClick: (() -> Void)?
         private var handlePress = false
         private var startTime: TimeInterval = 0
         private var heldToDrag = false
