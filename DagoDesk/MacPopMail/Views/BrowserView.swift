@@ -1127,8 +1127,9 @@ struct BrowserView: View {
     private var pinnedPushpinTipXFraction: CGFloat { 70.5 / 96.0 }
     private var pinnedPushpinTipYFraction: CGFloat { 94.5 / 96.0 }
 
-    /// Pin point sits toward the left of the pinned tab, about 12 points below the top edge.
-    private var pinnedPushpinPointX: CGFloat { 14 }
+    /// Pin point sits toward the left of the pinned tab, about 12 points below the top edge
+    /// and 7 points right of the earlier left placement.
+    private var pinnedPushpinPointX: CGFloat { 21 }
 
     /// Overlay is top-leading, so this offset puts the needle tip on `pinnedPushpinPointX`.
     private var pinnedPushpinOffsetX: CGFloat {
@@ -1139,7 +1140,7 @@ struct BrowserView: View {
     private var pinnedPushpinLowerBy: CGFloat { 12 }
 
     /// Overlay is top-leading, so this offset puts the needle tip `pinnedPushpinLowerBy`
-    /// points below the tab's top edge. Horizontal placement is unchanged.
+    /// points below the tab's top edge.
     private var pinnedPushpinOffsetY: CGFloat {
         -pinnedPushpinSize * pinnedPushpinTipYFraction + pinnedPushpinLowerBy
     }
