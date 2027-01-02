@@ -456,10 +456,31 @@ struct AudioEditorPane: View {
                     .scrollDisabled(isDraggingClip)
                 }
                 .background(
-                    AudioTimelineScrollCatcher { delta in
-                        guard timelineZoom > 1.001 else { return }
-                        timelineScrollX = min(max(timelineScrollX + delta, 0), maxScroll)
-                    }
+                    AudioTimelineScrollCatcher(
+                        onScroll: { delta in
+                            guard timelineZoom > 1.001 else { return }
+                            timelineScrollX = min(max(timelineScrollX + delta, 0), maxScroll)
+                        },
+                        onZoom: { scale, point in
+                            let duration = max(session.projectDuration, 0.1)
+                            let sidebar = AudioTrackRow.sidebarWidth
+                            let laneX = point.x - sidebar
+                            let contentX: CGFloat
+                            if laneX >= 0 {
+                                contentX = laneX + min(timelineScrollX, maxScroll)
+                            } else {
+                                contentX = CGFloat(session.playhead / duration) * laneWidth
+                            }
+                            zoomTimeline(
+                                around: contentX,
+                                scale: scale,
+                                laneWidth: laneWidth,
+                                viewport: viewport,
+                                duration: duration,
+                                maxScroll: maxScroll
+                            )
+                        }
+                    )
                 )
                 .onAppear {
                     timelineViewportWidth = viewport
@@ -798,7 +819,7 @@ struct AudioEditorPane: View {
             guard !moved else { return }
             zoomTimeline(
                 around: contentX,
-                zoomIn: !NSEvent.modifierFlags.contains(.option),
+                scale: NSEvent.modifierFlags.contains(.option) ? (1 / 1.5) : 1.5,
                 laneWidth: laneWidth,
                 viewport: viewport,
                 duration: duration,
@@ -809,14 +830,14 @@ struct AudioEditorPane: View {
 
     private func zoomTimeline(
         around contentX: CGFloat,
-        zoomIn: Bool,
+        scale: CGFloat,
         laneWidth: CGFloat,
         viewport: CGFloat,
         duration: TimeInterval,
         maxScroll: CGFloat
     ) {
         let oldZoom = timelineZoom
-        var next = zoomIn ? min(32, oldZoom * 1.5) : max(1, oldZoom / 1.5)
+        var next = min(32, max(1, oldZoom * scale))
         if next <= 1.001 { next = 1 }
         let time = timelineTime(at: contentX, laneWidth: laneWidth, duration: duration)
         let viewportX = contentX - timelineScrollX
@@ -2685,17 +2706,21 @@ final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
 }
 
 /// Horizontal trackpad swipes pan an audio timeline that extends past its window.
+/// Vertical wheel or trackpad scroll, and a pinch, zoom the timeline.
 private struct AudioTimelineScrollCatcher: NSViewRepresentable {
     var onScroll: (CGFloat) -> Void
+    var onZoom: (CGFloat, CGPoint) -> Void
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
         view.onScroll = onScroll
+        view.onZoom = onZoom
         return view
     }
 
     func updateNSView(_ nsView: CatcherView, context: Context) {
         nsView.onScroll = onScroll
+        nsView.onZoom = onZoom
     }
 
     static func dismantleNSView(_ nsView: CatcherView, coordinator: ()) {
@@ -2704,6 +2729,7 @@ private struct AudioTimelineScrollCatcher: NSViewRepresentable {
 
     final class CatcherView: NSView {
         var onScroll: ((CGFloat) -> Void)?
+        var onZoom: ((CGFloat, CGPoint) -> Void)?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -2724,14 +2750,26 @@ private struct AudioTimelineScrollCatcher: NSViewRepresentable {
 
         private func installMonitor() {
             guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, self.window != nil else { return event }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
+                guard let self, self.window != nil, !self.isHiddenOrHasHiddenAncestor else { return event }
                 let point = self.convert(event.locationInWindow, from: nil)
                 guard self.bounds.contains(point) else { return event }
+                if event.type == .magnify {
+                    let magnification = event.magnification
+                    guard abs(magnification) > 0.0001 else { return event }
+                    self.onZoom?(max(0.5, 1 + magnification), point)
+                    return nil
+                }
                 let dx = event.scrollingDeltaX
                 let dy = event.scrollingDeltaY
-                guard abs(dx) > abs(dy), abs(dx) > 0.1 else { return event }
-                self.onScroll?(-dx)
+                if abs(dx) > abs(dy), abs(dx) > 0.1 {
+                    self.onScroll?(-dx)
+                    return nil
+                }
+                guard abs(dy) > 0.1 else { return event }
+                let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+                let scale = pow(1.01, dy * unit)
+                self.onZoom?(scale, point)
                 return nil
             }
         }
