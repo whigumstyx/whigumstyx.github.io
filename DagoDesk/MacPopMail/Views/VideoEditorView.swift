@@ -39,6 +39,11 @@ struct VideoEditorPane: View {
     @State private var playheadEdgeDirection: CGFloat = 0
     @State private var fadeHandleDrag: FadeHandleDrag?
     @State private var overlapDrag: OverlapDrag?
+    @State private var dissolveLengthDrag: DissolveLengthDrag?
+    @State private var effectDropClipID: UUID?
+    @State private var effectDropCutID: String?
+    @State private var effectDropBinID: UUID?
+    @State private var isPreviewEffectDropTargeted = false
     @State private var timelineRangeStart: TimeInterval?
     @State private var timelineRangeEnd: TimeInterval?
     @State private var rangeDragAnchor: TimeInterval?
@@ -195,6 +200,7 @@ struct VideoEditorPane: View {
 
             fadeEffectChip(title: "Fade In", payload: FadeDrag.fadeIn)
             fadeEffectChip(title: "Fade Out", payload: FadeDrag.fadeOut)
+            fadeEffectChip(title: "Cross Dissolve", payload: TransitionDrag.crossDissolve)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 ButtonBarItems(
@@ -274,6 +280,25 @@ struct VideoEditorPane: View {
                         .help("Drag onto the timeline, or double-click to add")
                         .onDrag {
                             makeBinClipDragProvider(clip)
+                        }
+                        .overlay {
+                            if effectDropBinID == clip.id {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 2)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(appearance.mailboxIconColor.opacity(0.16))
+                                    )
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .onDrop(
+                            of: [.plainText, .utf8PlainText, .text],
+                            isTargeted: binDropTargetBinding(clip.id)
+                        ) { providers in
+                            handleEffectDrop(providers) { payload in
+                                _ = session.applyTransitionPayload(payload, toBinClip: clip.id)
+                            }
                         }
                         .contextMenu {
                             Button("Add to Timeline") {
@@ -358,6 +383,25 @@ struct VideoEditorPane: View {
             .clipped()
         }
         .clipShape(Rectangle())
+        .overlay {
+            if isPreviewEffectDropTargeted {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(appearance.mailboxIconColor.opacity(0.12))
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(
+            of: [.plainText, .utf8PlainText, .text],
+            isTargeted: $isPreviewEffectDropTargeted
+        ) { providers in
+            handleEffectDrop(providers) { payload in
+                _ = session.applyTransitionPayload(payload, toPreview: true)
+            }
+        }
     }
 
     private func previewPlaceholder(_ title: String) -> some View {
@@ -1097,6 +1141,9 @@ struct VideoEditorPane: View {
                             overlapWidthHandle(pair, pixelsPerSecond: pixelsPerSecond, rowHeight: rowHeight)
                         }
                     }
+                    ForEach(neighborPairs(in: items), id: \.laterID) { pair in
+                        crossDissolveSlot(pair, pixelsPerSecond: pixelsPerSecond, rowHeight: rowHeight)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: rowHeight)
@@ -1251,11 +1298,25 @@ struct VideoEditorPane: View {
             session.seek(to: session.startTime(of: item.id) ?? session.playhead)
         }
         .overlay { fadeMarks(item, width: width, height: height, pixelsPerSecond: pixelsPerSecond) }
+        .overlay {
+            if effectDropClipID == item.id {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(appearance.mailboxIconColor.opacity(0.2))
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
         .fadeOrFileDrop(
+            isTargeted: clipDropTargetBinding(item.id),
             fade: { payload in
                 if payload.hasPrefix(Self.binClipDragPrefix),
                    let id = UUID(uuidString: String(payload.dropFirst(Self.binClipDragPrefix.count))) {
                     session.addBinClipToTimeline(id)
+                } else if payload == TransitionDrag.crossDissolve {
+                    _ = session.applyCrossDissolve(toClip: item.id)
                 } else {
                     _ = session.applyFadePayload(payload, to: item.id)
                 }
@@ -1292,7 +1353,9 @@ struct VideoEditorPane: View {
                     .strokeBorder(appearance.mailboxIconColor.opacity(0.7), lineWidth: 1)
             )
             .onDrag { NSItemProvider(object: payload as NSString) }
-            .help("Drag onto a clip")
+            .help(payload == TransitionDrag.crossDissolve
+                  ? "Drag onto a clip, the cut between two clips, the video, or a file"
+                  : "Drag onto a clip")
     }
 
     private func fadeMarks(
@@ -1413,6 +1476,168 @@ struct VideoEditorPane: View {
                 }
         )
         .help("Drag to change how much these clips overlap")
+    }
+
+    private func neighborPairs(in items: [VideoTimelineItem]) -> [ClipNeighborPair] {
+        let sorted = items.sorted { $0.timelineStart < $1.timelineStart }
+        guard sorted.count >= 2 else { return [] }
+        return (0..<(sorted.count - 1)).map { index in
+            ClipNeighborPair(earlierID: sorted[index].id, laterID: sorted[index + 1].id)
+        }
+    }
+
+    private func crossDissolveSlot(
+        _ pair: ClipNeighborPair,
+        pixelsPerSecond: CGFloat,
+        rowHeight: CGFloat
+    ) -> some View {
+        let earlier = session.timeline.first { $0.id == pair.earlierID }
+        let later = session.timeline.first { $0.id == pair.laterID }
+        let dissolve = session.crossDissolve(earlierID: pair.earlierID, laterID: pair.laterID)
+        let earlierEnd = (earlier?.timelineStart ?? 0) + (earlier?.trimmedDuration ?? 0)
+        let laterStart = later?.timelineStart ?? earlierEnd
+        let overlap = max(0, earlierEnd - laterStart)
+        // Keep the empty cut target narrow. A full-overlap slot would cover the clips and block moving them.
+        let start = dissolve != nil ? laterStart : max(laterStart - 0.08, earlier?.timelineStart ?? laterStart)
+        let duration = dissolve?.duration ?? 0.22
+        let width = max(CGFloat(duration) * pixelsPerSecond, 28)
+        let height = max(rowHeight - 14, 22)
+        let cutID = pair.id
+        return ZStack(alignment: .leading) {
+            if dissolve != nil {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color.purple.opacity(0.42))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.85), lineWidth: 1)
+                    )
+                Text("Cross Dissolve")
+                    .font(appearance.timelineCaptionFont)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .foregroundStyle(.white)
+                dissolveLengthHandle(pair, edge: .start, height: height, pixelsPerSecond: pixelsPerSecond)
+                dissolveLengthHandle(pair, edge: .end, x: width, height: height, pixelsPerSecond: pixelsPerSecond)
+            } else {
+                Rectangle()
+                    .fill(effectDropCutID == cutID ? appearance.mailboxIconColor.opacity(0.45) : Color.clear)
+            }
+            if effectDropCutID == cutID {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(appearance.mailboxIconColor, lineWidth: 3)
+            }
+        }
+        .frame(width: width, height: height)
+        .offset(x: CGFloat(start) * pixelsPerSecond)
+        .contentShape(Rectangle())
+        .onDrop(
+            of: [.plainText, .utf8PlainText, .text],
+            isTargeted: cutDropTargetBinding(cutID)
+        ) { providers in
+            handleEffectDrop(providers) { payload in
+                guard payload == TransitionDrag.crossDissolve else { return }
+                _ = session.applyCrossDissolve(earlierID: pair.earlierID, laterID: pair.laterID)
+            }
+        }
+        .contextMenu {
+            if dissolve != nil {
+                Button("Remove Cross Dissolve") {
+                    session.removeCrossDissolve(earlierID: pair.earlierID, laterID: pair.laterID)
+                }
+            }
+        }
+        .help(dissolve == nil
+              ? "Drop Cross Dissolve between these clips"
+              : "Cross Dissolve. Drag an edge to change its length. Right-click to remove it.")
+        .allowsHitTesting(session.clipTool.allowsFadeAndOverlap || dissolve != nil)
+    }
+
+    private func dissolveLengthHandle(
+        _ pair: ClipNeighborPair,
+        edge: DissolveLengthDrag.Edge,
+        x: CGFloat = 0,
+        height: CGFloat,
+        pixelsPerSecond: CGFloat
+    ) -> some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.95))
+            .frame(width: 8, height: max(height - 6, 14))
+            .offset(x: x - 4)
+            .contentShape(Rectangle().inset(by: -8))
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        if dissolveLengthDrag?.laterID != pair.laterID || dissolveLengthDrag?.edge != edge {
+                            dissolveLengthDrag = DissolveLengthDrag(
+                                earlierID: pair.earlierID,
+                                laterID: pair.laterID,
+                                edge: edge,
+                                originalDuration: session.crossDissolve(earlierID: pair.earlierID, laterID: pair.laterID)?.duration ?? 0,
+                                originalLaterStart: session.startTime(of: pair.laterID) ?? 0,
+                                followerStarts: session.channelFollowerStarts(after: pair.laterID)
+                            )
+                        }
+                        guard let drag = dissolveLengthDrag else { return }
+                        let delta = TimeInterval(value.translation.width / max(pixelsPerSecond, 0.001))
+                        let next = edge == .end ? drag.originalDuration + delta : drag.originalDuration - delta
+                        session.previewCrossDissolveLength(drag, duration: next)
+                    }
+                    .onEnded { _ in
+                        if dissolveLengthDrag != nil {
+                            session.commitClipEdit()
+                        }
+                        dissolveLengthDrag = nil
+                    }
+            )
+            .help("Drag to change the Cross Dissolve length")
+    }
+
+    private func clipDropTargetBinding(_ id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { effectDropClipID == id },
+            set: { targeted in
+                if targeted {
+                    effectDropClipID = id
+                } else if effectDropClipID == id {
+                    effectDropClipID = nil
+                }
+            }
+        )
+    }
+
+    private func cutDropTargetBinding(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { effectDropCutID == id },
+            set: { targeted in
+                if targeted {
+                    effectDropCutID = id
+                } else if effectDropCutID == id {
+                    effectDropCutID = nil
+                }
+            }
+        )
+    }
+
+    private func binDropTargetBinding(_ id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { effectDropBinID == id },
+            set: { targeted in
+                if targeted {
+                    effectDropBinID = id
+                } else if effectDropBinID == id {
+                    effectDropBinID = nil
+                }
+            }
+        )
+    }
+
+    private func handleEffectDrop(_ providers: [NSItemProvider], apply: @escaping @MainActor (String) -> Void) -> Bool {
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { payload, _ in
+            guard let payload = payload as? String else { return }
+            Task { @MainActor in apply(payload) }
+        }
+        return true
     }
 
     private func clipEdgeHandle(
@@ -1768,6 +1993,37 @@ enum FadeDrag {
     static let fadeOut = "dagomail-fade:out"
 }
 
+enum TransitionDrag {
+    static let crossDissolve = "dagodesk-transition:cross-dissolve"
+}
+
+struct VideoCrossDissolve: Identifiable, Equatable {
+    var id: UUID
+    var earlierID: UUID
+    var laterID: UUID
+    var duration: TimeInterval
+}
+
+struct ClipNeighborPair: Equatable {
+    var earlierID: UUID
+    var laterID: UUID
+    var id: String { "\(earlierID.uuidString)-\(laterID.uuidString)" }
+}
+
+struct DissolveLengthDrag: Equatable {
+    enum Edge: Equatable {
+        case start
+        case end
+    }
+
+    var earlierID: UUID
+    var laterID: UUID
+    var edge: Edge
+    var originalDuration: TimeInterval
+    var originalLaterStart: TimeInterval
+    var followerStarts: [UUID: TimeInterval]
+}
+
 struct FadeHandleDrag: Equatable {
     var id: UUID
     var fadeIn: Bool
@@ -1865,6 +2121,10 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         didSet { refreshDirty() }
     }
     @Published private(set) var timeline: [VideoTimelineItem] = [] {
+        didSet { refreshDirty() }
+    }
+    /// User-placed Cross Dissolve transitions between neighboring clips.
+    @Published private(set) var crossDissolves: [VideoCrossDissolve] = [] {
         didSet { refreshDirty() }
     }
     /// Timeline channel rows. A clip can move to another row or onto a new one.
@@ -2136,6 +2396,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
 
     func commitClipEdit() {
         playhead = min(playhead, timelineDuration)
+        reconcileCrossDissolves()
         rebuildPlayerComposition()
         statusMessage = "Updated clip on its channel"
     }
@@ -2160,6 +2421,228 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         return true
     }
 
+    func crossDissolve(earlierID: UUID, laterID: UUID) -> VideoCrossDissolve? {
+        crossDissolves.first { $0.earlierID == earlierID && $0.laterID == laterID }
+    }
+
+    func channelFollowerStarts(after laterID: UUID) -> [UUID: TimeInterval] {
+        guard let later = timeline.first(where: { $0.id == laterID }) else { return [:] }
+        var starts: [UUID: TimeInterval] = [:]
+        for item in timeline where item.channelID == later.channelID && item.id != laterID {
+            if item.timelineStart + 0.001 >= later.timelineStart {
+                starts[item.id] = item.timelineStart
+            }
+        }
+        return starts
+    }
+
+    @discardableResult
+    func applyTransitionPayload(_ payload: String, toBinClip binID: UUID) -> Bool {
+        guard payload == TransitionDrag.crossDissolve else { return false }
+        return applyCrossDissolve(toBinClip: binID)
+    }
+
+    @discardableResult
+    func applyTransitionPayload(_ payload: String, toPreview: Bool) -> Bool {
+        guard toPreview, payload == TransitionDrag.crossDissolve else { return false }
+        return applyCrossDissolveAtPlayhead()
+    }
+
+    @discardableResult
+    func applyCrossDissolve(toBinClip binID: UUID) -> Bool {
+        let clips = timeline.filter { $0.binClipID == binID }.sorted { $0.timelineStart < $1.timelineStart }
+        if clips.isEmpty {
+            addBinClipToTimeline(binID)
+        }
+        let placed = timeline.filter { $0.binClipID == binID }.sorted { $0.timelineStart < $1.timelineStart }
+        if let last = placed.last, applyCrossDissolve(toClip: last.id) {
+            return true
+        }
+        statusMessage = "Place a neighboring clip on the same track, then drop Cross Dissolve on the file"
+        return false
+    }
+
+    @discardableResult
+    func applyCrossDissolveAtPlayhead() -> Bool {
+        let time = playhead
+        if let channelID = selectedChannelID ?? channelOrder.first {
+            let items = timeline.filter { $0.channelID == channelID }.sorted { $0.timelineStart < $1.timelineStart }
+            if items.count >= 2 {
+                for index in 0..<(items.count - 1) {
+                    let earlier = items[index]
+                    let later = items[index + 1]
+                    let cut = later.timelineStart
+                    let earlierEnd = earlier.timelineStart + earlier.trimmedDuration
+                    if time + 0.12 >= min(cut, earlierEnd) && time - 0.12 <= max(cut, earlierEnd) {
+                        return applyCrossDissolve(earlierID: earlier.id, laterID: later.id)
+                    }
+                }
+            }
+        }
+        if let clip = timelineClip(at: time) {
+            return applyCrossDissolve(toClip: clip.id)
+        }
+        statusMessage = "Drop Cross Dissolve on a clip, a cut, or a file"
+        return false
+    }
+
+    @discardableResult
+    func applyCrossDissolve(toClip id: UUID) -> Bool {
+        guard let item = timeline.first(where: { $0.id == id }) else { return false }
+        let peers = timeline
+            .filter { $0.channelID == item.channelID }
+            .sorted { $0.timelineStart < $1.timelineStart }
+        guard let index = peers.firstIndex(where: { $0.id == id }) else { return false }
+        if index + 1 < peers.count {
+            return applyCrossDissolve(earlierID: id, laterID: peers[index + 1].id)
+        }
+        if index > 0 {
+            return applyCrossDissolve(earlierID: peers[index - 1].id, laterID: id)
+        }
+        statusMessage = "Cross Dissolve needs two neighboring clips on the same track"
+        return false
+    }
+
+    @discardableResult
+    func applyCrossDissolve(earlierID: UUID, laterID: UUID) -> Bool {
+        guard let earlier = timeline.first(where: { $0.id == earlierID }),
+              let later = timeline.first(where: { $0.id == laterID }),
+              earlier.channelID == later.channelID else {
+            statusMessage = "Cross Dissolve needs two neighboring clips on the same track"
+            return false
+        }
+        let currentOverlap = max(0, earlier.timelineStart + earlier.trimmedDuration - later.timelineStart)
+        let duration = clampedCrossDissolveDuration(
+            max(defaultCrossDissolveDuration(earlier: earlier, later: later), currentOverlap),
+            earlier: earlier,
+            laterID: later.id,
+            laterStart: later.timelineStart
+        )
+        guard duration > 0.05 else {
+            statusMessage = "Those clips are too short for Cross Dissolve"
+            return false
+        }
+        setCrossDissolveOverlap(earlier: earlier, later: later, duration: duration)
+        if let index = crossDissolves.firstIndex(where: { $0.earlierID == earlierID && $0.laterID == laterID }) {
+            crossDissolves[index].duration = duration
+        } else {
+            crossDissolves.append(
+                VideoCrossDissolve(id: UUID(), earlierID: earlierID, laterID: laterID, duration: duration)
+            )
+        }
+        selectedTimelineID = laterID
+        statusMessage = "Added Cross Dissolve"
+        lastError = nil
+        rebuildPlayerComposition()
+        return true
+    }
+
+    func previewCrossDissolveLength(_ drag: DissolveLengthDrag, duration: TimeInterval) {
+        guard let earlier = timeline.first(where: { $0.id == drag.earlierID }),
+              timeline.contains(where: { $0.id == drag.laterID }) else { return }
+        let clamped = clampedCrossDissolveDuration(duration, earlier: earlier, laterID: drag.laterID, laterStart: drag.originalLaterStart)
+        let earlierEnd = earlier.timelineStart + earlier.trimmedDuration
+        let targetStart = max(0, earlierEnd - clamped)
+        let delta = targetStart - drag.originalLaterStart
+        if let index = timeline.firstIndex(where: { $0.id == drag.laterID }) {
+            timeline[index].timelineStart = max(0, drag.originalLaterStart + delta)
+        }
+        for (id, start) in drag.followerStarts {
+            if let index = timeline.firstIndex(where: { $0.id == id }) {
+                timeline[index].timelineStart = max(0, start + delta)
+            }
+        }
+        if let index = crossDissolves.firstIndex(where: { $0.earlierID == drag.earlierID && $0.laterID == drag.laterID }) {
+            crossDissolves[index].duration = clamped
+        }
+    }
+
+    func removeCrossDissolve(earlierID: UUID, laterID: UUID) {
+        guard let earlier = timeline.first(where: { $0.id == earlierID }),
+              let laterIndex = timeline.firstIndex(where: { $0.id == laterID }) else {
+            crossDissolves.removeAll { $0.earlierID == earlierID && $0.laterID == laterID }
+            return
+        }
+        let later = timeline[laterIndex]
+        let followers = channelFollowerStarts(after: laterID)
+        let targetStart = earlier.timelineStart + earlier.trimmedDuration
+        let delta = targetStart - later.timelineStart
+        timeline[laterIndex].timelineStart = max(0, later.timelineStart + delta)
+        for (id, start) in followers {
+            if let index = timeline.firstIndex(where: { $0.id == id }) {
+                timeline[index].timelineStart = max(0, start + delta)
+            }
+        }
+        crossDissolves.removeAll { $0.earlierID == earlierID && $0.laterID == laterID }
+        statusMessage = "Removed Cross Dissolve"
+        rebuildPlayerComposition()
+    }
+
+    private func defaultCrossDissolveDuration(earlier: VideoTimelineItem, later: VideoTimelineItem) -> TimeInterval {
+        let shortest = min(earlier.trimmedDuration, later.trimmedDuration)
+        let preferred = min(1.0, max(0.2, shortest * 0.25))
+        return clampedCrossDissolveDuration(preferred, earlier: earlier, laterID: later.id, laterStart: later.timelineStart)
+    }
+
+    private func clampedCrossDissolveDuration(
+        _ duration: TimeInterval,
+        earlier: VideoTimelineItem,
+        laterID: UUID,
+        laterStart: TimeInterval
+    ) -> TimeInterval {
+        guard let later = timeline.first(where: { $0.id == laterID }) else { return 0 }
+        let maxByClips = min(earlier.trimmedDuration, later.trimmedDuration) - 0.05
+        let currentOverlap = max(0, earlier.timelineStart + earlier.trimmedDuration - laterStart)
+        let maxByStart = laterStart + currentOverlap
+        let upper = min(maxByClips, maxByStart)
+        guard upper > 0.05 else { return 0 }
+        let lower = min(0.2, upper)
+        return min(max(duration, lower), upper)
+    }
+
+    private func setCrossDissolveOverlap(earlier: VideoTimelineItem, later: VideoTimelineItem, duration: TimeInterval) {
+        let followers = channelFollowerStarts(after: later.id)
+        let earlierEnd = earlier.timelineStart + earlier.trimmedDuration
+        let targetStart = max(0, earlierEnd - duration)
+        let delta = targetStart - later.timelineStart
+        if let index = timeline.firstIndex(where: { $0.id == later.id }) {
+            timeline[index].timelineStart = targetStart
+        }
+        for (id, start) in followers {
+            if let followerIndex = timeline.firstIndex(where: { $0.id == id }) {
+                timeline[followerIndex].timelineStart = max(0, start + delta)
+            }
+        }
+    }
+
+    private func clipsStillOverlap(earlierID: UUID, laterID: UUID) -> Bool {
+        guard let earlier = timeline.first(where: { $0.id == earlierID }),
+              let later = timeline.first(where: { $0.id == laterID }) else { return false }
+        return earlier.timelineStart + earlier.trimmedDuration - later.timelineStart > 0.02
+    }
+
+    private func reconcileCrossDissolves() {
+        let next = crossDissolves.compactMap { dissolve -> VideoCrossDissolve? in
+            guard let earlier = timeline.first(where: { $0.id == dissolve.earlierID }),
+                  let later = timeline.first(where: { $0.id == dissolve.laterID }),
+                  earlier.channelID == later.channelID else { return nil }
+            let peers = timeline
+                .filter { $0.channelID == earlier.channelID }
+                .sorted { $0.timelineStart < $1.timelineStart }
+            guard let earlierIndex = peers.firstIndex(where: { $0.id == earlier.id }),
+                  earlierIndex + 1 < peers.count,
+                  peers[earlierIndex + 1].id == later.id else { return nil }
+            let overlap = earlier.timelineStart + earlier.trimmedDuration - later.timelineStart
+            guard overlap > 0.02 else { return nil }
+            var updated = dissolve
+            updated.duration = overlap
+            return updated
+        }
+        if next != crossDissolves {
+            crossDissolves = next
+        }
+    }
+
     func previewFade(_ id: UUID, fadeIn: Bool, duration: TimeInterval) {
         guard let index = timeline.firstIndex(where: { $0.id == id }) else { return }
         if fadeIn {
@@ -2178,7 +2661,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
     /// Explicit fades, lengthened to cover an overlap with another clip on the same channel.
     func displayedFades(for item: VideoTimelineItem) -> (fadeIn: TimeInterval, fadeOut: TimeInterval) {
         let peers = timeline.filter { $0.channelID == item.channelID }
-        return Self.fadeDurations(
+        var fades = Self.fadeDurations(
             start: item.timelineStart,
             duration: item.trimmedDuration,
             fadeIn: item.fadeIn,
@@ -2186,6 +2669,20 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             peers: peers.map { ($0.id, $0.timelineStart, $0.trimmedDuration) },
             id: item.id
         )
+        if let incoming = crossDissolves.first(where: { $0.laterID == item.id }),
+           clipsStillOverlap(earlierID: incoming.earlierID, laterID: incoming.laterID) {
+            fades.fadeIn = max(fades.fadeIn, incoming.duration)
+        }
+        if let outgoing = crossDissolves.first(where: { $0.earlierID == item.id }),
+           clipsStillOverlap(earlierID: outgoing.earlierID, laterID: outgoing.laterID) {
+            fades.fadeOut = max(fades.fadeOut, outgoing.duration)
+        }
+        if fades.fadeIn + fades.fadeOut > item.trimmedDuration, fades.fadeIn + fades.fadeOut > 0 {
+            let scale = item.trimmedDuration / (fades.fadeIn + fades.fadeOut)
+            fades.fadeIn *= scale
+            fades.fadeOut *= scale
+        }
+        return fades
     }
 
     private func clampFades(_ item: inout VideoTimelineItem) {
@@ -2864,6 +3361,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             return false
         }
 
+        reconcileCrossDissolves()
+
         do {
             let built = try await buildComposition()
             guard generation == rebuildGeneration else { return false }
@@ -3023,16 +3522,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         peers: [VideoTimelineItem]
     ) {
         layer.setOpacity(0, at: .zero)
-        let peerTimes = peers.map { ($0.id, $0.timelineStart, $0.trimmedDuration) }
         for item in items {
-            let fades = Self.fadeDurations(
-                start: item.timelineStart,
-                duration: item.trimmedDuration,
-                fadeIn: item.fadeIn,
-                fadeOut: item.fadeOut,
-                peers: peerTimes,
-                id: item.id
-            )
+            let fades = displayedFades(for: item)
             Self.applyOpacityFades(
                 layer,
                 start: item.timelineStart,
@@ -3254,16 +3745,8 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 if let audioTrack, !laneAudio.isEmpty {
                     let params = AVMutableAudioMixInputParameters(track: audioTrack)
                     params.setVolume(0, at: .zero)
-                    let peerTimes = items.map { ($0.id, $0.timelineStart, $0.trimmedDuration) }
                     for item in laneAudio {
-                        let fades = Self.fadeDurations(
-                            start: item.timelineStart,
-                            duration: item.trimmedDuration,
-                            fadeIn: item.fadeIn,
-                            fadeOut: item.fadeOut,
-                            peers: peerTimes,
-                            id: item.id
-                        )
+                        let fades = displayedFades(for: item)
                         Self.applyVolumeFades(
                             params,
                             start: item.timelineStart,
@@ -3521,6 +4004,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         tearDownPlayer()
         bin = []
         timeline = []
+        crossDissolves = []
         channelOrder = []
         channelLayouts = [:]
         channelNames = [:]
@@ -3763,7 +4247,15 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 )
             },
             channelNames: Dictionary(uniqueKeysWithValues: channelNames.map { ($0.key.uuidString, $0.value) }),
-            playhead: playhead
+            playhead: playhead,
+            transitions: crossDissolves.map {
+                VideoProjectFile.Transition(
+                    id: $0.id,
+                    earlierID: $0.earlierID,
+                    laterID: $0.laterID,
+                    duration: $0.duration
+                )
+            }
         )
     }
 
@@ -3816,6 +4308,9 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
         channelNames = Dictionary(uniqueKeysWithValues: file.channelNames.compactMap { key, value in
             UUID(uuidString: key).map { ($0, value) }
         })
+        crossDissolves = (file.transitions ?? []).map {
+            VideoCrossDissolve(id: $0.id, earlierID: $0.earlierID, laterID: $0.laterID, duration: $0.duration)
+        }
         selectedBinID = bin.first?.id
         selectedTimelineID = timeline.first?.id
         selectedChannelID = channelOrder.first
@@ -4102,6 +4597,7 @@ struct VideoProjectFile: Codable {
     var layouts: [Layout]
     var channelNames: [String: String]
     var playhead: TimeInterval
+    var transitions: [Transition]?
 
     struct BinClip: Codable {
         var id: UUID
@@ -4137,6 +4633,13 @@ struct VideoProjectFile: Codable {
         var width: Double
         var height: Double
         var rowHeight: Double
+    }
+
+    struct Transition: Codable {
+        var id: UUID
+        var earlierID: UUID
+        var laterID: UUID
+        var duration: TimeInterval
     }
 }
 
