@@ -1070,6 +1070,12 @@ enum OfficeClosePrompt {
         if let pdfs = PDFTabStore.existing {
             for tab in pdfs.tabs { documents.append(tab.session) }
         }
+        if let videos = VideoProjectStore.existing {
+            for tab in videos.tabs { documents.append(tab.session) }
+        }
+        if let audios = AudioProjectStore.existing {
+            for tab in audios.tabs { documents.append(tab.session) }
+        }
         return documents.filter { $0.editorWasShown }
     }
 
@@ -1562,6 +1568,7 @@ struct DocumentTabBar: View {
     var onSelect: (UUID) -> Void
     var onClose: (UUID) -> Void
     var onAdd: (() -> Void)? = nil
+    var addTitle: String = "Add New Document"
     var saveDrag: DocumentTabSaveKind? = nil
 
     @EnvironmentObject private var appearance: AppearanceSettings
@@ -1686,7 +1693,7 @@ struct DocumentTabBar: View {
                 Image(systemName: "plus")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.secondary)
-                Text("Add New Document")
+                Text(addTitle)
                     .font(appearance.browserTabFont)
                     .lineLimit(1)
                     .foregroundStyle(Color.primary.opacity(0.85))
@@ -1706,7 +1713,7 @@ struct DocumentTabBar: View {
         }
         .folderTabRightShadow()
         .folderTabHoverHighlight()
-        .help("Add New Document")
+        .help(addTitle)
     }
 }
 

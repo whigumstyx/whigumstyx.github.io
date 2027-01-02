@@ -3,10 +3,23 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Built-in multi-track audio editor workspace (Audacity-inspired, native AVFoundation).
+/// Audio workspace with a project tab for each open audio project.
 struct AudioEditorView: View {
+    @ObservedObject private var projects = AudioProjectStore.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AudioProjectTabBar(store: projects)
+            AudioEditorPane(session: projects.active)
+                .id(projects.selectedID)
+        }
+    }
+}
+
+/// Built-in multi-track audio editor workspace (Audacity-inspired, native AVFoundation).
+struct AudioEditorPane: View {
     @EnvironmentObject private var appearance: AppearanceSettings
-    @ObservedObject private var session = AudioEditorSession.shared
+    @ObservedObject var session: AudioEditorSession
     @State private var isFileDropTargeted = false
     @State private var rowFrames: [UUID: CGRect] = [:]
     @State private var dropInsertIndex: Int?
@@ -44,9 +57,12 @@ struct AudioEditorView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            session.importDroppedURLs(urls)
+            AudioProjectStore.shared.openDropped(urls)
         } isTargeted: { targeted in
             isFileDropTargeted = targeted
+        }
+        .onAppear {
+            session.editorWasShown = true
         }
         .onDisappear {
             session.pause()
@@ -59,8 +75,15 @@ struct AudioEditorView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(appearance.mailboxIconColor)
 
-            Text("Audio Editor")
+            Text(session.projectName)
                 .font(appearance.uiFontHeadline)
+                .lineLimit(1)
+
+            if session.isDirty {
+                Text("Edited")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+            }
 
             Text("Built-in")
                 .font(appearance.uiFontCaption)
@@ -657,7 +680,7 @@ private struct AudioTrackRow: View {
         .contentShape(Rectangle())
         .fadeOrFileDrop(
             fade: { _ = onApplyFade(clip.id, $0) },
-            files: { _ = AudioEditorSession.shared.importDroppedURLs($0) }
+            files: { _ = AudioProjectStore.shared.openDropped($0) }
         )
         .gesture(
             SpatialTapGesture()
@@ -958,12 +981,16 @@ struct AudioTrack: Identifiable, Hashable {
 // MARK: - Session
 
 @MainActor
-final class AudioEditorSession: ObservableObject {
-    static let shared = AudioEditorSession()
+final class AudioEditorSession: ObservableObject, OfficeClosableDocument {
+    static var shared: AudioEditorSession { AudioProjectStore.shared.active }
 
-    @Published private(set) var tracks: [AudioTrack] = []
+    @Published private(set) var tracks: [AudioTrack] = [] {
+        didSet { refreshDirty() }
+    }
     /// Scales every track in the mix together. 1 is the unchanged mix.
-    @Published private(set) var masterGain: Float = 1
+    @Published private(set) var masterGain: Float = 1 {
+        didSet { refreshDirty() }
+    }
     @Published var selectedTrackID: UUID?
     @Published var selectedClipID: UUID?
     @Published private(set) var playhead: TimeInterval = 0
@@ -979,8 +1006,25 @@ final class AudioEditorSession: ObservableObject {
     private var accessedURLs: [URL] = []
     private var rebuildGeneration = 0
     private var mixLanes: [AudioMixLane] = []
+    @Published var projectURL: URL?
+    @Published var projectName = "Untitled Project"
+    @Published var isDirty = false
+    var editorWasShown = false
+    var statusIsError: Bool {
+        get { lastError != nil }
+        set { if !newValue { lastError = nil } }
+    }
+    private var savedSnapshot: Data?
+    private var loadingProject = false
 
-    private init() {}
+    init() {
+        savedSnapshot = projectSnapshot()
+    }
+
+    private func refreshDirty() {
+        guard !loadingProject else { return }
+        isDirty = projectSnapshot() != savedSnapshot
+    }
 
     var projectDuration: TimeInterval {
         tracks.map(\.timelineEnd).max() ?? 0
@@ -1902,6 +1946,232 @@ final class AudioEditorSession: ObservableObject {
             }
         }
     }
+
+    var closePromptName: String { projectName }
+    var closeSaveError: String? { lastError ?? statusMessage }
+    var hasUnsavedChanges: Bool { isDirty }
+
+    func prepareForClose() {
+        pause()
+    }
+
+    func discardUnsavedChanges() {
+        isDirty = false
+        savedSnapshot = projectSnapshot()
+    }
+
+    var hasProjectContent: Bool {
+        !tracks.isEmpty || projectURL != nil
+    }
+
+    func newEmptyProject() {
+        loadingProject = true
+        pause()
+        tracks = []
+        masterGain = 1
+        selectedTrackID = nil
+        selectedClipID = nil
+        playhead = 0
+        projectURL = nil
+        projectName = "Untitled Project"
+        statusMessage = "New audio project."
+        lastError = nil
+        loadingProject = false
+        savedSnapshot = projectSnapshot()
+        isDirty = false
+        rebuildPlayer()
+    }
+
+    func save() {
+        let suggested = projectFileName()
+        guard let chosen = OfficeSaveFolder.shared.saveURL(fileURL: projectURL, suggestedName: suggested) else {
+            guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
+            save()
+            return
+        }
+        guard let url = OfficeSaveFolder.shared.lastingSaveURL(chosen, suggestedName: suggested) else { return }
+        writeProject(to: url)
+    }
+
+    func saveAs(folder: URL? = nil) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [AudioProjectFile.projectType]
+        panel.nameFieldStringValue = projectFileName()
+        panel.canCreateDirectories = true
+        panel.message = "Save this audio project. Export still renders the mix."
+        OfficeSaveFolder.shared.prepareSavePanel(panel, folder: folder)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        writeProject(to: url)
+    }
+
+    func saveIntoFolder(_ folder: URL) {
+        DocumentTabSaveDrag.shared.end()
+        let destination = folder.appendingPathComponent(projectFileName())
+        if projectURL == nil {
+            saveAs(folder: folder)
+            return
+        }
+        writeProject(to: destination)
+    }
+
+    func openProject(at url: URL) async -> Bool {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(AudioProjectFile.self, from: data) else {
+            statusMessage = "\(url.lastPathComponent) could not be opened."
+            lastError = statusMessage
+            return false
+        }
+        await apply(file)
+        projectURL = url
+        projectName = url.lastPathComponent
+        savedSnapshot = projectSnapshot()
+        isDirty = false
+        statusMessage = "Opened \(url.lastPathComponent)"
+        lastError = nil
+        return true
+    }
+
+    private func projectFileName() -> String {
+        let base = (projectName as NSString).deletingPathExtension
+        let stem = base.isEmpty || base == "Untitled Project" ? "Project" : base
+        return stem + "." + AudioProjectFile.projectExtension
+    }
+
+    @discardableResult
+    private func writeProject(to url: URL) -> Bool {
+        guard let data = encodedProject() else {
+            statusMessage = "The audio project could not be saved."
+            lastError = statusMessage
+            return false
+        }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        do {
+            try data.write(to: url, options: .atomic)
+            projectURL = url
+            projectName = url.lastPathComponent
+            savedSnapshot = projectSnapshot()
+            isDirty = false
+            statusMessage = "Saved \(url.lastPathComponent)"
+            lastError = nil
+            OfficeSaveFolder.shared.noteSaved(url)
+            return true
+        } catch {
+            statusMessage = error.localizedDescription
+            lastError = statusMessage
+            return false
+        }
+    }
+
+    private func encodedProject() -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try? encoder.encode(makeProjectFile())
+    }
+
+    private func projectSnapshot() -> Data? {
+        encodedProject()
+    }
+
+    private func makeProjectFile() -> AudioProjectFile {
+        AudioProjectFile(
+            masterGain: masterGain,
+            playhead: playhead,
+            tracks: tracks.map { track in
+                AudioProjectFile.Track(
+                    id: track.id,
+                    displayName: track.displayName,
+                    gain: track.gain,
+                    speakerMutedGain: track.speakerMutedGain,
+                    isMuted: track.isMuted,
+                    isSolo: track.isSolo,
+                    clips: track.clips.map { clip in
+                        AudioProjectFile.Clip(
+                            id: clip.id,
+                            path: clip.sourceURL.path,
+                            inPoint: clip.inPoint,
+                            outPoint: clip.outPoint,
+                            timelineStart: clip.timelineStart,
+                            sourceDuration: clip.sourceDuration,
+                            bookmark: clip.bookmark,
+                            fadeIn: clip.fadeIn,
+                            fadeOut: clip.fadeOut
+                        )
+                    }
+                )
+            }
+        )
+    }
+
+    private func apply(_ file: AudioProjectFile) async {
+        loadingProject = true
+        pause()
+        var restored: [AudioTrack] = []
+        for track in file.tracks {
+            var clips: [AudioClip] = []
+            for clip in track.clips {
+                let url = resolvedMediaURL(path: clip.path, bookmark: clip.bookmark)
+                let sampleCount = min(8192, max(2048, Int(clip.sourceDuration * 80)))
+                let peaks = await Self.loadPeaks(url: url, duration: clip.sourceDuration, sampleCount: sampleCount)
+                var restoredClip = AudioClip(
+                    id: clip.id,
+                    sourceURL: url,
+                    inPoint: clip.inPoint,
+                    outPoint: clip.outPoint,
+                    timelineStart: clip.timelineStart,
+                    sourceDuration: clip.sourceDuration,
+                    peaks: peaks,
+                    bookmark: clip.bookmark
+                )
+                restoredClip.fadeIn = clip.fadeIn
+                restoredClip.fadeOut = clip.fadeOut
+                clips.append(restoredClip)
+            }
+            restored.append(
+                AudioTrack(
+                    id: track.id,
+                    displayName: track.displayName,
+                    clips: clips,
+                    gain: track.gain,
+                    speakerMutedGain: track.speakerMutedGain,
+                    isMuted: track.isMuted,
+                    isSolo: track.isSolo
+                )
+            )
+        }
+        tracks = restored
+        masterGain = file.masterGain
+        selectedTrackID = tracks.first?.id
+        selectedClipID = tracks.first?.clips.first?.id
+        playhead = min(max(0, file.playhead), projectDuration)
+        refreshAudibleFlags()
+        loadingProject = false
+        rebuildPlayer()
+    }
+
+    private func resolvedMediaURL(path: String, bookmark: Data?) -> URL {
+        if let bookmark {
+            var stale = false
+            if let url = try? URL(
+                resolvingBookmarkData: bookmark,
+                options: [.withSecurityScope],
+                relativeTo: nil,
+                bookmarkDataIsStale: &stale
+            ) {
+                if url.startAccessingSecurityScopedResource() {
+                    accessedURLs.append(url)
+                }
+                return url
+            }
+        }
+        let url = URL(fileURLWithPath: path)
+        if url.startAccessingSecurityScopedResource() {
+            accessedURLs.append(url)
+        }
+        return url
+    }
 }
 
 /// AVAssetExportSession is not Sendable; the export callback runs on AVFoundation’s queue.
@@ -1918,5 +2188,194 @@ private final class PeakLoadBox: @unchecked Sendable {
     init(asset: AVURLAsset, track: AVAssetTrack) {
         self.asset = asset
         self.track = track
+    }
+}
+
+/// Saved audio project. Media stays in its original files.
+struct AudioProjectFile: Codable {
+    static let projectExtension = "ddaudio"
+    static let projectType = UTType(exportedAs: "com.whigumstyx.MacPopMail.audio-project", conformingTo: .data)
+
+    var masterGain: Float
+    var playhead: TimeInterval
+    var tracks: [Track]
+
+    struct Track: Codable {
+        var id: UUID
+        var displayName: String
+        var gain: Float
+        var speakerMutedGain: Float?
+        var isMuted: Bool
+        var isSolo: Bool
+        var clips: [Clip]
+    }
+
+    struct Clip: Codable {
+        var id: UUID
+        var path: String
+        var inPoint: TimeInterval
+        var outPoint: TimeInterval
+        var timelineStart: TimeInterval
+        var sourceDuration: TimeInterval
+        var bookmark: Data?
+        var fadeIn: TimeInterval
+        var fadeOut: TimeInterval
+    }
+}
+
+struct AudioProjectTab: Identifiable {
+    let id: UUID
+    let session: AudioEditorSession
+}
+
+/// Open audio projects. Each tab keeps its own tracks.
+@MainActor
+final class AudioProjectStore: ObservableObject {
+    private static var instance: AudioProjectStore?
+
+    static var shared: AudioProjectStore {
+        if let instance { return instance }
+        let store = AudioProjectStore()
+        instance = store
+        return store
+    }
+
+    static var existing: AudioProjectStore? { instance }
+
+    @Published private(set) var tabs: [AudioProjectTab]
+    @Published var selectedID: UUID
+
+    var active: AudioEditorSession {
+        tabs.first(where: { $0.id == selectedID })?.session ?? tabs[0].session
+    }
+
+    private init() {
+        let session = AudioEditorSession()
+        let tab = AudioProjectTab(id: UUID(), session: session)
+        tabs = [tab]
+        selectedID = tab.id
+    }
+
+    func select(_ id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        guard id != selectedID else { return }
+        active.pause()
+        selectedID = id
+    }
+
+    func addProject() {
+        active.prepareForClose()
+        if !active.hasProjectContent && !active.isDirty {
+            active.newEmptyProject()
+            objectWillChange.send()
+            return
+        }
+        let session = AudioEditorSession()
+        session.newEmptyProject()
+        let tab = AudioProjectTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+    }
+
+    func close(_ id: UUID) {
+        guard let closing = tabs.first(where: { $0.id == id })?.session else { return }
+        guard OfficeClosePrompt.confirmClose(closing, reveal: { select(id) }) else { return }
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        closing.pause()
+        tabs.remove(at: index)
+        if tabs.isEmpty {
+            let session = AudioEditorSession()
+            session.newEmptyProject()
+            let tab = AudioProjectTab(id: UUID(), session: session)
+            tabs = [tab]
+            selectedID = tab.id
+        } else if selectedID == id {
+            selectedID = tabs[min(index, tabs.count - 1)].id
+        }
+    }
+
+    func openFromPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [
+            AudioProjectFile.projectType,
+            .audio, .mp3, .wav, .aiff, .mpeg4Audio,
+            .movie, .mpeg4Movie, .quickTimeMovie, .audiovisualContent
+        ]
+        panel.message = "Choose an audio project, or audio files"
+        panel.prompt = "Open"
+        guard panel.runModal() == .OK else { return }
+        openDropped(panel.urls)
+    }
+
+    @discardableResult
+    func openOrImport(_ url: URL) -> Bool {
+        openDropped([url])
+    }
+
+    @discardableResult
+    func openDropped(_ urls: [URL]) -> Bool {
+        let projects = urls.filter { $0.pathExtension.lowercased() == AudioProjectFile.projectExtension }
+        let media = urls.filter { $0.pathExtension.lowercased() != AudioProjectFile.projectExtension }
+        var opened = false
+        for url in projects {
+            Task { opened = await openProject(url) || opened }
+        }
+        if !media.isEmpty {
+            opened = active.importDroppedURLs(media) || opened
+        }
+        if !projects.isEmpty { return true }
+        return opened
+    }
+
+    @discardableResult
+    func openProject(_ url: URL) async -> Bool {
+        if let existing = tabs.first(where: { $0.session.projectURL?.standardizedFileURL == url.standardizedFileURL }) {
+            selectedID = existing.id
+            return true
+        }
+        if !active.hasProjectContent && active.projectURL == nil {
+            return await active.openProject(at: url)
+        }
+        let session = AudioEditorSession()
+        guard await session.openProject(at: url) else { return false }
+        let tab = AudioProjectTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+        return true
+    }
+}
+
+/// Blue folder tabs for open audio projects.
+struct AudioProjectTabBar: View {
+    @ObservedObject var store: AudioProjectStore
+    @ObservedObject private var active: AudioEditorSession
+
+    init(store: AudioProjectStore) {
+        self.store = store
+        _active = ObservedObject(wrappedValue: store.active)
+    }
+
+    var body: some View {
+        let _ = active.projectName
+        let _ = active.isDirty
+        DocumentTabBar(
+            items: store.tabs.map { tab in
+                DocumentTabItem(
+                    id: tab.id,
+                    title: tab.session.projectName,
+                    systemImage: "waveform",
+                    dirty: tab.session.isDirty
+                )
+            },
+            selectedID: store.selectedID,
+            onSelect: { store.select($0) },
+            onClose: { store.close($0) },
+            onAdd: { store.addProject() },
+            addTitle: "Add New Project",
+            saveDrag: .audio
+        )
     }
 }

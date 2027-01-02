@@ -4,10 +4,23 @@ import AVKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Built-in timeline video editor workspace (Kdenlive-inspired, native AVFoundation).
+/// Video workspace with a project tab for each open video project.
 struct VideoEditorView: View {
+    @ObservedObject private var projects = VideoProjectStore.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VideoProjectTabBar(store: projects)
+            VideoEditorPane(session: projects.active)
+                .id(projects.selectedID)
+        }
+    }
+}
+
+/// Built-in timeline video editor workspace (Kdenlive-inspired, native AVFoundation).
+struct VideoEditorPane: View {
     @EnvironmentObject private var appearance: AppearanceSettings
-    @ObservedObject private var session = VideoEditorSession.shared
+    @ObservedObject var session: VideoEditorSession
     @State private var isFileDropTargeted = false
     @State private var isBinClipDropTargeted = false
     private static let binClipDragPrefix = "dagomail-video-bin:"
@@ -66,9 +79,12 @@ struct VideoEditorView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            session.importDroppedURLs(urls)
+            VideoProjectStore.shared.openDropped(urls)
         } isTargeted: { targeted in
             isFileDropTargeted = targeted
+        }
+        .onAppear {
+            session.editorWasShown = true
         }
         .onDisappear {
             session.pause()
@@ -76,17 +92,24 @@ struct VideoEditorView: View {
     }
 
     private var chromeBar: some View {
-        WrappingBarLayout(spacing: 10) {
+        HStack(spacing: 10) {
             Image(systemName: "film")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(appearance.mailboxIconColor)
 
-            Text("Video Editor")
+            Text(session.projectName)
                 .font(appearance.uiFontHeadline)
+                .lineLimit(1)
 
             Text("Built-in")
                 .font(appearance.uiFontCaption)
                 .foregroundStyle(.secondary)
+
+            if session.isDirty {
+                Text("Edited")
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+            }
 
             if let status = session.statusMessage {
                 Text(status)
@@ -96,15 +119,24 @@ struct VideoEditorView: View {
                     .help(status)
             }
 
-            WrappingBarGap()
-
             fadeEffectChip(title: "Fade In", payload: FadeDrag.fadeIn)
             fadeEffectChip(title: "Fade Out", payload: FadeDrag.fadeOut)
 
-            ButtonBarItems(bar: "video.file", entries: Self.videoFileEntries, spacing: 8) { id in
-                videoFileButton(id)
+            ScrollView(.horizontal, showsIndicators: false) {
+                ButtonBarItems(
+                    bar: "video.file",
+                    entries: Self.videoFileEntries,
+                    spacing: 0,
+                    overlap: FolderTabShape.defaultFlare * 2
+                ) { id in
+                    videoFileButton(id)
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+            .defaultScrollAnchor(.trailing)
         }
+        .buttonStyle(OfficeFolderTabButtonStyle())
         .customizableButtonBar("video.file", title: "Video File Buttons", entries: Self.videoFileEntries)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -266,8 +298,14 @@ struct VideoEditorView: View {
     }
 
     private static let videoFileEntries = [
-        ButtonBarEntry(id: "import", title: "Import…"),
-        ButtonBarEntry(id: "export", title: "Export…")
+        ButtonBarEntry(id: "new", title: "New"),
+        ButtonBarEntry(id: "open", title: "Open…"),
+        ButtonBarEntry(id: "save", title: "Save"),
+        ButtonBarEntry(id: "saveAs", title: "Save As…"),
+        ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
+        ButtonBarEntry(id: "print", title: "Print"),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF"),
+        ButtonBarEntry(id: "export", title: "Export")
     ]
 
     private static let videoTransportEntries = [
@@ -283,22 +321,37 @@ struct VideoEditorView: View {
         ButtonBarEntry(id: "down", title: "Move channel down")
     ]
 
+    private var videoHasContent: Bool {
+        !session.bin.isEmpty || !session.timeline.isEmpty || session.projectURL != nil
+    }
+
     @ViewBuilder
     private func videoFileButton(_ id: String) -> some View {
         switch id {
-        case "import":
-            Button { session.importMedia() } label: {
-                Label("Import…", systemImage: "plus")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .help("Add video or audio clips to the project bin")
+        case "new":
+            Button("New") { VideoProjectStore.shared.addProject() }
+        case "open":
+            Button("Open…") { VideoProjectStore.shared.openFromPanel() }
+                .help("Open a video project, or import video or audio")
+        case "save":
+            Button("Save") { session.save() }
+                .disabled(!videoHasContent)
+        case "saveAs":
+            Button("Save As…") { session.saveAs() }
+                .disabled(!videoHasContent)
+        case "savePDF":
+            Button("Save as PDF") { session.saveAsPDF() }
+                .disabled(session.timeline.isEmpty)
+        case "print":
+            Button("Print") { session.printPreview() }
+                .disabled(session.timeline.isEmpty)
+        case "printAsPDF":
+            Button("Print as PDF") { session.printAsPDF() }
+                .disabled(session.timeline.isEmpty)
         case "export":
-            Button { session.exportMovie() } label: {
-                Label("Export…", systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.timeline.isEmpty || session.isExporting)
-            .help("Render the timeline to a movie file")
+            Button("Export") { session.exportMovie() }
+                .disabled(session.timeline.isEmpty || session.isExporting)
+                .help("Render the timeline to a movie file")
         default:
             EmptyView()
         }
@@ -606,7 +659,7 @@ struct VideoEditorView: View {
             of: [.fileURL, .plainText, .text, .utf8PlainText],
             isTargeted: $isBinClipDropTargeted
         ) { providers in
-            if OfficeFilesDrag.loadFiles(providers, then: { _ = session.importDroppedURLs($0) }) { return true }
+            if OfficeFilesDrag.loadFiles(providers, then: { _ = VideoProjectStore.shared.openDropped($0) }) { return true }
             return handleBinClipTimelineDrop(providers)
         }
     }
@@ -919,7 +972,7 @@ struct VideoEditorView: View {
                     _ = session.applyFadePayload(payload, to: item.id)
                 }
             },
-            files: { _ = session.importDroppedURLs($0) }
+            files: { _ = VideoProjectStore.shared.openDropped($0) }
         )
         .help("Drag sideways to move this clip. Drag onto another channel to place it there, or onto the line between channels to make a new channel. Drag either edge to shorten or lengthen it. Drop Fade In or Fade Out onto the clip.")
         .contextMenu {
@@ -1331,19 +1384,29 @@ struct VideoChannelLayout: Equatable {
 // MARK: - Session
 
 @MainActor
-final class VideoEditorSession: ObservableObject {
-    static let shared = VideoEditorSession()
+final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
+    static var shared: VideoEditorSession { VideoProjectStore.shared.active }
 
-    @Published private(set) var bin: [VideoBinClip] = []
-    @Published private(set) var timeline: [VideoTimelineItem] = []
+    @Published private(set) var bin: [VideoBinClip] = [] {
+        didSet { refreshDirty() }
+    }
+    @Published private(set) var timeline: [VideoTimelineItem] = [] {
+        didSet { refreshDirty() }
+    }
     /// Timeline channel rows. A clip can move to another row or onto a new one.
-    @Published private(set) var channelOrder: [UUID] = []
-    @Published private(set) var channelLayouts: [UUID: VideoChannelLayout] = [:]
+    @Published private(set) var channelOrder: [UUID] = [] {
+        didSet { refreshDirty() }
+    }
+    @Published private(set) var channelLayouts: [UUID: VideoChannelLayout] = [:] {
+        didSet { refreshDirty() }
+    }
     @Published private(set) var channelPlayers: [UUID: AVPlayer] = [:]
     /// Separate players so each timeline row can show the same channel video live.
     @Published private(set) var channelRowPlayers: [UUID: AVPlayer] = [:]
     @Published private(set) var channelThumbnails: [UUID: NSImage] = [:]
-    @Published private(set) var channelNames: [UUID: String] = [:]
+    @Published private(set) var channelNames: [UUID: String] = [:] {
+        didSet { refreshDirty() }
+    }
     @Published var selectedBinID: UUID?
     @Published var selectedTimelineID: UUID?
     @Published var selectedChannelID: UUID?
@@ -1364,8 +1427,25 @@ final class VideoEditorSession: ObservableObject {
     private var rebuildGeneration = 0
     private var thumbnailGeneration = 0
     private var lastThumbnailRefresh: TimeInterval = -1
+    @Published var projectURL: URL?
+    @Published var projectName = "Untitled Project"
+    @Published var isDirty = false
+    var editorWasShown = false
+    var statusIsError: Bool {
+        get { lastError != nil }
+        set { if !newValue { lastError = nil } }
+    }
+    private var savedSnapshot: Data?
+    private var loadingProject = false
 
-    private init() {}
+    init() {
+        savedSnapshot = projectSnapshot()
+    }
+
+    private func refreshDirty() {
+        guard !loadingProject else { return }
+        isDirty = projectSnapshot() != savedSnapshot
+    }
 
     var timelineDuration: TimeInterval {
         timeline.map { $0.timelineStart + $0.trimmedDuration }.max() ?? 0
@@ -2705,6 +2785,346 @@ final class VideoEditorSession: ObservableObject {
         }
         endObserver = nil
     }
+
+    var closePromptName: String { projectName }
+    var closeSaveError: String? { lastError ?? statusMessage }
+    var hasUnsavedChanges: Bool { isDirty }
+
+    func prepareForClose() {
+        pause()
+    }
+
+    func discardUnsavedChanges() {
+        isDirty = false
+        savedSnapshot = projectSnapshot()
+    }
+
+    var hasProjectContent: Bool {
+        !bin.isEmpty || !timeline.isEmpty || projectURL != nil
+    }
+
+    func newEmptyProject() {
+        loadingProject = true
+        pause()
+        tearDownPlayer()
+        bin = []
+        timeline = []
+        channelOrder = []
+        channelLayouts = [:]
+        channelNames = [:]
+        channelThumbnails = [:]
+        selectedBinID = nil
+        selectedTimelineID = nil
+        selectedChannelID = nil
+        playhead = 0
+        projectURL = nil
+        projectName = "Untitled Project"
+        statusMessage = "New video project."
+        lastError = nil
+        loadingProject = false
+        savedSnapshot = projectSnapshot()
+        isDirty = false
+    }
+
+    func save() {
+        let suggested = projectFileName()
+        guard let chosen = OfficeSaveFolder.shared.saveURL(fileURL: projectURL, suggestedName: suggested) else {
+            guard OfficeSaveFolder.shared.chooseFolder() != nil else { return }
+            save()
+            return
+        }
+        guard let url = OfficeSaveFolder.shared.lastingSaveURL(chosen, suggestedName: suggested) else { return }
+        writeProject(to: url)
+    }
+
+    func saveAs(folder: URL? = nil) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [VideoProjectFile.projectType]
+        panel.nameFieldStringValue = projectFileName()
+        panel.canCreateDirectories = true
+        panel.message = "Save this video project. Export still renders the movie."
+        OfficeSaveFolder.shared.prepareSavePanel(panel, folder: folder)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        writeProject(to: url)
+    }
+
+    func saveIntoFolder(_ folder: URL) {
+        DocumentTabSaveDrag.shared.end()
+        let destination = folder.appendingPathComponent(projectFileName())
+        if projectURL != nil, FileManager.default.fileExists(atPath: destination.path) == false || destination.standardizedFileURL == projectURL?.standardizedFileURL {
+            writeProject(to: destination)
+            return
+        }
+        if projectURL == nil {
+            saveAs(folder: folder)
+            return
+        }
+        writeProject(to: destination)
+    }
+
+    @discardableResult
+    func openProject(at url: URL) -> Bool {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(VideoProjectFile.self, from: data) else {
+            statusMessage = "\(url.lastPathComponent) could not be opened."
+            lastError = statusMessage
+            return false
+        }
+        apply(file)
+        projectURL = url
+        projectName = url.lastPathComponent
+        savedSnapshot = projectSnapshot()
+        isDirty = false
+        statusMessage = "Opened \(url.lastPathComponent)"
+        lastError = nil
+        return true
+    }
+
+    func saveAsPDF() {
+        writePreviewPDF(panelMessage: "Save this video frame as a PDF")
+    }
+
+    func printAsPDF() {
+        writePreviewPDF(panelMessage: "Print this video frame as a PDF")
+    }
+
+    func printPreview() {
+        Task {
+            guard let image = await currentFrameImage() else {
+                statusMessage = "The current frame could not be printed."
+                lastError = statusMessage
+                return
+            }
+            let view = NSImageView(frame: NSRect(origin: .zero, size: image.size))
+            view.image = image
+            view.imageScaling = .scaleProportionallyUpOrDown
+            let operation = NSPrintOperation(view: view)
+            operation.jobTitle = projectName
+            operation.showsPrintPanel = true
+            operation.showsProgressPanel = true
+            operation.run()
+        }
+    }
+
+    private func writePreviewPDF(panelMessage: String) {
+        let suggested = ((projectName as NSString).deletingPathExtension) + ".pdf"
+        Task {
+            guard let image = await currentFrameImage(), let data = Self.pdfData(from: image) else {
+                statusMessage = "The current frame could not be saved as a PDF."
+                lastError = statusMessage
+                return
+            }
+            OfficePDFExport.saveAndOpen(suggestedName: suggested, message: panelMessage) { url in
+                let wrote = (try? data.write(to: url, options: .atomic)) != nil
+                statusMessage = wrote ? "Saved \(url.lastPathComponent)" : "Could not save \(url.lastPathComponent)"
+                lastError = wrote ? nil : statusMessage
+                return wrote
+            }
+        }
+    }
+
+    private func currentFrameImage() async -> NSImage? {
+        guard let item = player?.currentItem else { return await fallbackFrameImage() }
+        let generator = AVAssetImageGenerator(asset: item.asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.videoComposition = item.videoComposition
+        let time = CMTime(seconds: playhead, preferredTimescale: 600)
+        do {
+            let cgImage = try generator.copyCGImage(at: time, actualTime: nil)
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        } catch {
+            return await fallbackFrameImage()
+        }
+    }
+
+    private func fallbackFrameImage() async -> NSImage? {
+        guard let clip = timeline.first(where: { playhead >= $0.timelineStart && playhead <= $0.timelineStart + $0.trimmedDuration }) ?? timeline.first else {
+            return nil
+        }
+        let url = resolveAccessibleURL(for: clip) ?? clip.sourceURL
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        let sourceTime = clip.inPoint + max(0, playhead - clip.timelineStart)
+        let time = CMTime(seconds: sourceTime, preferredTimescale: 600)
+        guard let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+
+    private static func pdfData(from image: NSImage) -> Data? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let out = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height)
+        guard let consumer = CGDataConsumer(data: out as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
+        context.beginPDFPage(nil)
+        context.draw(cgImage, in: box)
+        context.endPDFPage()
+        context.closePDF()
+        return out.length > 0 ? out as Data : nil
+    }
+
+    private func projectFileName() -> String {
+        let base = (projectName as NSString).deletingPathExtension
+        let stem = base.isEmpty || base == "Untitled Project" ? "Project" : base
+        return stem + "." + VideoProjectFile.projectExtension
+    }
+
+    @discardableResult
+    private func writeProject(to url: URL) -> Bool {
+        guard let data = encodedProject() else {
+            statusMessage = "The video project could not be saved."
+            lastError = statusMessage
+            return false
+        }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        do {
+            try data.write(to: url, options: .atomic)
+            projectURL = url
+            projectName = url.lastPathComponent
+            savedSnapshot = projectSnapshot()
+            isDirty = false
+            statusMessage = "Saved \(url.lastPathComponent)"
+            lastError = nil
+            OfficeSaveFolder.shared.noteSaved(url)
+            return true
+        } catch {
+            statusMessage = error.localizedDescription
+            lastError = statusMessage
+            return false
+        }
+    }
+
+    private func encodedProject() -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try? encoder.encode(makeProjectFile())
+    }
+
+    private func projectSnapshot() -> Data? {
+        encodedProject()
+    }
+
+    private func makeProjectFile() -> VideoProjectFile {
+        VideoProjectFile(
+            bin: bin.map {
+                VideoProjectFile.BinClip(
+                    id: $0.id,
+                    path: $0.url.path,
+                    displayName: $0.displayName,
+                    duration: $0.duration,
+                    isAudioOnly: $0.isAudioOnly,
+                    bookmark: $0.bookmark
+                )
+            },
+            timeline: timeline.map {
+                VideoProjectFile.TimelineClip(
+                    id: $0.id,
+                    binClipID: $0.binClipID,
+                    channelID: $0.channelID,
+                    displayName: $0.displayName,
+                    path: $0.sourceURL.path,
+                    inPoint: $0.inPoint,
+                    outPoint: $0.outPoint,
+                    timelineStart: $0.timelineStart,
+                    bookmark: $0.bookmark,
+                    fadeIn: $0.fadeIn,
+                    fadeOut: $0.fadeOut
+                )
+            },
+            channelOrder: channelOrder,
+            layouts: channelLayouts.values.sorted { $0.channelID.uuidString < $1.channelID.uuidString }.map {
+                VideoProjectFile.Layout(
+                    channelID: $0.channelID,
+                    x: Double($0.x),
+                    y: Double($0.y),
+                    width: Double($0.width),
+                    height: Double($0.height),
+                    rowHeight: Double($0.rowHeight)
+                )
+            },
+            channelNames: Dictionary(uniqueKeysWithValues: channelNames.map { ($0.key.uuidString, $0.value) }),
+            playhead: playhead
+        )
+    }
+
+    private func apply(_ file: VideoProjectFile) {
+        loadingProject = true
+        pause()
+        tearDownPlayer()
+        bin = file.bin.map { clip in
+            let url = resolvedMediaURL(path: clip.path, bookmark: clip.bookmark)
+            return VideoBinClip(
+                id: clip.id,
+                url: url,
+                displayName: clip.displayName,
+                duration: clip.duration,
+                isAudioOnly: clip.isAudioOnly,
+                bookmark: clip.bookmark
+            )
+        }
+        timeline = file.timeline.map { item in
+            var clip = VideoTimelineItem(
+                id: item.id,
+                binClipID: item.binClipID,
+                displayName: item.displayName,
+                sourceURL: resolvedMediaURL(path: item.path, bookmark: item.bookmark),
+                inPoint: item.inPoint,
+                outPoint: item.outPoint,
+                timelineStart: item.timelineStart,
+                channelID: item.channelID,
+                bookmark: item.bookmark
+            )
+            clip.fadeIn = item.fadeIn
+            clip.fadeOut = item.fadeOut
+            return clip
+        }
+        channelOrder = file.channelOrder
+        channelLayouts = Dictionary(uniqueKeysWithValues: file.layouts.map {
+            ($0.channelID, VideoChannelLayout(
+                channelID: $0.channelID,
+                x: CGFloat($0.x),
+                y: CGFloat($0.y),
+                width: CGFloat($0.width),
+                height: CGFloat($0.height),
+                rowHeight: CGFloat($0.rowHeight)
+            ))
+        })
+        channelNames = Dictionary(uniqueKeysWithValues: file.channelNames.compactMap { key, value in
+            UUID(uuidString: key).map { ($0, value) }
+        })
+        selectedBinID = bin.first?.id
+        selectedTimelineID = timeline.first?.id
+        selectedChannelID = channelOrder.first
+        playhead = min(max(0, file.playhead), timelineDuration)
+        loadingProject = false
+        rebuildPlayerComposition()
+    }
+
+    private func resolvedMediaURL(path: String, bookmark: Data?) -> URL {
+        if let bookmark {
+            var stale = false
+            if let url = try? URL(
+                resolvingBookmarkData: bookmark,
+                options: [.withSecurityScope],
+                relativeTo: nil,
+                bookmarkDataIsStale: &stale
+            ) {
+                if url.startAccessingSecurityScopedResource() {
+                    accessedURLs.append(url)
+                }
+                return url
+            }
+        }
+        let url = URL(fileURLWithPath: path)
+        if url.startAccessingSecurityScopedResource() {
+            accessedURLs.append(url)
+        }
+        return url
+    }
 }
 
 // MARK: - Preview player
@@ -2862,5 +3282,206 @@ private final class ExportSessionBox: @unchecked Sendable {
     let session: AVAssetExportSession
     init(_ session: AVAssetExportSession) {
         self.session = session
+    }
+}
+
+/// Saved video project. Media stays in its original files.
+struct VideoProjectFile: Codable {
+    static let projectExtension = "ddvideo"
+    static let projectType = UTType(exportedAs: "com.whigumstyx.MacPopMail.video-project", conformingTo: .data)
+
+    var bin: [BinClip]
+    var timeline: [TimelineClip]
+    var channelOrder: [UUID]
+    var layouts: [Layout]
+    var channelNames: [String: String]
+    var playhead: TimeInterval
+
+    struct BinClip: Codable {
+        var id: UUID
+        var path: String
+        var displayName: String
+        var duration: TimeInterval
+        var isAudioOnly: Bool
+        var bookmark: Data?
+    }
+
+    struct TimelineClip: Codable {
+        var id: UUID
+        var binClipID: UUID
+        var channelID: UUID
+        var displayName: String
+        var path: String
+        var inPoint: TimeInterval
+        var outPoint: TimeInterval
+        var timelineStart: TimeInterval
+        var bookmark: Data?
+        var fadeIn: TimeInterval
+        var fadeOut: TimeInterval
+    }
+
+    struct Layout: Codable {
+        var channelID: UUID
+        var x: Double
+        var y: Double
+        var width: Double
+        var height: Double
+        var rowHeight: Double
+    }
+}
+
+struct VideoProjectTab: Identifiable {
+    let id: UUID
+    let session: VideoEditorSession
+}
+
+/// Open video projects. Each tab keeps its own timeline.
+@MainActor
+final class VideoProjectStore: ObservableObject {
+    private static var instance: VideoProjectStore?
+
+    static var shared: VideoProjectStore {
+        if let instance { return instance }
+        let store = VideoProjectStore()
+        instance = store
+        return store
+    }
+
+    static var existing: VideoProjectStore? { instance }
+
+    @Published private(set) var tabs: [VideoProjectTab]
+    @Published var selectedID: UUID
+
+    var active: VideoEditorSession {
+        tabs.first(where: { $0.id == selectedID })?.session ?? tabs[0].session
+    }
+
+    private init() {
+        let session = VideoEditorSession()
+        let tab = VideoProjectTab(id: UUID(), session: session)
+        tabs = [tab]
+        selectedID = tab.id
+    }
+
+    func select(_ id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        guard id != selectedID else { return }
+        active.pause()
+        selectedID = id
+    }
+
+    /// New on an empty project reuses that tab. Otherwise a new tab opens.
+    func addProject() {
+        active.prepareForClose()
+        if !active.hasProjectContent && !active.isDirty {
+            active.newEmptyProject()
+            objectWillChange.send()
+            return
+        }
+        let session = VideoEditorSession()
+        session.newEmptyProject()
+        let tab = VideoProjectTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+    }
+
+    func close(_ id: UUID) {
+        guard let closing = tabs.first(where: { $0.id == id })?.session else { return }
+        guard OfficeClosePrompt.confirmClose(closing, reveal: { select(id) }) else { return }
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        closing.pause()
+        tabs.remove(at: index)
+        if tabs.isEmpty {
+            let session = VideoEditorSession()
+            session.newEmptyProject()
+            let tab = VideoProjectTab(id: UUID(), session: session)
+            tabs = [tab]
+            selectedID = tab.id
+        } else if selectedID == id {
+            selectedID = tabs[min(index, tabs.count - 1)].id
+        }
+    }
+
+    func openFromPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [
+            VideoProjectFile.projectType,
+            .movie, .mpeg4Movie, .quickTimeMovie, .audio, .mp3, .wav
+        ]
+        panel.message = "Choose a video project, or video and audio clips"
+        panel.prompt = "Open"
+        guard panel.runModal() == .OK else { return }
+        openDropped(panel.urls)
+    }
+
+    @discardableResult
+    func openOrImport(_ url: URL) -> Bool {
+        openDropped([url])
+    }
+
+    @discardableResult
+    func openDropped(_ urls: [URL]) -> Bool {
+        let projects = urls.filter { $0.pathExtension.lowercased() == VideoProjectFile.projectExtension }
+        let media = urls.filter { $0.pathExtension.lowercased() != VideoProjectFile.projectExtension }
+        var opened = false
+        for url in projects {
+            opened = openProject(url) || opened
+        }
+        if !media.isEmpty {
+            opened = active.importDroppedURLs(media) || opened
+        }
+        return opened
+    }
+
+    @discardableResult
+    func openProject(_ url: URL) -> Bool {
+        if let existing = tabs.first(where: { $0.session.projectURL?.standardizedFileURL == url.standardizedFileURL }) {
+            selectedID = existing.id
+            return true
+        }
+        if !active.hasProjectContent && active.projectURL == nil {
+            return active.openProject(at: url)
+        }
+        let session = VideoEditorSession()
+        guard session.openProject(at: url) else { return false }
+        let tab = VideoProjectTab(id: UUID(), session: session)
+        tabs.append(tab)
+        selectedID = tab.id
+        return true
+    }
+}
+
+/// Blue folder tabs for open video projects.
+struct VideoProjectTabBar: View {
+    @ObservedObject var store: VideoProjectStore
+    @ObservedObject private var active: VideoEditorSession
+
+    init(store: VideoProjectStore) {
+        self.store = store
+        _active = ObservedObject(wrappedValue: store.active)
+    }
+
+    var body: some View {
+        let _ = active.projectName
+        let _ = active.isDirty
+        DocumentTabBar(
+            items: store.tabs.map { tab in
+                DocumentTabItem(
+                    id: tab.id,
+                    title: tab.session.projectName,
+                    systemImage: "film",
+                    dirty: tab.session.isDirty
+                )
+            },
+            selectedID: store.selectedID,
+            onSelect: { store.select($0) },
+            onClose: { store.close($0) },
+            onAdd: { store.addProject() },
+            addTitle: "Add New Project",
+            saveDrag: .video
+        )
     }
 }

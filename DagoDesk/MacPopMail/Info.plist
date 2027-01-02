@@ -94,6 +94,40 @@
 				</array>
 			</dict>
 		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.MacPopMail.video-project</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Video Project</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ddvideo</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.whigumstyx.MacPopMail.audio-project</string>
+			<key>UTTypeDescription</key>
+			<string>DagoDesk Audio Project</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ddaudio</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 </dict>
 </plist>

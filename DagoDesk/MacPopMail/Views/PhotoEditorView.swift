@@ -345,6 +345,54 @@ final class PhotoSession: ObservableObject {
         TransferStatus.succeed("Exported photo to PDF", detail: name)
     }
 
+    /// Flattens the image to a PDF, asks where to save it, and opens that PDF.
+    func saveAsPDF(_ document: PhotoDocument? = nil) {
+        writePhotoPDF(document, panelMessage: "Save this image as a PDF")
+    }
+
+    /// Prints the flattened image.
+    func printPhoto(_ document: PhotoDocument? = nil) {
+        guard let document = document ?? current else { return }
+        document.closeDialog()
+        guard let view = printView(for: document) else {
+            status = "The image could not be printed."
+            return
+        }
+        let operation = NSPrintOperation(view: view)
+        operation.jobTitle = document.name
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        operation.run()
+    }
+
+    /// Asks where to save the printed image as a PDF, then opens that PDF.
+    func printAsPDF(_ document: PhotoDocument? = nil) {
+        writePhotoPDF(document, panelMessage: "Print this image as a PDF")
+    }
+
+    private func writePhotoPDF(_ document: PhotoDocument?, panelMessage: String) {
+        guard let document = document ?? current else { return }
+        document.closeDialog()
+        let suggested = MessagesImageCodec.fileName(document.name, extension: "pdf")
+        let data = PhotoImageIO.pdfData(document.flattenedImage())
+        OfficePDFExport.saveAndOpen(suggestedName: suggested, message: panelMessage) { url in
+            let wrote = data.map { !$0.isEmpty && (try? $0.write(to: url, options: .atomic)) != nil } ?? false
+            status = wrote ? "Saved \(url.lastPathComponent)." : "The image could not be saved as a PDF."
+            return wrote
+        }
+    }
+
+    private func printView(for document: PhotoDocument) -> NSView? {
+        let raster = document.flattenedImage()
+        guard let cgImage = PhotoImageIO.cgImage(raster) else { return nil }
+        let size = NSSize(width: raster.width, height: raster.height)
+        let image = NSImage(cgImage: cgImage, size: size)
+        let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+        view.image = image
+        view.imageScaling = .scaleProportionallyUpOrDown
+        return view
+    }
+
     func applyBack() {
         guard let document = current, let onApply = document.onApply else { return }
         document.closeDialog()
@@ -412,6 +460,100 @@ extension PhotoDocument {
     }
 }
 
+/// File buttons for the Photo editor, in the same folder-tab row as DagoDocs.
+private struct PhotoFileBar: View {
+    @ObservedObject private var session = PhotoSession.shared
+    @EnvironmentObject private var appearance: AppearanceSettings
+
+    private static let entries = [
+        ButtonBarEntry(id: "new", title: "New"),
+        ButtonBarEntry(id: "open", title: "Open…"),
+        ButtonBarEntry(id: "save", title: "Save"),
+        ButtonBarEntry(id: "saveAs", title: "Save As…"),
+        ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
+        ButtonBarEntry(id: "print", title: "Print"),
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF"),
+        ButtonBarEntry(id: "export", title: "Export")
+    ]
+
+    private var hasImage: Bool { session.current != nil }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let document = session.current {
+                Text(document.name)
+                    .font(appearance.uiFontHeadline)
+                    .lineLimit(1)
+                if document.isDirty {
+                    Text("Edited")
+                        .font(appearance.uiFontCaption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                ButtonBarItems(
+                    bar: "photo.file",
+                    entries: Self.entries,
+                    spacing: 0,
+                    overlap: FolderTabShape.defaultFlare * 2
+                ) { id in
+                    photoFileButton(id)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+            .defaultScrollAnchor(.trailing)
+            if !session.status.isEmpty {
+                Text(session.status)
+                    .font(appearance.uiFontCaption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(OfficeFolderTabButtonStyle())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(appearance.themeTemplate.chromeBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.themeTemplate.hairline)
+                .frame(height: 1)
+        }
+        .lineShadow()
+        .customizableButtonBar("photo.file", title: "Photo File Buttons", entries: Self.entries)
+    }
+
+    @ViewBuilder
+    private func photoFileButton(_ id: String) -> some View {
+        switch id {
+        case "new":
+            Button("New") { session.showsNewImage = true }
+        case "open":
+            Button("Open…") { session.openPanel() }
+        case "save":
+            Button("Save") { session.save() }
+                .disabled(!hasImage)
+        case "saveAs":
+            Button("Save As…") { session.saveAs() }
+                .disabled(!hasImage)
+        case "savePDF":
+            Button("Save as PDF") { session.saveAsPDF() }
+                .disabled(!hasImage)
+        case "print":
+            Button("Print") { session.printPhoto() }
+                .disabled(!hasImage)
+        case "printAsPDF":
+            Button("Print as PDF") { session.printAsPDF() }
+                .disabled(!hasImage)
+        case "export":
+            Button("Export") { session.current?.present(.export) }
+                .disabled(!hasImage)
+        default:
+            EmptyView()
+        }
+    }
+}
+
 // MARK: - Workspace
 
 @MainActor
@@ -435,6 +577,7 @@ struct PhotoWorkspaceView: View {
     var body: some View {
         VStack(spacing: 0) {
             PhotoMenuBar()
+            PhotoFileBar()
             content
         }
         .background(appearance.windowBackground)

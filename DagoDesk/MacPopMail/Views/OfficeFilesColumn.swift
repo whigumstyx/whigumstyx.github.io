@@ -184,7 +184,8 @@ extension OfficeFilesKind {
         switch self {
         case .documents: return false
         case .photo: return Self.photoExtensions.contains(ext)
-        case .video, .audio: return Self.mediaExtensions.contains(ext)
+        case .video: return Self.mediaExtensions.contains(ext) || ext == VideoProjectFile.projectExtension
+        case .audio: return Self.mediaExtensions.contains(ext) || ext == AudioProjectFile.projectExtension
         case .pdf: return ext == "pdf"
         default: return false
         }
@@ -490,7 +491,7 @@ struct WorkspaceFilesLayout<Content: View>: View {
             }
         }
         .overlay {
-            if kind == .pdf {
+            if kind == .pdf || kind == .video || kind == .audio {
                 DocumentTabSaveDragOverlay()
                     .allowsHitTesting(false)
             }
@@ -516,8 +517,8 @@ struct WorkspaceFilesLayout<Content: View>: View {
             } else {
                 session.open(url)
             }
-        case .video: VideoEditorSession.shared.importDroppedURLs([url])
-        case .audio: AudioEditorSession.shared.importDroppedURLs([url])
+        case .video: VideoProjectStore.shared.openOrImport(url)
+        case .audio: AudioProjectStore.shared.openOrImport(url)
         case .pdf: PDFTabStore.shared.open(url: url)
         case .documents: OfficeOpening.open(url)
         default: break

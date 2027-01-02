@@ -236,7 +236,7 @@ struct PDFViewerPane: View {
     }
 
     private var chromeBar: some View {
-        WrappingBarLayout(spacing: 10) {
+        HStack(spacing: 10) {
             Image(systemName: "doc.richtext")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(appearance.mailboxIconColor)
@@ -251,12 +251,25 @@ struct PDFViewerPane: View {
                     .foregroundStyle(.secondary)
             }
 
-            WrappingBarGap()
-
-            ButtonBarItems(bar: "pdf.file", entries: Self.pdfFileEntries, spacing: 10, wraps: true) { id in
-                pdfFileButton(id)
+            ScrollView(.horizontal, showsIndicators: false) {
+                ButtonBarItems(
+                    bar: "pdf.file",
+                    entries: Self.pdfFileEntries,
+                    spacing: 0,
+                    overlap: FolderTabShape.defaultFlare * 2
+                ) { id in
+                    pdfFileButton(id)
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+            .defaultScrollAnchor(.trailing)
+
+            pdfFileButton("pages")
+            pdfFileButton("magnification")
+            pdfFileButton("fit")
         }
+        .buttonStyle(OfficeFolderTabButtonStyle())
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(appearance.themeTemplate.chromeBackground)
@@ -264,43 +277,50 @@ struct PDFViewerPane: View {
     }
 
     private static let pdfFileEntries = [
+        ButtonBarEntry(id: "new", title: "New"),
         ButtonBarEntry(id: "open", title: "Open…"),
         ButtonBarEntry(id: "save", title: "Save"),
         ButtonBarEntry(id: "saveAs", title: "Save As…"),
-        ButtonBarEntry(id: "export", title: "Export"),
+        ButtonBarEntry(id: "savePDF", title: "Save as PDF"),
         ButtonBarEntry(id: "print", title: "Print"),
-        ButtonBarEntry(id: "pages", title: "Page buttons"),
-        ButtonBarEntry(id: "magnification", title: "Magnification"),
-        ButtonBarEntry(id: "fit", title: "Fit")
+        ButtonBarEntry(id: "printAsPDF", title: "Print as PDF"),
+        ButtonBarEntry(id: "export", title: "Export")
     ]
+
+    private var pdfHasDocument: Bool { session.document != nil }
 
     @ViewBuilder
     private func pdfFileButton(_ id: String) -> some View {
         switch id {
+        case "new":
+            Button("New") { PDFTabStore.shared.addBlank() }
         case "open":
             Button("Open…") { PDFTabStore.shared.openFromPanel() }
-                .buttonStyle(EmulatorBarButtonStyle())
         case "save":
             Button("Save") { session.save() }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.document == nil)
+                .disabled(!pdfHasDocument)
         case "saveAs":
             Button("Save As…") { session.saveAs() }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.document == nil)
+                .disabled(!pdfHasDocument)
+        case "savePDF":
+            Button("Save as PDF") { session.saveAsPDF() }
+                .disabled(!pdfHasDocument)
+        case "print":
+            Button("Print") { session.printDocument() }
+                .disabled(!pdfHasDocument)
+                .help("Print this PDF")
+        case "printAsPDF":
+            Button("Print as PDF") { session.printAsPDF() }
+                .disabled(!pdfHasDocument)
+                .help("Print this PDF as a PDF")
         case "export":
             Menu("Export") {
                 Button("Export to DagoDocs") { session.exportToWord() }
                 Button("Export to DagoDigits") { session.exportToSpreadsheet() }
             }
             .menuStyle(.button)
-            .buttonStyle(EmulatorBarButtonStyle())
-            .disabled(session.document == nil)
-        case "print":
-            Button("Print") { session.printDocument() }
-                .buttonStyle(EmulatorBarButtonStyle())
-                .disabled(session.document == nil)
-                .help("Print this PDF")
+            .buttonStyle(OfficeFolderTabButtonStyle())
+            .disabled(!pdfHasDocument)
         case "pages":
             HStack(spacing: 10) {
                 Button {
@@ -1506,6 +1526,43 @@ final class PDFViewerSession: ObservableObject, OfficeClosableDocument {
         return (0..<document.pageCount).compactMap { index in
             document.page(at: index)?.string
         }.joined(separator: "\n\n")
+    }
+
+    /// Saves a PDF copy of the open document and opens that copy in the PDF viewer.
+    func saveAsPDF() {
+        writePDFCopy(panelMessage: "Save this PDF as a PDF")
+    }
+
+    /// Asks where to save the printed PDF, then opens that PDF.
+    func printAsPDF() {
+        writePDFCopy(panelMessage: "Print this PDF as a PDF")
+    }
+
+    private func writePDFCopy(panelMessage: String) {
+        guard let document else { return }
+        finishBoxEditing()
+        let stem = ((fileName as NSString).deletingPathExtension)
+        let suggested = (stem.isEmpty ? "Document" : stem) + ".pdf"
+        OfficePDFExport.saveAndOpen(suggestedName: suggested, message: panelMessage) { url in
+            let wrote = writeCopy(document, to: url)
+            setStatus(wrote ? "Saved \(url.lastPathComponent)." : "Could not save \(url.lastPathComponent).", error: !wrote)
+            return wrote
+        }
+    }
+
+    /// Writes the current PDF, including placed pictures, without changing this tab's file.
+    private func writeCopy(_ document: PDFDocument, to url: URL) -> Bool {
+        finishBoxEditing(saveChange: false)
+        let started = url.startAccessingSecurityScopedResource()
+        defer { if started { url.stopAccessingSecurityScopedResource() } }
+        return PDFBoxMarks.revealingNotes(in: document) { () -> Bool in
+            if placedImages.isEmpty {
+                return document.write(to: url)
+            }
+            guard let data = document.dataRepresentation(), let copy = PDFDocument(data: data) else { return false }
+            stampPlacedImages(onto: copy)
+            return copy.write(to: url)
+        }
     }
 
     func saveAs(folder: URL? = nil) {

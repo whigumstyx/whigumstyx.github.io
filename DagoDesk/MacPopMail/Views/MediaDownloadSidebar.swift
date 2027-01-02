@@ -278,9 +278,9 @@ struct MediaDownloadSidebarLayout<Content: View>: View {
     private func open(_ url: URL) {
         switch kind {
         case .audio:
-            AudioEditorSession.shared.importDroppedURLs([url])
+            AudioProjectStore.shared.openOrImport(url)
         case .video:
-            VideoEditorSession.shared.importDroppedURLs([url])
+            VideoProjectStore.shared.openOrImport(url)
         case .image:
             let session = PhotoSession.shared
             if let open = session.documents.first(where: { $0.projectURL?.standardizedFileURL == url.standardizedFileURL }) {
