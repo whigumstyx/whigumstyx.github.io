@@ -65,6 +65,7 @@
 		2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */; };
 		2C2A683A04E04111AF31E6D0 /* MessagesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC50 /* MessagesStore.swift */; };
 		7DB7A0000000000000000002 /* MessagesImages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB7A0000000000000000001 /* MessagesImages.swift */; };
+		F1C4MSG1000000000000002 /* MessagesAttachmentFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4MSG1000000000000001 /* MessagesAttachmentFolder.swift */; };
 		C4A1E0D00000000000000002 /* MessagesCalendarEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A1E0D00000000000000001 /* MessagesCalendarEvents.swift */; };
 		2C2A683A04E04111AF31E6D1 /* MessagesRailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC51 /* MessagesRailView.swift */; };
 		2C2A683A04E04111AF31E6D2 /* RightSidebarChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC52 /* RightSidebarChrome.swift */; };
@@ -246,6 +247,7 @@
 		A2B3C4D5E6F74899AABBCC15 /* RightSideRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightSideRail.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC50 /* MessagesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesStore.swift; sourceTree = "<group>"; };
 		7DB7A0000000000000000001 /* MessagesImages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesImages.swift; sourceTree = "<group>"; };
+		F1C4MSG1000000000000001 /* MessagesAttachmentFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesAttachmentFolder.swift; sourceTree = "<group>"; };
 		C4A1E0D00000000000000001 /* MessagesCalendarEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesCalendarEvents.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC51 /* MessagesRailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesRailView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC52 /* RightSidebarChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightSidebarChrome.swift; sourceTree = "<group>"; };
@@ -473,6 +475,7 @@
 				A2B3C4D5E6F74899AABBCC31 /* GiphyService.swift */,
 				A2B3C4D5E6F74899AABBCC50 /* MessagesStore.swift */,
 				7DB7A0000000000000000001 /* MessagesImages.swift */,
+				F1C4MSG1000000000000001 /* MessagesAttachmentFolder.swift */,
 				C4A1E0D00000000000000001 /* MessagesCalendarEvents.swift */,
 				A11D0D10AD00000000000001 /* MediaDownloadStore.swift */,
 				A11D0D10AD00000000000002 /* MediaDownloadEngine.swift */,
@@ -773,6 +776,7 @@
 				2C2A683A04E04111AF31E690 /* RightSideRail.swift in Sources */,
 				2C2A683A04E04111AF31E6D0 /* MessagesStore.swift in Sources */,
 				7DB7A0000000000000000002 /* MessagesImages.swift in Sources */,
+				F1C4MSG1000000000000002 /* MessagesAttachmentFolder.swift in Sources */,
 				C4A1E0D00000000000000002 /* MessagesCalendarEvents.swift in Sources */,
 				2C2A683A04E04111AF31E6D1 /* MessagesRailView.swift in Sources */,
 				2C2A683A04E04111AF31E6D3 /* MessagesEditorView.swift in Sources */,

@@ -7,6 +7,7 @@ struct MessagesRailView: View {
     @EnvironmentObject private var appearance: AppearanceSettings
     @EnvironmentObject private var savedAddresses: SavedAddressStore
     @ObservedObject private var store = MessagesStore.shared
+    @ObservedObject private var attachmentFolder = MessagesAttachmentFolder.shared
     @AppStorage("dagomail.layout.messagesEditorHeight") private var editorHeightStorage = 0.0
     @State private var pageHeight: CGFloat = 0
     @State private var editorDragStart: CGFloat?
@@ -58,7 +59,10 @@ struct MessagesRailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { store.refresh() }
+        .onAppear {
+            attachmentFolder.restore()
+            store.refresh()
+        }
         .task(id: isRailOpen) {
             guard isRailOpen else { return }
             while !Task.isCancelled {
@@ -91,6 +95,8 @@ struct MessagesRailView: View {
 
     private var conversationBody: some View {
         VStack(spacing: 0) {
+            attachmentFolderRow
+            Divider().lineShadow()
             threadList
             editorResizeHandle
             MessagesEditorView(store: store, height: editorHeight, acceptsDrops: false)
@@ -110,6 +116,8 @@ struct MessagesRailView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
+            attachmentFolderRow
+            Divider().lineShadow()
 
             if store.chats.isEmpty {
                 Spacer(minLength: 0)
@@ -269,6 +277,33 @@ struct MessagesRailView: View {
         )
         .frame(maxWidth: .infinity)
         .help("Search this conversation")
+    }
+
+    private var attachmentFolderRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: max(12, appearance.sidebarFonts(.rightRailMessages).listSize - 1)))
+                .foregroundStyle(appearance.mailboxIconColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Attachments folder")
+                    .font(appearance.sidebarListFont(.rightRailMessages, delta: -2))
+                    .foregroundStyle(.secondary)
+                Text(attachmentFolder.folderName)
+                    .font(appearance.sidebarListFont(.rightRailMessages))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(attachmentFolder.folderPath.isEmpty ? "Choose where conversation attachments are saved" : attachmentFolder.folderPath)
+            }
+            Spacer(minLength: 0)
+            Button("Folder…") {
+                attachmentFolder.chooseFolder()
+            }
+            .buttonStyle(.plain)
+            .font(appearance.sidebarListFont(.rightRailMessages))
+            .help("Choose the folder where conversation attachments are saved")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
     }
 
     private var visibleBubbles: [MessageBubble] {

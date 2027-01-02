@@ -625,6 +625,9 @@ struct MessagesFileChip: View {
         .help("Drag \(file.name) into an email, a folder, or its program tab. Double-click to open.")
         .contextMenu {
             Button("Open", action: open)
+            Button("Save to Folder") {
+                MessagesAttachmentFolder.shared.saveFile(url: file.url, name: file.name)
+            }
             Button("Copy") {
                 guard let copy = MessagesImageExport.temporaryCopy(of: file.url, name: file.name) else { return }
                 NSPasteboard.general.clearContents()
