@@ -641,8 +641,16 @@ struct ContentView: View {
     private var workspaceColumnStack: some View {
         VStack(spacing: 0) {
             // Hard chrome — not toolbar / safeAreaInset (those were disappearing on macOS).
-            ScrollView(.horizontal, showsIndicators: false) {
-                workspaceTabs
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    workspaceTabs
+                }
+                .onAppear {
+                    revealSelectedChromeTab(proxy)
+                }
+                .onChange(of: shownWorkspaceRaw) { _, _ in
+                    revealSelectedChromeTab(proxy)
+                }
             }
             .frame(height: workspaceTabBarHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -914,6 +922,7 @@ struct ContentView: View {
             ForEach(Array(orderedChromeTabs.enumerated()), id: \.element.id) { index, tab in
                 chromeTabChip(tab, isLeftmost: index == 0)
                     .tabWidthEase(animateFromZero: workspaceTabWidthEaseReady)
+                    .id(tab.id)
                     .topTabBounds()
                     .zIndex(
                         chromeTabStackZIndex(for: tab, index: index)
@@ -1327,6 +1336,13 @@ struct ContentView: View {
             if renameChromeTabText.isEmpty {
                 renameChromeTabText = chromeTabTitle(tab)
             }
+        }
+    }
+
+    /// Keeps the selected top tab’s full label on screen when the row is wider than the window.
+    private func revealSelectedChromeTab(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            proxy.scrollTo(shownWorkspaceRaw)
         }
     }
 
