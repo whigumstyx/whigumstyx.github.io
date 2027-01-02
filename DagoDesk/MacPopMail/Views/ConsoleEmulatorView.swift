@@ -164,7 +164,9 @@ struct ConsoleEmulatorView: View {
                 .font(appearance.font(named: appearance.uiFontName, size: appearance.uiFontSize + 5, weight: .semibold))
                 .lineLimit(1)
             if showsHint {
-                Text("Arrows move · X A · Z B · Enter starts · P pauses")
+                Text(system == .playStation
+                     ? "Arrows move · X cross · Z circle · Enter starts · P pauses"
+                     : "Arrows move · X A · Z B · Enter starts · P pauses")
                     .font(appearance.font(named: appearance.uiFontName, size: max(10, appearance.uiFontSize - 2) + 4))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -189,7 +191,7 @@ struct ConsoleEmulatorView: View {
             ButtonBarEntry(id: "reload", title: "Reload"),
             ButtonBarEntry(id: "fullScreen", title: "Full Screen")
         ]
-        if system.requiresBIOS {
+        if system.acceptsBIOS {
             entries.insert(ButtonBarEntry(id: "bios", title: "BIOS"), at: 0)
         }
         return entries
@@ -257,7 +259,7 @@ struct ConsoleEmulatorView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if system.requiresBIOS {
+            if system.acceptsBIOS {
                 Button("Choose BIOS…") { session.chooseBIOS() }
                     .buttonStyle(EmulatorBarButtonStyle())
             }
@@ -322,6 +324,22 @@ final class ConsoleSession: ObservableObject {
         return "/bios/\(bios.lastPathComponent)"
     }
 
+    private var hasUserBIOS: Bool {
+        ConsoleBIOSStore.servedBIOS(for: system) != nil
+    }
+
+    private var pageQueryItems: [URLQueryItem] {
+        [
+            URLQueryItem(name: "system", value: system.rawValue),
+            URLQueryItem(name: "core", value: system.emulatorCore),
+            URLQueryItem(name: "title", value: system.title),
+            URLQueryItem(name: "bios", value: (system.requiresBIOS || hasUserBIOS) ? "1" : "0"),
+            URLQueryItem(name: "biosReady", value: (system.requiresBIOS ? biosReady : true) ? "1" : "0"),
+            URLQueryItem(name: "biosPrompt", value: system.biosPrompt),
+            URLQueryItem(name: "biosPath", value: biosPath)
+        ]
+    }
+
     var idleStatus: String {
         if system.requiresBIOS && !biosReady {
             return system.biosPrompt
@@ -355,15 +373,7 @@ final class ConsoleSession: ObservableObject {
                     components.host = "127.0.0.1"
                     components.port = Int(port)
                     components.path = "/index.html"
-                    components.queryItems = [
-                        URLQueryItem(name: "system", value: self.system.rawValue),
-                        URLQueryItem(name: "core", value: self.system.emulatorCore),
-                        URLQueryItem(name: "title", value: self.system.title),
-                        URLQueryItem(name: "bios", value: self.system.requiresBIOS ? "1" : "0"),
-                        URLQueryItem(name: "biosReady", value: self.biosReady ? "1" : "0"),
-                        URLQueryItem(name: "biosPrompt", value: self.system.biosPrompt),
-                        URLQueryItem(name: "biosPath", value: self.biosPath)
-                    ]
+                    components.queryItems = self.pageQueryItems
                     self.pageURL = components.url
                     if let webView = self.webView, let url = self.pageURL {
                         webView.load(URLRequest(url: url))
@@ -386,15 +396,7 @@ final class ConsoleSession: ObservableObject {
             start()
             return
         }
-        components.queryItems = [
-            URLQueryItem(name: "system", value: system.rawValue),
-            URLQueryItem(name: "core", value: system.emulatorCore),
-            URLQueryItem(name: "title", value: system.title),
-            URLQueryItem(name: "bios", value: system.requiresBIOS ? "1" : "0"),
-            URLQueryItem(name: "biosReady", value: biosReady ? "1" : "0"),
-            URLQueryItem(name: "biosPrompt", value: system.biosPrompt),
-            URLQueryItem(name: "biosPath", value: biosPath)
-        ]
+        components.queryItems = pageQueryItems
         if let url = components.url {
             pageURL = url
             webView.load(URLRequest(url: url))
@@ -458,7 +460,11 @@ final class ConsoleSession: ObservableObject {
         do {
             try ConsoleBIOSStore.save(urls: panel.urls, for: system)
             biosReady = ConsoleBIOSStore.isReady(system)
-            romStatus = biosReady ? "BIOS ready. Drop or upload a \(system.title) game." : system.biosPrompt
+            romStatus = biosReady
+                ? (system == .playStation
+                   ? "BIOS ready. Drop or upload a PlayStation disc image."
+                   : "BIOS ready. Drop or upload a \(system.title) game.")
+                : system.biosPrompt
             refreshBIOSState()
         } catch {
             romStatus = "Could not keep that BIOS file."
@@ -502,37 +508,83 @@ final class ConsoleSession: ObservableObject {
             if accessed { url.stopAccessingSecurityScopedResource() }
         }
         do {
-            let values = try url.resourceValues(forKeys: [.fileSizeKey])
-            let size = values.fileSize ?? 0
-            guard size > 0, size <= system.maxGameBytes else {
-                romStatus = "\(url.lastPathComponent) is too large to open."
-                TransferStatus.fail("Couldn’t import \(system.title) game", detail: romStatus ?? "")
-                return
-            }
             let ext = url.pathExtension.lowercased()
             if !system.gameExtensions.contains(ext) {
                 romStatus = "\(url.lastPathComponent) is not a \(system.title) game."
                 TransferStatus.fail("Couldn’t import \(system.title) game", detail: romStatus ?? "")
                 return
             }
-            let serveName = Self.serveName(for: url)
-            let destination = romFolder.appendingPathComponent(serveName)
+            let serveName: String
+            let destination: URL
+            if system == .playStation {
+                let packed = try packPlayStationDisc(at: url)
+                serveName = packed.serveName
+                destination = packed.file
+            } else {
+                let values = try url.resourceValues(forKeys: [.fileSizeKey])
+                let size = values.fileSize ?? 0
+                guard size > 0, size <= system.maxGameBytes else {
+                    romStatus = "\(url.lastPathComponent) is too large to open."
+                    TransferStatus.fail("Couldn’t import \(system.title) game", detail: romStatus ?? "")
+                    return
+                }
+                serveName = Self.serveName(for: url)
+                destination = romFolder.appendingPathComponent(serveName)
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+                try FileManager.default.copyItem(at: url, to: destination)
+            }
             if FileManager.default.fileExists(atPath: romCopy.path), romCopy != destination {
                 try? FileManager.default.removeItem(at: romCopy)
             }
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
-            try FileManager.default.copyItem(at: url, to: destination)
             romCopy = destination
             romServeName = serveName
             publishServedFiles()
             openPreparedROM(url)
             TransferStatus.succeed("Opened \(url.lastPathComponent)")
+        } catch PlayStationDiscError.tooLarge {
+            romStatus = "\(url.lastPathComponent) is too large to open."
+            TransferStatus.fail("Couldn’t import \(system.title) game", detail: romStatus ?? "")
+        } catch PlayStationDiscError.missingTrack {
+            romStatus = "\(url.lastPathComponent) needs the disc files named in its cue sheet, in the same folder."
+            TransferStatus.fail("Couldn’t import \(system.title) game", detail: romStatus ?? "")
         } catch {
             romStatus = "Could not read \(url.lastPathComponent)."
             TransferStatus.fail("Couldn’t import \(system.title) game", detail: romStatus ?? "")
         }
+    }
+
+    /// Cue sheets name sibling track files. The sandbox grants the chosen file, so a cue may need its folder.
+    private func packPlayStationDisc(at url: URL) throws -> (serveName: String, file: URL) {
+        let parent = url.deletingLastPathComponent()
+        let parentAccess = parent.startAccessingSecurityScopedResource()
+        defer { if parentAccess { parent.stopAccessingSecurityScopedResource() } }
+        do {
+            return try PlayStationDisc.packedGame(from: url, into: romFolder, maxBytes: system.maxGameBytes)
+        } catch {
+            guard url.pathExtension.lowercased() == "cue" else {
+                throw error
+            }
+            guard let folder = choosePlayStationDiscFolder(for: url) else { throw error }
+            let folderAccess = folder.startAccessingSecurityScopedResource()
+            defer { if folderAccess { folder.stopAccessingSecurityScopedResource() } }
+            let relocated = folder.appendingPathComponent(url.lastPathComponent)
+            let source = FileManager.default.fileExists(atPath: relocated.path) ? relocated : url
+            return try PlayStationDisc.packedGame(from: source, into: romFolder, maxBytes: system.maxGameBytes)
+        }
+    }
+
+    private func choosePlayStationDiscFolder(for url: URL) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder that holds \(url.lastPathComponent) and its disc files."
+        panel.directoryURL = url.deletingLastPathComponent()
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
     }
 
     private func openPreparedROM(_ url: URL) {
