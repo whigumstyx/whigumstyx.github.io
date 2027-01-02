@@ -106,6 +106,9 @@
 		2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */; };
 		2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC36 /* MapView.swift */; };
 		2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */; };
+		W31A00000000000000000002 /* Windows31EmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = W31A00000000000000000001 /* Windows31EmulatorView.swift */; };
+		W31A00000000000000000004 /* Windows31Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = W31A00000000000000000003 /* Windows31Support.swift */; };
+		W31A00000000000000000006 /* Windows31VNCView.swift in Sources */ = {isa = PBXBuildFile; fileRef = W31A00000000000000000005 /* Windows31VNCView.swift */; };
 		2C2A683A04E04111AF31E6DB /* NESView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5B /* NESView.swift */; };
 		C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000002 /* ConsoleCatalog.swift */; };
 		C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */; };
@@ -273,6 +276,9 @@
 		A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC36 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AltirraView.swift; sourceTree = "<group>"; };
+		W31A00000000000000000001 /* Windows31EmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows31EmulatorView.swift; sourceTree = "<group>"; };
+		W31A00000000000000000003 /* Windows31Support.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows31Support.swift; sourceTree = "<group>"; };
+		W31A00000000000000000005 /* Windows31VNCView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows31VNCView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC5B /* NESView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NESView.swift; sourceTree = "<group>"; };
 		C0A5E1E00000000000000002 /* ConsoleCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleCatalog.swift; sourceTree = "<group>"; };
 		C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleEmulatorView.swift; sourceTree = "<group>"; };
@@ -533,6 +539,9 @@
 				A2B3C4D5E6F74899AABBCC34 /* CalculatorView.swift */,
 				A2B3C4D5E6F74899AABBCC36 /* MapView.swift */,
 				A2B3C4D5E6F74899AABBCC54 /* AltirraView.swift */,
+				W31A00000000000000000001 /* Windows31EmulatorView.swift */,
+				W31A00000000000000000003 /* Windows31Support.swift */,
+				W31A00000000000000000005 /* Windows31VNCView.swift */,
 				A2B3C4D5E6F74899AABBCC5B /* NESView.swift */,
 				C0A5E1E00000000000000002 /* ConsoleCatalog.swift */,
 				C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */,
@@ -809,6 +818,9 @@
 				2C2A683A04E04111AF31E6AD /* CalculatorView.swift in Sources */,
 				2C2A683A04E04111AF31E6AF /* MapView.swift in Sources */,
 				2C2A683A04E04111AF31E6D4 /* AltirraView.swift in Sources */,
+				W31A00000000000000000002 /* Windows31EmulatorView.swift in Sources */,
+				W31A00000000000000000004 /* Windows31Support.swift in Sources */,
+				W31A00000000000000000006 /* Windows31VNCView.swift in Sources */,
 				2C2A683A04E04111AF31E6DB /* NESView.swift in Sources */,
 				C0A5E1E00000000000000001 /* ConsoleCatalog.swift in Sources */,
 				C0A5E1E00000000000000003 /* ConsoleEmulatorView.swift in Sources */,

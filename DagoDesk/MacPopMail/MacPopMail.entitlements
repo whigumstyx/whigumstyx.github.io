@@ -26,5 +26,10 @@
 	<array>
 		<string>/Library/Messages/</string>
 	</array>
+	<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+	<array>
+		<string>/opt/homebrew/</string>
+		<string>/usr/local/</string>
+	</array>
 </dict>
 </plist>
