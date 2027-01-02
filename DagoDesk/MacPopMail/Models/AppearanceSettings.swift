@@ -51,6 +51,7 @@ enum SidebarFontColumn: String, CaseIterable {
     case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
     case pdfPages
     case videoProjectBin
+    case audioProjectBin
 
     var usesFolderLabels: Bool {
         switch self {
@@ -638,7 +639,7 @@ final class AppearanceSettings: ObservableObject {
              .atari2600Games, .atari5200Games, .atari7800Games, .atariLynxGames, .colecoVisionGames,
              .gameBoyGames, .gameBoyAdvanceGames, .intellivisionGames,
              .nintendo64Games, .nintendoDSGames, .segaGenesisGames, .playStationGames, .superNintendoGames,
-             .pdfPages, .videoProjectBin:
+             .pdfPages, .videoProjectBin, .audioProjectBin:
             return SidebarContentFonts(
                 titleName: uiFontName,
                 titleSize: uiFontSize,
