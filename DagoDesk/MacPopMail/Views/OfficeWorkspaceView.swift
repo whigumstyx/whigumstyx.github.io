@@ -1076,6 +1076,9 @@ enum OfficeClosePrompt {
         if let audios = AudioProjectStore.existing {
             for tab in audios.tabs { documents.append(tab.session) }
         }
+        if let photos = PhotoProjectStore.existing {
+            for tab in photos.tabs { documents.append(tab.session) }
+        }
         return documents.filter { $0.editorWasShown }
     }
 
