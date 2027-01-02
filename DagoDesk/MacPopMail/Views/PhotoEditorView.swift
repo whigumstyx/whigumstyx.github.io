@@ -84,6 +84,7 @@ final class PhotoSession: ObservableObject {
             guard tool != oldValue else { return }
             current?.applyTransientTransform()
             current?.cancelTransient()
+            current?.clearToolOutline()
             current?.handlesPinned = false
             status = ""
         }

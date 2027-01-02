@@ -1411,6 +1411,19 @@ final class PhotoDocument: ObservableObject, Identifiable {
         redraw?()
     }
 
+    /// Turns off the previous tool's marching lines when another tool is chosen.
+    func clearToolOutline() {
+        overlay = PhotoOverlay()
+        cloneSource = nil
+        cloneOffset = nil
+        if state.selection != nil {
+            state.selection = nil
+            refresh()
+        } else {
+            redraw?()
+        }
+    }
+
     func finishTransient() {
         finishText()
         endOpacity()
@@ -1801,6 +1814,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
                     guard let index = state.layers.firstIndex(where: { $0.id == layerID }) else { return }
                     state.layers[index].raster = cut
                     state.layers[index].shape = nil
+                    state.selection = nil
                 }
                 PhotoSession.shared.status = ""
             }
