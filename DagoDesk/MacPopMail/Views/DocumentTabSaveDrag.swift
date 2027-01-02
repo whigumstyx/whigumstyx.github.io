@@ -38,10 +38,11 @@ final class DocumentTabSaveDrag: ObservableObject {
     @Published private(set) var isDragging = false
     @Published private(set) var startInWindow = CGPoint.zero
     @Published private(set) var currentInWindow = CGPoint.zero
+    /// Folder row under the pointer while a save drag is hovering. Nil once the pointer leaves every folder.
+    @Published private(set) var hoveredFolderPath: String?
 
     private var tabID: UUID?
     private var kind: DocumentTabSaveKind?
-    private var lastFolderPath: String?
     private var handlingSave = false
     private var monitor: Any?
     private weak var hostWindow: NSWindow?
@@ -54,10 +55,15 @@ final class DocumentTabSaveDrag: ObservableObject {
         isDragging && self.tabID == tabID
     }
 
+    func isHovering(_ folder: URL) -> Bool {
+        guard isDragging, let hoveredFolderPath else { return false }
+        return hoveredFolderPath == folder.standardizedFileURL.path
+    }
+
     func begin(tabID: UUID, kind: DocumentTabSaveKind, startInWindow: CGPoint, window: NSWindow?) {
         self.tabID = tabID
         self.kind = kind
-        lastFolderPath = nil
+        hoveredFolderPath = nil
         handlingSave = false
         self.startInWindow = startInWindow
         self.currentInWindow = startInWindow
@@ -68,7 +74,7 @@ final class DocumentTabSaveDrag: ObservableObject {
         showLine()
         DocumentTabSaveCursor.crosshair.set()
         DocumentTabSaveDotRegistry.refresh()
-        considerFolder(atScreen: NSEvent.mouseLocation)
+        updateHoveredFolder(atScreen: NSEvent.mouseLocation)
     }
 
     func move(toWindow point: CGPoint) {
@@ -76,20 +82,28 @@ final class DocumentTabSaveDrag: ObservableObject {
         currentInWindow = point
         DocumentTabSaveCursor.crosshair.set()
         refreshLine()
-        considerFolder(atScreen: NSEvent.mouseLocation)
+        updateHoveredFolder(atScreen: NSEvent.mouseLocation)
     }
 
     func end() {
         guard isDragging || tabID != nil else { return }
+        let dropFolder = (isDragging && !handlingSave)
+            ? FilesFolderSaveRegistry.folder(atScreen: NSEvent.mouseLocation)
+            : nil
+        let savedTabID = tabID
+        let savedKind = kind
         isDragging = false
         tabID = nil
         kind = nil
-        lastFolderPath = nil
+        hoveredFolderPath = nil
         handlingSave = false
         removeMonitor()
         hideLine()
         DocumentTabSaveDotRegistry.refresh()
         NSCursor.arrow.set()
+        if let dropFolder, let savedTabID, let savedKind {
+            save(into: dropFolder, tabID: savedTabID, kind: savedKind)
+        }
     }
 
     private func selectTab() {
@@ -166,7 +180,7 @@ final class DocumentTabSaveDrag: ObservableObject {
     }
 
     private func refreshLine() {
-        lineView?.isDragging = isDragging
+        lineView?.setDragging(isDragging)
         lineView?.startInWindow = startInWindow
         lineView?.currentInWindow = currentInWindow
         lineView?.needsDisplay = true
@@ -180,25 +194,22 @@ final class DocumentTabSaveDrag: ObservableObject {
             hostWindow?.removeChildWindow(lineWindow)
             lineWindow.orderOut(nil)
         }
-        lineView?.isDragging = false
+        lineView?.setDragging(false)
         hostWindow = nil
     }
 
-    private func considerFolder(atScreen screen: NSPoint) {
-        guard isDragging, !handlingSave, let folder = FilesFolderSaveRegistry.folder(atScreen: screen) else {
-            if FilesFolderSaveRegistry.folder(atScreen: screen) == nil {
-                lastFolderPath = nil
-            }
+    private func updateHoveredFolder(atScreen screen: NSPoint) {
+        guard isDragging else {
+            if hoveredFolderPath != nil { hoveredFolderPath = nil }
             return
         }
-        let path = folder.standardizedFileURL.path
-        guard lastFolderPath != path else { return }
-        lastFolderPath = path
-        save(into: folder)
+        let path = FilesFolderSaveRegistry.folder(atScreen: screen)?.standardizedFileURL.path
+        if hoveredFolderPath != path {
+            hoveredFolderPath = path
+        }
     }
 
-    private func save(into folder: URL) {
-        guard let tabID, let kind else { return }
+    private func save(into folder: URL, tabID: UUID, kind: DocumentTabSaveKind) {
         handlingSave = true
         defer { handlingSave = false }
         switch kind {
@@ -439,7 +450,7 @@ final class DocumentTabSaveDotView: NSView {
     }
 }
 
-/// Line from the green dot to the pointer while a save drag is active.
+/// Shimmering green line from the green dot to the pointer while a save drag is active.
 struct DocumentTabSaveDragOverlay: View {
     @ObservedObject private var drag = DocumentTabSaveDrag.shared
 
@@ -463,7 +474,7 @@ private struct DocumentTabSaveDragOverlayCanvas: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: DocumentTabSaveDragOverlayView, context: Context) {
-        nsView.isDragging = isDragging
+        nsView.setDragging(isDragging)
         nsView.startInWindow = startInWindow
         nsView.currentInWindow = currentInWindow
         nsView.needsDisplay = true
@@ -476,9 +487,26 @@ final class DocumentTabSaveDragOverlayView: NSView {
     var currentInWindow = CGPoint.zero
     weak var hostWindow: NSWindow?
 
+    private var shimmerPhase: CGFloat = 0
+    private var shimmerTimer: Timer?
+
     override var isFlipped: Bool { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    deinit {
+        shimmerTimer?.invalidate()
+    }
+
+    func setDragging(_ dragging: Bool) {
+        isDragging = dragging
+        if dragging {
+            startShimmer()
+        } else {
+            stopShimmer()
+        }
+        needsDisplay = true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard isDragging else { return }
@@ -491,9 +519,58 @@ final class DocumentTabSaveDragOverlayView: NSView {
         let path = NSBezierPath()
         path.move(to: start)
         path.line(to: end)
-        path.lineWidth = 2
+        path.lineWidth = 2.5
         path.lineCapStyle = .round
-        NSColor.white.setStroke()
+        NSColor(calibratedRed: 0.05, green: 0.78, blue: 0.28, alpha: 1).setStroke()
         path.stroke()
+        drawShimmer(from: start, to: end)
+    }
+
+    /// A bright band travels along the green line while the drag is active.
+    private func drawShimmer(from start: NSPoint, to end: NSPoint) {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let length = hypot(dx, dy)
+        guard length > 2 else { return }
+        let steps = max(16, Int(length / 5))
+        let band: CGFloat = 0.18
+        for index in 0..<steps {
+            let t0 = CGFloat(index) / CGFloat(steps)
+            let t1 = CGFloat(index + 1) / CGFloat(steps)
+            var distance = abs(((t0 + t1) / 2) - shimmerPhase)
+            distance = min(distance, 1 - distance)
+            let glow = max(0, 1 - distance / band)
+            guard glow > 0.04 else { continue }
+            let shine = NSBezierPath()
+            shine.move(to: NSPoint(x: start.x + dx * t0, y: start.y + dy * t0))
+            shine.line(to: NSPoint(x: start.x + dx * t1, y: start.y + dy * t1))
+            shine.lineWidth = 3.4
+            shine.lineCapStyle = .round
+            NSColor(
+                calibratedRed: 0.45 + 0.45 * glow,
+                green: 1,
+                blue: 0.42 + 0.38 * glow,
+                alpha: 0.35 + 0.65 * glow
+            ).setStroke()
+            shine.stroke()
+        }
+    }
+
+    private func startShimmer() {
+        guard shimmerTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            guard let self, self.isDragging else { return }
+            self.shimmerPhase += 0.04
+            if self.shimmerPhase >= 1 { self.shimmerPhase -= 1 }
+            self.needsDisplay = true
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        shimmerTimer = timer
+    }
+
+    private func stopShimmer() {
+        shimmerTimer?.invalidate()
+        shimmerTimer = nil
+        shimmerPhase = 0
     }
 }

@@ -898,8 +898,10 @@ private struct OfficeTreeFolderRow: View {
     let page: OfficeFilesPage
     var onToggle: () -> Void
 
+    @ObservedObject private var saveDrag = DocumentTabSaveDrag.shared
+
     var body: some View {
-        OfficeTreeRowChrome(depth: depth, selected: selected, page: page) {
+        OfficeTreeRowChrome(depth: depth, selected: selected || saveDrag.isHovering(folder.url), page: page) {
             MailFolderGlyph(
                 isOpen: expanded,
                 showsDisclosure: hasChildren,
