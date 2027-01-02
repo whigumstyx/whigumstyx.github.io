@@ -2,6 +2,12 @@ import AVFoundation
 import CoreImage
 import Foundation
 
+/// One editable Shape Mask control point, stored as 0...1 of the frame.
+struct VideoMaskPoint: Equatable, Codable {
+    var x: Double
+    var y: Double
+}
+
 /// Per-range grade used by the Color, Saturation, and Exposure inspector tabs.
 struct VideoToneRange: Equatable, Codable {
     var hue: Double = 0
@@ -68,7 +74,46 @@ struct VideoClipEffects: Equatable, Codable {
     var audioEffect: String = "None"
     var audioEffectAmount: Double = 35
 
+    var maskEnabled: Bool = false
+    var maskKind: String = "None"
+    var maskShape: String = "Ellipse"
+    var maskCenterX: Double = 0.5
+    var maskCenterY: Double = 0.5
+    var maskWidth: Double = 0.58
+    var maskHeight: Double = 0.72
+    var maskFeather: Double = 14
+    var maskInvert: Bool = false
+    var maskAngle: Double = 0
+    var maskSoftness: Double = 40
+    var maskAmount: Double = 62
+    var maskImagePath: String = ""
+    var maskImageBookmark: Data? = nil
+    var maskKeyHue: Double = 120
+    var maskKeyThreshold: Double = 38
+    var maskKeySoftness: Double = 14
+    var maskLumaThreshold: Double = 48
+    var maskLumaSoftness: Double = 16
+
+    var shapeRadius: Double = 600
+    var shapeX: Double = 600
+    var shapeY: Double = 375
+    var shapeCurvature: Double = 35
+    var shapeFillOpacity: Double = 100
+    var shapeView: String = "Composite"
+    var shapeFalloff: Double = 0
+    var shapeFixedFeather: Bool = false
+    var shapePosX: Double = 0
+    var shapePosY: Double = 0
+    var shapeRotation: Double = 0
+    var shapeScale: Double = 100
+    var shapeScaleX: Double = 100
+    var shapeScaleY: Double = 100
+    var shapeUsePoints: Bool = false
+    var shapePoints: [VideoMaskPoint] = []
+
     var playbackRate: Double { min(max(rateConform / 100, 0.1), 4) }
+
+    var usesMask: Bool { maskEnabled && maskKind != "None" }
 
     var linearVolume: Float {
         let db = min(max(volumeDB, -60), 12)
@@ -98,6 +143,123 @@ struct VideoClipEffects: Equatable, Codable {
         if let data = try? JSONEncoder().encode(self) {
             UserDefaults.standard.set(data, forKey: Self.presetKey)
         }
+    }
+}
+
+extension VideoClipEffects {
+    enum CodingKeys: String, CodingKey {
+        case blendMode, opacity
+        case transformEnabled, positionX, positionY, rotation, scaleAll, scaleX, scaleY, anchorX, anchorY
+        case cropEnabled, cropType, cropLeft, cropRight, cropTop, cropBottom
+        case distortEnabled, distortX, distortY
+        case stabilizeEnabled, stabilizeMethod, stabilizeSmoothing
+        case spatialConform, rateConform
+        case colorConformEnabled, colorConform
+        case colorGlobal, colorShadows, colorMidtones, colorHighlights
+        case volumeDB, equalizationEnabled, eqLow, eqMid, eqHigh
+        case voiceIsolationEnabled, voiceAmount, loudnessEnabled, loudnessAmount
+        case noiseRemovalEnabled, noiseAmount, humRemovalEnabled, humFrequency
+        case pan, audioEffect, audioEffectAmount
+        case maskEnabled, maskKind, maskShape, maskCenterX, maskCenterY, maskWidth, maskHeight
+        case maskFeather, maskInvert, maskAngle, maskSoftness, maskAmount
+        case maskImagePath, maskImageBookmark
+        case maskKeyHue, maskKeyThreshold, maskKeySoftness, maskLumaThreshold, maskLumaSoftness
+        case shapeRadius, shapeX, shapeY, shapeCurvature, shapeFillOpacity, shapeView
+        case shapeFalloff, shapeFixedFeather, shapePosX, shapePosY, shapeRotation
+        case shapeScale, shapeScaleX, shapeScaleY, shapeUsePoints, shapePoints
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = VideoClipEffects()
+        blendMode = c.value(.blendMode, d.blendMode)
+        opacity = c.value(.opacity, d.opacity)
+        transformEnabled = c.value(.transformEnabled, d.transformEnabled)
+        positionX = c.value(.positionX, d.positionX)
+        positionY = c.value(.positionY, d.positionY)
+        rotation = c.value(.rotation, d.rotation)
+        scaleAll = c.value(.scaleAll, d.scaleAll)
+        scaleX = c.value(.scaleX, d.scaleX)
+        scaleY = c.value(.scaleY, d.scaleY)
+        anchorX = c.value(.anchorX, d.anchorX)
+        anchorY = c.value(.anchorY, d.anchorY)
+        cropEnabled = c.value(.cropEnabled, d.cropEnabled)
+        cropType = c.value(.cropType, d.cropType)
+        cropLeft = c.value(.cropLeft, d.cropLeft)
+        cropRight = c.value(.cropRight, d.cropRight)
+        cropTop = c.value(.cropTop, d.cropTop)
+        cropBottom = c.value(.cropBottom, d.cropBottom)
+        distortEnabled = c.value(.distortEnabled, d.distortEnabled)
+        distortX = c.value(.distortX, d.distortX)
+        distortY = c.value(.distortY, d.distortY)
+        stabilizeEnabled = c.value(.stabilizeEnabled, d.stabilizeEnabled)
+        stabilizeMethod = c.value(.stabilizeMethod, d.stabilizeMethod)
+        stabilizeSmoothing = c.value(.stabilizeSmoothing, d.stabilizeSmoothing)
+        spatialConform = c.value(.spatialConform, d.spatialConform)
+        rateConform = c.value(.rateConform, d.rateConform)
+        colorConformEnabled = c.value(.colorConformEnabled, d.colorConformEnabled)
+        colorConform = c.value(.colorConform, d.colorConform)
+        colorGlobal = c.value(.colorGlobal, d.colorGlobal)
+        colorShadows = c.value(.colorShadows, d.colorShadows)
+        colorMidtones = c.value(.colorMidtones, d.colorMidtones)
+        colorHighlights = c.value(.colorHighlights, d.colorHighlights)
+        volumeDB = c.value(.volumeDB, d.volumeDB)
+        equalizationEnabled = c.value(.equalizationEnabled, d.equalizationEnabled)
+        eqLow = c.value(.eqLow, d.eqLow)
+        eqMid = c.value(.eqMid, d.eqMid)
+        eqHigh = c.value(.eqHigh, d.eqHigh)
+        voiceIsolationEnabled = c.value(.voiceIsolationEnabled, d.voiceIsolationEnabled)
+        voiceAmount = c.value(.voiceAmount, d.voiceAmount)
+        loudnessEnabled = c.value(.loudnessEnabled, d.loudnessEnabled)
+        loudnessAmount = c.value(.loudnessAmount, d.loudnessAmount)
+        noiseRemovalEnabled = c.value(.noiseRemovalEnabled, d.noiseRemovalEnabled)
+        noiseAmount = c.value(.noiseAmount, d.noiseAmount)
+        humRemovalEnabled = c.value(.humRemovalEnabled, d.humRemovalEnabled)
+        humFrequency = c.value(.humFrequency, d.humFrequency)
+        pan = c.value(.pan, d.pan)
+        audioEffect = c.value(.audioEffect, d.audioEffect)
+        audioEffectAmount = c.value(.audioEffectAmount, d.audioEffectAmount)
+        maskEnabled = c.value(.maskEnabled, d.maskEnabled)
+        maskKind = c.value(.maskKind, d.maskKind)
+        maskShape = c.value(.maskShape, d.maskShape)
+        maskCenterX = c.value(.maskCenterX, d.maskCenterX)
+        maskCenterY = c.value(.maskCenterY, d.maskCenterY)
+        maskWidth = c.value(.maskWidth, d.maskWidth)
+        maskHeight = c.value(.maskHeight, d.maskHeight)
+        maskFeather = c.value(.maskFeather, d.maskFeather)
+        maskInvert = c.value(.maskInvert, d.maskInvert)
+        maskAngle = c.value(.maskAngle, d.maskAngle)
+        maskSoftness = c.value(.maskSoftness, d.maskSoftness)
+        maskAmount = c.value(.maskAmount, d.maskAmount)
+        maskImagePath = c.value(.maskImagePath, d.maskImagePath)
+        maskImageBookmark = try c.decodeIfPresent(Data.self, forKey: .maskImageBookmark)
+        maskKeyHue = c.value(.maskKeyHue, d.maskKeyHue)
+        maskKeyThreshold = c.value(.maskKeyThreshold, d.maskKeyThreshold)
+        maskKeySoftness = c.value(.maskKeySoftness, d.maskKeySoftness)
+        maskLumaThreshold = c.value(.maskLumaThreshold, d.maskLumaThreshold)
+        maskLumaSoftness = c.value(.maskLumaSoftness, d.maskLumaSoftness)
+        shapeRadius = c.value(.shapeRadius, d.shapeRadius)
+        shapeX = c.value(.shapeX, d.shapeX)
+        shapeY = c.value(.shapeY, d.shapeY)
+        shapeCurvature = c.value(.shapeCurvature, d.shapeCurvature)
+        shapeFillOpacity = c.value(.shapeFillOpacity, d.shapeFillOpacity)
+        shapeView = c.value(.shapeView, d.shapeView)
+        shapeFalloff = c.value(.shapeFalloff, d.shapeFalloff)
+        shapeFixedFeather = c.value(.shapeFixedFeather, d.shapeFixedFeather)
+        shapePosX = c.value(.shapePosX, d.shapePosX)
+        shapePosY = c.value(.shapePosY, d.shapePosY)
+        shapeRotation = c.value(.shapeRotation, d.shapeRotation)
+        shapeScale = c.value(.shapeScale, d.shapeScale)
+        shapeScaleX = c.value(.shapeScaleX, d.shapeScaleX)
+        shapeScaleY = c.value(.shapeScaleY, d.shapeScaleY)
+        shapeUsePoints = c.value(.shapeUsePoints, d.shapeUsePoints)
+        shapePoints = c.value(.shapePoints, d.shapePoints)
+    }
+}
+
+private extension KeyedDecodingContainer where Key == VideoClipEffects.CodingKeys {
+    func value<T: Decodable>(_ key: Key, _ fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
     }
 }
 
@@ -136,6 +298,9 @@ enum VideoInspectorRender {
         }
         if previewCrop, effects.cropEnabled {
             output = crop(output, effects: effects)
+        }
+        if effects.usesMask {
+            output = VideoMaskRender.apply(output, effects: effects)
         }
         if effects.stabilizeEnabled {
             let zoom = 1 + min(max(effects.stabilizeSmoothing, 0), 4) * 0.015
