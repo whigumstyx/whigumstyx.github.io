@@ -825,7 +825,8 @@ private struct PhotoDocumentArea: View {
                         id: item.id,
                         title: item.name,
                         systemImage: "photo",
-                        dirty: item.isDirty
+                        dirty: item.isDirty,
+                        saved: item.projectURL != nil && !item.isDirty
                     )
                 },
                 selectedID: document.id,
@@ -1083,13 +1084,15 @@ struct PhotoProjectTabBar: View {
     var body: some View {
         let _ = active.projectTabTitle
         let _ = active.isDirty
+        let _ = active.current?.projectURL
         DocumentTabBar(
             items: store.tabs.map { tab in
                 DocumentTabItem(
                     id: tab.id,
                     title: tab.session.projectTabTitle,
                     systemImage: "photo",
-                    dirty: tab.session.isDirty
+                    dirty: tab.session.isDirty,
+                    saved: tab.session.current?.projectURL != nil && !tab.session.isDirty
                 )
             },
             selectedID: store.selectedID,

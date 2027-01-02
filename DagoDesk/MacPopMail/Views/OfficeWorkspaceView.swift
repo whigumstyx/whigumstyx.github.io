@@ -1494,14 +1494,17 @@ struct PDFDocumentTabBar: View {
     }
 
     var body: some View {
-        // Read the active name so a rename refreshes the tab titles.
+        // Read the active name, URL, and dirty flag so the tab icon follows save state.
         let _ = active.fileName
+        let _ = active.fileURL
+        let _ = active.isDirty
         DocumentTabBar(
             items: tabs.tabs.map { tab in
                 DocumentTabItem(
                     id: tab.id,
                     title: tab.session.fileName.isEmpty ? "Untitled PDF" : tab.session.fileName,
-                    systemImage: "doc.richtext"
+                    systemImage: "doc.richtext",
+                    saved: tab.session.fileURL != nil && !tab.session.isDirty
                 )
             },
             selectedID: tabs.selectedID,
@@ -1517,17 +1520,35 @@ struct PDFDocumentTabBar: View {
 struct OfficeDocumentTabBar: View {
     @ObservedObject var store: OfficeDocumentStore
     var editor: OfficeEditor
+    @ObservedObject private var word: WordProcessorSession
+    @ObservedObject private var sheet: SpreadsheetSession
+
+    init(store: OfficeDocumentStore, editor: OfficeEditor) {
+        self.store = store
+        self.editor = editor
+        _word = ObservedObject(wrappedValue: store.activeWord)
+        _sheet = ObservedObject(wrappedValue: store.activeSheet)
+    }
 
     var body: some View {
+        let _ = word.fileName
+        let _ = word.fileURL
+        let _ = word.isDirty
+        let _ = sheet.fileName
+        let _ = sheet.fileURL
+        let _ = sheet.isDirty
         let tabs = editor == .word ? store.wordTabs : store.sheetTabs
         let selected = editor == .word ? store.selectedWordID : store.selectedSheetID
         DocumentTabBar(
             items: tabs.map { tab in
                 let name = editor == .word ? (tab.word?.fileName ?? "Untitled") : (tab.sheet?.fileName ?? "Untitled")
+                let fileURL = editor == .word ? tab.word?.fileURL : tab.sheet?.fileURL
+                let dirty = editor == .word ? (tab.word?.isDirty ?? false) : (tab.sheet?.isDirty ?? false)
                 return DocumentTabItem(
                     id: tab.id,
                     title: name,
-                    systemImage: editor.systemImage
+                    systemImage: editor.systemImage,
+                    saved: fileURL != nil && !dirty
                 )
             },
             selectedID: selected,
@@ -1562,6 +1583,8 @@ struct DocumentTabItem: Identifiable {
     var title: String
     var systemImage: String
     var dirty = false
+    /// True when this file is on disk and has no unsaved changes.
+    var saved = false
 }
 
 /// Folder tabs in the same blue outline as the Browser page tabs.
@@ -1631,7 +1654,7 @@ struct DocumentTabBar: View {
                 HStack(spacing: 6) {
                     Image(systemName: item.systemImage)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(selected ? appearance.mailboxIconColor : Color.secondary)
+                        .foregroundStyle(item.saved ? Color.green : Color.red)
                     Text((item.dirty ? "• " : "") + item.title)
                         .font(appearance.browserTabFont(weight: selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.85))
