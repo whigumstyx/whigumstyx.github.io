@@ -24,7 +24,11 @@ struct MailFolderGlyph: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(height: height)
                     .mask(alignment: .leading) {
-                        MailFolderArrowMask(showsDisclosure: showsDisclosure)
+                        if kind == .favorite {
+                            Rectangle().fill(Color.black)
+                        } else {
+                            MailFolderArrowMask(showsDisclosure: showsDisclosure)
+                        }
                     }
             } else {
                 Image(systemName: isOpen ? "folder.fill" : "folder")
@@ -32,7 +36,7 @@ struct MailFolderGlyph: View {
                     .foregroundStyle(MailFolderColor.color(from: colorHex) ?? Color(red: 0, green: 0.47, blue: 1))
             }
         }
-        .frame(minWidth: height * 2.25, alignment: .leading)
+        .frame(minWidth: kind == .favorite ? height * 1.35 : height * 2.25, alignment: .leading)
     }
 
     private var glyphImage: NSImage? {
