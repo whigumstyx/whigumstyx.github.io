@@ -73,6 +73,20 @@ final class WindowsXPEmulatorSession: ObservableObject {
             prompt = "Choose a .iso, .img, .cdr, or .toast image. DagoDesk does not download Windows."
             return
         }
+        selectInstallImage(url)
+    }
+
+    /// Selects a disk image opened from the Windows XP Files column.
+    func selectInstallImage(_ url: URL) {
+        prompt = nil
+        if isRunning {
+            prompt = "Stop Windows XP before choosing a different install image."
+            return
+        }
+        guard WindowsXPEmulatorStore.isSupportedMedia(url) else {
+            prompt = "Choose a .iso, .img, .cdr, or .toast image. DagoDesk does not download Windows."
+            return
+        }
         do {
             try WindowsXPEmulatorStore.rememberISO(url)
             refresh()

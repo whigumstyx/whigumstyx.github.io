@@ -10,6 +10,7 @@ enum OfficeFilesKind: String {
     case atari2600, atari5200, atari7800, atariLynx, colecoVision
     case gameBoy, gameBoyAdvance, intellivision
     case nintendo64, nintendoDS, segaGenesis, playStation, superNintendo
+    case windowsXP
 
     var noun: String {
         switch self {
@@ -20,6 +21,7 @@ enum OfficeFilesKind: String {
         case .pdf: return "PDFs"
         case .atari: return "Atari games"
         case .nintendo: return "Nintendo games"
+        case .windowsXP: return "Windows XP disk images"
         default:
             return "\(gameSystem?.title ?? "console") games"
         }
@@ -38,6 +40,7 @@ enum OfficeFilesPage: String, CaseIterable {
     case atari2600Games, atari5200Games, atari7800Games, atariLynxGames, colecoVisionGames
     case gameBoyGames, gameBoyAdvanceGames, intellivisionGames
     case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
+    case windowsXP
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -61,6 +64,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .segaGenesis: self = .segaGenesisGames
         case .playStation: self = .playStationGames
         case .superNintendo: self = .superNintendoGames
+        case .windowsXP: self = .windowsXP
         }
     }
 
@@ -86,6 +90,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .segaGenesisGames: return .segaGenesis
         case .playStationGames: return .playStation
         case .superNintendoGames: return .superNintendo
+        case .windowsXP: return .windowsXP
         }
     }
 
@@ -127,6 +132,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
         case .audioDownloads, .videoDownloads, .imageDownloads: return nil
+        case .windowsXP: return nil
         default:
             return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }
@@ -187,6 +193,7 @@ extension OfficeFilesKind {
         case .video: return Self.mediaExtensions.contains(ext) || ext == VideoProjectFile.projectExtension
         case .audio: return Self.mediaExtensions.contains(ext) || ext == AudioProjectFile.projectExtension
         case .pdf: return ext == "pdf"
+        case .windowsXP: return WindowsXPEmulatorStore.mediaExtensions.contains(ext)
         default: return false
         }
     }
@@ -201,6 +208,7 @@ extension OfficeFilesKind {
             return type?.conforms(to: .audio) == true ? "waveform" : "film"
         case .pdf: return "doc.richtext"
         case .atari, .nintendo: return "gamecontroller"
+        case .windowsXP: return "opticaldisc"
         default: return isGameLibrary ? "gamecontroller" : "doc"
         }
     }
@@ -521,6 +529,8 @@ struct WorkspaceFilesLayout<Content: View>: View {
         case .audio: AudioProjectStore.shared.openOrImport(url)
         case .pdf: PDFTabStore.shared.open(url: url)
         case .documents: OfficeOpening.open(url)
+        case .windowsXP:
+            NotificationCenter.default.post(name: .windowsXPInstallImageChosen, object: url)
         default: break
         }
     }

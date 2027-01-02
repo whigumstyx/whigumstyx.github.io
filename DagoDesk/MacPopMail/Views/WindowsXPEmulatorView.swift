@@ -8,18 +8,24 @@ struct WindowsXPEmulatorView: View {
     @StateObject private var session = WindowsXPEmulatorSession()
 
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Divider()
-            screen
-            Divider()
-            statusBar
+        WorkspaceFilesLayout(kind: .windowsXP, isVisible: isWorkspaceVisible) {
+            VStack(spacing: 0) {
+                toolbar
+                Divider()
+                screen
+                Divider()
+                statusBar
+            }
         }
         .background(appearance.windowBackground)
         .preferredColorScheme(appearance.preferredColorScheme)
         .onAppear { session.refresh() }
         .onChange(of: isWorkspaceVisible) { _, visible in
             if visible { session.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .windowsXPInstallImageChosen)) { note in
+            guard let url = note.object as? URL else { return }
+            session.selectInstallImage(url)
         }
         .alert("Windows XP", isPresented: promptPresented) {
             Button("OK", role: .cancel) { session.prompt = nil }
