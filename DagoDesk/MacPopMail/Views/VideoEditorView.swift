@@ -3729,6 +3729,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                     displayName: $0.displayName,
                     duration: $0.duration,
                     isAudioOnly: $0.isAudioOnly,
+                    hasAudio: $0.hasAudio,
                     bookmark: $0.bookmark
                 )
             },
@@ -3744,7 +3745,10 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                     timelineStart: $0.timelineStart,
                     bookmark: $0.bookmark,
                     fadeIn: $0.fadeIn,
-                    fadeOut: $0.fadeOut
+                    fadeOut: $0.fadeOut,
+                    includesAudio: $0.includesAudio,
+                    includesVideo: $0.includesVideo,
+                    effects: $0.effects
                 )
             },
             channelOrder: channelOrder,
@@ -3775,6 +3779,7 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
                 displayName: clip.displayName,
                 duration: clip.duration,
                 isAudioOnly: clip.isAudioOnly,
+                hasAudio: clip.hasAudio ?? true,
                 bookmark: clip.bookmark
             )
         }
@@ -3792,6 +3797,9 @@ final class VideoEditorSession: ObservableObject, OfficeClosableDocument {
             )
             clip.fadeIn = item.fadeIn
             clip.fadeOut = item.fadeOut
+            clip.includesAudio = item.includesAudio ?? true
+            clip.includesVideo = item.includesVideo ?? true
+            clip.effects = item.effects ?? VideoClipEffects()
             return clip
         }
         channelOrder = file.channelOrder
@@ -4101,6 +4109,7 @@ struct VideoProjectFile: Codable {
         var displayName: String
         var duration: TimeInterval
         var isAudioOnly: Bool
+        var hasAudio: Bool?
         var bookmark: Data?
     }
 
@@ -4116,6 +4125,9 @@ struct VideoProjectFile: Codable {
         var bookmark: Data?
         var fadeIn: TimeInterval
         var fadeOut: TimeInterval
+        var includesAudio: Bool?
+        var includesVideo: Bool?
+        var effects: VideoClipEffects?
     }
 
     struct Layout: Codable {
