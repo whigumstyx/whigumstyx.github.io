@@ -203,6 +203,8 @@
 		4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */; };
 		2C2A683A04E04111AF31E6AE /* ti85.html in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC35 /* ti85.html */; };
 		2C2A683A04E04111AF31E6C0 /* ti85.png in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC38 /* ti85.png */; };
+		F1C4WF010000000000000002 /* italian-flag-wave.gif in Resources */ = {isa = PBXBuildFile; fileRef = F1C4WF010000000000000001 /* italian-flag-wave.gif */; };
+		F1C4WF020000000000000002 /* WordmarkFlagView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4WF020000000000000001 /* WordmarkFlagView.swift */; };
 		2C2A683A04E04111AF31E6D5 /* Altirra in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC55 /* Altirra */; };
 		2C2A683A04E04111AF31E6DA /* NES in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5A /* NES */; };
 		C0A5E1E00000000000000005 /* Consoles in Resources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000006 /* Consoles */; };
@@ -395,6 +397,8 @@
 		A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC35 /* ti85.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = ti85.html; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC38 /* ti85.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = ti85.png; sourceTree = "<group>"; };
+		F1C4WF010000000000000001 /* italian-flag-wave.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = "italian-flag-wave.gif"; sourceTree = "<group>"; };
+		F1C4WF020000000000000001 /* WordmarkFlagView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordmarkFlagView.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC39 /* CalendarICSImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarICSImporter.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC3A /* BrowserDragPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserDragPayload.swift; sourceTree = "<group>"; };
 		A2B3C4D5E6F74899AABBCC3B /* WebsiteWorkspaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteWorkspaceStore.swift; sourceTree = "<group>"; };
@@ -557,6 +561,7 @@
 			isa = PBXGroup;
 			children = (
 				F831D733500148B3BADE362A /* SidebarView.swift */,
+				F1C4WF020000000000000001 /* WordmarkFlagView.swift */,
 				9C4F2A11B7E04D6A8C31F902 /* MailFolderCustomizeView.swift */,
 				716FEBE65AC24862B495F112 /* MessageListView.swift */,
 				7BDD644BDBE64670B24B53FB /* MessageDetailView.swift */,
@@ -698,6 +703,7 @@
 			isa = PBXGroup;
 			children = (
 				A2B3C4D5E6F74899AABBCC0D /* AppIcon.icns */,
+				F1C4WF010000000000000001 /* italian-flag-wave.gif */,
 				A11111111111111111111108 /* Calculator */,
 				A2B3C4D5E6F74899AABBCC55 /* Altirra */,
 				A2B3C4D5E6F74899AABBCC5A /* NES */,
@@ -769,6 +775,7 @@
 				4C2E3A66E2DB4A2B89815C4E /* AppIcon.icns in Resources */,
 				2C2A683A04E04111AF31E6AE /* ti85.html in Resources */,
 				2C2A683A04E04111AF31E6C0 /* ti85.png in Resources */,
+				F1C4WF010000000000000002 /* italian-flag-wave.gif in Resources */,
 				2C2A683A04E04111AF31E6D5 /* Altirra in Resources */,
 				2C2A683A04E04111AF31E6DA /* NES in Resources */,
 				C0A5E1E00000000000000005 /* Consoles in Resources */,
@@ -830,6 +837,7 @@
 				2C2A683A04E04111AF31E66F /* SMTPClient.swift in Sources */,
 				2C2A683A04E04111AF31E670 /* MailService.swift in Sources */,
 				2C2A683A04E04111AF31E671 /* SidebarView.swift in Sources */,
+				F1C4WF020000000000000002 /* WordmarkFlagView.swift in Sources */,
 				2C2A683A04E04111AF31E672 /* MessageListView.swift in Sources */,
 				2C2A683A04E04111AF31E673 /* MessageDetailView.swift in Sources */,
 				2C2A683A04E04111AF31E679 /* HTMLMailView.swift in Sources */,
