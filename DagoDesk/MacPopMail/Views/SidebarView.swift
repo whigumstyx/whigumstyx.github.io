@@ -174,20 +174,10 @@ struct SidebarView: View {
         .mailboxContentsConfirmation($contentsRequest)
     }
 
-    /// Large flag-colored DagoDesk wordmark above the mailbox folders (no small word / icons).
+    /// Large DagoMail wordmark above the mailbox folders, with the waving flag showing through the letters.
     /// Live text so Settings and the Fonts panel can change the family and size.
     private var brandHeader: some View {
-        HStack(spacing: 0) {
-            Text("Dag")
-                .foregroundStyle(AppThemeTemplate.italianGreen)
-            Text("o")
-                .foregroundStyle(.white)
-            Text("Mail")
-                .foregroundStyle(AppThemeTemplate.italianRed)
-        }
-        .font(appearance.sidebarTitleFont(.mail))
-        .lineLimit(1)
-        .minimumScaleFactor(0.35)
+        WordmarkFlagView(font: appearance.sidebarTitleFont(.mail))
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("DagoMail")
