@@ -193,9 +193,6 @@ struct EmulatorWorkspaceView: View {
         }
         .folderTabRightShadow()
         .overlay {
-            TabBorderLights(paused: !isWorkspaceVisible)
-        }
-        .overlay {
             if let edge = insertionEdge(for: system) {
                 TabReorderWhiteLine(edge: edge)
             }
