@@ -12,6 +12,7 @@ enum OfficeFilesKind: String {
     case nintendo64, nintendoDS, segaGenesis, playStation, superNintendo
     case windows31
     case windows98
+    case windowsXP
 
     var noun: String {
         switch self {
@@ -24,6 +25,7 @@ enum OfficeFilesKind: String {
         case .nintendo: return "Nintendo games"
         case .windows31: return "Windows 3.1 disk images"
         case .windows98: return "Windows 98 disk images"
+        case .windowsXP: return "Windows XP disk images"
         default:
             return "\(gameSystem?.title ?? "console") games"
         }
@@ -44,6 +46,7 @@ enum OfficeFilesPage: String, CaseIterable {
     case nintendo64Games, nintendoDSGames, segaGenesisGames, playStationGames, superNintendoGames
     case windows31Files
     case windows98
+    case windowsXP
 
     init(kind: OfficeFilesKind, editor: OfficeEditor = .word) {
         switch kind {
@@ -69,6 +72,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .superNintendo: self = .superNintendoGames
         case .windows31: self = .windows31Files
         case .windows98: self = .windows98
+        case .windowsXP: self = .windowsXP
         }
     }
 
@@ -96,6 +100,7 @@ enum OfficeFilesPage: String, CaseIterable {
         case .superNintendoGames: return .superNintendo
         case .windows31Files: return .windows31
         case .windows98: return .windows98
+        case .windowsXP: return .windowsXP
         }
     }
 
@@ -136,7 +141,7 @@ enum OfficeFilesPage: String, CaseIterable {
         switch self {
         case .dagodocs, .dagodigits: return "dagomail.office.searchFolderBookmark"
         case .photo, .video, .audio, .pdf: return "dagomail.office.searchFolderBookmark"
-        case .audioDownloads, .videoDownloads, .imageDownloads, .windows31Files, .windows98: return nil
+        case .audioDownloads, .videoDownloads, .imageDownloads, .windows31Files, .windows98, .windowsXP: return nil
         default:
             return kind.isGameLibrary ? nil : "dagomail.office.searchFolderBookmark"
         }
@@ -199,6 +204,7 @@ extension OfficeFilesKind {
         case .pdf: return ext == "pdf"
         case .windows31: return Self.windows31Extensions.contains(ext)
         case .windows98: return Windows98DiskStore.mediaExtensions.contains(ext)
+        case .windowsXP: return WindowsXPEmulatorStore.mediaExtensions.contains(ext)
         default: return false
         }
     }
@@ -217,6 +223,7 @@ extension OfficeFilesKind {
             let ext = url.pathExtension.lowercased()
             return ["iso", "cdr", "toast", "cue", "bin"].contains(ext) ? "opticaldisc" : "externaldrive"
         case .windows98: return "opticaldisc"
+        case .windowsXP: return "opticaldisc"
         default: return isGameLibrary ? "gamecontroller" : "doc"
         }
     }
@@ -553,6 +560,8 @@ struct WorkspaceFilesLayout<Content: View>: View {
         case .pdf: PDFTabStore.shared.open(url: url)
         case .documents: OfficeOpening.open(url)
         case .windows98: Windows98EmulatorSession.shared.selectMedia(at: url)
+        case .windowsXP:
+            NotificationCenter.default.post(name: .windowsXPInstallImageChosen, object: url)
         default: break
         }
     }

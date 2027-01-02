@@ -194,6 +194,12 @@
 		2C2A683A04E04111AF31E6D5 /* Altirra in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC55 /* Altirra */; };
 		2C2A683A04E04111AF31E6DA /* NES in Resources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F74899AABBCC5A /* NES */; };
 		C0A5E1E00000000000000005 /* Consoles in Resources */ = {isa = PBXBuildFile; fileRef = C0A5E1E00000000000000006 /* Consoles */; };
+		F1C4E0010000000000000002 /* WindowsXPEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0010000000000000001 /* WindowsXPEmulatorView.swift */; };
+		F1C4E0020000000000000002 /* WindowsXPEmulatorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0020000000000000001 /* WindowsXPEmulatorScreen.swift */; };
+		F1C4E0030000000000000002 /* WindowsXPEmulatorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0030000000000000001 /* WindowsXPEmulatorSession.swift */; };
+		F1C4E0040000000000000002 /* WindowsXPEmulatorStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0040000000000000001 /* WindowsXPEmulatorStore.swift */; };
+		F1C4E0050000000000000002 /* WindowsXPToolLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0050000000000000001 /* WindowsXPToolLocator.swift */; };
+		F1C4E0060000000000000002 /* WindowsXPVncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C4E0060000000000000001 /* WindowsXPVncClient.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -313,6 +319,12 @@
 		A11D0D10AD00000000000002 /* MediaDownloadEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadEngine.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000007 /* MediaDownloadHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadHelpers.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000003 /* MediaDownloadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadSession.swift; sourceTree = "<group>"; };
+		F1C4E0010000000000000001 /* WindowsXPEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPEmulatorView.swift; sourceTree = "<group>"; };
+		F1C4E0020000000000000001 /* WindowsXPEmulatorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPEmulatorScreen.swift; sourceTree = "<group>"; };
+		F1C4E0030000000000000001 /* WindowsXPEmulatorSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPEmulatorSession.swift; sourceTree = "<group>"; };
+		F1C4E0040000000000000001 /* WindowsXPEmulatorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPEmulatorStore.swift; sourceTree = "<group>"; };
+		F1C4E0050000000000000001 /* WindowsXPToolLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPToolLocator.swift; sourceTree = "<group>"; };
+		F1C4E0060000000000000001 /* WindowsXPVncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsXPVncClient.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000004 /* MediaDownloadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadView.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000005 /* MediaDownloadSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDownloadSidebar.swift; sourceTree = "<group>"; };
 		A11D0D10AD00000000000006 /* BrowserPageMediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserPageMediaView.swift; sourceTree = "<group>"; };
@@ -504,6 +516,10 @@
 				B98F1C400000000000000008 /* Windows98DiskStore.swift */,
 				B98F1C40000000000000000A /* Windows98VNCClient.swift */,
 				B98F1C40000000000000000C /* Windows98EmulatorSession.swift */,
+				F1C4E0030000000000000001 /* WindowsXPEmulatorSession.swift */,
+				F1C4E0040000000000000001 /* WindowsXPEmulatorStore.swift */,
+				F1C4E0050000000000000001 /* WindowsXPToolLocator.swift */,
+				F1C4E0060000000000000001 /* WindowsXPVncClient.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -561,6 +577,8 @@
 				A2B3C4D5E6F74899AABBCC5B /* NESView.swift */,
 				B98F1C400000000000000002 /* Windows98EmulatorView.swift */,
 				B98F1C400000000000000004 /* Windows98ScreenView.swift */,
+				F1C4E0010000000000000001 /* WindowsXPEmulatorView.swift */,
+				F1C4E0020000000000000001 /* WindowsXPEmulatorScreen.swift */,
 				C0A5E1E00000000000000002 /* ConsoleCatalog.swift */,
 				C0A5E1E00000000000000004 /* ConsoleEmulatorView.swift */,
 				A2B3C4D5E6F74899AABBCC5C /* EmulatorWorkspaceView.swift */,
@@ -930,6 +948,12 @@
 				9C4F2A11B7E04D6A8C31F901 /* MailFolderCustomizeView.swift in Sources */,
 				2C2A683A04E04111AF31E674 /* MailComposeView.swift in Sources */,
 				2C2A683A04E04111AF31E675 /* SettingsView.swift in Sources */,
+				F1C4E0010000000000000002 /* WindowsXPEmulatorView.swift in Sources */,
+				F1C4E0020000000000000002 /* WindowsXPEmulatorScreen.swift in Sources */,
+				F1C4E0030000000000000002 /* WindowsXPEmulatorSession.swift in Sources */,
+				F1C4E0040000000000000002 /* WindowsXPEmulatorStore.swift in Sources */,
+				F1C4E0050000000000000002 /* WindowsXPToolLocator.swift in Sources */,
+				F1C4E0060000000000000002 /* WindowsXPVncClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -42,6 +42,8 @@ extension Notification.Name {
     static let dagoMailOpenAudioEditor = Notification.Name("com.whigumstyx.MacPopMail.openAudioEditor")
     /// A Download page file landed in the audio or video folder.
     static let dagoDeskMediaDownloadsChanged = Notification.Name("com.whigumstyx.DagoDesk.mediaDownloadsChanged")
+    /// A Files column opened a Windows XP disk image. `object` is the file URL.
+    static let windowsXPInstallImageChosen = Notification.Name("com.whigumstyx.DagoDesk.windowsXPInstallImageChosen")
     /// MailStore finished loading or persisting messages. `userInfo["unreadInbox"]` is an `Int`.
     static let dagoMailUnreadInboxCountDidChange = Notification.Name(
         "com.whigumstyx.MacPopMail.unreadInboxCountDidChange"
