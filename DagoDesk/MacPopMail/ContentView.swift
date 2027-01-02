@@ -766,7 +766,7 @@ struct ContentView: View {
         workspaceLayer(.audio) {
             WorkspaceFilesLayout(kind: .audio, isVisible: isShowingBuiltin(.audio)) {
                 MediaDownloadSidebarLayout(kind: .audio, isVisible: isShowingBuiltin(.audio)) {
-                    AudioEditorView()
+                    AudioEditorView(isWorkspaceVisible: isShowingBuiltin(.audio))
                 }
             }
         }

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Timeline clip tools for the Video editor. Letters match the tool menu.
+/// Timeline clip tools for the Video and Audio editors. Letters match the tool menu.
 enum VideoClipTool: String, CaseIterable, Identifiable {
     case select
     case trim
@@ -71,7 +71,7 @@ enum VideoClipTool: String, CaseIterable, Identifiable {
     }
 }
 
-/// Sets the pointer over the Video timeline to match the current clip tool.
+/// Sets the pointer over a Video or Audio timeline to match the current clip tool.
 enum VideoClipToolCursor {
     static func apply(_ tool: VideoClipTool, optionZoomOut: Bool = false, dragging: Bool = false) {
         cursor(for: tool, optionZoomOut: optionZoomOut, dragging: dragging).set()
@@ -152,7 +152,7 @@ struct VideoClipToolMenu: View {
     }
 }
 
-/// Letter shortcuts for Video clip tools. They act only while Video is showing and no text field is focused.
+/// Letter shortcuts for Video and Audio clip tools. They act only while that editor is showing and no text field is focused.
 @MainActor
 enum VideoClipToolShortcuts {
     private static var monitor: Any?
@@ -161,8 +161,11 @@ enum VideoClipToolShortcuts {
     static var closeMenu: (() -> Void)?
 
     static func setVisible(_ shown: Bool) {
-        visible = shown
-        if !shown {
+        let workspace = UserDefaults.standard.string(forKey: "dagomail.workspace") ?? ""
+        if shown {
+            visible = true
+        } else if workspace != "Video" && workspace != "Audio" {
+            visible = false
             menuOpen = false
         }
         guard monitor == nil else { return }
@@ -191,22 +194,40 @@ enum VideoClipToolShortcuts {
 
     private static func handle(_ event: NSEvent) -> Bool {
         guard visible, NSApp.modalWindow == nil, let window = event.window, window.isKeyWindow,
-              window.sheetParent == nil, window.attachedSheet == nil,
-              UserDefaults.standard.string(forKey: "dagomail.workspace") == "Video" else { return false }
+              window.sheetParent == nil, window.attachedSheet == nil else { return false }
+        let workspace = UserDefaults.standard.string(forKey: "dagomail.workspace") ?? ""
+        guard workspace == "Video" || workspace == "Audio" else { return false }
         if textHasFocus(window) { return false }
         if event.isARepeat { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             .subtracting([.capsLock, .numericPad, .function])
         guard flags.isEmpty else { return false }
-        if event.keyCode == 53, menuOpen {
-            closeMenu?()
+        if event.keyCode == 53, menuIsOpen(for: workspace) {
+            closeMenus()
             return true
         }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         guard let tool = VideoClipTool.matching(shortcut: key) else { return false }
-        VideoEditorSession.shared.clipTool = tool
-        closeMenu?()
+        if workspace == "Video" {
+            VideoEditorSession.shared.clipTool = tool
+            VideoEditorSession.shared.clipToolMenuOpen = false
+        } else {
+            AudioEditorSession.shared.clipTool = tool
+            AudioEditorSession.shared.clipToolMenuOpen = false
+        }
         return true
+    }
+
+    private static func menuIsOpen(for workspace: String) -> Bool {
+        if workspace == "Video" { return VideoEditorSession.shared.clipToolMenuOpen }
+        if workspace == "Audio" { return AudioEditorSession.shared.clipToolMenuOpen }
+        return menuOpen
+    }
+
+    private static func closeMenus() {
+        VideoEditorSession.shared.clipToolMenuOpen = false
+        AudioEditorSession.shared.clipToolMenuOpen = false
+        closeMenu?()
     }
 }
 
