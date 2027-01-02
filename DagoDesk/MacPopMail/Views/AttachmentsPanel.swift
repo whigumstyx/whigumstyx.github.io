@@ -52,25 +52,25 @@ struct AttachmentsPanel: View {
     private func attachmentChip(_ attachment: MailAttachment) -> some View {
         let calendarInvite = CalendarICSImporter.isCalendarAttachment(attachment)
         return HStack(spacing: 10) {
-            Image(systemName: iconName(for: attachment))
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
-                .contentShape(Rectangle())
-                .onTapGesture { open(attachment) }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(attachment.filename)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .help(attachment.filename)
-                Text(calendarInvite ? "Calendar invite · \(attachment.displaySize)" : attachment.displaySize)
-                    .font(.caption)
+            HStack(spacing: 10) {
+                Image(systemName: iconName(for: attachment))
+                    .font(.title3)
                     .foregroundStyle(.secondary)
+                    .frame(width: 22)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(attachment.filename)
+                        .font(.callout)
+                        .lineLimit(1)
+                        .help(attachment.filename)
+                    Text(calendarInvite ? "Calendar invite · \(attachment.displaySize)" : attachment.displaySize)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: 200, alignment: .leading)
             }
-            .frame(maxWidth: 200, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { open(attachment) }
+            .onTapGesture(count: 2) { open(attachment) }
 
             if calendarInvite, onRemove == nil {
                 Button("Add to Calendar") { importToCalendar(attachment) }
@@ -112,7 +112,7 @@ struct AttachmentsPanel: View {
             Label(attachment.filename, systemImage: iconName(for: attachment))
                 .padding(8)
         }
-        .help(onRemove == nil ? "Click to open. Drag into a compose window to attach" : "Click to open")
+        .help(onRemove == nil ? "Double-click to open. Drag into a compose window to attach" : "Double-click to open")
         .contextMenu {
             if calendarInvite, onRemove == nil {
                 Button("Add to Calendar") { importToCalendar(attachment) }
