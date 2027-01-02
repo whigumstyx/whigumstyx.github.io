@@ -700,10 +700,26 @@ struct VideoEditorPane: View {
                     .clipped()
                 }
                 .background(
-                    TimelineHorizontalScrollCatcher { delta in
-                        guard timelineZoom > 1.001 else { return }
-                        timelineScrollX = min(max(timelineScrollX + delta, 0), maxScroll)
-                    }
+                    TimelineHorizontalScrollCatcher(
+                        onScroll: { delta in
+                            guard timelineZoom > 1.001 else { return }
+                            timelineScrollX = min(max(timelineScrollX + delta, 0), maxScroll)
+                        },
+                        onZoom: { scale, point in
+                            let contentX: CGFloat
+                            if point.x >= labelWidth {
+                                contentX = point.x + min(timelineScrollX, maxScroll)
+                            } else {
+                                contentX = labelWidth + 12 + CGFloat(session.playhead) * pixelsPerSecond
+                            }
+                            zoomTimeline(
+                                around: contentX,
+                                scale: scale,
+                                labelWidth: labelWidth,
+                                viewportWidth: geo.size.width
+                            )
+                        }
+                    )
                 )
                 .onAppear {
                     timelineViewportWidth = geo.size.width
@@ -912,7 +928,7 @@ struct VideoEditorPane: View {
                     let zoomOut = NSEvent.modifierFlags.contains(.option)
                     zoomTimeline(
                         around: value.location.x,
-                        zoomIn: !zoomOut,
+                        scale: zoomOut ? (1 / 1.5) : 1.5,
                         labelWidth: labelWidth,
                         viewportWidth: viewportWidth
                     )
@@ -920,10 +936,10 @@ struct VideoEditorPane: View {
             }
     }
 
-    private func zoomTimeline(around contentX: CGFloat, zoomIn: Bool, labelWidth: CGFloat, viewportWidth: CGFloat) {
+    private func zoomTimeline(around contentX: CGFloat, scale: CGFloat, labelWidth: CGFloat, viewportWidth: CGFloat) {
         let duration = max(frozenTimelineDuration ?? session.timelineDuration, 0.001)
         let oldZoom = timelineZoom
-        var next = zoomIn ? min(32, oldZoom * 1.5) : max(1, oldZoom / 1.5)
+        var next = min(32, max(1, oldZoom * scale))
         if next <= 1.001 { next = 1 }
         let viewportTrack = max(viewportWidth - labelWidth - 24, 1)
         let oldTrack = viewportTrack * oldZoom
@@ -4078,17 +4094,21 @@ private struct VideoEditorPlayerView: NSViewRepresentable {
 }
 
 /// Horizontal trackpad swipes pan a timeline that extends past its window.
+/// Vertical wheel or trackpad scroll, and a pinch, zoom the timeline.
 private struct TimelineHorizontalScrollCatcher: NSViewRepresentable {
     var onScroll: (CGFloat) -> Void
+    var onZoom: (CGFloat, CGPoint) -> Void
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
         view.onScroll = onScroll
+        view.onZoom = onZoom
         return view
     }
 
     func updateNSView(_ nsView: CatcherView, context: Context) {
         nsView.onScroll = onScroll
+        nsView.onZoom = onZoom
     }
 
     static func dismantleNSView(_ nsView: CatcherView, coordinator: ()) {
@@ -4097,6 +4117,7 @@ private struct TimelineHorizontalScrollCatcher: NSViewRepresentable {
 
     final class CatcherView: NSView {
         var onScroll: ((CGFloat) -> Void)?
+        var onZoom: ((CGFloat, CGPoint) -> Void)?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -4117,14 +4138,26 @@ private struct TimelineHorizontalScrollCatcher: NSViewRepresentable {
 
         private func installMonitor() {
             guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, self.window != nil else { return event }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
+                guard let self, self.window != nil, !self.isHiddenOrHasHiddenAncestor else { return event }
                 let point = self.convert(event.locationInWindow, from: nil)
                 guard self.bounds.contains(point) else { return event }
+                if event.type == .magnify {
+                    let magnification = event.magnification
+                    guard abs(magnification) > 0.0001 else { return event }
+                    self.onZoom?(max(0.5, 1 + magnification), point)
+                    return nil
+                }
                 let dx = event.scrollingDeltaX
                 let dy = event.scrollingDeltaY
-                guard abs(dx) > abs(dy), abs(dx) > 0.1 else { return event }
-                self.onScroll?(-dx)
+                if abs(dx) > abs(dy), abs(dx) > 0.1 {
+                    self.onScroll?(-dx)
+                    return nil
+                }
+                guard abs(dy) > 0.1 else { return event }
+                let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+                let scale = pow(1.01, dy * unit)
+                self.onZoom?(scale, point)
                 return nil
             }
         }
