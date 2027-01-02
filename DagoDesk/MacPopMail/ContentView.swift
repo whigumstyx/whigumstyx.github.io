@@ -410,6 +410,9 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenVideoEditor)) { _ in
                 workspace = .video
             }
+            .onReceive(NotificationCenter.default.publisher(for: .dagoMailOpenAudioEditor)) { _ in
+                workspace = .audio
+            }
             .onReceive(NotificationCenter.default.publisher(for: .dagoMailImportCalendar)) { _ in
                 workspace = .calendar
                 importCalendarFilesFromPanel()
@@ -1064,6 +1067,26 @@ struct ContentView: View {
             ) { pasteboard in
                 dropMessagesCalendarEvent(pasteboard, on: tab)
             }
+            .dagoDeskFileTabDrop(
+                program: fileProgram(for: tab),
+                inset: FolderTabShape.defaultFlare,
+                onHoverMatch: { selectChromeTab(tab) }
+            ) { pasteboard in
+                dropFiles(pasteboard, on: tab)
+            }
+    }
+
+    private func fileProgram(for tab: ChromeTabItem) -> DagoDeskFileProgram? {
+        guard case .builtin(let workspace) = tab else { return nil }
+        return DagoDeskFileProgram(rawValue: workspace.rawValue)
+    }
+
+    /// Opens a matching file dropped on its program tab. Other tabs leave the file closed.
+    private func dropFiles(_ pasteboard: NSPasteboard, on tab: ChromeTabItem) -> Bool {
+        guard let program = fileProgram(for: tab) else { return false }
+        let opened = DagoDeskFileOpening.openDropped(pasteboard, on: program)
+        if opened { selectChromeTab(tab) }
+        return opened
     }
 
     /// Calendar imports a Messages event dropped on its tab. Documents saves it in the Files folder.
@@ -1379,6 +1402,13 @@ struct ContentView: View {
             draggingWorkspaceTabID = nil
             guard let target, target == .builtin(.calendar) || target == .builtin(.documents) else { return false }
             return dropMessagesCalendarEvent(dragging, on: target)
+        }
+        if DagoDeskFileOpening.isFileDrag(dragging) {
+            workspaceTabReorderDropID = nil
+            workspaceTabDropAtEnd = false
+            draggingWorkspaceTabID = nil
+            guard let target else { return false }
+            return dropFiles(dragging, on: target)
         }
         if let textProvider = providers.first(where: {
             $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)

@@ -418,6 +418,7 @@ private struct PlacedImageEditor: View {
     @ViewBuilder
     private var imageMenu: some View {
         if isFileExportable {
+            Button("Open") { openPhotoEditor() }
             Button("Open in Photo Editor…") { openPhotoEditor() }
             Divider()
         }
